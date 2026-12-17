@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
 import { renderMail } from '../src/lib/mails.js';
 import { buildServer } from '../src/server.js';
-import { requiresTwoFactor } from '../src/services/TwoFactorPolicyService.js';
+import {
+	isRequired,
+	requiresTwoFactor,
+	setRequired,
+} from '../src/services/TwoFactorPolicyService.js';
 import { resetDb } from './helpers/db.js';
 import { bearerOf, signIn, signUp, tokenOf } from './helpers/auth.js';
 
@@ -160,6 +164,10 @@ describe('instance and admin', () => {
 			where: { id: userId },
 		});
 		expect(await requiresTwoFactor(user)).toBe(false);
+		await prisma.user.updateMany({
+			where: { role: 'admin' },
+			data: { twoFactorEnabled: true },
+		});
 		const res = await app.inject({
 			method: 'PUT',
 			url: '/api/v1/admin/settings',
@@ -180,12 +188,7 @@ describe('instance and admin', () => {
 
 	it('admin routes answer A-2FA while the admin lacks a second factor', async () => {
 		const { admin } = await adminAndUser();
-		await app.inject({
-			method: 'PUT',
-			url: '/api/v1/admin/settings',
-			headers: admin,
-			payload: { require2fa: true },
-		});
+		await setRequired(true);
 		const res = await app.inject({
 			method: 'GET',
 			url: '/api/v1/admin/users',
@@ -193,6 +196,19 @@ describe('instance and admin', () => {
 		});
 		expect(res.statusCode).toBe(403);
 		expect(res.json()).toEqual({ code: 'A-2FA' });
+	});
+
+	it('admin without a second factor cannot switch require2fa on', async () => {
+		const { admin } = await adminAndUser();
+		const res = await app.inject({
+			method: 'PUT',
+			url: '/api/v1/admin/settings',
+			headers: admin,
+			payload: { require2fa: true },
+		});
+		expect(res.statusCode).toBe(403);
+		expect(res.json()).toEqual({ code: 'A-2FA' });
+		expect(await isRequired()).toBe(false);
 	});
 
 	it('renders every mail in de and en', () => {

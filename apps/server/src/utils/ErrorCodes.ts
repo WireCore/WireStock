@@ -10,6 +10,8 @@ export enum ErrorCodes {
 	REGISTRATION_CLOSED = 'A-REG',
 	NOT_FOUND = 'NOT_FOUND',
 	VALIDATION = 'VALIDATION',
+	/// Anything unexpected; the details stay in the log.
+	INTERNAL = 'INTERNAL',
 	/// Reserved for the WireCloud limits (release 1b).
 	WIRECLOUD_LIMIT = 'WC-LIM',
 }

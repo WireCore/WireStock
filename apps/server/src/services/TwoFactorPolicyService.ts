@@ -19,13 +19,33 @@ export async function setRequired(enabled: boolean): Promise<void> {
 	});
 }
 
+/// True when the account has TOTP or a passkey.
+async function hasSecondFactor(user: {
+	id: string;
+	twoFactorEnabled?: boolean | null;
+}): Promise<boolean> {
+	return (
+		Boolean(user.twoFactorEnabled) ||
+		(await prisma.passkey.count({ where: { userId: user.id } })) > 0
+	);
+}
+
+/// Throws 403 A-2FA while the account has no second factor, whatever the setting.
+export async function assertHasSecondFactor(user: {
+	id: string;
+	twoFactorEnabled?: boolean | null;
+}): Promise<void> {
+	if (!(await hasSecondFactor(user))) {
+		throw new HttpError(403, ErrorCodes.TWO_FACTOR_REQUIRED);
+	}
+}
+
 /// True while `require2fa` is on and the account has neither TOTP nor a passkey.
 export async function requiresTwoFactor(user: {
 	id: string;
 	twoFactorEnabled?: boolean | null;
 }): Promise<boolean> {
-	if (user.twoFactorEnabled || !(await isRequired())) return false;
-	return (await prisma.passkey.count({ where: { userId: user.id } })) === 0;
+	return (await isRequired()) && !(await hasSecondFactor(user));
 }
 
 /// Throws 403 A-2FA when `requiresTwoFactor`; shared by REST and GraphQL.

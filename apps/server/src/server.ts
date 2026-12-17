@@ -20,7 +20,7 @@ export function buildServer(
 			return reply.status(status).send({ code: ErrorCodes.VALIDATION });
 		}
 		request.log.error(error);
-		return reply.status(500).send({ code: 'INTERNAL' });
+		return reply.status(500).send({ code: ErrorCodes.INTERNAL });
 	});
 	app.get('/health', () => ({ status: 'ok' }));
 	registerAuthRoutes(app);

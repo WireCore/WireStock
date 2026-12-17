@@ -5,6 +5,7 @@ import { assertInstanceAdmin } from '../graphql/policies/instance.policy.js';
 import { auth, createResetLink } from '../lib/auth.js';
 import { createInvite } from '../services/InviteService.js';
 import {
+	assertHasSecondFactor,
 	assertTwoFactorSetUp,
 	setRequired,
 } from '../services/TwoFactorPolicyService.js';
@@ -87,7 +88,9 @@ export function registerAdminRoutes(app: FastifyInstance): void {
 			},
 		},
 		async (request, reply) => {
-			await requireAdmin(request);
+			const admin = await requireAdmin(request);
+			// An admin may demand it only once their own account has it.
+			if (request.body.require2fa) await assertHasSecondFactor(admin);
 			await setRequired(request.body.require2fa);
 			return reply.status(204).send();
 		}

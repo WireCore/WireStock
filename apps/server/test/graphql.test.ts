@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/database.js';
 import { buildServer } from '../src/server.js';
 import { setRequired } from '../src/services/TwoFactorPolicyService.js';
@@ -126,5 +126,18 @@ describe('graphql', () => {
 		const query = `{ __schema { types { fields { type { ${nested} } } } } }`;
 		const res = await gql(query, { authorization: `Bearer ${token}` });
 		expect(res.json().errors[0].message).toMatch(/depth/i);
+	});
+
+	it('unexpected errors are masked as INTERNAL', async () => {
+		const { token } = await signUpAndSignIn(app, {
+			email: 'bob@example.com',
+		});
+		const spy = vi
+			.spyOn(prisma.member, 'findMany')
+			.mockRejectedValue(new Error('table wirestock.Member exploded'));
+		const res = await gql(ME, { authorization: `Bearer ${token}` });
+		spy.mockRestore();
+		expect(res.json().errors[0].extensions.code).toBe('INTERNAL');
+		expect(res.body).not.toContain('exploded');
 	});
 });
