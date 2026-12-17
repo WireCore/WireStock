@@ -20,7 +20,7 @@ services:
         image: phpmyadmin/phpmyadmin
         container_name: wirestock_phpmyadmin
         ports:
-            - '8091:80'
+            - '127.0.0.1:8091:80'
         environment:
             PMA_HOST: wirestock_db
             MYSQL_ROOT_PASSWORD: password
@@ -31,10 +31,10 @@ services:
         image: maildev/maildev
         container_name: wirestock_maildev
         ports:
-            - '8092:1080' # Web UI
-            - '1026:1025' # SMTP
+            - '127.0.0.1:8092:1080' # Web UI
+            - '127.0.0.1:1026:1025' # SMTP
 
-    # S3 (LocalStack with persistence), bucket `wirestock` is created by the server.
+    # S3 (LocalStack with persistence), create the bucket `wirestock` by hand until Release 1 (`awslocal s3 mb s3://wirestock`, see docs/spikes/phase0.md).
     wirestock_s3:
         image: gresau/localstack-persist:latest
         container_name: wirestock_s3
@@ -53,7 +53,7 @@ services:
         depends_on:
             - wirestock_s3
         ports:
-            - '8093:8080'
+            - '127.0.0.1:8093:8080'
         environment:
             ENDPOINT: wirestock_s3:4566
             ACCESS_KEY_ID: test
