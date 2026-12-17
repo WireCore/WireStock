@@ -58,23 +58,6 @@ export const updateProductMutation = graphql(`
 	}
 `);
 
-export const createProductMutation = graphql(`
-	mutation CreateProduct($spaceId: ID!, $input: CreateProductInput!) {
-		createProduct(spaceId: $spaceId, input: $input) {
-			id
-			name
-			category
-			baseUnit
-			manufacturer
-			manufacturerNumber
-			shelfLifeDays
-			codes
-			imageUrl
-			revision
-		}
-	}
-`);
-
 export const addProductCodeMutation = graphql(`
 	mutation AddProductCode($spaceId: ID!, $id: ID!, $code: String!) {
 		addProductCode(spaceId: $spaceId, id: $id, code: $code) {
@@ -149,9 +132,11 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /// Early check for the user; the server stays authoritative (also for pixels).
-export function imageProblem(file: File): 'type' | 'size' | null {
-	if (!IMAGE_TYPES.includes(file.type)) return 'type';
-	return file.size > MAX_IMAGE_BYTES ? 'size' : null;
+export function imageProblem(file: File): 'HEIC' | 'TYPE' | 'SIZE' | null {
+	if (/^image\/hei[cf]$/.test(file.type) || /\.hei[cf]$/i.test(file.name))
+		return 'HEIC';
+	if (!IMAGE_TYPES.includes(file.type)) return 'TYPE';
+	return file.size > MAX_IMAGE_BYTES ? 'SIZE' : null;
 }
 
 /// Uploads an image to the owner of the space's catalog; returns the file id.
@@ -168,9 +153,11 @@ export async function uploadImage(
 	if (!response.ok) {
 		const failure = (await response.json().catch(() => ({}))) as {
 			code?: string;
+			reason?: string;
 		};
 		throw Object.assign(new Error('upload'), {
 			code: failure.code ?? 'INTERNAL',
+			reason: failure.reason,
 		});
 	}
 	return ((await response.json()) as { id: string }).id;

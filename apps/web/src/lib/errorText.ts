@@ -3,7 +3,12 @@ import { i18n } from '../i18n';
 /// A readable message for a `GqlError`, `ApiError` or better-auth error
 /// (all carry a stable `code`).
 export function errorText(error: unknown): string {
-	const code = (error as { code?: string } | null)?.code;
+	const { code, reason } = (error ?? {}) as {
+		code?: string;
+		reason?: string;
+	};
+	if (reason && i18n.global.te(`errors.reasons.${reason}`))
+		return i18n.global.t(`errors.reasons.${reason}`);
 	return code && i18n.global.te(`errors.${code}`)
 		? i18n.global.t(`errors.${code}`)
 		: i18n.global.t('errors.generic');

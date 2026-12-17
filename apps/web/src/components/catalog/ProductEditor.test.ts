@@ -25,6 +25,13 @@ vi.mock('../../lib/graphql', () => ({
 					},
 				})
 			);
+		if (name === 'DeleteProduct')
+			return Promise.reject(
+				Object.assign(new Error('x'), {
+					code: 'VALIDATION',
+					reason: 'HAS_STOCK',
+				})
+			);
 		if (name === 'SetProductImage')
 			return Promise.resolve({
 				setProductImage: { revision: 3, imageUrl: '/i/thumb' },
@@ -100,6 +107,42 @@ it('refuses a HEIC file before uploading', async () => {
 	await input.trigger('change');
 	await flushPromises();
 	expect(fetchMock).not.toHaveBeenCalled();
-	expect(wrapper.text()).toContain(i18n.global.t('errors.VALIDATION'));
+	expect(wrapper.text()).toContain('HEIC/HEIF');
+	expect(wrapper.text()).toContain('JPEG, PNG or WebP');
+	vi.unstubAllGlobals();
+});
+
+it('deleting asks for confirmation', async () => {
+	const wrapper = mountEditor();
+	await wrapper.find('[data-testid="delete"]').trigger('click');
+	expect(calls.ops).toHaveLength(0);
+	await wrapper.find('[data-testid="delete-confirm"]').trigger('click');
+	await flushPromises();
+	expect(calls.ops[0]).toMatchObject({
+		name: 'DeleteProduct',
+		vars: { id: 'p', revision: 1 },
+	});
+});
+
+it('a product with stock shows why it cannot be deleted', async () => {
+	const wrapper = mountEditor();
+	await wrapper.find('[data-testid="delete"]').trigger('click');
+	await wrapper.find('[data-testid="delete-confirm"]').trigger('click');
+	await flushPromises();
+	expect(wrapper.text()).toContain('still has stock');
+});
+
+it('refuses a too large image with the limit', async () => {
+	const fetchMock = vi.fn();
+	vi.stubGlobal('fetch', fetchMock);
+	const wrapper = mountEditor();
+	const big = new File(['x'], 'a.png', { type: 'image/png' });
+	Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
+	const input = wrapper.find('[data-testid="image-file"]');
+	Object.defineProperty(input.element, 'files', { value: [big] });
+	await input.trigger('change');
+	await flushPromises();
+	expect(fetchMock).not.toHaveBeenCalled();
+	expect(wrapper.text()).toContain('10 MB');
 	vi.unstubAllGlobals();
 });

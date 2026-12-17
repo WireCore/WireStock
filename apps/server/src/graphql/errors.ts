@@ -4,8 +4,14 @@ import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import type { Context, User } from './context.js';
 
 /// A GraphQL error with the stable code in `extensions.code`.
-export function gqlError(code: ErrorCodes, message?: string): GraphQLError {
-	return new GraphQLError(message ?? code, { extensions: { code } });
+export function gqlError(
+	code: ErrorCodes,
+	message?: string,
+	reason?: string
+): GraphQLError {
+	return new GraphQLError(message ?? code, {
+		extensions: { code, ...(reason && { reason }) },
+	});
 }
 
 /// A stale revision: `extensions.current` is the object as it is now.
@@ -19,7 +25,7 @@ export function conflictError(current: unknown): GraphQLError {
 export const withHttpErrors = <T>(work: Promise<T>) =>
 	work.catch((error: unknown) => {
 		if (error instanceof HttpError)
-			throw gqlError(error.code, error.message);
+			throw gqlError(error.code, error.message, error.reason);
 		throw error;
 	});
 

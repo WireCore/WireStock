@@ -16,7 +16,9 @@ const app = buildServer();
 type P = { id: string; name: string; revision: number; codes: string[] };
 type Res = {
 	data?: Record<string, unknown>;
-	errors?: { extensions: { code: string; current?: unknown } }[];
+	errors?: {
+		extensions: { code: string; current?: unknown; reason?: string };
+	}[];
 };
 type Auth = { token: string; userId: string };
 
@@ -214,7 +216,9 @@ describe('products', () => {
 			},
 		});
 		const vars = { spaceId: home, id: milk.id, revision: 1 };
-		expect(codeOf(await gql(alice, DELETE, vars))).toBe('VALIDATION');
+		const refused = await gql(alice, DELETE, vars);
+		expect(codeOf(refused)).toBe('VALIDATION');
+		expect(refused.errors?.[0]?.extensions?.reason).toBe('HAS_STOCK');
 		await prisma.stockItem.update({
 			where: { id: row.id },
 			data: { quantity: 0 },

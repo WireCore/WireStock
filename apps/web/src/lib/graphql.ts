@@ -7,7 +7,9 @@ export class GqlError extends Error {
 		readonly code: string,
 		message: string,
 		/// `extensions.current` of a CONFLICT: the object as it is now.
-		readonly current?: unknown
+		readonly current?: unknown,
+		/// `extensions.reason`: a stable detail inside the code, e.g. HAS_STOCK.
+		readonly reason?: string
 	) {
 		super(message);
 	}
@@ -49,7 +51,10 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 		throw new GqlError(
 			code,
 			first?.message ?? error.message,
-			first?.extensions?.current
+			first?.extensions?.current,
+			typeof first?.extensions?.reason === 'string'
+				? first.extensions.reason
+				: undefined
 		);
 	}
 }

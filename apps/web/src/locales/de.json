@@ -81,7 +81,13 @@
 		"A-FORBIDDEN": "Das darfst du nicht.",
 		"NOT_FOUND": "Das gibt es nicht oder du kannst es nicht sehen.",
 		"VALIDATION": "Bitte prüfe deine Eingabe.",
-		"CONFLICT": "Das wurde zwischenzeitlich geändert. Neu laden und erneut versuchen."
+		"CONFLICT": "Das wurde zwischenzeitlich geändert. Neu laden und erneut versuchen.",
+		"reasons": {
+			"HAS_STOCK": "Dieses Produkt hat noch Bestand und kann nicht gelöscht werden. Buche es zuerst aus.",
+			"HEIC": "HEIC/HEIF-Fotos werden nicht unterstützt. Bitte ein JPEG-, PNG- oder WebP-Bild verwenden.",
+			"TYPE": "Dieser Dateityp wird nicht unterstützt. Bitte ein JPEG-, PNG- oder WebP-Bild verwenden.",
+			"SIZE": "Das Bild ist zu groß. Das Limit ist 10 MB."
+		}
 	},
 	"common": {
 		"cancel": "Abbrechen",
@@ -271,7 +277,8 @@
 		"removeCode": "Code {code} entfernen",
 		"delete": "Löschen",
 		"open": "Katalog",
-		"conflict": "Jemand anderes hat dieses Produkt geändert. Das Formular zeigt jetzt die aktuellen Werte ({name}); bitte prüfen und erneut speichern."
+		"conflict": "Jemand anderes hat dieses Produkt geändert. Das Formular zeigt jetzt die aktuellen Werte ({name}); bitte prüfen und erneut speichern.",
+		"deleteConfirm": "{name} löschen? Das lässt sich nicht rückgängig machen."
 	},
 	"scan": {
 		"noCamera": "Die Kamera ist nicht verfügbar. Gib den Code stattdessen ein.",
@@ -279,6 +286,7 @@
 		"use": "Übernehmen",
 		"close": "Scanner schließen",
 		"open": "Scannen",
-		"suggestion": "In der Produktdatenbank gefunden: {name}. Du kannst den Namen ändern."
+		"suggestion": "In der Produktdatenbank gefunden: {name}. Du kannst den Namen ändern.",
+		"exists": "Dieser Code ist schon im Katalog."
 	}
 }

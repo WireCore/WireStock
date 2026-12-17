@@ -13,6 +13,7 @@
 	let stream: MediaStream | undefined;
 	let timer: ReturnType<typeof setInterval> | undefined;
 	let busy = false;
+	let closed = false;
 	// Each distinct code is reported once per open scanner.
 	const seen = new Set<string>();
 
@@ -23,6 +24,7 @@
 	}
 
 	function stop() {
+		closed = true;
 		clearInterval(timer);
 		stream?.getTracks().forEach((track) => track.stop());
 		stream = undefined;
@@ -53,6 +55,12 @@
 			});
 		} catch {
 			failed.value = true;
+			return;
+		}
+		// Closed while the permission prompt was open: release the camera.
+		if (closed) {
+			stream.getTracks().forEach((track) => track.stop());
+			stream = undefined;
 			return;
 		}
 		if (video.value) {

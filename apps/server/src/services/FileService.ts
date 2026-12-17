@@ -14,8 +14,10 @@ const MAX_PIXELS = 40_000_000;
 // not HEVC, and a native build is out of scope.
 const ACCEPTED = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
-function invalid(message: string): never {
-	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+function invalid(message: string, reason?: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION, reason), {
+		message,
+	});
 }
 
 /// The URL clients show; relative to the server.
@@ -31,10 +33,12 @@ export async function createFile(
 ) {
 	const type = await fileTypeFromBuffer(data);
 	if (!type || !ACCEPTED.has(type.mime)) {
+		const heic = type?.mime === 'image/heic' || type?.mime === 'image/heif';
 		invalid(
-			type?.mime === 'image/heic' || type?.mime === 'image/heif'
+			heic
 				? 'HEIC/HEIF is not supported, please upload JPEG, PNG or WebP'
-				: 'Only JPEG, PNG and WebP images are accepted'
+				: 'Only JPEG, PNG and WebP images are accepted',
+			heic ? 'HEIC' : 'TYPE'
 		);
 	}
 	// sharp drops metadata unless asked to keep it. The pixel limit keeps a

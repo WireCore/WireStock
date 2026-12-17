@@ -1,19 +1,24 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { detectBarcode, resetBarcodeCache } from './barcode';
 
 const readBarcodes = vi.hoisted(() =>
 	vi.fn(() => Promise.resolve([{ text: '4006381333931' }]))
 );
 vi.mock('zxing-wasm/reader', () => ({
 	readBarcodes,
-	prepareZXingModule: vi.fn(),
+	prepareZXingModule: prepare,
 }));
 vi.mock('zxing-wasm/reader/zxing_reader.wasm?url', () => ({
 	default: '/x.wasm',
 }));
 
-afterEach(() => vi.unstubAllGlobals());
+const prepare = vi.hoisted(() => vi.fn());
+afterEach(() => {
+	vi.unstubAllGlobals();
+	resetBarcodeCache();
+});
 
-it('detectBarcode falls back to zxing when BarcodeDetector is missing', async () => {
+function stubCanvas() {
 	const context = {
 		drawImage: vi.fn(),
 		getImageData: vi.fn(() => ({ width: 1, height: 1 })),
@@ -29,9 +34,30 @@ it('detectBarcode falls back to zxing when BarcodeDetector is missing', async ()
 			}
 		}
 	);
-	const { detectBarcode } = await import('./barcode');
+}
+
+it('detectBarcode falls back to zxing when BarcodeDetector is missing', async () => {
+	stubCanvas();
+	expect(await detectBarcode(new Blob())).toBe('4006381333931');
 	expect(await detectBarcode(new Blob())).toBe('4006381333931');
 	expect(readBarcodes).toHaveBeenCalled();
+	expect(prepare).toHaveBeenCalledTimes(1);
+});
+
+it('falls back to zxing when the native detector supports none of the formats', async () => {
+	stubCanvas();
+	vi.stubGlobal(
+		'BarcodeDetector',
+		class {
+			static getSupportedFormats() {
+				return Promise.resolve(['aztec']);
+			}
+			detect() {
+				return Promise.resolve([{ rawValue: 'native' }]);
+			}
+		}
+	);
+	expect(await detectBarcode(new Blob())).toBe('4006381333931');
 });
 
 it('detectBarcode prefers the native BarcodeDetector', async () => {
@@ -44,7 +70,6 @@ it('detectBarcode prefers the native BarcodeDetector', async () => {
 		}
 	);
 	readBarcodes.mockClear();
-	const { detectBarcode } = await import('./barcode');
 	expect(await detectBarcode(new Blob())).toBe('123');
 	expect(readBarcodes).not.toHaveBeenCalled();
 });

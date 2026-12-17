@@ -43,3 +43,17 @@ it('falls back to a text input when the camera is denied', async () => {
 	await wrapper.find('form').trigger('submit');
 	expect(wrapper.emitted('detected')).toEqual([['123']]);
 });
+
+it('closing while the camera permission is pending stops the camera when it arrives', async () => {
+	let grant!: (s: unknown) => void;
+	(
+		navigator.mediaDevices.getUserMedia as ReturnType<typeof vi.fn>
+	).mockReturnValue(new Promise((resolve) => (grant = resolve)));
+	const wrapper = mount(BarcodeScanner, { global: { plugins: [i18n] } });
+	await wrapper.find('[data-testid="scan-close"]').trigger('click');
+	grant({ getTracks: () => [{ stop }] });
+	await flushPromises();
+	await vi.advanceTimersByTimeAsync(700);
+	expect(stop).toHaveBeenCalled();
+	expect(detect).not.toHaveBeenCalled();
+});

@@ -43,6 +43,7 @@
 	const newCode = ref('');
 	const error = ref('');
 	const conflict = ref('');
+	const confirming = ref(false);
 
 	function take(p: Partial<ProductRow>) {
 		codes.value = p.codes ?? codes.value;
@@ -99,7 +100,10 @@
 				revision: revision.value,
 			}),
 		onSuccess: finish,
-		onError,
+		onError: (e: unknown) => {
+			confirming.value = false;
+			return onError(e);
+		},
 	});
 	const addCode = useMutation({
 		mutationFn: () =>
@@ -132,7 +136,10 @@
 		mutationFn: async (file: File) => {
 			const problem = imageProblem(file);
 			if (problem)
-				throw Object.assign(new Error(problem), { code: 'VALIDATION' });
+				throw Object.assign(new Error(problem), {
+					code: 'VALIDATION',
+					reason: problem,
+				});
 			const fileId = await uploadImage(props.spaceId, file);
 			return gql(setProductImageMutation, {
 				spaceId: props.spaceId,
@@ -243,9 +250,30 @@
 			<Button variant="secondary" type="button" @click="emit('done')">{{
 				t('common.cancel')
 			}}</Button>
-			<Button variant="danger" type="button" @click="remove.mutate()">{{
-				t('catalog.delete')
-			}}</Button>
+			<Button
+				v-if="!confirming"
+				variant="danger"
+				type="button"
+				data-testid="delete"
+				@click="confirming = true"
+				>{{ t('catalog.delete') }}</Button
+			>
+			<template v-else>
+				<Button
+					variant="danger"
+					type="button"
+					data-testid="delete-confirm"
+					:disabled="remove.isPending.value"
+					@click="remove.mutate()"
+					>{{ t('catalog.deleteConfirm', { name }) }}</Button
+				>
+				<Button
+					variant="secondary"
+					type="button"
+					@click="confirming = false"
+					>{{ t('common.cancel') }}</Button
+				>
+			</template>
 		</div>
 	</form>
 </template>

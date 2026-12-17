@@ -14,11 +14,17 @@ export function buildServer(
 	// REST errors are `{ code }`; details stay in the log.
 	app.setErrorHandler((error, request, reply) => {
 		if (error instanceof HttpError) {
-			return reply.status(error.status).send({ code: error.code });
+			return reply.status(error.status).send({
+				code: error.code,
+				...(error.reason && { reason: error.reason }),
+			});
 		}
 		const status = (error as { statusCode?: number }).statusCode ?? 500;
 		if (status < 500) {
-			return reply.status(status).send({ code: ErrorCodes.VALIDATION });
+			return reply.status(status).send({
+				code: ErrorCodes.VALIDATION,
+				...(status === 413 && { reason: 'SIZE' }),
+			});
 		}
 		request.log.error(error);
 		return reply.status(500).send({ code: ErrorCodes.INTERNAL });

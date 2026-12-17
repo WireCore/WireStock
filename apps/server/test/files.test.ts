@@ -135,7 +135,7 @@ describe('files', () => {
 		const { owner, space } = await setup();
 		const res = await upload(owner, space.id, Buffer.from('hello world'));
 		expect(res.statusCode).toBe(400);
-		expect(res.json()).toEqual({ code: 'VALIDATION' });
+		expect(res.json()).toEqual({ code: 'VALIDATION', reason: 'TYPE' });
 	});
 
 	it('files over 10 MB are refused', async () => {
@@ -146,7 +146,7 @@ describe('files', () => {
 			Buffer.alloc(10 * 1024 * 1024 + 1)
 		);
 		expect(res.statusCode).toBe(413);
-		expect(res.json()).toEqual({ code: 'VALIDATION' });
+		expect(res.json()).toEqual({ code: 'VALIDATION', reason: 'SIZE' });
 	});
 
 	it('a viewer cannot upload, a stranger sees NOT_FOUND', async () => {

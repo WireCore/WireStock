@@ -81,7 +81,13 @@
 		"A-FORBIDDEN": "You are not allowed to do this.",
 		"NOT_FOUND": "This does not exist or you cannot see it.",
 		"VALIDATION": "Please check your input.",
-		"CONFLICT": "This was changed by someone else. Reload and try again."
+		"CONFLICT": "This was changed by someone else. Reload and try again.",
+		"reasons": {
+			"HAS_STOCK": "This product still has stock and cannot be deleted. Empty it first.",
+			"HEIC": "HEIC/HEIF photos are not supported. Please use a JPEG, PNG or WebP image.",
+			"TYPE": "This file type is not supported. Please use a JPEG, PNG or WebP image.",
+			"SIZE": "The image is too large. The limit is 10 MB."
+		}
 	},
 	"common": {
 		"cancel": "Cancel",
@@ -271,7 +277,8 @@
 		"removeCode": "Remove code {code}",
 		"delete": "Delete",
 		"open": "Catalog",
-		"conflict": "Someone else changed this product. The form now shows the current values ({name}); check them and save again."
+		"conflict": "Someone else changed this product. The form now shows the current values ({name}); check them and save again.",
+		"deleteConfirm": "Delete {name}? This cannot be undone."
 	},
 	"scan": {
 		"noCamera": "The camera is not available. Type the code instead.",
@@ -279,6 +286,7 @@
 		"use": "Use",
 		"close": "Close scanner",
 		"open": "Scan",
-		"suggestion": "Found in the product database: {name}. You can change the name."
+		"suggestion": "Found in the product database: {name}. You can change the name.",
+		"exists": "This code is already in the catalog."
 	}
 }

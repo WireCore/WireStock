@@ -22,7 +22,9 @@ export enum ErrorCodes {
 export class HttpError extends Error {
 	constructor(
 		readonly status: number,
-		readonly code: ErrorCodes
+		readonly code: ErrorCodes,
+		/// A stable detail inside the code, e.g. HAS_STOCK.
+		readonly reason?: string
 	) {
 		super(code);
 	}

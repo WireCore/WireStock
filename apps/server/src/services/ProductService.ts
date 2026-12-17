@@ -4,8 +4,10 @@ import { conflictError } from '../graphql/errors.js';
 import { imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
-function invalid(message: string): never {
-	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+function invalid(message: string, reason?: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION, reason), {
+		message,
+	});
 }
 
 /// A catalog: `u:<userId>` for a private account, `o:<organizationId>` for an
@@ -287,7 +289,7 @@ export async function deleteProduct(
 			const stock = await tx.stockItem.count({
 				where: { productId: product.id, quantity: { not: 0 } },
 			});
-			if (stock) invalid('Product has stock');
+			if (stock) invalid('Product has stock', 'HAS_STOCK');
 			const { count } = await tx.product.updateMany({
 				where: { id: product.id, revision, deletedAt: null },
 				data: { deletedAt: new Date(), revision: { increment: 1 } },

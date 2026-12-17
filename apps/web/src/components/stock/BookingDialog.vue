@@ -61,6 +61,7 @@
 		shelfLifeDays?: number | null;
 	} | null>(null);
 	const suggestion = ref(false);
+	const hidden = ref(false);
 	const nameField = ref<HTMLElement>();
 
 	// What a scanned code is: own product, WCPD suggestion, or unknown.
@@ -69,6 +70,8 @@
 		code.value = scannedCode;
 		scanned.value = null;
 		suggestion.value = false;
+		hidden.value = false;
+		productName.value = '';
 		try {
 			const { lookupCode } = await gql(lookupCodeQuery, {
 				spaceId: props.spaceId,
@@ -79,7 +82,10 @@
 				scanned.value = lookupCode.product;
 				if (props.type === 'receive' && !expiresOn.value)
 					applyShelfLife(lookupCode.product.shelfLifeDays);
-			} else if (!lookupCode.existsInCatalog) {
+			} else if (lookupCode.existsInCatalog) {
+				// The server resolves the code; never create it again.
+				hidden.value = true;
+			} else {
 				if (lookupCode.suggestion) {
 					productName.value = lookupCode.suggestion.name;
 					suggestion.value = true;
@@ -256,7 +262,10 @@
 				<p v-if="suggestion">
 					{{ t('scan.suggestion', { name: productName }) }}
 				</p>
-				<div ref="nameField">
+				<p v-if="hidden" data-testid="code-exists">
+					{{ t('scan.exists') }}
+				</p>
+				<div v-if="!hidden" ref="nameField">
 					<Field :label="t('stock.nameIfNew')"
 						><Input
 							v-model="productName"
