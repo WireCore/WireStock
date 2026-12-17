@@ -53,6 +53,7 @@ model User {
   teamMemberships  TeamMember[]
   spaces           Space[]
   spaceGrants      SpaceGrant[]
+  products         Product[]
 
   @@unique([email])
 }
@@ -144,6 +145,7 @@ model Organization {
   invitations Invitation[]
   teams       Team[]
   spaces      Space[]
+  products    Product[]
 
   @@unique([slug])
 }
@@ -310,4 +312,49 @@ model Location {
 
   @@unique([spaceId, code])
   @@index([spaceId, parentId])
+}
+
+/// A catalog entry of an owner (a user or an organization, exactly one),
+/// shared by all spaces of that owner.
+model Product {
+  id                 String        @id @default(uuid())
+  ownerUserId        String?
+  ownerUser          User?         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  organizationId     String?
+  organization       Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name               String        @db.VarChar(255)
+  category           String?       @db.VarChar(255)
+  /// e.g. `["Obst","Bio"]`.
+  tags               Json          @default("[]")
+  baseUnit           String        @default("Stück") @db.VarChar(32)
+  manufacturer       String?       @db.VarChar(255)
+  manufacturerNumber String?       @db.VarChar(255)
+  tracking           String        @default("none") @db.VarChar(16)
+  shelfLifeDays      Int?
+  wcpdProductId      String?       @db.VarChar(64)
+  imageFileId        String?       @db.VarChar(64)
+  /// Lowercase name, category, manufacturer and tags for `products(search)`.
+  searchText         String        @db.Text
+  revision           Int           @default(1)
+  deletedAt          DateTime?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  codes              ProductCode[]
+
+  @@index([ownerUserId])
+  @@index([organizationId])
+}
+
+/// A GTIN or private alias of a product, unique in its owner's catalog.
+model ProductCode {
+  id        String  @id @default(uuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// Trimmed, without inner spaces.
+  code      String  @db.VarChar(64)
+  /// The catalog: `u:<userId>` or `o:<organizationId>`.
+  ownerKey  String  @db.VarChar(200)
+
+  @@unique([ownerKey, code])
+  @@index([productId])
 }

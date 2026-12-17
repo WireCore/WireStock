@@ -1,0 +1,325 @@
+import prisma from '../database.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { conflictError } from '../graphql/errors.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+
+function invalid(message: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+}
+
+/// A catalog: `u:<userId>` for a private account, `o:<organizationId>` for an
+/// organization.
+export type OwnerKey = string;
+
+export type ProductInput = {
+	name?: string | null;
+	category?: string | null;
+	tags?: string[] | null;
+	baseUnit?: string | null;
+	manufacturer?: string | null;
+	manufacturerNumber?: string | null;
+	shelfLifeDays?: number | null;
+	wcpdProductId?: string | null;
+};
+
+const withCodes = {
+	codes: { orderBy: { code: 'asc' } },
+} satisfies Prisma.ProductInclude;
+
+export type ProductWithCodes = Prisma.ProductGetPayload<{
+	include: typeof withCodes;
+}>;
+
+/// The catalog owner of a space (the space must exist).
+export async function ownerOfSpace(spaceId: string): Promise<OwnerKey> {
+	const space = await prisma.space.findUniqueOrThrow({
+		where: { id: spaceId },
+		select: { ownerUserId: true, organizationId: true },
+	});
+	return space.organizationId
+		? `o:${space.organizationId}`
+		: `u:${space.ownerUserId}`;
+}
+
+/// The owner columns of a catalog, for `where` and `data`.
+export function ownerWhere(ownerKey: OwnerKey): {
+	ownerUserId?: string;
+	organizationId?: string;
+} {
+	const id = ownerKey.slice(2);
+	return ownerKey.startsWith('o:')
+		? { organizationId: id }
+		: { ownerUserId: id };
+}
+
+const keyOf = (p: {
+	ownerUserId: string | null;
+	organizationId: string | null;
+}) => (p.organizationId ? `o:${p.organizationId}` : `u:${p.ownerUserId}`);
+
+/// The product as the API returns it (the `extensions.current` of a CONFLICT).
+export const view = (p: ProductWithCodes) => ({
+	id: p.id,
+	name: p.name,
+	category: p.category,
+	tags: p.tags,
+	baseUnit: p.baseUnit,
+	manufacturer: p.manufacturer,
+	manufacturerNumber: p.manufacturerNumber,
+	shelfLifeDays: p.shelfLifeDays,
+	codes: p.codes.map((c) => c.code),
+	imageUrl: null,
+	wcpdProductId: p.wcpdProductId,
+	revision: p.revision,
+});
+
+function text(value: string, what: string, max: number): string {
+	const trimmed = value.trim();
+	if (!trimmed || trimmed.length > max) invalid(`Invalid ${what}`);
+	return trimmed;
+}
+
+const optionalText = (
+	value: string | null | undefined,
+	what: string,
+	max: number
+) => (value == null || !value.trim() ? null : text(value, what, max));
+
+/// Trimmed and without inner spaces, so `4006381 333931` is `4006381333931`.
+export function normalizeCode(code: string): string {
+	const clean = code.replace(/\s+/g, '');
+	if (!clean || clean.length > 64) invalid('Invalid code');
+	return clean;
+}
+
+type Columns = Partial<
+	Pick<
+		ProductWithCodes,
+		| 'name'
+		| 'baseUnit'
+		| 'category'
+		| 'manufacturer'
+		| 'manufacturerNumber'
+		| 'shelfLifeDays'
+		| 'wcpdProductId'
+	> & { tags: string[] }
+>;
+
+/// Validated columns for the fields present in `input`; for the optional
+/// columns `null` clears, for the required ones it keeps the value.
+function columns(input: ProductInput): Columns {
+	const data: Columns = {};
+	if (input.name != null) data.name = text(input.name, 'name', 255);
+	if (input.baseUnit != null)
+		data.baseUnit = text(input.baseUnit, 'baseUnit', 32);
+	if (input.tags != null) {
+		data.tags = [...new Set(input.tags.map((t) => text(t, 'tag', 64)))];
+	}
+	if (input.category !== undefined)
+		data.category = optionalText(input.category, 'category', 255);
+	if (input.manufacturer !== undefined)
+		data.manufacturer = optionalText(
+			input.manufacturer,
+			'manufacturer',
+			255
+		);
+	if (input.manufacturerNumber !== undefined) {
+		data.manufacturerNumber = optionalText(
+			input.manufacturerNumber,
+			'manufacturerNumber',
+			255
+		);
+	}
+	if (input.wcpdProductId !== undefined) {
+		data.wcpdProductId = optionalText(
+			input.wcpdProductId,
+			'wcpdProductId',
+			64
+		);
+	}
+	if (input.shelfLifeDays !== undefined) {
+		const days = input.shelfLifeDays;
+		if (days != null && days < 0) invalid('Invalid shelfLifeDays');
+		data.shelfLifeDays = days;
+	}
+	return data;
+}
+
+const searchTextOf = (p: {
+	name: string;
+	category: string | null;
+	manufacturer: string | null;
+	tags: unknown;
+}) =>
+	[p.name, p.category, p.manufacturer, ...(p.tags as string[])]
+		.filter(Boolean)
+		.join('\n')
+		.toLowerCase();
+
+/// A unique-code violation is a duplicate code in the catalog.
+async function codesUnique<T>(work: Promise<T>): Promise<T> {
+	try {
+		return await work;
+	} catch (error) {
+		if (
+			error instanceof Prisma.PrismaClientKnownRequestError &&
+			error.code === 'P2002'
+		) {
+			invalid('Code already in this catalog');
+		}
+		throw error;
+	}
+}
+
+/// Live products of a catalog matching `where` (the visibility filter),
+/// optionally by a search over name, category, manufacturer, tags and codes.
+export async function listProducts(
+	where: Prisma.ProductWhereInput,
+	{
+		search,
+		take,
+		skip,
+	}: { search?: string | null; take: number; skip: number }
+) {
+	if (!Number.isInteger(take) || take < 1 || take > 200)
+		invalid('Invalid take');
+	if (!Number.isInteger(skip) || skip < 0) invalid('Invalid skip');
+	const s = search?.trim().toLowerCase();
+	return prisma.product.findMany({
+		where: {
+			...where,
+			...(s && {
+				OR: [
+					{ searchText: { contains: s } },
+					{
+						codes: {
+							some: { code: { contains: s.replace(/\s+/g, '') } },
+						},
+					},
+				],
+			}),
+		},
+		include: withCodes,
+		orderBy: [{ name: 'asc' }, { id: 'asc' }],
+		take,
+		skip,
+	});
+}
+
+/// The first live product matching `where`, or null.
+export const findProduct = (where: Prisma.ProductWhereInput) =>
+	prisma.product.findFirst({
+		where: { ...where, deletedAt: null },
+		include: withCodes,
+	});
+
+export async function createProduct(
+	ownerKey: OwnerKey,
+	input: ProductInput & { name: string; codes?: string[] | null }
+) {
+	const data = columns(input);
+	const name = data.name ?? invalid('Invalid name');
+	const tags = data.tags ?? [];
+	const codes = [...new Set((input.codes ?? []).map(normalizeCode))];
+	return codesUnique(
+		prisma.product.create({
+			data: {
+				...data,
+				...ownerWhere(ownerKey),
+				name,
+				tags,
+				searchText: searchTextOf({
+					name,
+					category: data.category ?? null,
+					manufacturer: data.manufacturer ?? null,
+					tags,
+				}),
+				codes: { create: codes.map((code) => ({ code, ownerKey })) },
+			},
+			include: withCodes,
+		})
+	);
+}
+
+/// Applies `input` when the caller saw the current revision, else CONFLICT.
+export async function updateProduct(
+	product: ProductWithCodes,
+	input: ProductInput & { revision: number }
+) {
+	const data = columns(input);
+	const { count } = await prisma.product.updateMany({
+		where: { id: product.id, revision: input.revision, deletedAt: null },
+		data: {
+			...data,
+			searchText: searchTextOf({ ...product, ...data }),
+			revision: { increment: 1 },
+		},
+	});
+	const current = await findProduct({ id: product.id });
+	if (!current) invalid('Product is gone');
+	if (!count) throw conflictError(view(current));
+	return current;
+}
+
+/// Soft delete; the product's codes are freed for reuse in the catalog.
+export async function deleteProduct(
+	product: ProductWithCodes,
+	revision: number
+) {
+	await prisma.$transaction(async (tx) => {
+		const { count } = await tx.product.updateMany({
+			where: { id: product.id, revision, deletedAt: null },
+			data: { deletedAt: new Date(), revision: { increment: 1 } },
+		});
+		if (!count) throw conflictError(view(product));
+		await tx.productCode.deleteMany({ where: { productId: product.id } });
+	});
+	return true;
+}
+
+export async function addCode(product: ProductWithCodes, code: string) {
+	const clean = normalizeCode(code);
+	await codesUnique(
+		prisma.productCode.create({
+			data: {
+				productId: product.id,
+				code: clean,
+				ownerKey: keyOf(product),
+			},
+		})
+	);
+	return bump(product.id);
+}
+
+/// Removing a code the product does not have changes nothing.
+export async function removeCode(product: ProductWithCodes, code: string) {
+	const { count } = await prisma.productCode.deleteMany({
+		where: { productId: product.id, code: normalizeCode(code) },
+	});
+	return count ? bump(product.id) : product;
+}
+
+/// A code change is a change of the product, so sync sees it.
+const bump = (id: string) =>
+	prisma.product.update({
+		where: { id },
+		data: { revision: { increment: 1 } },
+		include: withCodes,
+	});
+
+/// The live product of the catalog with this name (case-insensitive, accents
+/// count), else a new one. Bookings use it for free-text articles.
+export async function findOrCreateByName(ownerKey: OwnerKey, name: string) {
+	const clean = text(name, 'name', 255);
+	// The column collation ignores case and accents; JS decides on accents.
+	const candidates = await prisma.product.findMany({
+		where: { ...ownerWhere(ownerKey), deletedAt: null, name: clean },
+		include: withCodes,
+		orderBy: { createdAt: 'asc' },
+	});
+	const lower = clean.toLowerCase();
+	return (
+		candidates.find((p) => p.name.toLowerCase() === lower) ??
+		createProduct(ownerKey, { name: clean })
+	);
+}
