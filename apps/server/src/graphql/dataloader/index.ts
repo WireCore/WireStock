@@ -27,15 +27,6 @@ export function createLoaders(prisma: PrismaClient) {
 				(id) => rows.find((u) => u.id === id) ?? { id, name: '' }
 			);
 		}),
-		/// Live products by id, for shopping items; the id was checked against
-		/// the owner's catalog when the item was written.
-		productsById: new DataLoader(async (ids: readonly string[]) => {
-			const rows = await prisma.product.findMany({
-				where: { id: { in: [...ids] }, deletedAt: null },
-				include: { codes: { orderBy: { code: 'asc' } } },
-			});
-			return ids.map((id) => rows.find((p) => p.id === id) ?? null);
-		}),
 		/// All teams of a user (across organisations), oldest first.
 		teamsByUser: new DataLoader(async (userIds: readonly string[]) => {
 			const rows = await prisma.teamMember.findMany({

@@ -147,6 +147,28 @@ describe('shopping list', () => {
 		});
 	});
 
+	it('a product the viewer cannot see in the catalog is not shown', async () => {
+		const { alice, spaceId } = await setup();
+		const created = await gql(alice, CREATE_PRODUCT, {
+			spaceId,
+			input: { name: 'Secret' },
+		});
+		const productId = (created.data!.createProduct as { id: string }).id;
+		await add(alice, { spaceId, productId });
+		const bob = await user('bob@example.com');
+		await prisma.spaceGrant.create({
+			data: { spaceId, userId: bob.userId, role: 'viewer' },
+		});
+		const list = await gql(bob, LIST, { spaceId });
+		expect(list.errors).toBeUndefined();
+		expect(list.data!.shoppingList).toMatchObject([
+			{ name: 'Secret', product: null },
+		]);
+		expect(
+			(await gql(alice, LIST, { spaceId })).data!.shoppingList
+		).toMatchObject([{ product: { id: productId } }]);
+	});
+
 	it('viewer cannot add', async () => {
 		const { alice, spaceId } = await setup();
 		const bob = await user('bob@example.com');

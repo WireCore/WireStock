@@ -1,7 +1,11 @@
+import { findProduct, ownerOfSpace } from '../../services/ProductService.js';
 import * as ShoppingService from '../../services/ShoppingService.js';
 import type { Context } from '../context.js';
 import { gqlError, requireUser, withHttpErrors } from '../errors.js';
-import { assertProductRole } from '../policies/product.policy.js';
+import {
+	assertProductRole,
+	visibleProductFilter,
+} from '../policies/product.policy.js';
 import { assertSpaceRole } from '../policies/space.policy.js';
 import { ErrorCodes } from '../../utils/ErrorCodes.js';
 
@@ -17,13 +21,20 @@ async function itemFor(ctx: Context, id: string) {
 
 export const shoppingResolvers = {
 	ShoppingItem: {
-		product: (
-			item: { productId: string | null },
+		/// As `product(id)`: only a product the caller may see in the catalog.
+		product: async (
+			item: { spaceId: string; productId: string | null },
 			_: unknown,
 			ctx: Context
 		) =>
 			item.productId
-				? ctx.loaders.productsById.load(item.productId)
+				? findProduct(
+						await visibleProductFilter(
+							ctx,
+							await ownerOfSpace(item.spaceId)
+						),
+						{ id: item.productId }
+					)
 				: null,
 	},
 	Query: {
