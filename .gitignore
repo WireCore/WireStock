@@ -1,1 +1,11 @@
 .superpowers/
+node_modules/
+dist/
+coverage/
+db-data/
+s3-data/
+tmp/
+.env
+migration-map*.json
+apps/mobile/.expo/
+WIRELAYER-LUECKEN.md

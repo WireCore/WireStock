@@ -1,0 +1,31 @@
+{
+	"name": "wirestock",
+	"private": true,
+	"type": "module",
+	"description": "Open-source inventory management for homes and businesses.",
+	"license": "AGPL-3.0-only",
+	"author": "WireCore GmbH",
+	"workspaces": [
+		"apps/*",
+		"packages/*"
+	],
+	"scripts": {
+		"lint": "eslint .",
+		"format": "prettier --write --no-error-on-unmatched-pattern apps packages scripts *.json *.js *.md",
+		"format:check": "prettier --check --no-error-on-unmatched-pattern apps packages scripts *.json *.js *.md",
+		"test": "npm test --workspaces --if-present",
+		"typecheck": "npm run typecheck --workspaces --if-present"
+	},
+	"devDependencies": {
+		"@eslint/js": "^10.0.1",
+		"eslint": "^10.17.0",
+		"eslint-config-prettier": "^10.2.0",
+		"eslint-plugin-prettier": "^5.5.7",
+		"eslint-plugin-react-hooks": "^7.1.1",
+		"eslint-plugin-security": "^4.2.1",
+		"eslint-plugin-vue": "^10.13.0",
+		"prettier": "^3.10.3",
+		"typescript": "^6.0.3",
+		"typescript-eslint": "^8.76.0"
+	}
+}

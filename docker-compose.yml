@@ -1,0 +1,89 @@
+services:
+    # Deliberately without `ports`: the database is only reachable from the
+    # Compose network (phpMyAdmin, wirestock_dev).
+    wirestock_db:
+        image: mariadb:11.8
+        container_name: wirestock_db
+        mem_limit: 1g
+        environment:
+            MYSQL_ROOT_PASSWORD: password
+            MYSQL_DATABASE: wirestock
+            MYSQL_USER: wirestock
+            MYSQL_PASSWORD: wirestock
+        volumes:
+            - ./db-data:/var/lib/mysql
+            - ./.docker/db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+    wirestock_phpmyadmin:
+        depends_on:
+            - wirestock_db
+        image: phpmyadmin/phpmyadmin
+        container_name: wirestock_phpmyadmin
+        ports:
+            - '8091:80'
+        environment:
+            PMA_HOST: wirestock_db
+            MYSQL_ROOT_PASSWORD: password
+            UPLOAD_LIMIT: 300M
+
+    # Catches every SMTP mail instead of sending it.
+    wirestock_maildev:
+        image: maildev/maildev
+        container_name: wirestock_maildev
+        ports:
+            - '8092:1080' # Web UI
+            - '1026:1025' # SMTP
+
+    # S3 (LocalStack with persistence), bucket `wirestock` is created by the server.
+    wirestock_s3:
+        image: gresau/localstack-persist:latest
+        container_name: wirestock_s3
+        volumes:
+            - ./s3-data:/persisted-data
+        environment:
+            SERVICES: s3
+            AWS_DEFAULT_REGION: eu-central-1
+            AWS_ACCESS_KEY_ID: test
+            AWS_SECRET_ACCESS_KEY: test
+
+    # S3 web view.
+    wirestock_s3manager:
+        image: cloudlena/s3manager:latest
+        container_name: wirestock_s3manager
+        depends_on:
+            - wirestock_s3
+        ports:
+            - '8093:8080'
+        environment:
+            ENDPOINT: wirestock_s3:4566
+            ACCESS_KEY_ID: test
+            SECRET_ACCESS_KEY: test
+            USE_SSL: 'false'
+
+    wirestock_dev:
+        depends_on:
+            - wirestock_db
+            - wirestock_maildev
+            - wirestock_s3
+        build:
+            context: .
+            dockerfile: ./.docker/dev/Dockerfile
+        container_name: wirestock_dev
+        user: node
+        command: sleep infinity
+        mem_limit: 4g
+        environment:
+            DATABASE_URL: mysql://wirestock:wirestock@wirestock_db:3306/wirestock
+            S3_ENDPOINT: http://wirestock_s3:4566
+            S3_BUCKET: wirestock
+            S3_ACCESS_KEY: test
+            S3_SECRET_KEY: test
+            S3_REGION: eu-central-1
+            SMTP_HOST: wirestock_maildev
+            SMTP_PORT: 1025
+        ports:
+            - 8090:8090 # server
+            - 8094:8094 # Vite
+            - 8095:8095 # Metro
+        volumes:
+            - .:/workspace

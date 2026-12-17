@@ -1,0 +1,66 @@
+# Working instructions
+
+## Formatting
+
+Every file you edit or create is formatted with Prettier (`.prettierrc`,
+exceptions in `.prettierignore`). Before a task is finished,
+`npm run format:check` and `npm run lint` must pass.
+
+## Line endings
+
+All text files use LF, see `.gitattributes`.
+
+## Environment
+
+Everything runs in the dev container, never on the host (the host has an older Node):
+
+```bash
+docker compose exec wirestock_dev sh -c 'cd /workspace && npm test'
+```
+
+## Ports
+
+Chosen so that WireVault can run in parallel. Never use 8080, 8081, 8082, 1025.
+
+| Port | Service      |
+| ---- | ------------ |
+| 8090 | server       |
+| 8091 | phpMyAdmin   |
+| 8092 | maildev UI   |
+| 1026 | maildev SMTP |
+| 8093 | s3manager    |
+| 8094 | Vite         |
+| 8095 | Metro        |
+
+## Database
+
+`docker compose up -d` also starts MariaDB (`wirestock_db`), phpMyAdmin, maildev
+and S3 (LocalStack, `http://wirestock_s3:4566`). Migrations run in the
+container, never on the host:
+
+```bash
+docker compose exec wirestock_dev sh -c 'cd /workspace/apps/server && npx prisma migrate dev --name <change>'
+```
+
+`.docker/db/init.sql` creates the test and probe databases and the
+shadow-database grant for `prisma migrate dev`; it runs only when `db-data/`
+is empty.
+
+## Rules
+
+- No data from the Myventory dump (names, e-mails) in git. Dump, probe output
+  and `migration-map*.json` live under the gitignored `tmp/`.
+- Package scope `@wirestock/*`, license `AGPL-3.0-only`, author `WireCore GmbH`.
+- Install `@wirecore/wirelayer-*@latest`, never copy versions from other projects.
+- Commits: short lowercase English sentences, signed off (`git commit -s`).
+- Gaps in WireLayer go into `WIRELAYER-LUECKEN.md` (local, not committed).
+- Code, identifiers and docs are English; `BAUPLAN.md` stays German.
+
+## Low RAM (WSL)
+
+The WSL machine has about 11 GiB RAM.
+
+- Start agents one at a time, never several in parallel.
+- vitest `--maxWorkers=2`; never run `expo export`, vitest and a Docker build at
+  the same time. Stop containers that are no longer needed.
+- The dev container has `mem_limit: 4g`. Check `free -h` before heavy steps.
