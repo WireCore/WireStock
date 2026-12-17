@@ -20,11 +20,13 @@
 		"registerSubtitle": "Sign up with your invitation.",
 		"registerSubmit": "Sign up",
 		"missingInvite": "Registration is by invitation only. Open the link from your invitation.",
+		"invalidInvite": "This invitation link is invalid, used or expired. Ask for a new invitation.",
 		"verifyMail": "Check your inbox to verify your e-mail address.",
 		"loginTitle": "Sign in",
 		"loginSubtitle": "Welcome back.",
 		"loginSubmit": "Sign in",
 		"toLogin": "Back to sign in",
+		"haveAccount": "Already have an account? Sign in to accept the invitation.",
 		"signedOut": "You were signed out."
 	},
 	"passkey": {

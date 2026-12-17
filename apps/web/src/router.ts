@@ -137,6 +137,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 			return to.name === 'setup' ? true : { name: 'setup' };
 		if (to.name === 'setup') return { name: 'login' };
 		if (to.meta.public) return true;
+		// The org invitation link: register, or sign in from there to accept.
+		if (session.status === 'anonymous' && to.name === 'org-invite')
+			return {
+				name: 'register',
+				query: { invite: String(to.params.id) },
+			};
 		if (session.status === 'anonymous')
 			return to.meta.guest
 				? true

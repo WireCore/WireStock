@@ -20,11 +20,13 @@
 		"registerSubtitle": "Registriere dich mit deiner Einladung.",
 		"registerSubmit": "Registrieren",
 		"missingInvite": "Die Registrierung ist nur mit Einladung möglich. Öffne den Link aus deiner Einladung.",
+		"invalidInvite": "Dieser Einladungslink ist ungültig, schon benutzt oder abgelaufen. Bitte um eine neue Einladung.",
 		"verifyMail": "Prüfe dein Postfach, um deine E-Mail-Adresse zu bestätigen.",
 		"loginTitle": "Anmelden",
 		"loginSubtitle": "Willkommen zurück.",
 		"loginSubmit": "Anmelden",
 		"toLogin": "Zurück zur Anmeldung",
+		"haveAccount": "Du hast schon ein Konto? Melde dich an, um die Einladung anzunehmen.",
 		"signedOut": "Du wurdest abgemeldet."
 	},
 	"passkey": {

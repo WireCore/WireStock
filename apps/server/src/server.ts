@@ -9,6 +9,7 @@ import { registerAuthRoutes } from './routes/auth.route.js';
 import { registerExportRoutes } from './routes/export.route.js';
 import { registerFileRoutes } from './routes/files.route.js';
 import { registerInstanceRoutes } from './routes/instance.route.js';
+import { registerInviteRoutes } from './routes/invites.route.js';
 import { registerMobileRoutes } from './routes/mobile.route.js';
 import { registerSessionRoutes } from './routes/sessions.route.js';
 import { ErrorCodes, HttpError } from './utils/ErrorCodes.js';
@@ -55,6 +56,7 @@ export function buildServer(
 	app.get('/health', () => ({ status: 'ok' }));
 	registerAuthRoutes(app);
 	registerInstanceRoutes(app);
+	registerInviteRoutes(app);
 	registerAdminRoutes(app);
 	registerFileRoutes(app);
 	registerExportRoutes(app);

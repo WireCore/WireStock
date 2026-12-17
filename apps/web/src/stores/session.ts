@@ -13,13 +13,25 @@ export type Instance = {
 	locale: string;
 };
 
+/// better-auth extends a session (7 days) on get-session once it is a day
+/// old (`updateAge`); asking every 6 h keeps an open app signed in.
+const REFRESH_MS = 6 * 3_600_000;
+
 export const useSessionStore = defineStore('session', () => {
 	const instance = ref<Instance>();
 	// `needs2fa`: signed in, but the instance requires a second factor.
 	const status = ref<'anonymous' | 'needs2fa' | 'ready'>('anonymous');
 	const loaded = ref(false);
+	let refresh: ReturnType<typeof setInterval> | undefined;
+
+	/// Also sets the extended cookie; a failure only skips this round.
+	function refreshSession() {
+		void authClient.getSession().catch(() => undefined);
+	}
 
 	async function load() {
+		refreshSession();
+		refresh ??= setInterval(refreshSession, REFRESH_MS);
 		const response = await fetch('/api/v1/instance');
 		if (!response.ok) throw new Error('instance unavailable');
 		instance.value = (await response.json()) as Instance;
@@ -46,6 +58,8 @@ export const useSessionStore = defineStore('session', () => {
 	}
 
 	async function signOut() {
+		clearInterval(refresh);
+		refresh = undefined;
 		await authClient.signOut();
 		resetUserState();
 		status.value = 'anonymous';

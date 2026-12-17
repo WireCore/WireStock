@@ -68,3 +68,12 @@ it('admin route redirects non-admins home', async () => {
 	await router.push('/admin');
 	expect(router.currentRoute.value.name).toBe('admin');
 });
+
+it('an org invitation link sends a signed-out person to register', async () => {
+	instance('invite');
+	gql.mockRejectedValue(new GqlError('A-AUTH', 'not signed in'));
+	const router = createAppRouter(createMemoryHistory());
+	await router.push('/org-invite/inv1');
+	expect(router.currentRoute.value.name).toBe('register');
+	expect(router.currentRoute.value.query).toEqual({ invite: 'inv1' });
+});

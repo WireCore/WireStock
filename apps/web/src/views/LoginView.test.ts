@@ -10,6 +10,7 @@ const signInEmail = vi.fn();
 const verifyTotp = vi.fn();
 vi.mock('../lib/authClient', () => ({
 	authClient: {
+		getSession: vi.fn(async () => ({ data: null })),
 		signIn: { email: (...a: unknown[]) => signInEmail(...a) as unknown },
 		twoFactor: {
 			verifyTotp: (...a: unknown[]) => verifyTotp(...a) as unknown,

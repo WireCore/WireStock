@@ -18,13 +18,16 @@ test('setup, share a space and sign in as the invitee', async ({ page }) => {
 
 	await page.getByRole('button', { name: 'Abmelden' }).click();
 	await page.goto(link);
-	await page.getByLabel('E-Mail').fill('anna@example.test');
+	// Prefilled from the invitation and locked.
+	await expect(page.getByLabel('E-Mail')).toHaveValue('anna@example.test');
+	await expect(page.getByLabel('E-Mail')).toBeDisabled();
 	await page.getByLabel('Passwort').fill(PASSWORD);
 	await page.getByRole('button', { name: 'Registrieren' }).click();
 
 	await expect(page.getByText('Zuhause')).toBeVisible();
 	await expect(page.getByText('Mitglied', { exact: false })).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Einstellungen' })).toHaveCount(
-		0
-	);
+	// The space settings; the header has the account settings link.
+	await expect(
+		page.getByRole('main').getByRole('link', { name: 'Einstellungen' })
+	).toHaveCount(0);
 });

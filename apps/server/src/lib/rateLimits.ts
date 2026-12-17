@@ -12,6 +12,7 @@ const LIMITS = {
 	upload: { max: 30, timeWindow: '1 minute' },
 	export: { max: 20, timeWindow: '1 minute' },
 	lookup: { max: 60, timeWindow: '1 minute' },
+	inviteLookup: { max: 20, timeWindow: '1 minute' },
 };
 type LimitName = keyof typeof LIMITS;
 type Limiter = ReturnType<FastifyInstance['createRateLimit']>;

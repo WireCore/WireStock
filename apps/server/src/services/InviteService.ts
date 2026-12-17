@@ -80,17 +80,23 @@ export async function createSpaceInvite(
 	return { ...invite, link: null };
 }
 
+/// What an invitation gives the account it creates.
+export type InviteGrant =
+	| { spaceId: string; role: SpaceRole }
+	| { organizationId: string; role: string };
+
 /// The one check of a token that allows a sign-up: it must belong to an
-/// unused, unexpired instance or space invitation, which it uses up inside
-/// the registration transaction `tx`. Unknown, used and expired all answer
-/// 403 A-REG. An invitation with an e-mail only works for a sign-up with that
-/// e-mail (a mismatch leaves it unused). A space invitation returns the grant
-/// the new account gets.
+/// unused, unexpired instance or space invitation, or be the id of a pending
+/// organisation invitation, which it uses up inside the registration
+/// transaction `tx`. Unknown, used and expired all answer 403 A-REG. An
+/// invitation with an e-mail only works for a sign-up with that e-mail (a
+/// mismatch leaves it unused). A space or organisation invitation returns the
+/// grant the new account gets.
 export async function useInvite(
 	token: unknown,
 	email: string,
 	tx: Prisma.TransactionClient
-): Promise<{ spaceId: string; role: SpaceRole } | null> {
+): Promise<InviteGrant | null> {
 	if (typeof token === 'string' && token !== '') {
 		// The condition guards it: at most one sign-up flips `usedAt`.
 		const where = {
@@ -115,6 +121,55 @@ export async function useInvite(
 				select: { spaceId: true, role: true },
 			});
 		}
+		// better-auth's id is the secret of its link (`/org-invite/:id`).
+		const usedOrg = await tx.invitation.updateMany({
+			where: {
+				id: token,
+				email: mail,
+				status: 'pending',
+				expiresAt: { gt: new Date() },
+			},
+			data: { status: 'accepted' },
+		});
+		if (usedOrg.count === 1) {
+			// shortcut: the invitation's teams (`teamId`, API only) are not
+			// joined; the org admin adds them once the web invites with teams.
+			const { organizationId, role } =
+				await tx.invitation.findUniqueOrThrow({
+					where: { id: token },
+					select: { organizationId: true, role: true },
+				});
+			return { organizationId, role: role ?? 'member' };
+		}
 	}
 	throw new HttpError(403, ErrorCodes.REGISTRATION_CLOSED);
+}
+
+/// `GET /api/v1/invites/:token`: whom an unused, unexpired invitation is for,
+/// else `null` (unknown, used and expired look the same).
+export async function lookupInvite(token: string): Promise<{
+	email: string | null;
+	kind: 'instance' | 'space' | 'organization';
+} | null> {
+	const now = new Date();
+	const where = {
+		token: hashToken(token),
+		usedAt: null,
+		expiresAt: { gt: now },
+	};
+	const instance = await prisma.instanceInvite.findFirst({
+		where,
+		select: { email: true },
+	});
+	if (instance) return { email: instance.email, kind: 'instance' };
+	const space = await prisma.spaceInvite.findFirst({
+		where,
+		select: { email: true },
+	});
+	if (space) return { email: space.email, kind: 'space' };
+	const org = await prisma.invitation.findFirst({
+		where: { id: token, status: 'pending', expiresAt: { gt: now } },
+		select: { email: true },
+	});
+	return org && { email: org.email, kind: 'organization' };
 }

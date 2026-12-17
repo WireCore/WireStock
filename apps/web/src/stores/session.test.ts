@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
 import { createMemoryHistory } from 'vue-router';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { meDocument } from '../lib/me';
 import { queryClient } from '../lib/queryClient';
 import { i18n } from '../i18n';
@@ -15,8 +15,12 @@ vi.mock('../lib/graphql', async (original) => ({
 	...(await original<typeof import('../lib/graphql')>()),
 	gql: (...args: unknown[]) => gql(...args) as unknown,
 }));
+const getSession = vi.fn(async () => ({ data: null, error: null }));
 vi.mock('../lib/authClient', () => ({
-	authClient: { signOut: vi.fn(async () => ({})) },
+	authClient: {
+		signOut: vi.fn(async () => ({})),
+		getSession: () => getSession(),
+	},
 }));
 
 const org = {
@@ -31,6 +35,10 @@ beforeEach(() => {
 	gql.mockReset();
 	queryClient.setQueryData(['me'], { me: { id: 'u1' } });
 	useContextStore().select(org);
+});
+
+afterEach(() => {
+	vi.useRealTimers();
 });
 
 it('sign-out clears the query cache and resets the context', async () => {
@@ -87,4 +95,32 @@ it("the UI switches to the user's language after sign-in", async () => {
 	await useSessionStore().load();
 	expect(i18n.global.locale.value).toBe('de');
 	i18n.global.locale.value = 'en';
+});
+
+it('session is refreshed on load', async () => {
+	vi.useFakeTimers();
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () =>
+			Response.json({
+				registration: 'invite',
+				smtp: false,
+				require2fa: false,
+				locale: 'de',
+			})
+		)
+	);
+	gql.mockResolvedValue({ me: { id: 'u1' } });
+	getSession.mockClear();
+	const session = useSessionStore();
+	await session.load();
+	// get-session extends the session (and its cookie) past `updateAge`.
+	expect(getSession).toHaveBeenCalledTimes(1);
+
+	await vi.advanceTimersByTimeAsync(6 * 3_600_000);
+	expect(getSession).toHaveBeenCalledTimes(2);
+
+	await session.signOut();
+	await vi.advanceTimersByTimeAsync(12 * 3_600_000);
+	expect(getSession).toHaveBeenCalledTimes(2);
 });

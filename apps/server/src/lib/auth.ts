@@ -6,7 +6,7 @@ import { APIError } from 'better-auth/api';
 import { bearer, organization, twoFactor } from 'better-auth/plugins';
 import prisma from '../database.js';
 import {
-	grantInvitedSpace,
+	grantInvitation,
 	registrationScope,
 } from '../services/InstanceService.js';
 import { publicUrl } from '../services/InviteService.js';
@@ -102,7 +102,7 @@ export const auth = betterAuth({
 					});
 				},
 				// Still inside `inRegistration`: a failure here undoes the sign-up.
-				after: async (user) => grantInvitedSpace(user.id),
+				after: async (user) => grantInvitation(user.id),
 			},
 		},
 	},

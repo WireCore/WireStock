@@ -1,9 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import prisma from '../database.js';
-import type { Prisma, SpaceRole } from '../generated/prisma/client.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { HttpError } from '../utils/ErrorCodes.js';
-import { useInvite } from './InviteService.js';
+import { type InviteGrant, useInvite } from './InviteService.js';
 import { isRequired } from './TwoFactorPolicyService.js';
 
 type Tx = Prisma.TransactionClient;
@@ -11,8 +12,9 @@ type Tx = Prisma.TransactionClient;
 type Registration = {
 	tx: Tx;
 	inviteToken: unknown;
-	/// Set by a space invitation; created once the account row exists.
-	spaceGrant?: { spaceId: string; role: SpaceRole } | null;
+	/// Set by a space or organisation invitation; created once the account
+	/// row exists.
+	grant?: InviteGrant | null;
 	/// The registration decision for this address, made before better-auth runs.
 	decision?: { email: string; role: 'admin' | null };
 	/// Set once better-auth creates the account.
@@ -54,19 +56,25 @@ async function decideRole(
 ): Promise<'admin' | null> {
 	if ((await scope.tx.user.count()) === 0) return 'admin';
 	if (env.REGISTRATION !== 'open' || scope.inviteToken) {
-		scope.spaceGrant = await useInvite(scope.inviteToken, email, scope.tx);
+		scope.grant = await useInvite(scope.inviteToken, email, scope.tx);
 	}
 	return null;
 }
 
-/// The grant of a space invitation for the account just created, in the
-/// registration transaction (the grant needs the account row).
-export async function grantInvitedSpace(userId: string): Promise<void> {
+/// The space grant or organisation membership of an invitation for the
+/// account just created, in the registration transaction (both need the
+/// account row).
+export async function grantInvitation(userId: string): Promise<void> {
 	const scope = registrationScope.getStore();
-	if (!scope?.spaceGrant) return;
-	await scope.tx.spaceGrant.create({
-		data: { ...scope.spaceGrant, userId },
-	});
+	const grant = scope?.grant;
+	if (!scope || !grant) return;
+	if ('spaceId' in grant) {
+		await scope.tx.spaceGrant.create({ data: { ...grant, userId } });
+	} else {
+		await scope.tx.member.create({
+			data: { id: randomUUID(), ...grant, userId, createdAt: new Date() },
+		});
+	}
 }
 
 class Refused extends Error {
