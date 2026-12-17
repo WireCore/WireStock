@@ -9,6 +9,10 @@ function inDays(days: number): string {
 	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
+// A `YYYY-MM-DD` date as the German UI shows it.
+const german = (iso: string) =>
+	new Intl.DateTimeFormat('de', { timeZone: 'UTC' }).format(new Date(iso));
+
 async function createLocation(
 	page: Page,
 	name: string,
@@ -56,7 +60,7 @@ test('household stock flow', async ({ page }) => {
 	await page.getByRole('button', { name: 'Buchen' }).click();
 	const row = page.locator('li', { hasText: 'Milch' });
 	await expect(row).toContainText('2 Stück');
-	await expect(row).toContainText(`Haltbar bis ${inDays(3)}`);
+	await expect(row).toContainText(`Haltbar bis ${german(inDays(3))}`);
 
 	// Rice without a best-before date, for the expiring filter.
 	await page.getByTestId('book-receive').click();

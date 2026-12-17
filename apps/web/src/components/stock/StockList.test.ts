@@ -57,3 +57,10 @@ it('viewer sees no booking buttons', async () => {
 	await flushPromises();
 	expect(member.find('[data-testid="consume"]').exists()).toBe(true);
 });
+
+it('the best-before date is shown in the locale format', async () => {
+	const wrapper = mountList('viewer');
+	await flushPromises();
+	expect(wrapper.text()).toContain('Best before 12/20/2026');
+	expect(wrapper.text()).not.toContain('2026-12-20');
+});

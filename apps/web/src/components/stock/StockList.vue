@@ -55,6 +55,11 @@
 	});
 	const quantityText = (r: StockRow) =>
 		formatQuantity(Number(r.quantity), r.product.baseUnit, locale.value);
+	// A calendar date: UTC, so it never shifts a day.
+	const dateText = (iso: string) =>
+		new Intl.DateTimeFormat(locale.value, { timeZone: 'UTC' }).format(
+			new Date(iso)
+		);
 </script>
 
 <template>
@@ -97,7 +102,8 @@
 					<p class="text-sm opacity-70">
 						{{ row.location.name }}
 						<template v-if="row.expiresOn">
-							· {{ t('stock.bestBefore') }} {{ row.expiresOn }}
+							· {{ t('stock.bestBefore') }}
+							{{ dateText(row.expiresOn) }}
 						</template>
 					</p>
 				</div>
