@@ -254,5 +254,31 @@
 			"container_move": "Behälter verschoben",
 			"migration": "Importiert"
 		}
+	},
+	"catalog": {
+		"title": "Katalog",
+		"search": "Produkte suchen",
+		"none": "Noch keine Produkte.",
+		"image": "Bild",
+		"uploading": "Lädt hoch…",
+		"category": "Kategorie",
+		"baseUnit": "Einheit",
+		"manufacturer": "Hersteller",
+		"shelfLifeDays": "Haltbarkeit (Tage)",
+		"codes": "Codes",
+		"newCode": "Neuer Code",
+		"addCode": "Code hinzufügen",
+		"removeCode": "Code {code} entfernen",
+		"delete": "Löschen",
+		"open": "Katalog",
+		"conflict": "Jemand anderes hat dieses Produkt geändert. Das Formular zeigt jetzt die aktuellen Werte ({name}); bitte prüfen und erneut speichern."
+	},
+	"scan": {
+		"noCamera": "Die Kamera ist nicht verfügbar. Gib den Code stattdessen ein.",
+		"manual": "Code",
+		"use": "Übernehmen",
+		"close": "Scanner schließen",
+		"open": "Scannen",
+		"suggestion": "In der Produktdatenbank gefunden: {name}. Du kannst den Namen ändern."
 	}
 }

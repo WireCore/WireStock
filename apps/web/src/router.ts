@@ -58,6 +58,11 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 						component: () => import('./views/SpaceView.vue'),
 					},
 					{
+						path: 'spaces/:id/catalog',
+						name: 'catalog',
+						component: () => import('./views/CatalogView.vue'),
+					},
+					{
 						path: 'spaces/:id/settings',
 						name: 'space-settings',
 						component: () =>

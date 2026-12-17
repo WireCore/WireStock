@@ -58,6 +58,12 @@
 						>{{ t('stock.title.receive') }}</Button
 					>
 					<RouterLink
+						:to="{ name: 'catalog', params: { id } }"
+						class="self-center text-primary underline"
+						data-testid="catalog-link"
+						>{{ t('catalog.open') }}</RouterLink
+					>
+					<RouterLink
 						v-if="role === 'manager'"
 						:to="{ name: 'space-settings', params: { id } }"
 						class="self-center text-primary underline"

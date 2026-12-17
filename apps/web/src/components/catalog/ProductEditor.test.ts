@@ -1,0 +1,105 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { VueQueryPlugin } from '@tanstack/vue-query';
+import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '../../i18n';
+import { operationName } from '../../lib/testGql';
+import ProductEditor from './ProductEditor.vue';
+
+const calls = vi.hoisted(() => ({
+	ops: [] as { name: string; vars: Record<string, unknown> }[],
+}));
+vi.mock('../../lib/graphql', () => ({
+	gql: vi.fn((document: TypedDocumentNode, vars: Record<string, unknown>) => {
+		const name = operationName(document);
+		calls.ops.push({ name, vars });
+		if (name === 'UpdateProduct' && calls.ops.length === 1)
+			return Promise.reject(
+				Object.assign(new Error('x'), {
+					code: 'CONFLICT',
+					current: {
+						name: 'Server name',
+						baseUnit: 'kg',
+						codes: [],
+						revision: 5,
+					},
+				})
+			);
+		if (name === 'SetProductImage')
+			return Promise.resolve({
+				setProductImage: { revision: 3, imageUrl: '/i/thumb' },
+			});
+		return Promise.resolve({ updateProduct: { id: 'p' } });
+	}),
+}));
+
+const product = {
+	id: 'p',
+	name: 'Mine',
+	baseUnit: 'Stück',
+	codes: [],
+	revision: 1,
+};
+const mountEditor = () =>
+	mount(ProductEditor, {
+		props: { spaceId: 's', product, canEdit: true },
+		global: { plugins: [VueQueryPlugin, i18n] },
+	});
+
+beforeEach(() => {
+	calls.ops.length = 0;
+});
+
+it('a CONFLICT on save shows the current values', async () => {
+	const wrapper = mountEditor();
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(wrapper.text()).toContain('Server name');
+	expect(wrapper.text()).toContain(i18n.global.t('errors.CONFLICT'));
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.ops[1]!.vars.input).toMatchObject({
+		name: 'Server name',
+		revision: 5,
+	});
+});
+
+it('upload sends the file and then sets the image', async () => {
+	const fetchMock = vi.fn(() =>
+		Promise.resolve(
+			new Response(JSON.stringify({ id: 'f1' }), { status: 200 })
+		)
+	);
+	vi.stubGlobal('fetch', fetchMock);
+	const wrapper = mountEditor();
+	const file = new File(['x'], 'a.png', { type: 'image/png' });
+	const input = wrapper.find('[data-testid="image-file"]');
+	Object.defineProperty(input.element, 'files', { value: [file] });
+	await input.trigger('change');
+	await flushPromises();
+	expect(fetchMock).toHaveBeenCalledWith(
+		'/api/v1/files?spaceId=s',
+		expect.objectContaining({ method: 'POST' })
+	);
+	expect(calls.ops[0]).toMatchObject({
+		name: 'SetProductImage',
+		vars: { id: 'p', fileId: 'f1' },
+	});
+	expect(wrapper.find('[data-testid="product-image"]').exists()).toBe(true);
+	vi.unstubAllGlobals();
+});
+
+it('refuses a HEIC file before uploading', async () => {
+	const fetchMock = vi.fn();
+	vi.stubGlobal('fetch', fetchMock);
+	const wrapper = mountEditor();
+	const input = wrapper.find('[data-testid="image-file"]');
+	Object.defineProperty(input.element, 'files', {
+		value: [new File(['x'], 'a.heic', { type: 'image/heic' })],
+	});
+	await input.trigger('change');
+	await flushPromises();
+	expect(fetchMock).not.toHaveBeenCalled();
+	expect(wrapper.text()).toContain(i18n.global.t('errors.VALIDATION'));
+	vi.unstubAllGlobals();
+});

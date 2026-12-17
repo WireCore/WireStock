@@ -254,5 +254,31 @@
 			"container_move": "Container moved",
 			"migration": "Imported"
 		}
+	},
+	"catalog": {
+		"title": "Catalog",
+		"search": "Search products",
+		"none": "No products yet.",
+		"image": "Image",
+		"uploading": "Uploading…",
+		"category": "Category",
+		"baseUnit": "Unit",
+		"manufacturer": "Manufacturer",
+		"shelfLifeDays": "Shelf life (days)",
+		"codes": "Codes",
+		"newCode": "New code",
+		"addCode": "Add code",
+		"removeCode": "Remove code {code}",
+		"delete": "Delete",
+		"open": "Catalog",
+		"conflict": "Someone else changed this product. The form now shows the current values ({name}); check them and save again."
+	},
+	"scan": {
+		"noCamera": "The camera is not available. Type the code instead.",
+		"manual": "Code",
+		"use": "Use",
+		"close": "Close scanner",
+		"open": "Scan",
+		"suggestion": "Found in the product database: {name}. You can change the name."
 	}
 }

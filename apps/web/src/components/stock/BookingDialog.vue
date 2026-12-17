@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, watch } from 'vue';
+	import { computed, nextTick, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { parseQuantity } from '@wirestock/client';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
@@ -10,6 +10,8 @@
 		Input,
 		NativeSelect,
 	} from '@wirecore/wirelayer-vue';
+	import BarcodeScanner from '../scan/BarcodeScanner.vue';
+	import { lookupCodeQuery } from '../../lib/catalog';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { newMovementId } from '../../lib/movementId';
@@ -52,6 +54,44 @@
 	const note = ref('');
 	const error = ref('');
 	const quantityError = ref(false);
+	const scanning = ref(false);
+	const scanned = ref<{
+		name: string;
+		baseUnit: string;
+		shelfLifeDays?: number | null;
+	} | null>(null);
+	const suggestion = ref(false);
+	const nameField = ref<HTMLElement>();
+
+	// What a scanned code is: own product, WCPD suggestion, or unknown.
+	async function onScanned(scannedCode: string) {
+		scanning.value = false;
+		code.value = scannedCode;
+		scanned.value = null;
+		suggestion.value = false;
+		try {
+			const { lookupCode } = await gql(lookupCodeQuery, {
+				spaceId: props.spaceId,
+				code: scannedCode,
+			});
+			if (lookupCode.product) {
+				// Booking by the code resolves it, so the code stays.
+				scanned.value = lookupCode.product;
+				if (props.type === 'receive' && !expiresOn.value)
+					applyShelfLife(lookupCode.product.shelfLifeDays);
+			} else if (!lookupCode.existsInCatalog) {
+				if (lookupCode.suggestion) {
+					productName.value = lookupCode.suggestion.name;
+					suggestion.value = true;
+				} else {
+					await nextTick();
+					nameField.value?.querySelector('input')?.focus();
+				}
+			}
+		} catch (e) {
+			error.value = errorText(e);
+		}
+	}
 
 	const { data: found } = useQuery({
 		queryKey: computed(() => ['products', props.spaceId, search.value]),
@@ -70,17 +110,22 @@
 		const p = (n: number) => String(n).padStart(2, '0');
 		return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 	}
+	function applyShelfLife(days: number | null | undefined) {
+		if (days != null) expiresOn.value = today(days);
+	}
 	// Best-before default from the product's shelf life, unless typed.
 	watch(productId, (id) => {
-		const days = products.value.find((p) => p.id === id)?.shelfLifeDays;
-		if (props.type === 'receive' && days != null && !expiresOn.value)
-			expiresOn.value = today(days);
+		if (props.type === 'receive' && !expiresOn.value)
+			applyShelfLife(
+				products.value.find((p) => p.id === id)?.shelfLifeDays
+			);
 	});
 
 	const needsQuantity = computed(() => props.type !== 'empty');
 	const unit = computed(
 		() =>
 			props.item?.product.baseUnit ??
+			scanned.value?.baseUnit ??
 			products.value.find((p) => p.id === productId.value)?.baseUnit
 	);
 
@@ -192,9 +237,33 @@
 				<Field :label="t('stock.code')"
 					><Input v-model="code" required data-testid="code"
 				/></Field>
-				<Field :label="t('stock.nameIfNew')"
-					><Input v-model="productName"
-				/></Field>
+				<Button
+					type="button"
+					size="sm"
+					variant="secondary"
+					data-testid="scan"
+					@click="scanning = true"
+					>{{ t('scan.open') }}</Button
+				>
+				<BarcodeScanner
+					v-if="scanning"
+					@detected="onScanned"
+					@close="scanning = false"
+				/>
+				<p v-if="scanned" data-testid="scanned-product">
+					{{ scanned.name }}
+				</p>
+				<p v-if="suggestion">
+					{{ t('scan.suggestion', { name: productName }) }}
+				</p>
+				<div ref="nameField">
+					<Field :label="t('stock.nameIfNew')"
+						><Input
+							v-model="productName"
+							data-testid="code-name"
+							:disabled="!!scanned"
+					/></Field>
+				</div>
 			</template>
 			<Field v-else :label="t('stock.name')"
 				><Input

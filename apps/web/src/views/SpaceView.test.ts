@@ -48,7 +48,14 @@ vi.mock('../lib/graphql', () => ({
 async function mountView() {
 	const router = createRouter({
 		history: createMemoryHistory(),
-		routes: [{ path: '/spaces/:id', component: SpaceView }],
+		routes: [
+			{ path: '/spaces/:id', component: SpaceView },
+			{
+				name: 'catalog',
+				path: '/spaces/:id/catalog',
+				component: SpaceView,
+			},
+		],
 	});
 	await router.push('/spaces/s1');
 	const wrapper = mount(SpaceView, {
@@ -63,6 +70,7 @@ it('viewer sees no booking buttons on the space page', async () => {
 	const viewer = await mountView();
 	expect(viewer.text()).toContain('Kitchen');
 	expect(viewer.find('[data-testid="book-receive"]').exists()).toBe(false);
+	expect(viewer.find('[data-testid="catalog-link"]').exists()).toBe(true);
 	role = 'member';
 	expect(
 		(await mountView()).find('[data-testid="book-receive"]').exists()

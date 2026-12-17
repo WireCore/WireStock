@@ -8,6 +8,13 @@ import BookingDialog from './BookingDialog.vue';
 
 const calls = vi.hoisted(() => ({ books: [] as Record<string, unknown>[] }));
 let failFirst = false;
+vi.mock('../scan/BarcodeScanner.vue', () => ({
+	default: {
+		emits: ['detected', 'close'],
+		template:
+			'<button data-testid="fake-scan" @click="$emit(\'detected\', \'3017620422003\')" />',
+	},
+}));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn(
 		(
@@ -22,6 +29,19 @@ vi.mock('../../lib/graphql', () => ({
 						)
 					: Promise.resolve({ book: { movement: { id: 'm' } } });
 			}
+			if (operationName(document) === 'LookupCode')
+				return Promise.resolve({
+					lookupCode: {
+						product: null,
+						existsInCatalog: false,
+						suggestion: {
+							name: 'Nutella 450g',
+							manufacturer: 'Ferrero',
+							gtin: '3017620422003',
+							wcpdProductId: 'w1',
+						},
+					},
+				});
 			return Promise.resolve({ products: [] });
 		}
 	),
@@ -102,4 +122,27 @@ it('an invalid quantity is not sent', async () => {
 	await flushPromises();
 	expect(calls.books).toHaveLength(0);
 	expect(wrapper.text()).toContain(i18n.global.t('stock.quantityInvalid'));
+});
+
+it('a WCPD suggestion prefills the name and keeps the code', async () => {
+	const wrapper = mountDialog();
+	await wrapper.find('[data-testid="mode-code"]').trigger('click');
+	await wrapper.find('[data-testid="scan"]').trigger('click');
+	await wrapper.find('[data-testid="fake-scan"]').trigger('click');
+	await flushPromises();
+	expect(
+		(wrapper.find('[data-testid="code"]').element as HTMLInputElement).value
+	).toBe('3017620422003');
+	expect(
+		(wrapper.find('[data-testid="code-name"]').element as HTMLInputElement)
+			.value
+	).toBe('Nutella 450g');
+	await wrapper.find('[data-testid="location"]').setValue('l1');
+	await wrapper.find('[data-testid="quantity"]').setValue('1');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.books[0]).toMatchObject({
+		code: '3017620422003',
+		productName: 'Nutella 450g',
+	});
 });
