@@ -24,7 +24,14 @@ Fill in `.env`: `PUBLIC_URL` and every secret, each generated with the
 command written above it (`openssl rand -hex 32`, the S3 key as
 `GK` + `openssl rand -hex 12`). `DB_PASSWORD` must stay hex: it becomes part of
 the database URL. It is set on the database's first start only; changing it
-later needs `ALTER USER` in MariaDB as well.
+later needs `ALTER USER` in MariaDB as well. WireStock never uses MariaDB's
+root account: its password is random (`MARIADB_RANDOM_ROOT_PASSWORD`) and
+MariaDB prints it once to the `mariadb` container log on the first start
+(`GENERATED ROOT PASSWORD: …`). Note it if you need root, and treat that log as
+secret.
+
+For production, pin a release in `WIRESTOCK_VERSION` (e.g. `1.2.3`) instead of
+`latest`, so an update only happens when you change it.
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d
@@ -69,6 +76,14 @@ becomes the variable (Docker secrets under `/run/secrets/…`). To use it,
 replace the variable in your copy of `docker-compose.prod.yml` by its `_FILE`
 form and mount the file as a secret. MariaDB reads `MARIADB_PASSWORD_FILE`
 itself.
+
+### Rotating the S3 key
+
+`garage-init` only imports key ids Garage does not know yet. To rotate, set a
+new `S3_ACCESS_KEY` id together with a new `S3_SECRET_KEY` and run `up -d`;
+changing only the secret of a known id has no effect in Garage. Then delete the
+old key (`docker compose -f docker-compose.prod.yml exec garage /garage key
+delete --yes <old id>`).
 
 ### TRUST_PROXY
 

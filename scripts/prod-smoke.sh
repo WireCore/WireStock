@@ -2,7 +2,7 @@
 # Builds the production image (this machine's arch only) and checks it with
 # docker-compose.prod.yml under a throwaway project and test secrets. Removes
 # the stack and its volumes at the end, also on failure.
-#   sh scripts/prod-smoke.sh        (SMOKE_PORT, default 18090)
+#   sh scripts/prod-smoke.sh        (SMOKE_PORT, default 18090; KEEP_IMAGE=1)
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -30,6 +30,7 @@ cleanup() {
 	if [ "$status" -ne 0 ]; then dc logs --tail 60 >&2 || true; fi
 	dc down -v --remove-orphans >/dev/null 2>&1 || true
 	rm -f "$envfile"
+	if [ "${KEEP_IMAGE:-}" != 1 ]; then docker rmi wirecore/wirestock:smoke >/dev/null 2>&1 || true; fi
 	echo "prod smoke: $([ "$status" -eq 0 ] && echo PASS || echo FAIL)"
 }
 trap cleanup EXIT
@@ -75,3 +76,12 @@ check 'runs as node' "$(dc exec -T wirestock id -un)" node
 check 'sharp loads' "$(dc exec -T wirestock node -e "import('sharp').then(s => console.log('sharp', s.default.versions.sharp))")" sharp
 check 's3 on garage' "$(dc exec -T wirestock node --input-type=module <scripts/s3-smoke.mjs)" 's3 smoke ok'
 check 'garage-init again' "$(dc run --rm -T garage-init)" 'garage ready'
+
+# SIGTERM must end the server cleanly, well before Docker's 10 s SIGKILL.
+start=$(date +%s)
+dc stop wirestock 2>/dev/null
+took=$(($(date +%s) - start))
+[ "$took" -lt 5 ] || fail "stop took ${took}s"
+code=$(docker inspect -f '{{.State.ExitCode}}' "$(dc ps -aq wirestock)")
+[ "$code" = 0 ] || fail "stop: exit code $code"
+echo "ok: stopped in ${took}s with exit code 0"

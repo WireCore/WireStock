@@ -59,7 +59,7 @@ export function buildServer(
 	app.setNotFoundHandler((request, reply) => {
 		if (
 			web &&
-			request.method === 'GET' &&
+			(request.method === 'GET' || request.method === 'HEAD') &&
 			request.headers.accept?.includes('text/html') &&
 			!NOT_SPA.test(request.url)
 		) {

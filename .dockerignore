@@ -8,7 +8,12 @@
 .superpowers
 .docker/*
 !.docker/prod/
-.env
+**/.env*
+!.env.example
+# Root only: `**/*.sql` would drop the migrations, and re-including them makes
+# Docker walk into db-data/ (not readable). Dumps belong in tmp/ anyway.
+*.sql
+**/migration-map*.json
 apps/mobile
 apps/server/src/generated
 db-data

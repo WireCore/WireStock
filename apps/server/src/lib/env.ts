@@ -1,4 +1,6 @@
 import 'dotenv/config';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 function required(name: string): string {
 	// eslint-disable-next-line security/detect-object-injection -- constant name
@@ -15,6 +17,14 @@ function optional(name: string): string | undefined {
 const secret = required('BETTER_AUTH_SECRET');
 if (secret.length < 32) {
 	throw new Error('BETTER_AUTH_SECRET must be at least 32 characters');
+}
+
+const webDist = optional('WEB_DIST');
+// eslint-disable-next-line security/detect-non-literal-fs-filename -- path from the operator
+if (webDist && !existsSync(join(webDist, 'index.html'))) {
+	throw new Error(
+		`WEB_DIST is set, but ${webDist}/index.html does not exist`
+	);
 }
 
 const registration = process.env.REGISTRATION ?? 'invite';
@@ -55,7 +65,7 @@ export const env = {
 	/// `1` lets the connect page send codes to `exp://…/--/connect` (Expo Go).
 	ALLOW_EXPO_REDIRECT: process.env.ALLOW_EXPO_REDIRECT === '1',
 	/// Built web app (`apps/web/dist`) the server serves itself; set in the image.
-	WEB_DIST: optional('WEB_DIST'),
+	WEB_DIST: webDist,
 	/// `off` switches the hourly best-before digest off.
 	REMINDERS: process.env.REMINDERS !== 'off',
 };

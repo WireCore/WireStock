@@ -38,6 +38,16 @@ describe('web app from WEB_DIST', () => {
 		expect(res.body).toContain('<div id="app">');
 	});
 
+	it('answers HEAD for a deep link like GET', async () => {
+		const res = await app.inject({
+			method: 'HEAD',
+			url: '/spaces/abc',
+			headers: HTML,
+		});
+		expect(res.statusCode).toBe(200);
+		expect(res.headers['content-type']).toContain('text/html');
+	});
+
 	it('caches hashed assets for a year', async () => {
 		const res = await app.inject('/assets/index-abc123.js');
 		expect(res.statusCode).toBe(200);

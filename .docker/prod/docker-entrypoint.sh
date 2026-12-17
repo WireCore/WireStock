@@ -7,7 +7,7 @@ cd /app
 
 # Docker secrets: `<NAME>_FILE` points at a file holding the value of <NAME>.
 for name in BETTER_AUTH_SECRET DATABASE_URL S3_ACCESS_KEY S3_SECRET_KEY SMTP_PASSWORD; do
-	eval "file=\${${name}_FILE:-}"
+	file=$(printenv "${name}_FILE" || true)
 	if [ -n "$file" ]; then
 		value=$(cat "$file")
 		export "$name=$value"
