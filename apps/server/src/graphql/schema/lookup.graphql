@@ -1,0 +1,22 @@
+"A product the WCPD knows for a code, not yet in the catalog."
+type WcpdSuggestion {
+	name: String!
+	manufacturer: String
+	gtin: String!
+	wcpdProductId: ID!
+}
+
+"""
+What a scanned code is: a product of the catalog, a WCPD suggestion, or
+unknown. `existsInCatalog` is true when the code belongs to a product the
+caller cannot see; booking by code still resolves it, so do not create it again.
+"""
+type CodeLookup {
+	product: Product
+	suggestion: WcpdSuggestion
+	existsInCatalog: Boolean!
+}
+
+extend type Query {
+	lookupCode(spaceId: ID!, code: String!): CodeLookup!
+}

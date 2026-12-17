@@ -1,5 +1,6 @@
 import type { IResolvers } from 'mercurius';
 import { locationResolvers } from './resolvers/location.resolver.js';
+import { lookupResolvers } from './resolvers/lookup.resolver.js';
 import { meResolvers } from './resolvers/me.resolver.js';
 import { productResolvers } from './resolvers/product.resolver.js';
 import { spaceResolvers } from './resolvers/space.resolver.js';
@@ -20,6 +21,7 @@ export const resolvers = {
 		...spaceResolvers.Query,
 		...locationResolvers.Query,
 		...productResolvers.Query,
+		...lookupResolvers.Query,
 		...stockResolvers.Query,
 	},
 	Mutation: {

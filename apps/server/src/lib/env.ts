@@ -37,5 +37,7 @@ export const env = {
 	S3_ACCESS_KEY: optional('S3_ACCESS_KEY'),
 	S3_SECRET_KEY: optional('S3_SECRET_KEY'),
 	S3_REGION: optional('S3_REGION'),
+	/// Base URL of the product database; without it only the own catalog is searched.
+	WCPD_URL: optional('WCPD_URL')?.replace(/\/+$/, ''),
 	S3_FORCE_PATH_STYLE: process.env.S3_FORCE_PATH_STYLE !== 'false',
 };
