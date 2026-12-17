@@ -90,7 +90,7 @@ export function registerAdminRoutes(app: FastifyInstance): void {
 		async (request, reply) => {
 			const admin = await requireAdmin(request);
 			// An admin may demand it only once their own account has it.
-			if (request.body.require2fa) await assertHasSecondFactor(admin);
+			if (request.body.require2fa) assertHasSecondFactor(admin);
 			await setRequired(request.body.require2fa);
 			return reply.status(204).send();
 		}

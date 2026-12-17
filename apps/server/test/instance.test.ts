@@ -211,6 +211,38 @@ describe('instance and admin', () => {
 		expect(await isRequired()).toBe(false);
 	});
 
+	it('a passkey alone is not a second factor for require2fa', async () => {
+		const { admin, userId } = await adminAndUser();
+		const passkey = (id: string) => ({
+			id: `pk-${id}`,
+			publicKey: 'x',
+			userId: id,
+			credentialID: `cred-${id}`,
+			counter: 0,
+			deviceType: 'singleDevice',
+			backedUp: false,
+		});
+		const adminUser = await prisma.user.findFirstOrThrow({
+			where: { role: 'admin' },
+		});
+		await prisma.passkey.createMany({
+			data: [passkey(adminUser.id), passkey(userId)],
+		});
+		const refused = await app.inject({
+			method: 'PUT',
+			url: '/api/v1/admin/settings',
+			headers: admin,
+			payload: { require2fa: true },
+		});
+		expect(refused.statusCode).toBe(403);
+		expect(refused.json()).toEqual({ code: 'A-2FA' });
+		await setRequired(true);
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { id: userId },
+		});
+		expect(await requiresTwoFactor(user)).toBe(true);
+	});
+
 	it('renders every mail in de and en', () => {
 		const kinds = [
 			'email-verification',
