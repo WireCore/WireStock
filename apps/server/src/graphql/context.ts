@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import type { PrismaClient } from '../generated/prisma/client.js';
 import prisma from '../database.js';
 import { auth } from '../lib/auth.js';
+import { createLoaders, type Loaders } from './dataloader/index.js';
 
 type SessionResult = NonNullable<
 	Awaited<ReturnType<typeof auth.api.getSession>>
@@ -15,7 +16,7 @@ export type Context = {
 	session: Session | null;
 	prisma: PrismaClient;
 	/// DataLoaders per request; filled as the resolvers need them.
-	loaders: Record<string, never>;
+	loaders: Loaders;
 };
 
 declare module 'mercurius' {
@@ -32,6 +33,6 @@ export async function createContext(request: FastifyRequest): Promise<Context> {
 		user: result?.user ?? null,
 		session: result?.session ?? null,
 		prisma,
-		loaders: {},
+		loaders: createLoaders(prisma),
 	};
 }

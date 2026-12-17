@@ -127,6 +127,21 @@ export const auth = betterAuth({
 		}),
 		organization({
 			teams: { enabled: true },
+			organizationHooks: {
+				// The DB restricts it too; this gives the stable code.
+				beforeDeleteOrganization: async ({ organization }) => {
+					const spaces = await prisma.space.count({
+						where: { organizationId: organization.id },
+					});
+					if (spaces > 0) {
+						throw new APIError('FORBIDDEN', {
+							code: ErrorCodes.FORBIDDEN,
+							message:
+								'Delete or move the spaces of this organization first',
+						});
+					}
+				},
+			},
 			// Without SMTP nothing is sent: the web app shows the link to copy.
 			sendInvitationEmail: async ({
 				id,

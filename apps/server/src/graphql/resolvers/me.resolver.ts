@@ -36,12 +36,8 @@ export const meResolvers = {
 			_: unknown,
 			ctx: Context
 		) =>
-			ctx.prisma.team.findMany({
-				where: {
-					organizationId: parent.organizationId,
-					members: { some: { userId: parent.userId } },
-				},
-				orderBy: { createdAt: 'asc' },
-			}),
+			(await ctx.loaders.teamsByUser.load(parent.userId)).filter(
+				(t) => t.organizationId === parent.organizationId
+			),
 	},
 };

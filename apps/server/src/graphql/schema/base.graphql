@@ -1,5 +1,7 @@
 scalar DateTime
 scalar JSON
+scalar Date
+scalar Decimal
 
 type Query
 

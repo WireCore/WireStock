@@ -222,9 +222,9 @@ enum SpaceRole {
 model Space {
   id             String        @id @default(uuid())
   ownerUserId    String?
-  ownerUser      User?         @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  ownerUser      User?         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
   name           String        @db.VarChar(255)
   mode           SpaceMode
   /// The switched-on modules, e.g. `["expiry","shopping"]`.
