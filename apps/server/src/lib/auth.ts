@@ -58,7 +58,9 @@ export const auth = betterAuth({
 				before: async (user) => {
 					const scope = registrationScope.getStore();
 					try {
-						const role = scope ? await decideRole(scope) : refuse();
+						const role = scope
+							? await decideRole(scope, user.email)
+							: refuse();
 						return {
 							data: {
 								...user,

@@ -76,6 +76,27 @@ describe('sign-up and sign-in', () => {
 		expect(await prisma.user.count()).toBe(2);
 	});
 
+	it('instance invite with an e-mail is bound to it', async () => {
+		const { link } = await createInvite(
+			await adminId(),
+			' Bob@Example.com '
+		);
+		const inviteToken = tokenOf(link, 'invite');
+		const other = await signUp(app, 'carol@example.com', { inviteToken });
+		expect(other.statusCode).toBe(403);
+		expect(other.json()).toMatchObject({ code: 'A-REG' });
+		const right = await signUp(app, 'BOB@example.com', { inviteToken });
+		expect(right.statusCode).toBe(200);
+	});
+
+	it('instance invite without an e-mail works for any address', async () => {
+		const { link } = await createInvite(await adminId());
+		const res = await signUp(app, 'anyone@example.org', {
+			inviteToken: tokenOf(link, 'invite'),
+		});
+		expect(res.statusCode).toBe(200);
+	});
+
 	it('REGISTRATION=open allows sign-up without token', async () => {
 		await adminId();
 		env.REGISTRATION = 'open';

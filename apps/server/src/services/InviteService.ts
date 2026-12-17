@@ -21,7 +21,7 @@ export async function createInvite(createdById: string, email?: string) {
 	const invite = await prisma.instanceInvite.create({
 		data: {
 			token: hashToken(token),
-			email: email?.toLowerCase(),
+			email: email?.trim().toLowerCase() || undefined,
 			createdById,
 			expiresAt: new Date(Date.now() + TTL_MS),
 		},
@@ -83,9 +83,12 @@ export async function createSpaceInvite(
 /// The one check of a token that allows a sign-up: it must belong to an
 /// unused, unexpired instance or space invitation, which it uses up inside
 /// the registration transaction `tx`. Unknown, used and expired all answer
-/// 403 A-REG. A space invitation returns the grant the new account gets.
+/// 403 A-REG. An invitation with an e-mail only works for a sign-up with that
+/// e-mail (a mismatch leaves it unused). A space invitation returns the grant
+/// the new account gets.
 export async function useInvite(
 	token: unknown,
+	email: string,
 	tx: Prisma.TransactionClient
 ): Promise<{ spaceId: string; role: SpaceRole } | null> {
 	if (typeof token === 'string' && token !== '') {
@@ -96,9 +99,16 @@ export async function useInvite(
 			expiresAt: { gt: new Date() },
 		};
 		const data = { usedAt: new Date() };
-		const used = await tx.instanceInvite.updateMany({ where, data });
+		const mail = email.trim().toLowerCase();
+		const used = await tx.instanceInvite.updateMany({
+			where: { ...where, OR: [{ email: null }, { email: mail }] },
+			data,
+		});
 		if (used.count === 1) return null;
-		const usedSpace = await tx.spaceInvite.updateMany({ where, data });
+		const usedSpace = await tx.spaceInvite.updateMany({
+			where: { ...where, email: mail },
+			data,
+		});
 		if (usedSpace.count === 1) {
 			return tx.spaceInvite.findUniqueOrThrow({
 				where: { token: where.token },

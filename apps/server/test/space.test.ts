@@ -303,6 +303,34 @@ describe('spaces', () => {
 		expect(again.statusCode).toBe(403);
 	});
 
+	it('space invite cannot be used with another e-mail', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const home = await createSpace(alice, {
+			name: 'Home',
+			mode: 'household',
+		});
+		const res = await gql(alice, SHARE, {
+			spaceId: home.id,
+			input: { email: 'dave@example.com', role: 'manager' },
+		});
+		const inviteToken = tokenOf(
+			(res.data?.shareSpace as { invite: { link: string } }).invite.link,
+			'invite'
+		);
+		const other = await signUp(app, 'mallory@example.com', { inviteToken });
+		expect(other.statusCode).toBe(403);
+		expect(other.json()).toMatchObject({ code: 'A-REG' });
+		expect(await prisma.spaceGrant.count()).toBe(0);
+		expect(
+			(await prisma.spaceInvite.findFirstOrThrow({})).usedAt
+		).toBeNull();
+		const right = await signUp(app, 'Dave@Example.com', { inviteToken });
+		expect(right.statusCode).toBe(200);
+		expect(await prisma.spaceGrant.count()).toBe(1);
+	});
+
 	it('share with a team of another org is refused', async () => {
 		const alice = await signUpAndSignIn(app, {
 			email: 'alice@example.com',

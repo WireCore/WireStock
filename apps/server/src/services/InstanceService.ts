@@ -43,10 +43,13 @@ async function lockRegistration(tx: Tx): Promise<void> {
 /// first account is the instance admin, later ones need an invitation unless
 /// `REGISTRATION=open`. Runs inside the transaction that holds the lock. A
 /// token sent to an open instance is still used up, for its space grant.
-export async function decideRole(scope: Registration): Promise<'admin' | null> {
+export async function decideRole(
+	scope: Registration,
+	email: string
+): Promise<'admin' | null> {
 	if ((await scope.tx.user.count()) === 0) return 'admin';
 	if (env.REGISTRATION !== 'open' || scope.inviteToken) {
-		scope.spaceGrant = await useInvite(scope.inviteToken, scope.tx);
+		scope.spaceGrant = await useInvite(scope.inviteToken, email, scope.tx);
 	}
 	return null;
 }
