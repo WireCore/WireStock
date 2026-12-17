@@ -1,10 +1,13 @@
+import { imageUrl } from '../../services/FileService.js';
 import * as ProductService from '../../services/ProductService.js';
+import { ownerOfSpace } from '../../services/ProductService.js';
 import type {
 	ProductInput,
 	ProductWithCodes,
 } from '../../services/ProductService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
+import { assertFileAttachable } from '../policies/file.policy.js';
 import {
 	assertCatalogRole,
 	assertProductRole,
@@ -16,7 +19,7 @@ type InSpace = { spaceId: string; id: string };
 export const productResolvers = {
 	Product: {
 		codes: (p: ProductWithCodes) => p.codes.map((c) => c.code),
-		imageUrl: () => null,
+		imageUrl: (p: ProductWithCodes) => imageUrl(p.imageFileId),
 	},
 	Query: {
 		products: async (
@@ -112,6 +115,26 @@ export const productResolvers = {
 			return withHttpErrors(
 				ProductService.deleteProduct(product, revision)
 			);
+		},
+		setProductImage: async (
+			_: unknown,
+			{ spaceId, id, fileId }: InSpace & { fileId: string },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			const product = await assertProductRole(
+				ctx,
+				spaceId,
+				id,
+				'manager'
+			);
+			await assertFileAttachable(
+				ctx,
+				await ownerOfSpace(spaceId),
+				fileId
+			);
+			// shortcut: the replaced object stays in S3, delete it with a cleanup job.
+			return ProductService.setImage(product, fileId);
 		},
 		addProductCode: async (
 			_: unknown,

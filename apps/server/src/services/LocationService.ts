@@ -1,6 +1,7 @@
 import prisma from '../database.js';
 import type { Location, LocationType } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
+import { imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
 function invalid(message: string): never {
@@ -23,7 +24,7 @@ const view = (l: Location) => ({
 	name: l.name,
 	type: l.type,
 	movable: l.movable,
-	imageUrl: null,
+	imageUrl: imageUrl(l.imageFileId),
 	revision: l.revision,
 });
 
@@ -95,6 +96,13 @@ export async function updateLocation(
 		...(input.movable != null && { movable: input.movable }),
 	});
 }
+
+/// Sets the image (a file of this owner, checked by the policy).
+export const setImage = (location: Location, fileId: string) =>
+	prisma.location.update({
+		where: { id: location.id },
+		data: { imageFileId: fileId, revision: { increment: 1 } },
+	});
 
 /// The location with all its descendants' ids.
 function subtreeIds(all: Location[], rootId: string): string[] {

@@ -1,7 +1,10 @@
 import type { Location, LocationType } from '../../generated/prisma/client.js';
+import { imageUrl } from '../../services/FileService.js';
+import { ownerOfSpace } from '../../services/ProductService.js';
 import * as LocationService from '../../services/LocationService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
+import { assertFileAttachable } from '../policies/file.policy.js';
 import { assertLocationRole } from '../policies/location.policy.js';
 import { assertSpaceRole } from '../policies/space.policy.js';
 
@@ -9,7 +12,7 @@ type Id = { id: string };
 
 export const locationResolvers = {
 	Location: {
-		imageUrl: () => null,
+		imageUrl: (l: Location) => imageUrl(l.imageFileId),
 		parent: async (l: Location, _: unknown, ctx: Context) =>
 			l.parentId
 				? ((await ctx.loaders.locationsBySpace.load(l.spaceId)).find(
@@ -89,6 +92,21 @@ export const locationResolvers = {
 			return withHttpErrors(
 				LocationService.deleteLocation(location, revision)
 			);
+		},
+		setLocationImage: async (
+			_: unknown,
+			{ id, fileId }: Id & { fileId: string },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			const location = await assertLocationRole(ctx, id, 'manager');
+			await assertFileAttachable(
+				ctx,
+				await ownerOfSpace(location.spaceId),
+				fileId
+			);
+			// shortcut: the replaced object stays in S3, delete it with a cleanup job.
+			return LocationService.setImage(location, fileId);
 		},
 		moveLocation: async (
 			_: unknown,

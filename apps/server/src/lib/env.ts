@@ -37,4 +37,5 @@ export const env = {
 	S3_ACCESS_KEY: optional('S3_ACCESS_KEY'),
 	S3_SECRET_KEY: optional('S3_SECRET_KEY'),
 	S3_REGION: optional('S3_REGION'),
+	S3_FORCE_PATH_STYLE: process.env.S3_FORCE_PATH_STYLE !== 'false',
 };

@@ -1,6 +1,7 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
+import { imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
 function invalid(message: string): never {
@@ -68,7 +69,7 @@ export const view = (p: ProductWithCodes) => ({
 	manufacturerNumber: p.manufacturerNumber,
 	shelfLifeDays: p.shelfLifeDays,
 	codes: p.codes.map((c) => c.code),
-	imageUrl: null,
+	imageUrl: imageUrl(p.imageFileId),
 	wcpdProductId: p.wcpdProductId,
 	revision: p.revision,
 });
@@ -290,6 +291,17 @@ export async function addCode(product: ProductWithCodes, code: string) {
 		})
 	);
 	return bump(product.id);
+}
+
+/// Sets the image (a file of this catalog, checked by the policy).
+export async function setImage(product: ProductWithCodes, fileId: string) {
+	await prisma.product.update({
+		where: { id: product.id },
+		data: { imageFileId: fileId, revision: { increment: 1 } },
+	});
+	return findProduct({ id: product.id }).then(
+		(p) => p ?? invalid('Product is gone')
+	);
 }
 
 /// Removing a code the product does not have changes nothing.

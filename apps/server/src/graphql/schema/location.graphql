@@ -58,5 +58,7 @@ extend type Mutation {
 	createLocation(input: CreateLocationInput!): Location!
 	updateLocation(id: ID!, input: UpdateLocationInput!): Location!
 	deleteLocation(id: ID!, revision: Int!): Boolean!
+	"Manager. The file is an upload of this space's owner (POST /api/v1/files)."
+	setLocationImage(id: ID!, fileId: ID!): Location!
 	moveLocation(input: MoveLocationInput!): Location!
 }

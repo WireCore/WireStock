@@ -358,3 +358,20 @@ model ProductCode {
   @@unique([ownerKey, code])
   @@index([productId])
 }
+
+/// An uploaded image in S3: the original and a WebP thumbnail. Belongs to a
+/// catalog owner; `Product.imageFileId` and `Location.imageFileId` point here.
+model File {
+  id          String   @id @default(uuid())
+  /// The catalog: `u:<userId>` or `o:<organizationId>`.
+  ownerKey    String   @db.VarChar(200)
+  key         String   @db.VarChar(255)
+  thumbKey    String   @db.VarChar(255)
+  mime        String   @db.VarChar(64)
+  size        Int
+  sha256      String   @db.VarChar(64)
+  createdById String   @db.VarChar(64)
+  createdAt   DateTime @default(now())
+
+  @@index([ownerKey])
+}

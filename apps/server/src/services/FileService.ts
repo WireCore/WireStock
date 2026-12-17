@@ -1,0 +1,69 @@
+import { createHash, randomUUID } from 'node:crypto';
+import { fileTypeFromBuffer } from 'file-type';
+import sharp from 'sharp';
+import prisma from '../database.js';
+import { putObject } from '../lib/storage.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import type { OwnerKey } from './ProductService.js';
+
+export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+const THUMB_SIZE = 512;
+
+// HEIC/HEIF is refused: the prebuilt libvips of sharp decodes AV1 (AVIF) only,
+// not HEVC, and a native build is out of scope.
+const ACCEPTED = new Set(['image/jpeg', 'image/png', 'image/webp']);
+
+function invalid(message: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+}
+
+/// The URL clients show; relative to the server.
+export const imageUrl = (fileId: string | null) =>
+	fileId ? `/api/v1/files/${fileId}/thumb` : null;
+
+/// Validates the bytes (not the client's mime), stores the original and a
+/// WebP thumbnail (<= 512 px, EXIF orientation applied, metadata stripped).
+export async function createFile(
+	ownerKey: OwnerKey,
+	createdById: string,
+	data: Buffer
+) {
+	const type = await fileTypeFromBuffer(data);
+	if (!type || !ACCEPTED.has(type.mime)) {
+		invalid(
+			type?.mime === 'image/heic' || type?.mime === 'image/heif'
+				? 'HEIC/HEIF is not supported, please upload JPEG, PNG or WebP'
+				: 'Only JPEG, PNG and WebP images are accepted'
+		);
+	}
+	// sharp drops metadata unless asked to keep it.
+	const thumb = await sharp(data)
+		.rotate()
+		.resize(THUMB_SIZE, THUMB_SIZE, {
+			fit: 'inside',
+			withoutEnlargement: true,
+		})
+		.webp()
+		.toBuffer()
+		.catch(() => invalid('The image cannot be read'));
+	const id = randomUUID();
+	const key = `files/${id}`;
+	const thumbKey = `files/${id}.thumb.webp`;
+	await putObject(key, data, type.mime);
+	await putObject(thumbKey, thumb, 'image/webp');
+	return prisma.file.create({
+		data: {
+			id,
+			ownerKey,
+			key,
+			thumbKey,
+			mime: type.mime,
+			size: data.length,
+			sha256: createHash('sha256').update(data).digest('hex'),
+			createdById,
+		},
+	});
+}
+
+export const findFile = (id: string) =>
+	prisma.file.findUnique({ where: { id } });

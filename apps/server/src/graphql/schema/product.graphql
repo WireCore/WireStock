@@ -60,6 +60,8 @@ extend type Mutation {
 	createProduct(spaceId: ID!, input: CreateProductInput!): Product!
 	updateProduct(spaceId: ID!, id: ID!, input: UpdateProductInput!): Product!
 	deleteProduct(spaceId: ID!, id: ID!, revision: Int!): Boolean!
+	"Manager. The file is an upload of this catalog's owner (POST /api/v1/files)."
+	setProductImage(spaceId: ID!, id: ID!, fileId: ID!): Product!
 	addProductCode(spaceId: ID!, id: ID!, code: String!): Product!
 	removeProductCode(spaceId: ID!, id: ID!, code: String!): Product!
 }

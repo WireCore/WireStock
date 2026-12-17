@@ -1,0 +1,87 @@
+import multipart from '@fastify/multipart';
+import { fromNodeHeaders } from 'better-auth/node';
+import { GraphQLError } from 'graphql';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import prisma from '../database.js';
+import { assertFileReadable } from '../graphql/policies/file.policy.js';
+import { assertCatalogRole } from '../graphql/policies/product.policy.js';
+import { auth } from '../lib/auth.js';
+import { getObject } from '../lib/storage.js';
+import { createFile, MAX_FILE_SIZE } from '../services/FileService.js';
+import { assertTwoFactorSetUp } from '../services/TwoFactorPolicyService.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+
+const STATUS: Partial<Record<string, number>> = {
+	[ErrorCodes.AUTH]: 401,
+	[ErrorCodes.FORBIDDEN]: 403,
+	[ErrorCodes.NOT_FOUND]: 404,
+};
+
+/// The policies throw GraphQL errors; REST answers them as `{ code }`.
+async function asHttp<T>(work: Promise<T>): Promise<T> {
+	try {
+		return await work;
+	} catch (error) {
+		if (error instanceof GraphQLError) {
+			const code = error.extensions.code as ErrorCodes;
+			// eslint-disable-next-line security/detect-object-injection -- code from our own enum
+			throw new HttpError(STATUS[code] ?? 400, code);
+		}
+		throw error;
+	}
+}
+
+async function requireUser(request: FastifyRequest) {
+	const session = await auth.api.getSession({
+		headers: fromNodeHeaders(request.headers),
+	});
+	if (!session) throw new HttpError(401, ErrorCodes.AUTH);
+	await assertTwoFactorSetUp(session.user);
+	return session.user;
+}
+
+export function registerFileRoutes(app: FastifyInstance): void {
+	app.register(multipart, { limits: { fileSize: MAX_FILE_SIZE, files: 1 } });
+
+	app.post<{ Querystring: { spaceId?: string } }>(
+		'/api/v1/files',
+		async (request) => {
+			const user = await requireUser(request);
+			const { spaceId } = request.query;
+			if (!spaceId) throw new HttpError(400, ErrorCodes.VALIDATION);
+			const ownerKey = await asHttp(
+				assertCatalogRole({ user, prisma }, spaceId, 'member')
+			);
+			const part = await request.file();
+			if (!part || part.fieldname !== 'file') {
+				throw new HttpError(400, ErrorCodes.VALIDATION);
+			}
+			// Over the limit this throws a 413, answered as VALIDATION.
+			const data = await part.toBuffer();
+			const file = await createFile(ownerKey, user.id, data);
+			return { id: file.id };
+		}
+	);
+
+	for (const [path, variant] of [
+		['/api/v1/files/:id', 'key'],
+		['/api/v1/files/:id/thumb', 'thumbKey'],
+	] as const) {
+		app.get<{ Params: { id: string } }>(path, async (request, reply) => {
+			const user = await requireUser(request);
+			const file = await asHttp(
+				assertFileReadable({ user, prisma }, request.params.id)
+			);
+			// eslint-disable-next-line security/detect-object-injection -- closed union
+			const object = await getObject(file[variant]);
+			reply.header('Cache-Control', 'private, max-age=3600');
+			reply.header(
+				'Content-Type',
+				variant === 'key' ? file.mime : 'image/webp'
+			);
+			if (object.length != null)
+				reply.header('Content-Length', object.length);
+			return reply.send(object.body);
+		});
+	}
+}

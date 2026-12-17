@@ -2,6 +2,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { registerGraphql } from './graphql/plugin.js';
 import { registerAdminRoutes } from './routes/admin.route.js';
 import { registerAuthRoutes } from './routes/auth.route.js';
+import { registerFileRoutes } from './routes/files.route.js';
 import { registerInstanceRoutes } from './routes/instance.route.js';
 import { registerSpikeConnect } from './spike/connectMobile.js';
 import { ErrorCodes, HttpError } from './utils/ErrorCodes.js';
@@ -26,6 +27,7 @@ export function buildServer(
 	registerAuthRoutes(app);
 	registerInstanceRoutes(app);
 	registerAdminRoutes(app);
+	registerFileRoutes(app);
 	registerGraphql(app);
 	if (options.spikeConnect ?? process.env.SPIKE_CONNECT === '1') {
 		registerSpikeConnect(app);

@@ -34,7 +34,7 @@ services:
             - '127.0.0.1:8092:1080' # Web UI
             - '127.0.0.1:1026:1025' # SMTP
 
-    # S3 (LocalStack with persistence), create the bucket `wirestock` by hand until Release 1 (`awslocal s3 mb s3://wirestock`, see docs/spikes/phase0.md).
+    # S3 (LocalStack with persistence). The ready hook creates the bucket `wirestock` on start if missing.
     wirestock_s3:
         image: gresau/localstack-persist:latest
         container_name: wirestock_s3
