@@ -12,6 +12,11 @@ const env = {
 	SMTP_HOST: '',
 };
 
+// The reset wipes the database: never one but the e2e database.
+if (!URL.parse(env.DATABASE_URL ?? '')?.pathname.endsWith('_e2e')) {
+	console.error('DATABASE_URL must name a database ending in _e2e');
+	process.exit(1);
+}
 execFileSync('npx', ['prisma', 'migrate', 'reset', '--force'], {
 	cwd: `${root}apps/server`,
 	env,
