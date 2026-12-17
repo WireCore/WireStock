@@ -4,7 +4,10 @@ import prisma from '../database.js';
 import { assertInstanceAdmin } from '../graphql/policies/instance.policy.js';
 import { auth, createResetLink } from '../lib/auth.js';
 import { createInvite } from '../services/InviteService.js';
-import { setRequired } from '../services/TwoFactorPolicyService.js';
+import {
+	assertTwoFactorSetUp,
+	setRequired,
+} from '../services/TwoFactorPolicyService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
 /// The signed-in instance admin, or 401 A-AUTH / 403 A-FORBIDDEN.
@@ -13,6 +16,7 @@ async function requireAdmin(request: FastifyRequest) {
 		headers: fromNodeHeaders(request.headers),
 	});
 	if (!session) throw new HttpError(401, ErrorCodes.AUTH);
+	await assertTwoFactorSetUp(session.user);
 	assertInstanceAdmin(session.user);
 	return session.user;
 }

@@ -1,4 +1,5 @@
 import prisma from '../database.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
 const SETTING = 'require2fa';
 
@@ -25,4 +26,14 @@ export async function requiresTwoFactor(user: {
 }): Promise<boolean> {
 	if (user.twoFactorEnabled || !(await isRequired())) return false;
 	return (await prisma.passkey.count({ where: { userId: user.id } })) === 0;
+}
+
+/// Throws 403 A-2FA when `requiresTwoFactor`; shared by REST and GraphQL.
+export async function assertTwoFactorSetUp(user: {
+	id: string;
+	twoFactorEnabled?: boolean | null;
+}): Promise<void> {
+	if (await requiresTwoFactor(user)) {
+		throw new HttpError(403, ErrorCodes.TWO_FACTOR_REQUIRED);
+	}
 }

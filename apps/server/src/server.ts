@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance } from 'fastify';
+import { registerGraphql } from './graphql/plugin.js';
 import { registerAdminRoutes } from './routes/admin.route.js';
 import { registerAuthRoutes } from './routes/auth.route.js';
 import { registerInstanceRoutes } from './routes/instance.route.js';
@@ -25,6 +26,7 @@ export function buildServer(
 	registerAuthRoutes(app);
 	registerInstanceRoutes(app);
 	registerAdminRoutes(app);
+	registerGraphql(app);
 	if (options.spikeConnect ?? process.env.SPIKE_CONNECT === '1') {
 		registerSpikeConnect(app);
 	}

@@ -7,7 +7,7 @@
 	"author": "WireCore GmbH",
 	"scripts": {
 		"dev": "tsx watch src/index.ts",
-		"build": "tsc -p tsconfig.build.json && cp -r src/templates dist/",
+		"build": "tsc -p tsconfig.build.json && cp -r src/templates dist/ && cp src/graphql/schema/*.graphql dist/graphql/schema/",
 		"test": "vitest run --maxWorkers=2",
 		"typecheck": "tsc --noEmit",
 		"postinstall": "prisma generate"
@@ -21,11 +21,15 @@
 	},
 	"dependencies": {
 		"@better-auth/passkey": "~1.7.30",
+		"@graphql-tools/graphql-file-loader": "^9.1.3",
+		"@graphql-tools/load": "^9.1.4",
 		"@prisma/adapter-mariadb": "~7.10.1",
 		"@prisma/client": "~7.10.1",
 		"better-auth": "~1.7.30",
 		"dotenv": "^18.0.10",
 		"fastify": "^5.12.10",
+		"graphql": "^16.15.0",
+		"mercurius": "^16.14.3",
 		"nodemailer": "^10.6.7",
 		"nunjucks": "^3.2.4",
 		"prisma": "~7.10.1"

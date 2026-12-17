@@ -178,6 +178,23 @@ describe('instance and admin', () => {
 		).toBe(false);
 	});
 
+	it('admin routes answer A-2FA while the admin lacks a second factor', async () => {
+		const { admin } = await adminAndUser();
+		await app.inject({
+			method: 'PUT',
+			url: '/api/v1/admin/settings',
+			headers: admin,
+			payload: { require2fa: true },
+		});
+		const res = await app.inject({
+			method: 'GET',
+			url: '/api/v1/admin/users',
+			headers: admin,
+		});
+		expect(res.statusCode).toBe(403);
+		expect(res.json()).toEqual({ code: 'A-2FA' });
+	});
+
 	it('renders every mail in de and en', () => {
 		const kinds = [
 			'email-verification',

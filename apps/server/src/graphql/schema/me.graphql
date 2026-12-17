@@ -1,0 +1,35 @@
+enum OrgRole {
+	owner
+	admin
+	member
+}
+
+type Organization {
+	id: ID!
+	name: String!
+	slug: String!
+}
+
+type Team {
+	id: ID!
+	name: String!
+}
+
+type Membership {
+	organization: Organization!
+	role: OrgRole!
+	teams: [Team!]!
+}
+
+type Me {
+	id: ID!
+	name: String!
+	email: String!
+	isInstanceAdmin: Boolean!
+	twoFactorEnabled: Boolean!
+	organizations: [Membership!]!
+}
+
+extend type Query {
+	me: Me!
+}

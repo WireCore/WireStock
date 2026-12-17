@@ -1,0 +1,22 @@
+import { GraphQLError } from 'graphql';
+import { assertTwoFactorSetUp } from '../services/TwoFactorPolicyService.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import type { Context, User } from './context.js';
+
+/// A GraphQL error with the stable code in `extensions.code`.
+export function gqlError(code: ErrorCodes, message?: string): GraphQLError {
+	return new GraphQLError(message ?? code, { extensions: { code } });
+}
+
+/// The signed-in user (A-AUTH), who has the second factor the instance
+/// demands (A-2FA). Every resolver starts with it.
+export async function requireUser(ctx: Pick<Context, 'user'>): Promise<User> {
+	if (!ctx.user) throw gqlError(ErrorCodes.AUTH);
+	try {
+		await assertTwoFactorSetUp(ctx.user);
+	} catch (error) {
+		if (error instanceof HttpError) throw gqlError(error.code);
+		throw error;
+	}
+	return ctx.user;
+}
