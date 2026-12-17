@@ -5,7 +5,11 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { APIError } from 'better-auth/api';
 import { bearer, organization, twoFactor } from 'better-auth/plugins';
 import prisma from '../database.js';
-import { decideRole, registrationScope } from '../services/InstanceService.js';
+import {
+	decideRole,
+	grantInvitedSpace,
+	registrationScope,
+} from '../services/InstanceService.js';
 import { publicUrl } from '../services/InviteService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { env } from './env.js';
@@ -54,9 +58,7 @@ export const auth = betterAuth({
 				before: async (user) => {
 					const scope = registrationScope.getStore();
 					try {
-						const role = scope
-							? await decideRole(scope.tx, scope.inviteToken)
-							: refuse();
+						const role = scope ? await decideRole(scope) : refuse();
 						return {
 							data: {
 								...user,
@@ -76,6 +78,8 @@ export const auth = betterAuth({
 						throw error;
 					}
 				},
+				// Still inside `inRegistration`: a failure here undoes the sign-up.
+				after: async (user) => grantInvitedSpace(user.id),
 			},
 		},
 	},

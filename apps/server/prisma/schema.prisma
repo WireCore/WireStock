@@ -51,6 +51,8 @@ model User {
   memberships      Member[]
   invitationsSent  Invitation[]
   teamMemberships  TeamMember[]
+  spaces           Space[]
+  spaceGrants      SpaceGrant[]
 
   @@unique([email])
 }
@@ -141,6 +143,7 @@ model Organization {
   members     Member[]
   invitations Invitation[]
   teams       Team[]
+  spaces      Space[]
 
   @@unique([slug])
 }
@@ -185,6 +188,7 @@ model Team {
   createdAt      DateTime
   updatedAt      DateTime?
   members        TeamMember[]
+  spaceGrants    SpaceGrant[]
 
   @@index([organizationId])
 }
@@ -200,4 +204,73 @@ model TeamMember {
 
   @@index([teamId])
   @@index([userId])
+}
+
+enum SpaceMode {
+  household
+  business
+}
+
+enum SpaceRole {
+  viewer
+  member
+  manager
+}
+
+/// A household or business stock area. Belongs to exactly one user (private)
+/// or one organization; `SpaceService` checks that.
+model Space {
+  id             String        @id @default(uuid())
+  ownerUserId    String?
+  ownerUser      User?         @relation(fields: [ownerUserId], references: [id], onDelete: Cascade)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name           String        @db.VarChar(255)
+  mode           SpaceMode
+  /// The switched-on modules, e.g. `["expiry","shopping"]`.
+  modules        Json
+  timezone       String        @default("Europe/Berlin") @db.VarChar(64)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  grants         SpaceGrant[]
+  invites        SpaceInvite[]
+
+  @@index([ownerUserId])
+  @@index([organizationId])
+}
+
+/// Access to a space for exactly one user or one team. Never for the owner of
+/// a private space, who is always manager.
+model SpaceGrant {
+  id        String    @id @default(uuid())
+  spaceId   String
+  space     Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  teamId    String?
+  team      Team?     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  role      SpaceRole
+  createdAt DateTime  @default(now())
+
+  @@unique([spaceId, userId])
+  @@unique([spaceId, teamId])
+  @@index([userId])
+  @@index([teamId])
+}
+
+/// A space shared with an e-mail that has no account yet. Its token also
+/// allows the sign-up; the grant is created with the account.
+model SpaceInvite {
+  id          String    @id @default(uuid())
+  /// Only the sha256 of the token, like `InstanceInvite`.
+  token       String    @unique @db.VarChar(128)
+  spaceId     String
+  space       Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  email       String    @db.VarChar(255)
+  role        SpaceRole
+  createdById String
+  expiresAt   DateTime
+  usedAt      DateTime?
+
+  @@index([spaceId])
 }

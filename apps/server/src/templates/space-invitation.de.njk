@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="de">
+	<body
+		style="
+			margin: 0;
+			padding: 24px;
+			font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+			color: #1c1c1e;
+		"
+	>
+		<h1 style="font-size: 20px; margin: 0 0 16px">Ein Bereich wurde mit dir geteilt</h1>
+		<p style="margin: 0 0 16px; line-height: 1.5">{{ inviter }} hat den Bereich „{{ space }}“ auf WireStock mit dir geteilt. Mit diesem Link legst du ein Konto an und bekommst Zugriff. Er ist 7 Tage gültig und lässt sich einmal verwenden:</p>
+		<p style="margin: 0 0 24px">
+			<a
+				href="{{ link }}"
+				style="
+					display: inline-block;
+					padding: 10px 18px;
+					background: #1c1c1e;
+					color: #fff;
+					border-radius: 6px;
+					text-decoration: none;
+				"
+				>Konto anlegen</a
+			>
+		</p>
+		<p style="margin: 0 0 16px; line-height: 1.5; font-size: 13px; word-break: break-all">{{ link }}</p>
+		<p style="margin: 0; line-height: 1.5; color: #6b6b70; font-size: 13px">Kennst du diese Instanz nicht, kannst du diese Mail ignorieren.</p>
+	</body>
+</html>

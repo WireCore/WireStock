@@ -1,0 +1,155 @@
+import type { SpaceMode, SpaceRole } from '../../generated/prisma/client.js';
+import * as SpaceService from '../../services/SpaceService.js';
+import { ErrorCodes, HttpError } from '../../utils/ErrorCodes.js';
+import type { Context } from '../context.js';
+import { gqlError, requireUser } from '../errors.js';
+import {
+	assertOrgAdmin,
+	assertSpaceOwner,
+	assertSpaceRole,
+	spaceRole,
+} from '../policies/space.policy.js';
+
+/// The service's validation errors carry their code to the client.
+const run = <T>(work: Promise<T>) =>
+	work.catch((error: unknown) => {
+		if (error instanceof HttpError)
+			throw gqlError(error.code, error.message);
+		throw error;
+	});
+
+/// Managing a grant or invitation is for managers of its space; NOT_FOUND
+/// when it does not exist, the policy decides the rest.
+async function assertManagerOf(
+	ctx: Context,
+	model: 'spaceGrant' | 'spaceInvite',
+	id: string
+) {
+	const found = await (model === 'spaceGrant'
+		? ctx.prisma.spaceGrant.findUnique({
+				where: { id },
+				select: { spaceId: true },
+			})
+		: ctx.prisma.spaceInvite.findUnique({
+				where: { id },
+				select: { spaceId: true },
+			}));
+	if (!found) throw gqlError(ErrorCodes.NOT_FOUND);
+	await assertSpaceRole(ctx, found.spaceId, 'manager');
+}
+
+type Id = { id: string };
+
+export const spaceResolvers = {
+	Query: {
+		spaces: async (
+			_: unknown,
+			args: { organizationId?: string | null },
+			ctx: Context
+		) => {
+			const user = await requireUser(ctx);
+			// Visibility is part of the query: only spaces the caller has a role in.
+			return SpaceService.listSpaces(
+				user.id,
+				args.organizationId ?? undefined
+			);
+		},
+		space: async (_: unknown, { id }: Id, ctx: Context) => {
+			const user = await requireUser(ctx);
+			if (!(await spaceRole(ctx, id))) return null;
+			return SpaceService.getSpace(user.id, id);
+		},
+		spaceGrants: async (
+			_: unknown,
+			{ spaceId }: { spaceId: string },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, spaceId, 'viewer');
+			return SpaceService.listGrants(spaceId);
+		},
+		spaceInvites: async (
+			_: unknown,
+			{ spaceId }: { spaceId: string },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, spaceId, 'manager');
+			// The token is stored hashed: a listed invitation has no link.
+			const invites = await SpaceService.listInvites(spaceId);
+			return invites.map((invite) => ({ ...invite, link: null }));
+		},
+	},
+	Mutation: {
+		createSpace: async (
+			_: unknown,
+			{
+				input,
+			}: {
+				input: {
+					name: string;
+					mode: SpaceMode;
+					organizationId?: string | null;
+				};
+			},
+			ctx: Context
+		) => {
+			const user = await requireUser(ctx);
+			if (input.organizationId) {
+				await assertOrgAdmin(ctx, input.organizationId);
+			}
+			return run(SpaceService.createSpace(user.id, input));
+		},
+		updateSpace: async (
+			_: unknown,
+			{
+				id,
+				input,
+			}: Id & { input: Parameters<typeof SpaceService.updateSpace>[2] },
+			ctx: Context
+		) => {
+			const user = await requireUser(ctx);
+			await assertSpaceRole(ctx, id, 'manager');
+			return run(SpaceService.updateSpace(user.id, id, input));
+		},
+		deleteSpace: async (_: unknown, { id }: Id, ctx: Context) => {
+			await requireUser(ctx);
+			await assertSpaceOwner(ctx, id);
+			return SpaceService.deleteSpace(id);
+		},
+		shareSpace: async (
+			_: unknown,
+			{
+				spaceId,
+				input,
+			}: {
+				spaceId: string;
+				input: Parameters<typeof SpaceService.shareSpace>[2];
+			},
+			ctx: Context
+		) => {
+			const user = await requireUser(ctx);
+			await assertSpaceRole(ctx, spaceId, 'manager');
+			return run(SpaceService.shareSpace(user.id, spaceId, input));
+		},
+		updateSpaceGrant: async (
+			_: unknown,
+			{ id, role }: Id & { role: SpaceRole },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertManagerOf(ctx, 'spaceGrant', id);
+			return SpaceService.updateGrant(id, role);
+		},
+		revokeSpaceGrant: async (_: unknown, { id }: Id, ctx: Context) => {
+			await requireUser(ctx);
+			await assertManagerOf(ctx, 'spaceGrant', id);
+			return SpaceService.revokeGrant(id);
+		},
+		revokeSpaceInvite: async (_: unknown, { id }: Id, ctx: Context) => {
+			await requireUser(ctx);
+			await assertManagerOf(ctx, 'spaceInvite', id);
+			return SpaceService.revokeInvite(id);
+		},
+	},
+};

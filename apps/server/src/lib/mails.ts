@@ -12,6 +12,7 @@ export type MailKind =
 	| 'email-verification'
 	| 'org-invitation'
 	| 'instance-invitation'
+	| 'space-invitation'
 	| 'password-reset';
 
 const SUBJECTS: Record<MailKind, Record<Locale, string>> = {
@@ -26,6 +27,10 @@ const SUBJECTS: Record<MailKind, Record<Locale, string>> = {
 	'instance-invitation': {
 		de: 'Einladung zu WireStock',
 		en: 'You are invited to WireStock',
+	},
+	'space-invitation': {
+		de: 'Ein Bereich auf WireStock wurde mit dir geteilt',
+		en: 'A space on WireStock was shared with you',
 	},
 	'password-reset': {
 		de: 'Passwort zurücksetzen',
@@ -43,6 +48,7 @@ const templates = nunjucks.configure(
 export type MailData = {
 	link: string;
 	organization?: string;
+	space?: string;
 	inviter?: string;
 };
 

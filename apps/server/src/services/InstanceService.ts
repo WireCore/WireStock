@@ -1,18 +1,22 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import prisma from '../database.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import type { Prisma, SpaceRole } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { useInvite } from './InviteService.js';
 import { isRequired } from './TwoFactorPolicyService.js';
 
 type Tx = Prisma.TransactionClient;
 
-/// The sign-up in progress: the transaction holding the registration lock
-/// and the `inviteToken` the client sent.
-export const registrationScope = new AsyncLocalStorage<{
+type Registration = {
 	tx: Tx;
 	inviteToken: unknown;
-}>();
+	/// Set by a space invitation; created once the account row exists.
+	spaceGrant?: { spaceId: string; role: SpaceRole } | null;
+};
+
+/// The sign-up in progress: the transaction holding the registration lock
+/// and the `inviteToken` the client sent.
+export const registrationScope = new AsyncLocalStorage<Registration>();
 
 /// `GET /api/v1/instance`: `first` while there is no account yet.
 export async function describe() {
@@ -37,14 +41,24 @@ async function lockRegistration(tx: Tx): Promise<void> {
 
 /// The role of the account being created (WireVault D39), or 403 A-REG: the
 /// first account is the instance admin, later ones need an invitation unless
-/// `REGISTRATION=open`. Runs inside the transaction that holds the lock.
-export async function decideRole(
-	tx: Tx,
-	inviteToken: unknown
-): Promise<'admin' | null> {
-	if ((await tx.user.count()) === 0) return 'admin';
-	if (env.REGISTRATION !== 'open') await useInvite(inviteToken, tx);
+/// `REGISTRATION=open`. Runs inside the transaction that holds the lock. A
+/// token sent to an open instance is still used up, for its space grant.
+export async function decideRole(scope: Registration): Promise<'admin' | null> {
+	if ((await scope.tx.user.count()) === 0) return 'admin';
+	if (env.REGISTRATION !== 'open' || scope.inviteToken) {
+		scope.spaceGrant = await useInvite(scope.inviteToken, scope.tx);
+	}
 	return null;
+}
+
+/// The grant of a space invitation for the account just created, in the
+/// registration transaction (the grant needs the account row).
+export async function grantInvitedSpace(userId: string): Promise<void> {
+	const scope = registrationScope.getStore();
+	if (!scope?.spaceGrant) return;
+	await scope.tx.spaceGrant.create({
+		data: { ...scope.spaceGrant, userId },
+	});
 }
 
 class Refused extends Error {

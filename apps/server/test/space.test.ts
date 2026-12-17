@@ -1,0 +1,446 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import prisma from '../src/database.js';
+import { buildServer } from '../src/server.js';
+import { signUp, tokenOf } from './helpers/auth.js';
+import { resetDb } from './helpers/db.js';
+import { signUpAndSignIn } from './helpers/session.js';
+
+const app = buildServer();
+
+async function gql(
+	auth: { token: string },
+	query: string,
+	variables: Record<string, unknown> = {}
+) {
+	const res = await app.inject({
+		method: 'POST',
+		url: '/graphql',
+		headers: { authorization: `Bearer ${auth.token}` },
+		payload: { query, variables },
+	});
+	return res.json<{
+		data?: Record<string, unknown>;
+		errors?: { extensions: { code: string } }[];
+	}>();
+}
+
+const codeOf = (res: { errors?: { extensions: { code: string } }[] }) =>
+	res.errors?.[0]?.extensions.code;
+
+const SPACE_FIELDS =
+	'id name mode modules timezone myRole owner { kind id name }';
+
+const CREATE = `mutation ($input: CreateSpaceInput!) {
+	createSpace(input: $input) { ${SPACE_FIELDS} }
+}`;
+
+const SHARE = `mutation ($spaceId: ID!, $input: ShareSpaceInput!) {
+	shareSpace(spaceId: $spaceId, input: $input) {
+		grant { id role user { id email } team { id } }
+		invite { id email role link }
+	}
+}`;
+
+async function createSpace(
+	auth: { token: string },
+	input: Record<string, unknown>
+) {
+	const res = await gql(auth, CREATE, { input });
+	expect(res.errors).toBeUndefined();
+	return res.data?.createSpace as { id: string };
+}
+
+/// An organization with the given members (`userId → role`).
+async function orgWith(id: string, members: Record<string, string>) {
+	await prisma.organization.create({
+		data: { id, name: `Org ${id}`, slug: id, createdAt: new Date() },
+	});
+	for (const [userId, role] of Object.entries(members)) {
+		await prisma.member.create({
+			data: {
+				id: `${id}-${userId}`,
+				organizationId: id,
+				userId,
+				role,
+				createdAt: new Date(),
+			},
+		});
+	}
+}
+
+describe('spaces', () => {
+	beforeEach(resetDb);
+
+	it('create private space with default modules', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const res = await gql(alice, CREATE, {
+			input: { name: 'Home', mode: 'household' },
+		});
+		expect(res.data?.createSpace).toMatchObject({
+			name: 'Home',
+			mode: 'household',
+			modules: ['expiry', 'shopping'],
+			timezone: 'Europe/Berlin',
+			myRole: 'manager',
+			owner: {
+				kind: 'user',
+				id: alice.userId,
+				name: 'alice@example.com',
+			},
+		});
+		const shop = await gql(alice, CREATE, {
+			input: { name: 'Shop', mode: 'business' },
+		});
+		expect(
+			(shop.data?.createSpace as { modules: string[] }).modules
+		).toEqual(['shopping', 'minStock', 'units', 'inventory']);
+	});
+
+	it('create org space requires org admin', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		await orgWith('o1', {
+			[alice.userId]: 'admin',
+			[bob.userId]: 'member',
+		});
+		const refused = await gql(bob, CREATE, {
+			input: { name: 'Store', mode: 'business', organizationId: 'o1' },
+		});
+		expect(codeOf(refused)).toBe('A-FORBIDDEN');
+		const created = await gql(alice, CREATE, {
+			input: { name: 'Store', mode: 'business', organizationId: 'o1' },
+		});
+		expect(created.data?.createSpace).toMatchObject({
+			myRole: 'manager',
+			owner: { kind: 'organization', id: 'o1', name: 'Org o1' },
+		});
+	});
+
+	it('spaces lists own and shared, not foreign', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const own = await createSpace(alice, {
+			name: 'Alice home',
+			mode: 'household',
+		});
+		const shared = await createSpace(bob, {
+			name: 'Bob home',
+			mode: 'household',
+		});
+		await createSpace(bob, { name: 'Bob cellar', mode: 'household' });
+		await gql(bob, SHARE, {
+			spaceId: shared.id,
+			input: { email: 'alice@example.com', role: 'viewer' },
+		});
+		const res = await gql(alice, '{ spaces { id name myRole } }');
+		expect(res.data?.spaces).toEqual([
+			{ id: own.id, name: 'Alice home', myRole: 'manager' },
+			{ id: shared.id, name: 'Bob home', myRole: 'viewer' },
+		]);
+	});
+
+	it('org member without grant does not see the org space in spaces nor via space(id)', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		await orgWith('o1', {
+			[alice.userId]: 'owner',
+			[bob.userId]: 'member',
+		});
+		const store = await createSpace(alice, {
+			name: 'Store',
+			mode: 'business',
+			organizationId: 'o1',
+		});
+		const ofOrg = await gql(
+			alice,
+			'{ spaces(organizationId: "o1") { id } }'
+		);
+		expect(ofOrg.data?.spaces).toEqual([{ id: store.id }]);
+		const list = await gql(bob, '{ spaces(organizationId: "o1") { id } }');
+		expect(list.data?.spaces).toEqual([]);
+		const mine = await gql(bob, '{ spaces { id } }');
+		expect(mine.data?.spaces).toEqual([]);
+		const one = await gql(
+			bob,
+			'query ($id: ID!) { space(id: $id) { id } }',
+			{
+				id: store.id,
+			}
+		);
+		expect(one.errors).toBeUndefined();
+		expect(one.data?.space).toBeNull();
+		const grants = await gql(
+			bob,
+			'query ($id: ID!) { spaceGrants(spaceId: $id) { id } }',
+			{ id: store.id }
+		);
+		expect(codeOf(grants)).toBe('NOT_FOUND');
+	});
+
+	it('viewer cannot update', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const home = await createSpace(alice, {
+			name: 'Home',
+			mode: 'household',
+		});
+		await gql(alice, SHARE, {
+			spaceId: home.id,
+			input: { email: 'bob@example.com', role: 'viewer' },
+		});
+		const update = `mutation ($id: ID!, $input: UpdateSpaceInput!) {
+			updateSpace(id: $id, input: $input) { name modules timezone }
+		}`;
+		const refused = await gql(bob, update, {
+			id: home.id,
+			input: { name: 'Mine' },
+		});
+		expect(codeOf(refused)).toBe('A-FORBIDDEN');
+		const ok = await gql(alice, update, {
+			id: home.id,
+			input: { name: 'Flat', modules: ['shopping'], timezone: 'UTC' },
+		});
+		expect(ok.data?.updateSpace).toEqual({
+			name: 'Flat',
+			modules: ['shopping'],
+			timezone: 'UTC',
+		});
+	});
+
+	it('share with existing user creates a grant', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const home = await createSpace(alice, {
+			name: 'Home',
+			mode: 'household',
+		});
+		const res = await gql(alice, SHARE, {
+			spaceId: home.id,
+			input: { email: 'Bob@Example.com', role: 'member' },
+		});
+		expect(res.data?.shareSpace).toMatchObject({
+			grant: {
+				role: 'member',
+				user: { id: bob.userId, email: 'bob@example.com' },
+				team: null,
+			},
+			invite: null,
+		});
+		const role = await gql(
+			bob,
+			'query ($id: ID!) { space(id: $id) { myRole } }',
+			{ id: home.id }
+		);
+		expect(role.data?.space).toEqual({ myRole: 'member' });
+		const grants = await gql(
+			bob,
+			'query ($id: ID!) { spaceGrants(spaceId: $id) { role user { email } } }',
+			{ id: home.id }
+		);
+		expect(grants.data?.spaceGrants).toEqual([
+			{ role: 'member', user: { email: 'bob@example.com' } },
+		]);
+	});
+
+	it('share with unknown email creates an invite whose token allows sign-up and becomes a grant', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const home = await createSpace(alice, {
+			name: 'Home',
+			mode: 'household',
+		});
+		const res = await gql(alice, SHARE, {
+			spaceId: home.id,
+			input: { email: 'dave@example.com', role: 'member' },
+		});
+		const invite = (
+			res.data?.shareSpace as {
+				invite: { email: string; role: string; link: string };
+			}
+		).invite;
+		expect(invite).toMatchObject({
+			email: 'dave@example.com',
+			role: 'member',
+		});
+		const listed = await gql(
+			alice,
+			'query ($id: ID!) { spaceInvites(spaceId: $id) { email role link } }',
+			{ id: home.id }
+		);
+		expect(listed.data?.spaceInvites).toEqual([
+			{ email: 'dave@example.com', role: 'member', link: null },
+		]);
+
+		const token = tokenOf(invite.link, 'invite');
+		const created = await signUp(app, 'dave@example.com', {
+			inviteToken: token,
+		});
+		expect(created.statusCode).toBe(200);
+		const daveId = created.json<{ user: { id: string } }>().user.id;
+		const grant = await prisma.spaceGrant.findFirstOrThrow({
+			where: { spaceId: home.id, userId: daveId },
+		});
+		expect(grant.role).toBe('member');
+		const used = await prisma.spaceInvite.findFirstOrThrow({});
+		expect(used.usedAt).not.toBeNull();
+		// Single use.
+		const again = await signUp(app, 'eve@example.com', {
+			inviteToken: token,
+		});
+		expect(again.statusCode).toBe(403);
+	});
+
+	it('share with a team of another org is refused', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		await orgWith('o1', { [alice.userId]: 'owner' });
+		await orgWith('o2', { [alice.userId]: 'owner' });
+		for (const [id, organizationId] of [
+			['t1', 'o1'],
+			['t2', 'o2'],
+		] as const) {
+			await prisma.team.create({
+				data: { id, name: id, organizationId, createdAt: new Date() },
+			});
+		}
+		const store = await createSpace(alice, {
+			name: 'Store',
+			mode: 'business',
+			organizationId: 'o1',
+		});
+		const refused = await gql(alice, SHARE, {
+			spaceId: store.id,
+			input: { teamId: 't2', role: 'member' },
+		});
+		expect(codeOf(refused)).toBe('VALIDATION');
+		const home = await createSpace(alice, {
+			name: 'Home',
+			mode: 'household',
+		});
+		const privateRefused = await gql(alice, SHARE, {
+			spaceId: home.id,
+			input: { teamId: 't1', role: 'member' },
+		});
+		expect(codeOf(privateRefused)).toBe('VALIDATION');
+		const ok = await gql(alice, SHARE, {
+			spaceId: store.id,
+			input: { teamId: 't1', role: 'member' },
+		});
+		expect(ok.data?.shareSpace).toMatchObject({
+			grant: { role: 'member', team: { id: 't1' }, user: null },
+		});
+	});
+
+	it('delete space removes grants and invites and old invite token grants nothing', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const home = await createSpace(alice, {
+			name: 'Home',
+			mode: 'household',
+		});
+		await gql(alice, SHARE, {
+			spaceId: home.id,
+			input: { email: 'bob@example.com', role: 'manager' },
+		});
+		const shared = await gql(alice, SHARE, {
+			spaceId: home.id,
+			input: { email: 'dave@example.com', role: 'member' },
+		});
+		const link = (shared.data?.shareSpace as { invite: { link: string } })
+			.invite.link;
+		const deleteSpace = 'mutation ($id: ID!) { deleteSpace(id: $id) }';
+		// A manager by grant may not delete the owner's private space.
+		const refused = await gql(bob, deleteSpace, { id: home.id });
+		expect(codeOf(refused)).toBe('A-FORBIDDEN');
+		const res = await gql(alice, deleteSpace, { id: home.id });
+		expect(res.data?.deleteSpace).toBe(true);
+		expect(await prisma.spaceGrant.count()).toBe(0);
+		expect(await prisma.spaceInvite.count()).toBe(0);
+		const signUpRes = await signUp(app, 'dave@example.com', {
+			inviteToken: tokenOf(link, 'invite'),
+		});
+		expect(signUpRes.statusCode).toBe(403);
+		expect(await prisma.spaceGrant.count()).toBe(0);
+	});
+
+	it('manager changes and revokes grants and invites, others cannot', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const home = await createSpace(alice, {
+			name: 'Home',
+			mode: 'household',
+		});
+		const shared = await gql(alice, SHARE, {
+			spaceId: home.id,
+			input: { email: 'bob@example.com', role: 'viewer' },
+		});
+		const grantId = (shared.data?.shareSpace as { grant: { id: string } })
+			.grant.id;
+		const invited = await gql(alice, SHARE, {
+			spaceId: home.id,
+			input: { email: 'dave@example.com', role: 'viewer' },
+		});
+		const inviteId = (
+			invited.data?.shareSpace as { invite: { id: string } }
+		).invite.id;
+		const UPDATE =
+			'mutation ($id: ID!, $role: SpaceRole!) { updateSpaceGrant(id: $id, role: $role) { role } }';
+		const REVOKE = 'mutation ($id: ID!) { revokeSpaceGrant(id: $id) }';
+		const REVOKE_INVITE =
+			'mutation ($id: ID!) { revokeSpaceInvite(id: $id) }';
+		const INVITES =
+			'query ($id: ID!) { spaceInvites(spaceId: $id) { id } }';
+
+		expect(
+			codeOf(await gql(bob, UPDATE, { id: grantId, role: 'manager' }))
+		).toBe('A-FORBIDDEN');
+		expect(codeOf(await gql(bob, INVITES, { id: home.id }))).toBe(
+			'A-FORBIDDEN'
+		);
+		expect(codeOf(await gql(bob, REVOKE_INVITE, { id: inviteId }))).toBe(
+			'A-FORBIDDEN'
+		);
+
+		const updated = await gql(alice, UPDATE, {
+			id: grantId,
+			role: 'member',
+		});
+		expect(updated.data?.updateSpaceGrant).toEqual({ role: 'member' });
+		expect(
+			(await gql(alice, REVOKE_INVITE, { id: inviteId })).data
+		).toEqual({ revokeSpaceInvite: true });
+		expect((await gql(alice, INVITES, { id: home.id })).data).toEqual({
+			spaceInvites: [],
+		});
+		expect((await gql(alice, REVOKE, { id: grantId })).data).toEqual({
+			revokeSpaceGrant: true,
+		});
+		const gone = await gql(
+			bob,
+			'query ($id: ID!) { space(id: $id) { id } }',
+			{ id: home.id }
+		);
+		expect(gone.data?.space).toBeNull();
+		expect(codeOf(await gql(bob, REVOKE, { id: grantId }))).toBe(
+			'NOT_FOUND'
+		);
+	});
+});

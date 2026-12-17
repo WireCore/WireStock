@@ -1,0 +1,97 @@
+enum SpaceMode {
+	household
+	business
+}
+
+enum SpaceRole {
+	viewer
+	member
+	manager
+}
+
+enum OwnerKind {
+	user
+	organization
+}
+
+type SpaceOwner {
+	kind: OwnerKind!
+	id: ID!
+	name: String!
+}
+
+type Space {
+	id: ID!
+	name: String!
+	mode: SpaceMode!
+	modules: [String!]!
+	timezone: String!
+	owner: SpaceOwner!
+	myRole: SpaceRole!
+}
+
+type GrantUser {
+	id: ID!
+	name: String!
+	email: String!
+}
+
+type SpaceGrant {
+	id: ID!
+	role: SpaceRole!
+	user: GrantUser
+	team: Team
+}
+
+type SpaceInvite {
+	id: ID!
+	email: String!
+	role: SpaceRole!
+	expiresAt: DateTime!
+	"Only right after sharing and only without SMTP; later the token is unknown."
+	link: String
+}
+
+"Exactly one of the two is set."
+type ShareResult {
+	grant: SpaceGrant
+	invite: SpaceInvite
+}
+
+input CreateSpaceInput {
+	name: String!
+	mode: SpaceMode!
+	organizationId: ID
+}
+
+input UpdateSpaceInput {
+	name: String
+	mode: SpaceMode
+	modules: [String!]
+	timezone: String
+}
+
+"Exactly one of `email` and `teamId`."
+input ShareSpaceInput {
+	email: String
+	teamId: ID
+	role: SpaceRole!
+}
+
+extend type Query {
+	"Without `organizationId`: own private spaces and spaces shared with the caller."
+	spaces(organizationId: ID): [Space!]!
+	space(id: ID!): Space
+	spaceGrants(spaceId: ID!): [SpaceGrant!]!
+	spaceInvites(spaceId: ID!): [SpaceInvite!]!
+}
+
+extend type Mutation {
+	createSpace(input: CreateSpaceInput!): Space!
+	updateSpace(id: ID!, input: UpdateSpaceInput!): Space!
+	deleteSpace(id: ID!): Boolean!
+	shareSpace(spaceId: ID!, input: ShareSpaceInput!): ShareResult!
+	updateSpaceGrant(id: ID!, role: SpaceRole!): SpaceGrant!
+	revokeSpaceGrant(id: ID!): Boolean!
+	revokeSpaceInvite(id: ID!): Boolean!
+}

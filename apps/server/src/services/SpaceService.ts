@@ -1,0 +1,272 @@
+import prisma from '../database.js';
+import type {
+	Prisma,
+	SpaceMode,
+	SpaceRole,
+} from '../generated/prisma/client.js';
+import { roleOf, roleSelect } from '../graphql/policies/space.policy.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { createSpaceInvite } from './InviteService.js';
+
+/// The modules a new space starts with (BAUPLAN 6.1).
+export const DEFAULT_MODULES: Record<SpaceMode, string[]> = {
+	household: ['expiry', 'shopping'],
+	business: ['shopping', 'minStock', 'units', 'inventory'],
+};
+
+function invalid(message: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+}
+
+/// A space with its owner's name and what decides the caller's role.
+function spaceSelect(userId: string) {
+	const role = roleSelect(userId);
+	return {
+		...role,
+		id: true,
+		name: true,
+		mode: true,
+		modules: true,
+		timezone: true,
+		ownerUser: { select: { id: true, name: true } },
+		organization: {
+			select: { id: true, name: true, ...role.organization.select },
+		},
+	} satisfies Prisma.SpaceSelect;
+}
+
+type Loaded = Prisma.SpaceGetPayload<{
+	select: ReturnType<typeof spaceSelect>;
+}>;
+
+/// The GraphQL shape; null when the caller has no role.
+function toSpace(space: Loaded, userId: string) {
+	const myRole = roleOf(space, userId);
+	if (!myRole) return null;
+	const owner = space.organization
+		? { kind: 'organization', ...space.organization }
+		: { kind: 'user', ...space.ownerUser };
+	return {
+		id: space.id,
+		name: space.name,
+		mode: space.mode,
+		modules: space.modules as string[],
+		timezone: space.timezone,
+		owner: { kind: owner.kind, id: owner.id, name: owner.name },
+		myRole,
+	};
+}
+
+export type SpaceView = NonNullable<ReturnType<typeof toSpace>>;
+
+/// A grant to the user directly or to one of their teams.
+const grantedTo = (userId: string) => ({
+	grants: {
+		some: {
+			OR: [{ userId }, { team: { members: { some: { userId } } } }],
+		},
+	},
+});
+
+/// Without `organizationId` the caller's private spaces and those shared with
+/// them; with it the spaces of that organization the caller may see.
+export async function listSpaces(userId: string, organizationId?: string) {
+	const where: Prisma.SpaceWhereInput = organizationId
+		? {
+				organizationId,
+				OR: [
+					{
+						organization: {
+							members: {
+								some: {
+									userId,
+									role: { in: ['owner', 'admin'] },
+								},
+							},
+						},
+					},
+					grantedTo(userId),
+				],
+			}
+		: { OR: [{ ownerUserId: userId }, grantedTo(userId)] };
+	const spaces = await prisma.space.findMany({
+		where,
+		select: spaceSelect(userId),
+		orderBy: { createdAt: 'asc' },
+	});
+	// roleOf has the final word (e.g. a team grant of another organization).
+	return spaces.flatMap((s) => toSpace(s, userId) ?? []);
+}
+
+export async function getSpace(
+	userId: string,
+	id: string
+): Promise<SpaceView | null> {
+	const space = await prisma.space.findUnique({
+		where: { id },
+		select: spaceSelect(userId),
+	});
+	return space && toSpace(space, userId);
+}
+
+function checkName(name: string): string {
+	const trimmed = name.trim();
+	if (!trimmed || trimmed.length > 255) invalid('invalid name');
+	return trimmed;
+}
+
+/// Exactly one owner: the organization when given (the caller checked it is
+/// an owner/admin there), otherwise the user.
+export async function createSpace(
+	userId: string,
+	input: { name: string; mode: SpaceMode; organizationId?: string | null }
+) {
+	const space = await prisma.space.create({
+		data: {
+			name: checkName(input.name),
+			mode: input.mode,
+			modules: DEFAULT_MODULES[input.mode],
+			...(input.organizationId
+				? { organizationId: input.organizationId }
+				: { ownerUserId: userId }),
+		},
+	});
+	return (await getSpace(userId, space.id)) as SpaceView;
+}
+
+export async function updateSpace(
+	userId: string,
+	id: string,
+	input: {
+		name?: string | null;
+		mode?: SpaceMode | null;
+		modules?: string[] | null;
+		timezone?: string | null;
+	}
+) {
+	const data: Prisma.SpaceUpdateInput = {};
+	if (input.name != null) data.name = checkName(input.name);
+	if (input.mode != null) data.mode = input.mode;
+	if (input.modules != null) {
+		if (input.modules.some((m) => !/^[a-zA-Z]{1,32}$/.test(m))) {
+			invalid('invalid modules');
+		}
+		data.modules = [...new Set(input.modules)];
+	}
+	if (input.timezone != null) {
+		try {
+			new Intl.DateTimeFormat('en', { timeZone: input.timezone });
+		} catch {
+			invalid('invalid timezone');
+		}
+		data.timezone = input.timezone;
+	}
+	await prisma.space.update({ where: { id }, data });
+	return (await getSpace(userId, id)) as SpaceView;
+}
+
+/// Grants and invitations go with it (cascade).
+export async function deleteSpace(id: string) {
+	await prisma.space.delete({ where: { id } });
+	return true;
+}
+
+const grantInclude = {
+	user: { select: { id: true, name: true, email: true } },
+	team: { select: { id: true, name: true } },
+} satisfies Prisma.SpaceGrantInclude;
+
+export const listGrants = (spaceId: string) =>
+	prisma.spaceGrant.findMany({
+		where: { spaceId },
+		include: grantInclude,
+		orderBy: { createdAt: 'asc' },
+	});
+
+export const listInvites = (spaceId: string) =>
+	prisma.spaceInvite.findMany({
+		where: { spaceId, usedAt: null },
+		orderBy: { expiresAt: 'asc' },
+	});
+
+/// An e-mail with an account gets a grant (an existing one changes its role),
+/// an unknown one an invitation; a team of the space's own organization a
+/// grant. The owner of a private space never gets a grant.
+export async function shareSpace(
+	actorId: string,
+	spaceId: string,
+	input: { email?: string | null; teamId?: string | null; role: SpaceRole }
+) {
+	const { role } = input;
+	if (!input.email === !input.teamId) {
+		invalid('either email or teamId');
+	}
+	const space = await prisma.space.findUniqueOrThrow({
+		where: { id: spaceId },
+		select: {
+			id: true,
+			name: true,
+			ownerUserId: true,
+			organizationId: true,
+		},
+	});
+	if (input.teamId) {
+		const team = await prisma.team.findUnique({
+			where: { id: input.teamId },
+			select: { organizationId: true },
+		});
+		if (
+			!space.organizationId ||
+			team?.organizationId !== space.organizationId
+		) {
+			invalid("team must belong to the space's organization");
+		}
+		const teamId = input.teamId;
+		const grant = await prisma.spaceGrant.upsert({
+			where: { spaceId_teamId: { spaceId, teamId } },
+			create: { spaceId, teamId, role },
+			update: { role },
+			include: grantInclude,
+		});
+		return { grant, invite: null };
+	}
+	const email = (input.email ?? '').trim().toLowerCase();
+	if (email.length > 255 || !/^[^\s@]+@[^\s@]+$/.test(email)) {
+		invalid('invalid email');
+	}
+	const user = await prisma.user.findUnique({
+		where: { email },
+		select: { id: true },
+	});
+	if (!user) {
+		return {
+			grant: null,
+			invite: await createSpaceInvite(space, email, role, actorId),
+		};
+	}
+	if (user.id === space.ownerUserId) invalid('owner is always manager');
+	const grant = await prisma.spaceGrant.upsert({
+		where: { spaceId_userId: { spaceId, userId: user.id } },
+		create: { spaceId, userId: user.id, role },
+		update: { role },
+		include: grantInclude,
+	});
+	return { grant, invite: null };
+}
+
+export const updateGrant = (id: string, role: SpaceRole) =>
+	prisma.spaceGrant.update({
+		where: { id },
+		data: { role },
+		include: grantInclude,
+	});
+
+export async function revokeGrant(id: string) {
+	await prisma.spaceGrant.delete({ where: { id } });
+	return true;
+}
+
+export async function revokeInvite(id: string) {
+	await prisma.spaceInvite.delete({ where: { id } });
+	return true;
+}
