@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
 import type { User } from '../src/graphql/context.js';
 import { spaceRole } from '../src/graphql/policies/space.policy.js';
+import { listSpaces } from '../src/services/SpaceService.js';
 import { resetDb } from './helpers/db.js';
 
 const ctxOf = (id: string) => ({ user: { id } as User, prisma });
@@ -123,6 +124,19 @@ describe('space policy', () => {
 		expect(await spaceRole(ctxOf('carol'), 's1')).toBeNull();
 		await prisma.team.delete({ where: { id: 't1' } });
 		expect(await spaceRole(ctxOf('bob'), 's1')).toBeNull();
+	});
+
+	it('org removal ends direct-grant access', async () => {
+		await org('o1', { bob: 'member' });
+		await space('s1', { org: 'o1' });
+		await prisma.spaceGrant.create({
+			data: { spaceId: 's1', userId: 'bob', role: 'member' },
+		});
+		expect(await spaceRole(ctxOf('bob'), 's1')).toBe('member');
+		await prisma.member.delete({ where: { id: 'o1-bob' } });
+		expect(await spaceRole(ctxOf('bob'), 's1')).toBeNull();
+		expect(await listSpaces('bob')).toEqual([]);
+		expect(await listSpaces('bob', 'o1')).toEqual([]);
 	});
 
 	it('unknown space gives null', async () => {

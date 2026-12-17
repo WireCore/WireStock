@@ -147,3 +147,17 @@ it('preselects the first team when teams are already cached', async () => {
 	});
 	ownerKind = 'user';
 });
+
+it('explains that an org space is shared with org members only', async () => {
+	role = 'manager';
+	ownerKind = 'organization';
+	const wrapper = await mountView();
+	gql.mockImplementationOnce(() =>
+		Promise.reject(Object.assign(new Error('x'), { code: 'VALIDATION' }))
+	);
+	await wrapper.find('input[type="email"]').setValue('bob@example.org');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(wrapper.text()).toContain(i18n.global.t('spaces.orgMembersOnly'));
+	ownerKind = 'user';
+});

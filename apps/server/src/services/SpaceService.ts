@@ -191,7 +191,9 @@ export const listInvites = (spaceId: string) =>
 
 /// An e-mail with an account gets a grant (an existing one changes its role),
 /// an unknown one an invitation; a team of the space's own organization a
-/// grant. The owner of a private space never gets a grant.
+/// grant. The owner of a private space never gets a grant. An org space is
+/// shared only with members of its organization (others are invited to the
+/// organization first).
 export async function shareSpace(
 	actorId: string,
 	spaceId: string,
@@ -238,6 +240,18 @@ export async function shareSpace(
 		where: { email },
 		select: { id: true },
 	});
+	if (space.organizationId) {
+		const { organizationId } = space;
+		const member =
+			user &&
+			(await prisma.member.findUnique({
+				where: {
+					organizationId_userId: { organizationId, userId: user.id },
+				},
+				select: { id: true },
+			}));
+		if (!member) invalid('only members of the organization can be added');
+	}
 	if (!user) {
 		return {
 			grant: null,

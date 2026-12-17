@@ -38,17 +38,18 @@ type RoleFacts = Prisma.SpaceGetPayload<{
 
 /// The highest role from ownership, org owner/admin, the user's own grant and
 /// the grants of their teams (only teams of the space's organization count).
+/// Org spaces are for org members: a user's own grant there counts only while
+/// they are a member.
 export function roleOf(space: RoleFacts, userId: string): SpaceRole | null {
 	if (space.ownerUserId === userId) return 'manager';
-	if (isOrgAdmin(space.organization?.members[0]?.role)) return 'manager';
+	const member = space.organization?.members[0];
+	if (isOrgAdmin(member?.role)) return 'manager';
 	let best: SpaceRole | null = null;
 	for (const grant of space.grants) {
-		if (
-			grant.teamId &&
-			grant.team?.organizationId !== space.organizationId
-		) {
-			continue;
-		}
+		const counts = grant.teamId
+			? grant.team?.organizationId === space.organizationId
+			: !space.organizationId || member;
+		if (!counts) continue;
 		// eslint-disable-next-line security/detect-object-injection -- closed union
 		if (!best || RANK[grant.role] > RANK[best]) best = grant.role;
 	}

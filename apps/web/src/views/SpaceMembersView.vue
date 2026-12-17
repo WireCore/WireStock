@@ -104,7 +104,14 @@
 			email.value = '';
 			await refresh();
 		},
-		onError,
+		// The server refuses e-mails outside the organization of an org space.
+		onError: (e) =>
+			(error.value =
+				target.value === 'email' &&
+				space.value?.space?.owner.kind === 'organization' &&
+				(e as { code?: string }).code === 'VALIDATION'
+					? t('spaces.orgMembersOnly')
+					: errorText(e)),
 	});
 	const setRole = useMutation({
 		mutationFn: (v: {

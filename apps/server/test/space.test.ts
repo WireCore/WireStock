@@ -373,6 +373,44 @@ describe('spaces', () => {
 		});
 	});
 
+	it('org space cannot be shared with a non-member', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		await orgWith('o1', { [alice.userId]: 'owner' });
+		const store = await createSpace(alice, {
+			name: 'Store',
+			mode: 'business',
+			organizationId: 'o1',
+		});
+		for (const email of ['bob@example.com', 'nobody@example.com']) {
+			const refused = await gql(alice, SHARE, {
+				spaceId: store.id,
+				input: { email, role: 'member' },
+			});
+			expect(codeOf(refused), email).toBe('VALIDATION');
+		}
+		expect(await prisma.spaceGrant.count()).toBe(0);
+		expect(await prisma.spaceInvite.count()).toBe(0);
+		await prisma.member.create({
+			data: {
+				id: 'o1-bob',
+				organizationId: 'o1',
+				userId: bob.userId,
+				role: 'member',
+				createdAt: new Date(),
+			},
+		});
+		const ok = await gql(alice, SHARE, {
+			spaceId: store.id,
+			input: { email: 'bob@example.com', role: 'member' },
+		});
+		expect(ok.data?.shareSpace).toMatchObject({
+			grant: { role: 'member', user: { id: bob.userId } },
+		});
+	});
+
 	it('delete space removes grants and invites and old invite token grants nothing', async () => {
 		const alice = await signUpAndSignIn(app, {
 			email: 'alice@example.com',

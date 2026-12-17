@@ -124,6 +124,7 @@
 		"teamName": "Team: {name}",
 		"role": "Role",
 		"share": "Share",
+		"orgMembersOnly": "Only members of the organization can be added. Invite the person to the organization first.",
 		"inviteLinkHint": "No mail was sent. Pass this link to the invited person.",
 		"grants": "Access",
 		"noGrants": "Nobody has access yet.",
