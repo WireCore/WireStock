@@ -1,0 +1,62 @@
+enum LocationType {
+	room
+	fridge
+	freezer
+	shelf
+	bin
+	vehicle
+	warehouse
+	container
+	other
+}
+
+type Location {
+	id: ID!
+	spaceId: ID!
+	parent: Location
+	children: [Location!]!
+	name: String!
+	type: LocationType!
+	"A movable location is a container that moves with its content."
+	movable: Boolean!
+	imageUrl: String
+	revision: Int!
+	"The ancestors from the root down to the parent."
+	path: [Location!]!
+}
+
+input CreateLocationInput {
+	spaceId: ID!
+	parentId: ID
+	name: String!
+	type: LocationType!
+	movable: Boolean
+}
+
+input UpdateLocationInput {
+	name: String
+	type: LocationType
+	movable: Boolean
+	"The revision the client saw; a stale one gives CONFLICT."
+	revision: Int!
+}
+
+input MoveLocationInput {
+	id: ID!
+	"Client-generated UUID (v7) of this move."
+	movementId: ID!
+	"Without it the container moves to the top level."
+	toParentId: ID
+}
+
+extend type Query {
+	"All locations of a space, flat; the client builds the tree."
+	locations(spaceId: ID!): [Location!]!
+}
+
+extend type Mutation {
+	createLocation(input: CreateLocationInput!): Location!
+	updateLocation(id: ID!, input: UpdateLocationInput!): Location!
+	deleteLocation(id: ID!, revision: Int!): Boolean!
+	moveLocation(input: MoveLocationInput!): Location!
+}

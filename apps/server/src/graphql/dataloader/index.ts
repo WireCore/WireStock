@@ -5,6 +5,18 @@ import type { PrismaClient } from '../../generated/prisma/client.js';
 /// goes through one of them.
 export function createLoaders(prisma: PrismaClient) {
 	return {
+		/// The live locations of a space, so path and children cost one query.
+		locationsBySpace: new DataLoader(
+			async (spaceIds: readonly string[]) => {
+				const rows = await prisma.location.findMany({
+					where: { spaceId: { in: [...spaceIds] }, deletedAt: null },
+					orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
+				});
+				return spaceIds.map((id) =>
+					rows.filter((l) => l.spaceId === id)
+				);
+			}
+		),
 		/// All teams of a user (across organisations), oldest first.
 		teamsByUser: new DataLoader(async (userIds: readonly string[]) => {
 			const rows = await prisma.teamMember.findMany({

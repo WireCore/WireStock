@@ -1,0 +1,115 @@
+import type { Location, LocationType } from '../../generated/prisma/client.js';
+import * as LocationService from '../../services/LocationService.js';
+import type { Context } from '../context.js';
+import { requireUser, withHttpErrors } from '../errors.js';
+import { assertLocationRole } from '../policies/location.policy.js';
+import { assertSpaceRole } from '../policies/space.policy.js';
+
+type Id = { id: string };
+
+export const locationResolvers = {
+	Location: {
+		imageUrl: () => null,
+		parent: async (l: Location, _: unknown, ctx: Context) =>
+			l.parentId
+				? ((await ctx.loaders.locationsBySpace.load(l.spaceId)).find(
+						(x) => x.id === l.parentId
+					) ?? null)
+				: null,
+		children: async (l: Location, _: unknown, ctx: Context) =>
+			(await ctx.loaders.locationsBySpace.load(l.spaceId)).filter(
+				(x) => x.parentId === l.id
+			),
+		path: async (l: Location, _: unknown, ctx: Context) => {
+			const all = await ctx.loaders.locationsBySpace.load(l.spaceId);
+			const path: Location[] = [];
+			// A cycle cannot exist (checked on write); the bound is a safety net.
+			for (
+				let p = all.find((x) => x.id === l.parentId);
+				p && path.length < all.length;
+				p = all.find((x) => x.id === p?.parentId)
+			) {
+				path.unshift(p);
+			}
+			return path;
+		},
+	},
+	Query: {
+		locations: async (
+			_: unknown,
+			{ spaceId }: { spaceId: string },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, spaceId, 'viewer');
+			return ctx.loaders.locationsBySpace.load(spaceId);
+		},
+	},
+	Mutation: {
+		createLocation: async (
+			_: unknown,
+			{
+				input,
+			}: { input: Parameters<typeof LocationService.createLocation>[0] },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, input.spaceId, 'manager');
+			return withHttpErrors(LocationService.createLocation(input));
+		},
+		updateLocation: async (
+			_: unknown,
+			{
+				id,
+				input,
+			}: {
+				id: string;
+				input: {
+					name?: string | null;
+					type?: LocationType | null;
+					movable?: boolean | null;
+					revision: number;
+				};
+			},
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			const location = await assertLocationRole(ctx, id, 'manager');
+			return withHttpErrors(
+				LocationService.updateLocation(location, input)
+			);
+		},
+		deleteLocation: async (
+			_: unknown,
+			{ id, revision }: Id & { revision: number },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			const location = await assertLocationRole(ctx, id, 'manager');
+			return withHttpErrors(
+				LocationService.deleteLocation(location, revision)
+			);
+		},
+		moveLocation: async (
+			_: unknown,
+			{
+				input,
+			}: {
+				input: Id & { movementId: string; toParentId?: string | null };
+			},
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			const location = await assertLocationRole(ctx, input.id, 'member');
+			return withHttpErrors(
+				(async () => {
+					LocationService.assertMovementId(input.movementId);
+					return LocationService.moveContainer(
+						location,
+						input.toParentId ?? null
+					);
+				})()
+			);
+		},
+	},
+};

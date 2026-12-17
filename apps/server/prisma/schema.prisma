@@ -234,6 +234,7 @@ model Space {
   updatedAt      DateTime      @updatedAt
   grants         SpaceGrant[]
   invites        SpaceInvite[]
+  locations      Location[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -273,4 +274,40 @@ model SpaceInvite {
   usedAt      DateTime?
 
   @@index([spaceId])
+}
+
+enum LocationType {
+  room
+  fridge
+  freezer
+  shelf
+  bin
+  vehicle
+  warehouse
+  container
+  other
+}
+
+/// A place in a space; a tree via `parentId`. A movable one is a container
+/// (case, box) that moves with its content.
+model Location {
+  id          String       @id @default(uuid())
+  spaceId     String
+  space       Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  parentId    String?
+  parent      Location?    @relation("LocationTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    Location[]   @relation("LocationTree")
+  name        String       @db.VarChar(255)
+  type        LocationType
+  movable     Boolean      @default(false)
+  /// For the QR label (release 2); unique per space.
+  code        String?      @db.VarChar(64)
+  imageFileId String?      @db.VarChar(64)
+  revision    Int          @default(1)
+  deletedAt   DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  @@unique([spaceId, code])
+  @@index([spaceId, parentId])
 }
