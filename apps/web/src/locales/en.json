@@ -196,6 +196,8 @@
 		"parent": "Inside",
 		"movable": "Movable container",
 		"delete": "Delete",
+		"deleteConfirm": "Delete {name} and all its sub-locations?",
+		"hasStock": "This location or one of its sub-locations still holds stock and cannot be deleted. Empty it first.",
 		"types": {
 			"room": "Room",
 			"fridge": "Fridge",

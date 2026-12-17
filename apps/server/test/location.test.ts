@@ -20,7 +20,9 @@ type Res = {
 		locations: { id: string; children: { id: string }[] }[];
 		deleteLocation: boolean;
 	};
-	errors?: { extensions: { code: string; current?: unknown } }[];
+	errors?: {
+		extensions: { code: string; reason?: string; current?: unknown };
+	}[];
 };
 
 async function gql(
@@ -321,6 +323,7 @@ describe('locations', () => {
 		await book('receive', '1');
 		const refused = await gql(alice, DELETE, { id: a.id, revision: 1 });
 		expect(codeOf(refused)).toBe('VALIDATION');
+		expect(refused.errors?.[0]?.extensions.reason).toBe('HAS_STOCK');
 		// An empty row is no stock.
 		await book('empty');
 		const res = await gql(alice, DELETE, { id: a.id, revision: 1 });

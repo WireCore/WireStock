@@ -52,6 +52,7 @@
 	// The revision this form saves against; a CONFLICT replaces it.
 	const revision = ref(props.location?.revision ?? 0);
 	const conflict = ref('');
+	const confirming = ref(false);
 
 	const save = useMutation({
 		mutationFn: (): Promise<unknown> =>
@@ -81,7 +82,12 @@
 		mutationFn: (l: LocationRow) =>
 			gql(deleteLocationMutation, { id: l.id, revision: revision.value }),
 		onSuccess: finish,
-		onError: onError,
+		onError: async (e) => {
+			confirming.value = false;
+			if ((e as { reason?: string }).reason === 'HAS_STOCK')
+				error.value = t('locations.hasStock');
+			else await onError(e);
+		},
 	});
 
 	async function onError(e: unknown) {
@@ -146,12 +152,31 @@
 				t('common.cancel')
 			}}</Button>
 			<Button
-				v-if="location"
+				v-if="location && !confirming"
 				variant="danger"
 				type="button"
-				@click="remove.mutate(location)"
+				data-testid="delete"
+				@click="confirming = true"
 				>{{ t('locations.delete') }}</Button
 			>
+			<template v-else-if="location">
+				<Button
+					variant="danger"
+					type="button"
+					data-testid="delete-confirm"
+					:disabled="remove.isPending.value"
+					@click="remove.mutate(location)"
+					>{{
+						t('locations.deleteConfirm', { name: location.name })
+					}}</Button
+				>
+				<Button
+					variant="secondary"
+					type="button"
+					@click="confirming = false"
+					>{{ t('common.cancel') }}</Button
+				>
+			</template>
 		</div>
 	</form>
 </template>

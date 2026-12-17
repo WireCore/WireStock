@@ -196,6 +196,8 @@
 		"parent": "Innerhalb von",
 		"movable": "Beweglicher Behälter",
 		"delete": "Löschen",
+		"deleteConfirm": "{name} mit allen Unterorten löschen?",
+		"hasStock": "Dieser Ort oder einer seiner Unterorte hat noch Bestand und kann nicht gelöscht werden. Buche ihn zuerst aus.",
 		"types": {
 			"room": "Raum",
 			"fridge": "Kühlschrank",

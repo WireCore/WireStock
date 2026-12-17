@@ -9,8 +9,10 @@ import { imageUrl } from './FileService.js';
 import { lockSpace } from './SpaceService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
-function invalid(message: string): never {
-	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+function invalid(message: string, reason?: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION, reason), {
+		message,
+	});
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -148,7 +150,7 @@ export async function deleteLocation(location: Location, revision: number) {
 			const stock = await tx.stockItem.count({
 				where: { locationId: { in: ids }, quantity: { not: 0 } },
 			});
-			if (stock) invalid('Location holds stock');
+			if (stock) invalid('Location holds stock', 'HAS_STOCK');
 			const { count } = await tx.location.updateMany({
 				where: { id: location.id, revision, deletedAt: null },
 				data: { deletedAt: new Date(), revision: { increment: 1 } },
