@@ -42,6 +42,8 @@ model User {
   /// `admin` for the instance admin, null for everyone else.
   role             String?      @db.VarChar(16)
   twoFactorEnabled Boolean      @default(false)
+  /// The language of this account's mails: `de` or `en`.
+  locale           String       @default("de") @db.VarChar(8)
   sessions         Session[]
   accounts         Account[]
   twoFactor        TwoFactor?
@@ -177,6 +179,7 @@ model Invitation {
 model Team {
   id             String       @id
   name           String       @db.Text
+  memberCount    Int          @default(0)
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt      DateTime
@@ -187,12 +190,13 @@ model Team {
 }
 
 model TeamMember {
-  id        String    @id
-  teamId    String
-  team      Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  userId    String
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  createdAt DateTime?
+  id            String    @id
+  teamId        String
+  team          Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId        String
+  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  membershipKey String?   @unique @db.VarChar(191)
+  createdAt     DateTime?
 
   @@index([teamId])
   @@index([userId])

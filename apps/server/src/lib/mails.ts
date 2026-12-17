@@ -1,0 +1,71 @@
+import { fileURLToPath } from 'node:url';
+import nunjucks from 'nunjucks';
+import { sendMail } from './mailer.js';
+
+export type Locale = 'de' | 'en';
+
+/// The instance default is German; only `en` is another choice.
+export const toLocale = (value: unknown): Locale =>
+	value === 'en' ? 'en' : 'de';
+
+export type MailKind =
+	| 'email-verification'
+	| 'org-invitation'
+	| 'instance-invitation'
+	| 'password-reset';
+
+const SUBJECTS: Record<MailKind, Record<Locale, string>> = {
+	'email-verification': {
+		de: 'E-Mail-Adresse bestätigen',
+		en: 'Confirm your email address',
+	},
+	'org-invitation': {
+		de: 'Einladung in eine Organisation auf WireStock',
+		en: 'You are invited to an organization on WireStock',
+	},
+	'instance-invitation': {
+		de: 'Einladung zu WireStock',
+		en: 'You are invited to WireStock',
+	},
+	'password-reset': {
+		de: 'Passwort zurücksetzen',
+		en: 'Reset your password',
+	},
+};
+
+// `autoescape`: links and names are data, not markup.
+// Next to this file in src/ and in dist/ (the build copies the templates).
+const templates = nunjucks.configure(
+	fileURLToPath(new URL('../templates', import.meta.url)),
+	{ autoescape: true }
+);
+
+export type MailData = {
+	link: string;
+	organization?: string;
+	inviter?: string;
+};
+
+export function renderMail(kind: MailKind, locale: Locale, data: MailData) {
+	return {
+		// eslint-disable-next-line security/detect-object-injection -- closed unions
+		subject: SUBJECTS[kind][locale],
+		html: templates.render(`${kind}.${locale}.njk`, data),
+	};
+}
+
+export async function sendTemplatedMail(
+	kind: MailKind,
+	to: string,
+	locale: Locale,
+	data: MailData
+) {
+	const { subject, html } = renderMail(kind, locale, data);
+	await sendMail(to, subject, html);
+}
+
+/// A failed mail is logged, not thrown: the invitation or account exists, and
+/// the link can still be handed on.
+export const logMailError = (error: unknown) =>
+	// eslint-disable-next-line no-console -- no request logger at hand here
+	console.error('mail not sent', error);
