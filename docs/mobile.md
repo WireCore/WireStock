@@ -40,6 +40,17 @@ Rules (`apps/server/src/services/MobileSessionService.ts`):
 
 Covered by `apps/server/test/mobile-connect.test.ts`.
 
+Residual risks and limits:
+
+- Custom-scheme interception: another app on the phone that registers
+  `wirestock://` could receive the code after the user confirmed "App
+  verbinden". PKCE stops it from exchanging the code without the verifier, but
+  the user would see no connected app. Verified App Links / Universal Links
+  come in Release 1c.
+- App sessions expire after 7 days without use (better-auth's default
+  session lifetime; each use extends it, at most once a day). The app then has
+  to connect again.
+
 ## Connected devices
 
 `GET /api/v1/sessions` lists the user's own live sessions (`id`, `kind`

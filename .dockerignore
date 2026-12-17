@@ -1,0 +1,19 @@
+# The build context of .docker/prod/Dockerfile: only what the image is built from.
+**/node_modules
+**/dist
+**/test-results
+**/playwright-report
+.git
+.github
+.superpowers
+.docker/*
+!.docker/prod/
+.env
+apps/mobile
+apps/server/src/generated
+db-data
+s3-data
+tmp
+docs
+BAUPLAN.md
+WIRELAYER-LUECKEN.md

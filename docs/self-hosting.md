@@ -1,0 +1,187 @@
+# Self-hosting WireStock
+
+WireStock runs as three containers from `docker-compose.prod.yml`: `wirestock`
+(server and web app, image `wirecore/wirestock`), `mariadb` and `garage` (S3
+for photos and files), plus the one-shot `garage-init`. The server only
+listens on `127.0.0.1:8090`; a reverse proxy on the same machine adds TLS.
+
+## Requirements
+
+- Linux on amd64 or arm64, about 1 GB RAM free.
+- Docker Engine with Compose v2.23 or newer (the Garage config is inline).
+- A domain and a reverse proxy with TLS (examples below). Cookies are only
+  marked secure with an `https` `PUBLIC_URL`.
+
+## First start
+
+```bash
+mkdir wirestock && cd wirestock
+# docker-compose.prod.yml and .env.example from the repository
+cp .env.example .env && chmod 600 .env
+```
+
+Fill in `.env`: `PUBLIC_URL` and every secret, each generated with the
+command written above it (`openssl rand -hex 32`, the S3 key as
+`GK` + `openssl rand -hex 12`). `DB_PASSWORD` must stay hex: it becomes part of
+the database URL. It is set on the database's first start only; changing it
+later needs `ALTER USER` in MariaDB as well.
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml ps
+```
+
+On every start `garage-init` sets up Garage (layout, the key from `.env`, the
+bucket `wirestock`) and exits; `wirestock` runs the database migrations
+(`prisma migrate deploy`) and then starts. If a migration fails it does not
+start; see `docker compose -f docker-compose.prod.yml logs wirestock`.
+
+Open `PUBLIC_URL` and register: **the first account becomes the admin**. After
+that `REGISTRATION=invite` (default) only lets invited e-mail addresses sign
+up; `open` lets anyone.
+
+Tip: `export COMPOSE_FILE=docker-compose.prod.yml` saves the `-f` in the
+commands below.
+
+## Configuration
+
+Compose passes these from `.env` (see `.env.example`):
+
+| Variable                                                            | Meaning                                                                                                                                     |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WIRESTOCK_VERSION`                                                 | Image tag, `latest` or a release such as `1.2.3`.                                                                                           |
+| `PUBLIC_URL`                                                        | Required. The `https` address users open; links in mails and the allowed origin.                                                            |
+| `WIRESTOCK_PORT`                                                    | Port on `127.0.0.1` for the reverse proxy, default `8090`.                                                                                  |
+| `TRUST_PROXY`                                                       | Default `1`. See below.                                                                                                                     |
+| `REGISTRATION`                                                      | `invite` (default) or `open`.                                                                                                               |
+| `BETTER_AUTH_SECRET`                                                | Required, at least 32 characters. Changing it signs everyone out.                                                                           |
+| `DB_PASSWORD`                                                       | Required, hex. Password of the database user `wirestock`.                                                                                   |
+| `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN`                           | Required. Garage's internal secrets.                                                                                                        |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY`                                    | Required. The key WireStock uses; `garage-init` imports it into Garage.                                                                     |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional. Without `SMTP_HOST` no mails go out: no e-mail verification, invitations show a link to copy. Port 465 uses TLS, others STARTTLS. |
+| `WCPD_URL`                                                          | Optional product database for barcode lookups.                                                                                              |
+
+### Secrets from files
+
+The image reads `<NAME>_FILE` for `BETTER_AUTH_SECRET`, `DATABASE_URL`,
+`S3_ACCESS_KEY`, `S3_SECRET_KEY` and `SMTP_PASSWORD`: the file's content
+becomes the variable (Docker secrets under `/run/secrets/…`). To use it,
+replace the variable in your copy of `docker-compose.prod.yml` by its `_FILE`
+form and mount the file as a secret. MariaDB reads `MARIADB_PASSWORD_FILE`
+itself.
+
+### TRUST_PROXY
+
+Mandatory behind a reverse proxy: without it every client has the proxy's
+address, so all share one rate limit and sessions show the wrong address.
+`1` (the compose default) trusts exactly one proxy in front, which fits a
+proxy on the same machine; for more hops give their number or the proxies'
+addresses/CIDRs (table in [security-notes.md](security-notes.md)). Only set it
+when nothing but the proxy can reach the port, or clients can forge
+`X-Forwarded-For`.
+
+### Never in production
+
+`ALLOW_EXPO_REDIRECT=1` lets the connect page send sign-in codes to Expo Go
+(`exp://…`). It exists for development only; the server logs a warning when it
+is set. Never set it on a real instance.
+
+## Reverse proxy
+
+### Caddy
+
+```caddyfile
+stock.example.com {
+	reverse_proxy 127.0.0.1:8090
+}
+```
+
+Caddy gets the certificate itself and sets `X-Forwarded-For`; `TRUST_PROXY=1`
+fits.
+
+### Traefik
+
+Traefik on the host (file provider):
+
+```yaml
+http:
+    routers:
+        wirestock:
+            rule: Host(`stock.example.com`)
+            entryPoints: [websecure]
+            tls:
+                certResolver: letsencrypt
+            service: wirestock
+    services:
+        wirestock:
+            loadBalancer:
+                servers:
+                    - url: http://127.0.0.1:8090
+```
+
+Traefik in a container cannot reach the host's `127.0.0.1`. Put `wirestock` on
+Traefik's network with your own override file instead and use
+`COMPOSE_FILE=docker-compose.prod.yml:docker-compose.traefik.yml`. Any other
+container on that network could reach `wirestock:8090` directly and forge
+`X-Forwarded-For`: use a dedicated network or set `TRUST_PROXY` to Traefik's
+address.
+
+```yaml
+# docker-compose.traefik.yml (yours, not part of the repository)
+services:
+    wirestock:
+        networks: [default, traefik]
+        labels:
+            - traefik.enable=true
+            - traefik.docker.network=traefik
+            - traefik.http.routers.wirestock.rule=Host(`stock.example.com`)
+            - traefik.http.routers.wirestock.tls.certresolver=letsencrypt
+            - traefik.http.services.wirestock.loadbalancer.server.port=8090
+networks:
+    traefik:
+        external: true
+```
+
+## Backups
+
+Back up both, together: the database and Garage's data (photos and files,
+referenced from the database). Volume names start with the compose project
+name, by default the directory's name (`wirestock_…` below).
+
+```bash
+# Database, while running
+docker compose -f docker-compose.prod.yml exec -T mariadb \
+  sh -c 'mariadb-dump --single-transaction -uwirestock -p"$MARIADB_PASSWORD" wirestock' \
+  > wirestock-$(date +%F).sql
+
+# Garage: stop it briefly so its metadata is consistent
+docker compose -f docker-compose.prod.yml stop wirestock garage
+docker run --rm -v wirestock_garage-data:/data:ro -v "$PWD":/backup alpine \
+  tar czf /backup/garage-$(date +%F).tgz -C /data .
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Keep `.env` with the backups: the S3 key and `BETTER_AUTH_SECRET` belong to
+them.
+
+Restore into a fresh install with the same `.env`: start only `mariadb`, load
+the dump (`… exec -T mariadb sh -c 'mariadb -uwirestock -p"$MARIADB_PASSWORD"
+wirestock' < wirestock-….sql`), unpack the archive into the empty
+`wirestock_garage-data` volume, then `up -d`.
+
+## Updates
+
+```bash
+# optional: pin the new release in .env (WIRESTOCK_VERSION=1.2.3)
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Make a backup first. Migrations run on start; there is no downgrade, restore
+the backup to go back.
+
+## Security status
+
+Known `npm audit` findings and why they stay are listed in
+[security-notes.md](security-notes.md), together with the request protection
+and rate limits.

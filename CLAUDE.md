@@ -60,6 +60,22 @@ docker compose --profile e2e stop wirestock_e2e_db && docker rm wirestock_e2e_db
 The `@playwright/test` version must match `PLAYWRIGHT_VERSION` in
 `.docker/e2e/Dockerfile`.
 
+## Production image
+
+`.docker/prod/Dockerfile` builds the server with the web app (`WEB_DIST`);
+`docker-compose.prod.yml` runs it with MariaDB and Garage, guide in
+`docs/self-hosting.md`. The smoke test builds the image (amd64 only) and runs
+the stack under the throwaway project `wirestock-smoke` on `127.0.0.1:18090`,
+then removes it with its volumes. It runs on the host Docker; never next to
+vitest, `expo export` or e2e:
+
+```bash
+sh scripts/prod-smoke.sh
+```
+
+`.github/workflows/release.yml` publishes on a tag `X.Y.Z` (skipped while the
+repository is private); never push images or log in to registries by hand.
+
 ## Rules
 
 - No data from the Myventory dump (names, e-mails) in git. Dump, probe output

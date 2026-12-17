@@ -1,0 +1,99 @@
+# WireStock in production: WireStock, MariaDB and Garage (S3). Settings and
+# secrets come from `.env` (template: `.env.example`); see docs/self-hosting.md.
+# Only 127.0.0.1 is published: put a reverse proxy with TLS in front.
+services:
+    wirestock:
+        image: wirecore/wirestock:${WIRESTOCK_VERSION:-latest}
+        restart: unless-stopped
+        depends_on:
+            mariadb:
+                condition: service_healthy
+            garage-init:
+                condition: service_completed_successfully
+        ports:
+            - '127.0.0.1:${WIRESTOCK_PORT:-8090}:8090'
+        environment:
+            PUBLIC_URL: ${PUBLIC_URL:?set PUBLIC_URL in .env}
+            # One reverse proxy in front (docs/self-hosting.md).
+            TRUST_PROXY: ${TRUST_PROXY:-1}
+            REGISTRATION: ${REGISTRATION:-invite}
+            BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:?set BETTER_AUTH_SECRET in .env}
+            # DB_PASSWORD is part of the URL: hex only (openssl rand -hex 32).
+            DATABASE_URL: mysql://wirestock:${DB_PASSWORD:?set DB_PASSWORD in .env}@mariadb:3306/wirestock
+            S3_ENDPOINT: http://garage:3900
+            S3_REGION: eu-central-1
+            S3_BUCKET: wirestock
+            S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+            S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+            # Optional; without SMTP_HOST no mails are sent.
+            SMTP_HOST: ${SMTP_HOST:-}
+            SMTP_PORT: ${SMTP_PORT:-587}
+            SMTP_USER: ${SMTP_USER:-}
+            SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+            SMTP_FROM: ${SMTP_FROM:-}
+            WCPD_URL: ${WCPD_URL:-}
+
+    mariadb:
+        image: mariadb:11.8
+        restart: unless-stopped
+        # No `ports`: only the other services reach the database.
+        environment:
+            MARIADB_DATABASE: wirestock
+            MARIADB_USER: wirestock
+            MARIADB_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+            MARIADB_RANDOM_ROOT_PASSWORD: '1'
+        volumes:
+            - mariadb-data:/var/lib/mysql
+        healthcheck:
+            test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+            interval: 10s
+            timeout: 5s
+            retries: 10
+            start_period: 30s
+
+    # S3 for the files (single node). No `ports`.
+    garage:
+        image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+        restart: unless-stopped
+        environment:
+            GARAGE_RPC_SECRET: ${GARAGE_RPC_SECRET:?set GARAGE_RPC_SECRET in .env}
+            GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?set GARAGE_ADMIN_TOKEN in .env}
+        configs:
+            - source: garage
+              target: /etc/garage.toml
+        volumes:
+            - garage-data:/var/lib/garage
+
+    # Layout, key and bucket of Garage on every start; exits when done.
+    garage-init:
+        image: wirecore/wirestock:${WIRESTOCK_VERSION:-latest}
+        depends_on:
+            - garage
+        command: ['node', 'garage-init.mjs']
+        environment:
+            GARAGE_ADMIN_TOKEN: ${GARAGE_ADMIN_TOKEN:?set GARAGE_ADMIN_TOKEN in .env}
+            S3_BUCKET: wirestock
+            S3_ACCESS_KEY: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+            S3_SECRET_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+
+configs:
+    # Secrets come from GARAGE_RPC_SECRET and GARAGE_ADMIN_TOKEN.
+    garage:
+        content: |
+            metadata_dir = "/var/lib/garage/meta"
+            data_dir = "/var/lib/garage/data"
+            db_engine = "sqlite"
+            replication_factor = 1
+            rpc_bind_addr = "[::]:3901"
+            rpc_public_addr = "127.0.0.1:3901"
+
+            [s3_api]
+            s3_region = "eu-central-1"
+            api_bind_addr = "[::]:3900"
+
+            [admin]
+            api_bind_addr = "[::]:3903"
+
+volumes:
+    mariadb-data:
+    garage-data:

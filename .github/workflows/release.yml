@@ -1,0 +1,88 @@
+# Publishes the Docker image for a version tag X.Y.Z (no "v") to Docker Hub and
+# ghcr.io, for amd64 and arm64. Nothing publishes unless the repository is
+# public, the tag matches, CI is green, the amd64 smoke test passes and the
+# `release` environment (with its secrets) allows it.
+# Every job is skipped while the repository is private.
+name: Release
+
+on:
+    push:
+        tags:
+            - '[0-9]+.[0-9]+.[0-9]+'
+
+permissions: {}
+
+concurrency:
+    group: release
+    cancel-in-progress: false
+
+jobs:
+    verify:
+        if: ${{ !github.event.repository.private }}
+        runs-on: ubuntu-latest
+        steps:
+            # The glob above also matches things like 1.2.3x.
+            - name: Check the tag format
+              env:
+                  TAG: ${{ github.ref_name }}
+              run: |
+                  if ! printf '%s' "$TAG" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+                    echo "::error::tag '$TAG' is not X.Y.Z (no \"v\")"
+                    exit 1
+                  fi
+
+    checks:
+        needs: verify
+        if: ${{ !github.event.repository.private }}
+        permissions:
+            contents: read
+        uses: ./.github/workflows/ci.yml
+
+    image:
+        needs: [verify, checks]
+        if: ${{ !github.event.repository.private }}
+        runs-on: ubuntu-latest
+        environment: release
+        permissions:
+            contents: read
+            packages: write
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            # Before buildx: the smoke test builds with the default builder,
+            # which keeps the image locally for compose.
+            - name: Smoke test (amd64)
+              run: sh scripts/prod-smoke.sh
+            - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+            - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+              with:
+                  username: ${{ secrets.DOCKERHUB_USERNAME }}
+                  password: ${{ secrets.DOCKERHUB_TOKEN }}
+            - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+              with:
+                  registry: ghcr.io
+                  username: ${{ github.actor }}
+                  password: ${{ secrets.GITHUB_TOKEN }}
+            # X.Y.Z, X.Y and latest (the default of docker-compose.prod.yml).
+            - id: meta
+              uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+              with:
+                  images: |
+                      wirecore/wirestock
+                      ghcr.io/wirecore/wirestock
+                  flavor: latest=true
+                  tags: |
+                      type=semver,pattern={{version}}
+                      type=semver,pattern={{major}}.{{minor}}
+            - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+              with:
+                  context: .
+                  file: .docker/prod/Dockerfile
+                  platforms: linux/amd64,linux/arm64
+                  push: true
+                  tags: ${{ steps.meta.outputs.tags }}
+                  provenance: mode=max
+                  sbom: true
+                  build-args: |
+                      VERSION=${{ github.ref_name }}
+                      REVISION=${{ github.sha }}

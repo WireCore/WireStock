@@ -54,6 +54,8 @@ export const env = {
 	RATE_LIMITS: process.env.RATE_LIMITS !== 'off',
 	/// `1` lets the connect page send codes to `exp://…/--/connect` (Expo Go).
 	ALLOW_EXPO_REDIRECT: process.env.ALLOW_EXPO_REDIRECT === '1',
+	/// Built web app (`apps/web/dist`) the server serves itself; set in the image.
+	WEB_DIST: optional('WEB_DIST'),
 	/// `off` switches the hourly best-before digest off.
 	REMINDERS: process.env.REMINDERS !== 'off',
 };

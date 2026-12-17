@@ -1,5 +1,7 @@
 import helmet from '@fastify/helmet';
+import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyInstance } from 'fastify';
+import { join } from 'node:path';
 import { registerGraphql } from './graphql/plugin.js';
 import { env } from './lib/env.js';
 import { originGuard } from './lib/originGuard.js';
@@ -50,9 +52,21 @@ export function buildServer(
 		request.log.error(error);
 		return reply.status(500).send({ code: ErrorCodes.INTERNAL });
 	});
-	app.setNotFoundHandler((_request, reply) =>
-		reply.status(404).send({ code: ErrorCodes.NOT_FOUND })
-	);
+	const web = env.WEB_DIST;
+	if (web) registerWeb(app, web);
+	// Page loads of client-side routes get the web app; anything else that is
+	// missing (API, GraphQL, a hashed asset) is a JSON 404.
+	app.setNotFoundHandler((request, reply) => {
+		if (
+			web &&
+			request.method === 'GET' &&
+			request.headers.accept?.includes('text/html') &&
+			!NOT_SPA.test(request.url)
+		) {
+			return reply.sendFile('index.html');
+		}
+		return reply.status(404).send({ code: ErrorCodes.NOT_FOUND });
+	});
 	app.get('/health', () => ({ status: 'ok' }));
 	registerAuthRoutes(app);
 	registerInstanceRoutes(app);
@@ -64,6 +78,25 @@ export function buildServer(
 	registerSessionRoutes(app);
 	registerGraphql(app);
 	return app;
+}
+
+const NOT_SPA = /^\/(api|graphi?ql|health|\.well-known|assets)(\/|\?|$)/;
+
+/// The built web app. Vite hashes everything under assets/, so those files
+/// never change; index.html must be fetched fresh after an update.
+function registerWeb(app: FastifyInstance, root: string): void {
+	app.register(fastifyStatic, {
+		root,
+		cacheControl: false,
+		setHeaders: (reply, path) => {
+			reply.header(
+				'cache-control',
+				path.startsWith(join(root, 'assets/'))
+					? 'public, max-age=31536000, immutable'
+					: 'no-cache'
+			);
+		},
+	});
 }
 
 /// Security headers; the CSP lets the barcode scanner (zxing) run its
