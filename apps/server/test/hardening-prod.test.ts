@@ -191,6 +191,20 @@ describe('hardening for production', () => {
 		expect((await attempt('198.51.100.2')).statusCode).toBe(401);
 	});
 
+	it('a percent-encoded sign-in path is rate limited too', async () => {
+		env.RATE_LIMITS = true;
+		const attempt = () =>
+			app.inject({
+				method: 'POST',
+				url: '/api/auth/sign%2Din/email',
+				remoteAddress: '198.51.100.3',
+				headers: { origin: env.PUBLIC_URL },
+				payload: { email: 'nobody@x.com', password: 'wrong password' },
+			});
+		for (let i = 0; i < 10; i++) await attempt();
+		expect((await attempt()).statusCode).toBe(429);
+	});
+
 	it('lookupCode is rate limited per user', async () => {
 		const alice = await signUpAndSignIn(app, { email: 'a@x.com' });
 		const space = await prisma.space.create({

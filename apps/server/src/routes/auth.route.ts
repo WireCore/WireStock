@@ -10,11 +10,13 @@ const PER_ADDRESS =
 /// better-auth answers everything under /api/auth itself; this passes the
 /// request through and wraps the sign-up in the registration transaction.
 export function registerAuthRoutes(app: FastifyInstance): void {
-	app.route({
+	app.route<{ Params: { '*': string } }>({
 		method: ['GET', 'POST'],
 		url: '/api/auth/*',
 		async handler(request, reply) {
 			const url = new URL(request.url, env.PUBLIC_URL);
+			// The routed path, decoded: `sign%2Din` must not skip the checks.
+			const path = `/api/auth/${request.params['*']}`;
 			const headers = new Headers();
 			for (const [key, value] of Object.entries(request.headers)) {
 				if (value) headers.append(key, value.toString());
@@ -22,10 +24,10 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 			// better-auth's rate limit and sessions key on this header: the
 			// address Fastify resolved (`TRUST_PROXY`), never one the client sent.
 			headers.set('x-forwarded-for', request.ip);
-			if (request.method === 'POST' && PER_ADDRESS.test(url.pathname)) {
+			if (request.method === 'POST' && PER_ADDRESS.test(path)) {
 				await assertRateLimit(request, 'auth');
 			}
-			if (url.pathname === '/api/auth/organization/invite-member') {
+			if (path === '/api/auth/organization/invite-member') {
 				const session = await sessionOf(headers);
 				await assertRateLimit(request, 'invite', session?.user.id);
 			}
@@ -35,8 +37,7 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 				body: request.body ? JSON.stringify(request.body) : undefined,
 			});
 			const response =
-				request.method === 'POST' &&
-				url.pathname === '/api/auth/sign-up/email'
+				request.method === 'POST' && path === '/api/auth/sign-up/email'
 					? await inRegistration(request.body, () =>
 							auth.handler(req)
 						)
