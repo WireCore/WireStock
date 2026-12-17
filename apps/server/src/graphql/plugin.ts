@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { GraphQLError } from 'graphql';
-import mercurius, { defaultErrorFormatter } from 'mercurius';
+import mercurius from 'mercurius';
 import { ErrorCodes } from '../utils/ErrorCodes.js';
 import { createContext } from './context.js';
 import { resolvers } from './resolvers.js';
@@ -33,7 +33,7 @@ export function registerGraphql(app: FastifyInstance): void {
 					extensions: { code: ErrorCodes.INTERNAL },
 				});
 			});
-			return defaultErrorFormatter(
+			return mercurius.defaultErrorFormatter(
 				{ ...result, errors: masked },
 				context
 			);
