@@ -1,0 +1,67 @@
+import { expect, test } from '@playwright/test';
+import { ensureAdminSignedIn } from './helpers';
+
+test('shopping list and export', async ({ page }) => {
+	await ensureAdminSignedIn(page);
+
+	// Unique, so the spec does not depend on the other specs or earlier runs.
+	const space = `Alltag ${Date.now()}`;
+	await page.getByRole('button', { name: 'Neuer Bereich' }).click();
+	await page.getByLabel('Name').fill(space);
+	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
+	await page
+		.getByText(space)
+		.locator('xpath=ancestor::*[.//a[normalize-space()="Öffnen"]][1]')
+		.getByRole('link', { name: 'Öffnen' })
+		.click();
+
+	await page.getByTestId('new-location').click();
+	const form = page.locator('form');
+	await form.getByLabel('Name').fill('Regal');
+	await form.getByRole('button', { name: 'Speichern' }).click();
+	await expect(page.getByRole('button', { name: 'Regal' })).toBeVisible();
+
+	// Book Milch, mark it empty and put it on the shopping list.
+	await page.getByTestId('book-receive').click();
+	await page.getByTestId('mode-name').click();
+	await page.getByTestId('product-name').fill('Milch');
+	await page.getByTestId('location').selectOption({ label: 'Regal' });
+	await page.getByTestId('quantity').fill('1');
+	await page.getByRole('button', { name: 'Buchen' }).click();
+	const row = page.locator('li', { hasText: 'Milch' });
+	await expect(row).toContainText('1 Stück');
+	await row.getByTestId('empty').click();
+	await page.getByRole('button', { name: 'Buchen' }).click();
+	await page.getByTestId('add-emptied').click();
+
+	// Check it off with "einbuchen": 2 Stück land in the stock.
+	const item = page.getByTestId('shopping-item').filter({ hasText: 'Milch' });
+	await item.getByTestId('check-off').click();
+	await page.getByTestId('check-location').selectOption({ label: 'Regal' });
+	await page.getByTestId('check-quantity').fill('2');
+	await page
+		.getByTestId('check-form')
+		.getByRole('button', {
+			name: 'Abhaken',
+		})
+		.click();
+	await expect(page.getByTestId('check-form')).toHaveCount(0);
+	await page.getByRole('button', { name: 'Bestand' }).click();
+	await expect(page.locator('li', { hasText: 'Milch' })).toContainText(
+		'2 Stück'
+	);
+
+	// German stock CSV: `;` separator, a BOM, the Milch row.
+	const spaceId = page.url().split('/spaces/')[1]!.split(/[/?#]/)[0];
+	const res = await page.request.get(
+		`/api/v1/spaces/${spaceId}/export/stock.csv?locale=de`
+	);
+	expect(res.ok()).toBe(true);
+	const bom = String.fromCharCode(0xfeff);
+	const body = await res.text();
+	expect(body.startsWith(bom)).toBe(true);
+	const csv = body.slice(1);
+	const [header, ...lines] = csv.trim().split(/\r?\n/);
+	expect(header).toContain(';');
+	expect(lines.find((l) => l.includes('Milch'))).toContain(';');
+});

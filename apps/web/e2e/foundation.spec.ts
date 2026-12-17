@@ -7,9 +7,12 @@ test('setup, share a space and sign in as the invitee', async ({ page }) => {
 	await page.getByRole('button', { name: 'Neuer Bereich' }).click();
 	await page.getByLabel('Name').fill('Zuhause');
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
-	await expect(page.getByText('Haushalt')).toBeVisible();
-
-	await page.getByRole('link', { name: 'Mitglieder' }).click();
+	// Other specs may have created spaces; use the card of this one.
+	await page
+		.getByText('Zuhause')
+		.locator('xpath=ancestor::*[.//a[normalize-space()="Mitglieder"]][1]')
+		.getByRole('link', { name: 'Mitglieder' })
+		.click();
 	await page.getByLabel('E-Mail').fill('anna@example.test');
 	await page.getByLabel('Rolle').selectOption('member');
 	await page.getByTestId('share').click();
