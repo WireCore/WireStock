@@ -37,6 +37,9 @@
 	const space = computed(() => data.value?.space);
 	const role = computed(() => space.value?.myRole ?? 'viewer');
 	const locations = computed(() => locationData.value?.locations ?? []);
+	const shopping = computed(
+		() => space.value?.modules.includes('shopping') ?? false
+	);
 
 	const selected = ref<string | null>(null);
 	const tab = ref<'stock' | 'history' | 'shopping'>('stock');
@@ -51,7 +54,10 @@
 	const offerError = ref('');
 	function done() {
 		const b = booking.value;
-		emptied.value = b?.type === 'empty' && b.item ? b.item.product : null;
+		emptied.value =
+			shopping.value && b?.type === 'empty' && b.item
+				? b.item.product
+				: null;
 		offerError.value = '';
 		booking.value = null;
 	}
@@ -166,6 +172,7 @@
 							>{{ t('history.tab') }}</Button
 						>
 						<Button
+							v-if="shopping"
 							size="sm"
 							:variant="
 								tab === 'shopping' ? 'primary' : 'secondary'

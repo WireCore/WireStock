@@ -12,13 +12,14 @@ const books = vi.hoisted(() => [] as Record<string, unknown>[]);
 const adds = vi.hoisted(() => [] as Record<string, unknown>[]);
 let bookFails = true;
 let role = 'viewer';
+let modules = ['shopping'];
 vi.mock('../lib/graphql', () => ({
 	gql: vi.fn(
 		(document: TypedDocumentNode, vars?: Record<string, unknown>) => {
 			const name = operationName(document);
 			if (name === 'Space')
 				return Promise.resolve({
-					space: { id: 's1', name: 'Kitchen', myRole: role },
+					space: { id: 's1', name: 'Kitchen', myRole: role, modules },
 				});
 			if (name === 'Locations') return Promise.resolve({ locations: [] });
 			if (name === 'Me') return Promise.resolve({ me: { id: 'u1' } });
@@ -113,5 +114,19 @@ it('"Ist leer" offers adding to the shopping list', async () => {
 	expect(adds).toHaveLength(1);
 	expect(adds[0]).toMatchObject({ spaceId: 's1', productId: 'p1' });
 	expect(wrapper.find('[data-testid="add-emptied"]').exists()).toBe(false);
+	bookFails = true;
+});
+
+it('without the shopping module there is no shopping tab or offer', async () => {
+	role = 'member';
+	bookFails = false;
+	modules = [];
+	const wrapper = await mountView();
+	expect(wrapper.find('[data-testid="tab-shopping"]').exists()).toBe(false);
+	await wrapper.find('[data-testid="empty"]').trigger('click');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(wrapper.find('[data-testid="add-emptied"]').exists()).toBe(false);
+	modules = ['shopping'];
 	bookFails = true;
 });
