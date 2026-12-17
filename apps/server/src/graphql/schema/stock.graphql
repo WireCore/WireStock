@@ -82,9 +82,11 @@ type Changes {
 """
 receive: locationId, quantity > 0 and productId, code or productName (an
 unknown code with productName creates the product with that code).
-consume, empty: productId and locationId; expiresOn picks the row, without it
-the earliest best-before date goes first. move: productId, locationId,
-toLocationId, quantity. adjust: the counted quantity of a row.
+consume: productId, locationId, quantity; expiresOn picks the row, without it
+the earliest best-before date goes first. empty: productId and locationId;
+expiresOn picks the row, without it every row of the product there becomes 0.
+move: productId, locationId, toLocationId (only move has one), quantity.
+adjust: the counted quantity of a row.
 """
 input BookingInput {
 	"Client-generated UUID (v7); a retry with the same id books once."

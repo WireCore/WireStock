@@ -438,6 +438,61 @@ describe('stock', () => {
 		expect(await quantities(productId)).toEqual([[null, '0']]);
 	});
 
+	it('empty without a date clears every row of the product at the location', async () => {
+		const { alice, spaceId, kitchen, fridge } = await setup();
+		const receive = (expiresOn: string | null, locationId = fridge) =>
+			booked(alice, {
+				spaceId,
+				type: 'receive',
+				productName: 'Joghurt',
+				locationId,
+				quantity: '2',
+				expiresOn,
+			});
+		const { movement } = await receive('2027-01-10');
+		await receive('2027-01-20');
+		await receive(null);
+		await receive(null, kitchen);
+		const productId = movement.product!.id;
+		const emptied = await booked(alice, {
+			spaceId,
+			type: 'empty',
+			productId,
+			locationId: fridge,
+		});
+		expect(emptied.movement.quantity).toBe('-6');
+		const left = await prisma.stockItem.findMany({
+			where: { productId, NOT: { quantity: 0 } },
+		});
+		expect(left.map((r) => [r.locationId, r.quantity.toString()])).toEqual([
+			[kitchen, '2'],
+		]);
+	});
+
+	it('toLocationId is refused for consume', async () => {
+		const { alice, spaceId, kitchen, fridge } = await setup();
+		const { movement } = await booked(alice, {
+			spaceId,
+			type: 'receive',
+			productName: 'Milch',
+			locationId: fridge,
+			quantity: '2',
+		});
+		const productId = movement.product!.id;
+		for (const type of ['consume', 'receive', 'adjust', 'empty']) {
+			const res = await book(alice, {
+				spaceId,
+				type,
+				productId,
+				locationId: fridge,
+				toLocationId: kitchen,
+				quantity: '1',
+			});
+			expect(codeOf(res)).toBe('VALIDATION');
+		}
+		expect(await prisma.stockItem.count()).toBe(1);
+	});
+
 	it('adjust stores the difference as movement', async () => {
 		const { alice, spaceId, fridge } = await setup();
 		const { movement } = await booked(alice, {

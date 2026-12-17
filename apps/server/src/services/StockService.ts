@@ -190,10 +190,12 @@ async function liveLocation(tx: Tx, spaceId: string, id: string) {
 	return location ?? invalid('Invalid location');
 }
 
-/// The product of the booking. A code is resolved in the whole catalog of the
+/// The product of the booking, under the catalog lock (product creation and
+/// deletion take it too). A code is resolved in the whole catalog of the
 /// owner (not only what the caller sees), so a scan never duplicates a code.
 async function productOf(tx: Tx, input: BookingInput) {
-	const ownerKey = await ownerOfSpace(input.spaceId);
+	const ownerKey = await ownerOfSpace(input.spaceId, tx);
+	await lockCatalog(tx, ownerKey);
 	if (input.productId) {
 		const product = await tx.product.findFirst({
 			where: {
@@ -204,7 +206,6 @@ async function productOf(tx: Tx, input: BookingInput) {
 		});
 		return product ?? invalid('Invalid product');
 	}
-	await lockCatalog(tx, ownerKey);
 	if (input.code) {
 		const code = normalizeCode(input.code);
 		const product = await tx.product.findFirst({
@@ -260,12 +261,13 @@ function checked(input: BookingInput) {
 			'product'
 		);
 	}
-	if (input.type === 'move') {
-		need(
-			input.toLocationId && input.toLocationId !== input.locationId,
-			'toLocationId'
-		);
-	}
+	// Only a move has a target; elsewhere it would create stock.
+	need(
+		input.type === 'move'
+			? input.toLocationId && input.toLocationId !== input.locationId
+			: !input.toLocationId,
+		'toLocationId'
+	);
 	if (input.type === 'adjust') need(q?.gte(0), 'quantity');
 	else if (input.type !== 'empty') need(q?.gt(0), 'quantity');
 	const note = input.note?.trim() || null;
@@ -329,9 +331,13 @@ export async function book(ctx: Booker, input: BookingInput) {
 						at.id,
 						expiresOn
 					);
-					first = rows.find((r) => !r.quantity.isZero()) ?? rows[0]!;
-					delta = first.quantity.neg();
-					await change(tx, first, delta, true);
+					// Without a date every row of the product here.
+					first = rows[0];
+					delta = new Decimal(0);
+					for (const row of rows) {
+						delta = delta.minus(row.quantity);
+						await change(tx, row, row.quantity.neg(), true);
+					}
 					break;
 				}
 				case 'consume':

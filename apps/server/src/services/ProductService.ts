@@ -31,9 +31,13 @@ export type ProductWithCodes = Prisma.ProductGetPayload<{
 	include: typeof withCodes;
 }>;
 
-/// The catalog owner of a space (the space must exist).
-export async function ownerOfSpace(spaceId: string): Promise<OwnerKey> {
-	const space = await prisma.space.findUniqueOrThrow({
+/// The catalog owner of a space (the space must exist). Inside a transaction
+/// pass its client, so the query does not wait for a second pool connection.
+export async function ownerOfSpace(
+	spaceId: string,
+	db: Prisma.TransactionClient = prisma
+): Promise<OwnerKey> {
+	const space = await db.space.findUniqueOrThrow({
 		where: { id: spaceId },
 		select: { ownerUserId: true, organizationId: true },
 	});
@@ -271,18 +275,30 @@ export async function updateProduct(
 }
 
 /// Soft delete; the product's codes are freed for reuse in the catalog.
+/// Refused while it has stock anywhere: it could no longer be booked off.
+/// Under the catalog lock, which every booking takes too.
 export async function deleteProduct(
 	product: ProductWithCodes,
 	revision: number
 ) {
-	await prisma.$transaction(async (tx) => {
-		const { count } = await tx.product.updateMany({
-			where: { id: product.id, revision, deletedAt: null },
-			data: { deletedAt: new Date(), revision: { increment: 1 } },
-		});
-		if (!count) throw conflictError(view(product));
-		await tx.productCode.deleteMany({ where: { productId: product.id } });
-	});
+	await prisma.$transaction(
+		async (tx) => {
+			await lockCatalog(tx, keyOf(product));
+			const stock = await tx.stockItem.count({
+				where: { productId: product.id, quantity: { not: 0 } },
+			});
+			if (stock) invalid('Product has stock');
+			const { count } = await tx.product.updateMany({
+				where: { id: product.id, revision, deletedAt: null },
+				data: { deletedAt: new Date(), revision: { increment: 1 } },
+			});
+			if (!count) throw conflictError(view(product));
+			await tx.productCode.deleteMany({
+				where: { productId: product.id },
+			});
+		},
+		{ isolationLevel: 'ReadCommitted' }
+	);
 	return true;
 }
 

@@ -196,6 +196,32 @@ describe('products', () => {
 		).toMatchObject({ id: milk.id });
 	});
 
+	it('a product with stock cannot be deleted', async () => {
+		const alice = await user('alice@example.com');
+		const home = await privateSpace(alice, 'Home');
+		const cellar = await privateSpace(alice, 'Cellar');
+		const milk = await create(alice, home, { name: 'Milch' });
+		const shelf = await prisma.location.create({
+			data: { spaceId: cellar, name: 'Shelf', type: 'shelf' },
+		});
+		// Stock in another space of the owner counts too.
+		const row = await prisma.stockItem.create({
+			data: {
+				spaceId: cellar,
+				productId: milk.id,
+				locationId: shelf.id,
+				quantity: '-1',
+			},
+		});
+		const vars = { spaceId: home, id: milk.id, revision: 1 };
+		expect(codeOf(await gql(alice, DELETE, vars))).toBe('VALIDATION');
+		await prisma.stockItem.update({
+			where: { id: row.id },
+			data: { quantity: 0 },
+		});
+		expect((await gql(alice, DELETE, vars)).data?.deleteProduct).toBe(true);
+	});
+
 	it('org member sees the org catalog', async () => {
 		const alice = await user('alice@example.com');
 		const carol = await user('carol@example.com');
