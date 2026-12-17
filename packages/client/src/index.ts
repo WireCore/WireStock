@@ -1,1 +1,1 @@
-export { formatQuantity } from './quantity.js';
+export { formatQuantity } from './quantity';

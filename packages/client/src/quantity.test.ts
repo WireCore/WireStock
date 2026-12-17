@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatQuantity } from './quantity.js';
+import { formatQuantity } from './quantity';
 
 describe('formatQuantity', () => {
 	it('formats whole numbers', () => {
