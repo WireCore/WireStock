@@ -1,0 +1,84 @@
+{
+	"app": {
+		"name": "WireStock",
+		"home": "Start",
+		"signOut": "Abmelden",
+		"loading": "Lädt …"
+	},
+	"context": {
+		"label": "Arbeitsbereich",
+		"personal": "Persönlich"
+	},
+	"auth": {
+		"email": "E-Mail",
+		"password": "Passwort",
+		"setupTitle": "WireStock einrichten",
+		"setupSubtitle": "Lege das erste Konto an. Es wird zum Administrator der Instanz.",
+		"setupSubmit": "Konto anlegen",
+		"registerTitle": "Konto erstellen",
+		"registerSubtitle": "Registriere dich mit deiner Einladung.",
+		"registerSubmit": "Registrieren",
+		"missingInvite": "Die Registrierung ist nur mit Einladung möglich. Öffne den Link aus deiner Einladung.",
+		"verifyMail": "Prüfe dein Postfach, um deine E-Mail-Adresse zu bestätigen.",
+		"loginTitle": "Anmelden",
+		"loginSubtitle": "Willkommen zurück.",
+		"loginSubmit": "Anmelden",
+		"toLogin": "Zurück zur Anmeldung",
+		"signedOut": "Du wurdest abgemeldet."
+	},
+	"passkey": {
+		"signIn": "Mit Passkey anmelden",
+		"signInFailed": "Der Passkey konnte nicht geprüft werden."
+	},
+	"twoFactor": {
+		"stepTitle": "Zweiter Faktor",
+		"stepSubtitle": "Gib den Code aus deiner Authenticator-App ein.",
+		"codeLabel": "Authentifizierungscode",
+		"backupLabel": "Backup-Code",
+		"stepSubmit": "Bestätigen",
+		"useBackup": "Backup-Code verwenden",
+		"useApp": "Authenticator-App verwenden",
+		"back": "Zurück",
+		"invalidCode": "Der Code ist ungültig.",
+		"rateLimited": "Zu viele Versuche. Versuche es später erneut."
+	},
+	"twoFactorSetup": {
+		"title": "Zwei-Faktor-Authentifizierung einrichten",
+		"subtitle": "Schütze dein Konto mit einer Authenticator-App.",
+		"password": "Aktuelles Passwort",
+		"start": "Einrichtung starten",
+		"scan": "Scanne den QR-Code mit deiner Authenticator-App und gib den angezeigten Code ein.",
+		"qrAlt": "QR-Code für die Authenticator-App",
+		"code": "Authentifizierungscode",
+		"confirm": "Bestätigen",
+		"backupTitle": "Backup-Codes",
+		"backupHint": "Bewahre diese Codes sicher auf. Jeder gilt nur einmal und wird nur jetzt angezeigt.",
+		"saved": "Ich habe die Codes gespeichert",
+		"ready": "Die Zwei-Faktor-Authentifizierung ist aktiv.",
+		"continue": "Weiter"
+	},
+	"reset": {
+		"title": "Neues Passwort wählen",
+		"subtitle": "Lege ein neues Passwort für dein Konto fest.",
+		"newPassword": "Neues Passwort",
+		"confirm": "Passwort wiederholen",
+		"submit": "Passwort speichern",
+		"mismatch": "Die Passwörter stimmen nicht überein.",
+		"invalid": "Dieser Link ist ungültig oder abgelaufen.",
+		"done": "Dein Passwort wurde geändert.",
+		"toLogin": "Zur Anmeldung",
+		"missingToken": "Der Link ist unvollständig."
+	},
+	"home": {
+		"title": "Willkommen",
+		"text": "Hier erscheinen bald deine Spaces."
+	},
+	"errors": {
+		"generic": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
+		"A-REG": "Die Registrierung ist geschlossen.",
+		"INVALID_EMAIL_OR_PASSWORD": "E-Mail oder Passwort ist falsch.",
+		"USER_ALREADY_EXISTS": "Diese E-Mail ist bereits registriert.",
+		"PASSWORD_TOO_SHORT": "Das Passwort ist zu kurz.",
+		"PASSWORD_TOO_LONG": "Das Passwort ist zu lang."
+	}
+}

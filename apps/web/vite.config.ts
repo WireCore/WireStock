@@ -13,7 +13,13 @@ export default defineConfig({
 		proxy: {
 			'/api': 'http://localhost:8090',
 			'/health': 'http://localhost:8090',
+			// ws for the subscriptions of later releases.
+			'/graphql': { target: 'http://localhost:8090', ws: true },
 		},
 	},
-	test: { include: ['src/**/*.test.ts'], environment: 'jsdom' },
+	test: {
+		include: ['src/**/*.test.ts'],
+		environment: 'jsdom',
+		setupFiles: ['src/testSetup.ts'],
+	},
 });

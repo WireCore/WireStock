@@ -45,6 +45,8 @@ jobs:
             - run: npm run lint
             - run: npm run format:check
             - run: npm run typecheck
+            # The generated GraphQL types are committed and must be up to date.
+            - run: npm run codegen && git diff --exit-code packages/api-types
             - run: npm test
               env:
                   DATABASE_URL: mysql://wirestock:wirestock@127.0.0.1:3306/wirestock_test

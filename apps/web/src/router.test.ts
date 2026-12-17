@@ -1,0 +1,53 @@
+import { createPinia, setActivePinia } from 'pinia';
+import { createMemoryHistory } from 'vue-router';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { createAppRouter } from './router';
+import { GqlError } from './lib/graphql';
+
+const gql = vi.fn();
+vi.mock('./lib/graphql', async (original) => ({
+	...(await original<typeof import('./lib/graphql')>()),
+	gql: (...args: unknown[]) => gql(...args) as unknown,
+}));
+
+function instance(registration: 'first' | 'invite' | 'open') {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () =>
+			Response.json({
+				registration,
+				smtp: false,
+				require2fa: false,
+				locale: 'de',
+			})
+		)
+	);
+}
+
+beforeEach(() => {
+	setActivePinia(createPinia());
+	gql.mockReset();
+});
+
+it('unauthenticated user is sent to login with return path', async () => {
+	instance('invite');
+	gql.mockRejectedValue(new GqlError('A-AUTH', 'not signed in'));
+	const router = createAppRouter(createMemoryHistory());
+	await router.push('/?x=1');
+	expect(router.currentRoute.value.name).toBe('login');
+	expect(router.currentRoute.value.query.to).toBe('/?x=1');
+});
+
+it('setup route only while registration is first', async () => {
+	instance('first');
+	gql.mockRejectedValue(new GqlError('A-AUTH', 'not signed in'));
+	let router = createAppRouter(createMemoryHistory());
+	await router.push('/login');
+	expect(router.currentRoute.value.name).toBe('setup');
+
+	setActivePinia(createPinia());
+	instance('invite');
+	router = createAppRouter(createMemoryHistory());
+	await router.push('/setup');
+	expect(router.currentRoute.value.name).toBe('login');
+});

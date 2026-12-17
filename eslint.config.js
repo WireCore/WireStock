@@ -17,6 +17,7 @@ export default defineConfig(
 		'apps/mobile/.expo/**',
 		'apps/mobile/uniwind-types.d.ts',
 		'apps/server/src/generated/**',
+		'packages/api-types/src/**',
 	]),
 	js.configs.recommended,
 	// Rules that know the types — they catch an un-awaited promise in a route,

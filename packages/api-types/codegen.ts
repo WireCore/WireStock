@@ -1,0 +1,21 @@
+import type { CodegenConfig } from '@graphql-codegen/cli';
+
+// Typed document nodes for every `graphql()` call in the web app, checked
+// against the server schema. The output is committed (`npm run codegen`).
+const config: CodegenConfig = {
+	schema: '../../apps/server/src/graphql/schema/**/*.graphql',
+	documents: ['../../apps/web/src/**/*.{ts,vue}'],
+	ignoreNoDocuments: true,
+	generates: {
+		'./src/': {
+			preset: 'client',
+			presetConfig: { fragmentMasking: false },
+			config: {
+				useTypeImports: true,
+				scalars: { DateTime: 'string', JSON: 'unknown' },
+			},
+		},
+	},
+};
+
+export default config;

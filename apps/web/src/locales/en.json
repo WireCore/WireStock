@@ -1,0 +1,84 @@
+{
+	"app": {
+		"name": "WireStock",
+		"home": "Home",
+		"signOut": "Sign out",
+		"loading": "Loading…"
+	},
+	"context": {
+		"label": "Workspace",
+		"personal": "Personal"
+	},
+	"auth": {
+		"email": "E-mail",
+		"password": "Password",
+		"setupTitle": "Set up WireStock",
+		"setupSubtitle": "Create the first account. It becomes the instance administrator.",
+		"setupSubmit": "Create account",
+		"registerTitle": "Create an account",
+		"registerSubtitle": "Sign up with your invitation.",
+		"registerSubmit": "Sign up",
+		"missingInvite": "Registration is by invitation only. Open the link from your invitation.",
+		"verifyMail": "Check your inbox to verify your e-mail address.",
+		"loginTitle": "Sign in",
+		"loginSubtitle": "Welcome back.",
+		"loginSubmit": "Sign in",
+		"toLogin": "Back to sign in",
+		"signedOut": "You were signed out."
+	},
+	"passkey": {
+		"signIn": "Sign in with a passkey",
+		"signInFailed": "The passkey could not be verified."
+	},
+	"twoFactor": {
+		"stepTitle": "Second factor",
+		"stepSubtitle": "Enter the code from your authenticator app.",
+		"codeLabel": "Authentication code",
+		"backupLabel": "Backup code",
+		"stepSubmit": "Verify",
+		"useBackup": "Use a backup code",
+		"useApp": "Use the authenticator app",
+		"back": "Back",
+		"invalidCode": "The code is not valid.",
+		"rateLimited": "Too many attempts. Try again later."
+	},
+	"twoFactorSetup": {
+		"title": "Set up two-factor authentication",
+		"subtitle": "Protect your account with an authenticator app.",
+		"password": "Current password",
+		"start": "Start setup",
+		"scan": "Scan the QR code with your authenticator app, then enter the code it shows.",
+		"qrAlt": "QR code for the authenticator app",
+		"code": "Authentication code",
+		"confirm": "Confirm",
+		"backupTitle": "Backup codes",
+		"backupHint": "Store these codes safely. Each works once, and they are shown only now.",
+		"saved": "I have saved the codes",
+		"ready": "Two-factor authentication is active.",
+		"continue": "Continue"
+	},
+	"reset": {
+		"title": "Choose a new password",
+		"subtitle": "Set a new password for your account.",
+		"newPassword": "New password",
+		"confirm": "Repeat the password",
+		"submit": "Save password",
+		"mismatch": "The passwords do not match.",
+		"invalid": "This link is invalid or has expired.",
+		"done": "Your password was changed.",
+		"toLogin": "Go to sign in",
+		"missingToken": "The link is incomplete."
+	},
+	"home": {
+		"title": "Welcome",
+		"text": "Your spaces will show up here."
+	},
+	"errors": {
+		"generic": "Something went wrong. Please try again.",
+		"A-REG": "Registration is closed.",
+		"INVALID_EMAIL_OR_PASSWORD": "E-mail or password is wrong.",
+		"USER_ALREADY_EXISTS": "This e-mail is already registered.",
+		"PASSWORD_TOO_SHORT": "The password is too short.",
+		"PASSWORD_TOO_LONG": "The password is too long."
+	}
+}

@@ -1,0 +1,98 @@
+import {
+	createRouter,
+	createWebHistory,
+	type RouteLocationNormalized,
+	type RouterHistory,
+} from 'vue-router';
+import { setAuthErrorHandler } from './lib/graphql';
+import { useSessionStore } from './stores/session';
+
+export function createAppRouter(history: RouterHistory = createWebHistory()) {
+	const router = createRouter({
+		history,
+		routes: [
+			{
+				path: '/setup',
+				name: 'setup',
+				meta: { guest: true },
+				component: () => import('./views/SetupView.vue'),
+			},
+			{
+				path: '/login',
+				name: 'login',
+				meta: { guest: true },
+				component: () => import('./views/LoginView.vue'),
+			},
+			{
+				path: '/register',
+				name: 'register',
+				meta: { guest: true },
+				component: () => import('./views/RegisterView.vue'),
+			},
+			{
+				// Reachable signed in or out, the link comes by mail.
+				path: '/reset-password',
+				name: 'reset-password',
+				meta: { public: true },
+				component: () => import('./views/ResetPasswordView.vue'),
+			},
+			{
+				path: '/two-factor-setup',
+				name: 'two-factor-setup',
+				component: () => import('./views/TwoFactorSetupView.vue'),
+			},
+			{
+				path: '/',
+				component: () => import('./components/AppShell.vue'),
+				children: [
+					{
+						path: '',
+						name: 'home',
+						component: () => import('./views/HomeView.vue'),
+					},
+				],
+			},
+			{ path: '/:rest(.*)*', redirect: '/' },
+		],
+	});
+
+	// `A-AUTH` and `A-2FA` from the GraphQL API mid-use.
+	setAuthErrorHandler((code) => {
+		useSessionStore().expire(code);
+		void router.push(
+			code === 'A-AUTH'
+				? {
+						name: 'login',
+						query: { to: router.currentRoute.value.fullPath },
+					}
+				: { name: 'two-factor-setup' }
+		);
+	});
+
+	router.beforeEach(async (to) => check(to));
+
+	async function check(to: RouteLocationNormalized) {
+		const session = useSessionStore();
+		if (!session.loaded) await session.load();
+
+		if (session.instance?.registration === 'first')
+			return to.name === 'setup' ? true : { name: 'setup' };
+		if (to.name === 'setup') return { name: 'login' };
+		if (to.meta.public) return true;
+		if (session.status === 'anonymous')
+			return to.meta.guest
+				? true
+				: { name: 'login', query: { to: to.fullPath } };
+		// Signed in, but the instance requires a second factor.
+		if (session.status === 'needs2fa')
+			return to.name === 'two-factor-setup'
+				? true
+				: {
+						name: 'two-factor-setup',
+						query: to.name === 'login' ? {} : { to: to.fullPath },
+					};
+		return to.meta.guest ? { name: 'home' } : true;
+	}
+
+	return router;
+}

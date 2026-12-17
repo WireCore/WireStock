@@ -1,0 +1,49 @@
+import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
+import { ClientError, GraphQLClient } from 'graphql-request';
+
+/// An error of the GraphQL API with its stable `extensions.code`.
+export class GqlError extends Error {
+	constructor(
+		readonly code: string,
+		message: string
+	) {
+		super(message);
+	}
+}
+
+export type AuthErrorCode = 'A-AUTH' | 'A-2FA';
+
+let onAuthError: ((code: AuthErrorCode) => void) | undefined;
+
+/// The router registers where `A-AUTH` (sign in) and `A-2FA` (set up 2FA) lead.
+export function setAuthErrorHandler(handler: typeof onAuthError): void {
+	onAuthError = handler;
+}
+
+let client: GraphQLClient | undefined;
+
+/// Typed request: the document comes from `graphql()` of `@wirestock/api-types`.
+/// `silent` skips the redirect (the session store asks without leaving the page).
+export async function gql<TData, TVars extends Record<string, unknown>>(
+	document: TypedDocumentNode<TData, TVars>,
+	variables?: TVars,
+	options: { silent?: boolean } = {}
+): Promise<TData> {
+	client ??= new GraphQLClient(new URL('/graphql', location.origin).href, {
+		credentials: 'include',
+	});
+	try {
+		return await client.request<TData>({
+			document,
+			variables,
+		});
+	} catch (error) {
+		if (!(error instanceof ClientError)) throw error;
+		const first = error.response.errors?.[0];
+		const raw = first?.extensions?.code;
+		const code = typeof raw === 'string' ? raw : 'INTERNAL';
+		if (!options.silent && (code === 'A-AUTH' || code === 'A-2FA'))
+			onAuthError?.(code);
+		throw new GqlError(code, first?.message ?? error.message);
+	}
+}

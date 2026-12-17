@@ -1,0 +1,21 @@
+{
+	"name": "@wirestock/api-types",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"description": "Typed GraphQL documents generated from the server schema.",
+	"license": "AGPL-3.0-only",
+	"author": "WireCore GmbH",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"codegen": "graphql-codegen --config codegen.ts",
+		"typecheck": "tsc --noEmit"
+	},
+	"devDependencies": {
+		"@graphql-codegen/cli": "^8.0.0",
+		"@graphql-codegen/client-preset": "^7.0.1",
+		"graphql": "^16.15.0"
+	}
+}
