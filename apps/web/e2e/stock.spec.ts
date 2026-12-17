@@ -94,7 +94,7 @@ test('household stock flow', async ({ page }) => {
 		page.locator('li', { hasText: 'Eingelagert · Milch · 2 Stück' })
 	).toBeVisible();
 	await expect(
-		page.locator('li', { hasText: 'Verbraucht · Milch · -1 Stück' })
+		page.locator('li', { hasText: 'Verbraucht · Milch · 1 Stück' })
 	).toBeVisible();
 	await page.getByRole('button', { name: 'Bestand' }).click();
 

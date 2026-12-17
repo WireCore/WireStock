@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { expect, it, vi } from 'vitest';
+import { formatQuantity } from '@wirestock/client';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import HistoryList from './HistoryList.vue';
@@ -47,4 +48,16 @@ it('history shows user names and offers every booking user as filter', async () 
 	const options = wrapper.find('[data-testid="filter-user"]').text();
 	expect(options).toContain('Ada');
 	expect(options).toContain('Bob');
+});
+
+it('a consume shows the amount without a minus', async () => {
+	const wrapper = mount(HistoryList, {
+		props: { spaceId: 's', locations: [] },
+		global: { plugins: [VueQueryPlugin, i18n] },
+	});
+	await flushPromises();
+	expect(wrapper.text()).toContain(
+		`${i18n.global.t('history.types.consume')} · Milk · ${formatQuantity(1, 'l', 'en')}`
+	);
+	expect(wrapper.text()).not.toContain('-1');
 });

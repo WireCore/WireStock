@@ -41,6 +41,11 @@
 			}),
 	});
 	const movements = computed(() => data.value?.movements ?? []);
+	// "Used · 1 l" reads better than "-1 l"; adjust keeps its sign (a delta).
+	const amount = (type: string, quantity: string) =>
+		type === 'consume' || type === 'empty'
+			? Math.abs(Number(quantity))
+			: Number(quantity);
 
 	const { data: userData } = useQuery({
 		queryKey: computed(() => ['movements', props.spaceId, 'users']),
@@ -119,7 +124,7 @@
 						·
 						{{
 							formatQuantity(
-								Number(m.quantity),
+								amount(m.type, m.quantity),
 								m.product.baseUnit,
 								locale
 							)
