@@ -22,6 +22,8 @@ type Documents = {
     "\n\tmutation SetProductImage($spaceId: ID!, $id: ID!, $fileId: ID!) {\n\t\tsetProductImage(spaceId: $spaceId, id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.SetProductImageDocument,
     "\n\tmutation DeleteProduct($spaceId: ID!, $id: ID!, $revision: Int!) {\n\t\tdeleteProduct(spaceId: $spaceId, id: $id, revision: $revision)\n\t}\n": typeof types.DeleteProductDocument,
     "\n\tquery Me {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tisInstanceAdmin\n\t\t\ttwoFactorEnabled\n\t\t\torganizations {\n\t\t\t\trole\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tslug\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": typeof types.MeDocument,
+    "\n\tquery MySettings {\n\t\tmySettings {\n\t\t\texpiryDigest\n\t\t\texpiryDays\n\t\t}\n\t}\n": typeof types.MySettingsDocument,
+    "\n\tmutation UpdateMySettings($input: UpdateMySettingsInput!) {\n\t\tupdateMySettings(input: $input) {\n\t\t\texpiryDigest\n\t\t\texpiryDays\n\t\t}\n\t}\n": typeof types.UpdateMySettingsDocument,
     "\n\tquery ShoppingList($spaceId: ID!, $includeChecked: Boolean) {\n\t\tshoppingList(spaceId: $spaceId, includeChecked: $includeChecked) {\n\t\t\tid\n\t\t\tname\n\t\t\tquantity\n\t\t\tnote\n\t\t\tcheckedAt\n\t\t\trevision\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t}\n\t}\n": typeof types.ShoppingListDocument,
     "\n\tmutation AddShoppingItem($input: AddShoppingItemInput!) {\n\t\taddShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.AddShoppingItemDocument,
     "\n\tmutation CheckShoppingItem($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.CheckShoppingItemDocument,
@@ -60,6 +62,8 @@ const documents: Documents = {
     "\n\tmutation SetProductImage($spaceId: ID!, $id: ID!, $fileId: ID!) {\n\t\tsetProductImage(spaceId: $spaceId, id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": types.SetProductImageDocument,
     "\n\tmutation DeleteProduct($spaceId: ID!, $id: ID!, $revision: Int!) {\n\t\tdeleteProduct(spaceId: $spaceId, id: $id, revision: $revision)\n\t}\n": types.DeleteProductDocument,
     "\n\tquery Me {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tisInstanceAdmin\n\t\t\ttwoFactorEnabled\n\t\t\torganizations {\n\t\t\t\trole\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tslug\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": types.MeDocument,
+    "\n\tquery MySettings {\n\t\tmySettings {\n\t\t\texpiryDigest\n\t\t\texpiryDays\n\t\t}\n\t}\n": types.MySettingsDocument,
+    "\n\tmutation UpdateMySettings($input: UpdateMySettingsInput!) {\n\t\tupdateMySettings(input: $input) {\n\t\t\texpiryDigest\n\t\t\texpiryDays\n\t\t}\n\t}\n": types.UpdateMySettingsDocument,
     "\n\tquery ShoppingList($spaceId: ID!, $includeChecked: Boolean) {\n\t\tshoppingList(spaceId: $spaceId, includeChecked: $includeChecked) {\n\t\t\tid\n\t\t\tname\n\t\t\tquantity\n\t\t\tnote\n\t\t\tcheckedAt\n\t\t\trevision\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t}\n\t}\n": types.ShoppingListDocument,
     "\n\tmutation AddShoppingItem($input: AddShoppingItemInput!) {\n\t\taddShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.AddShoppingItemDocument,
     "\n\tmutation CheckShoppingItem($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.CheckShoppingItemDocument,
@@ -136,6 +140,14 @@ export function graphql(source: "\n\tmutation DeleteProduct($spaceId: ID!, $id: 
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n\tquery Me {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tisInstanceAdmin\n\t\t\ttwoFactorEnabled\n\t\t\torganizations {\n\t\t\t\trole\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tslug\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery Me {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tisInstanceAdmin\n\t\t\ttwoFactorEnabled\n\t\t\torganizations {\n\t\t\t\trole\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tslug\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery MySettings {\n\t\tmySettings {\n\t\t\texpiryDigest\n\t\t\texpiryDays\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery MySettings {\n\t\tmySettings {\n\t\t\texpiryDigest\n\t\t\texpiryDays\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation UpdateMySettings($input: UpdateMySettingsInput!) {\n\t\tupdateMySettings(input: $input) {\n\t\t\texpiryDigest\n\t\t\texpiryDays\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation UpdateMySettings($input: UpdateMySettingsInput!) {\n\t\tupdateMySettings(input: $input) {\n\t\t\texpiryDigest\n\t\t\texpiryDays\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

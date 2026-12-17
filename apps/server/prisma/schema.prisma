@@ -32,18 +32,18 @@ model InstanceInvite {
 // (emailAndPassword, organization with teams, twoFactor, passkey, bearer);
 // the field names are its own.
 model User {
-  id               String       @id
-  name             String       @db.Text
-  email            String       @db.VarChar(255)
-  emailVerified    Boolean      @default(false)
-  image            String?      @db.Text
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  id               String        @id
+  name             String        @db.Text
+  email            String        @db.VarChar(255)
+  emailVerified    Boolean       @default(false)
+  image            String?       @db.Text
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
   /// `admin` for the instance admin, null for everyone else.
-  role             String?      @db.VarChar(16)
-  twoFactorEnabled Boolean      @default(false)
+  role             String?       @db.VarChar(16)
+  twoFactorEnabled Boolean       @default(false)
   /// The language of this account's mails: `de` or `en`.
-  locale           String       @default("de") @db.VarChar(8)
+  locale           String        @default("de") @db.VarChar(8)
   sessions         Session[]
   accounts         Account[]
   twoFactor        TwoFactor?
@@ -54,6 +54,8 @@ model User {
   spaces           Space[]
   spaceGrants      SpaceGrant[]
   products         Product[]
+  setting          UserSetting?
+  reminderLogs     ReminderLog[]
 
   @@unique([email])
 }
@@ -222,18 +224,18 @@ enum SpaceRole {
 /// A household or business stock area. Belongs to exactly one user (private)
 /// or one organization; `SpaceService` checks that.
 model Space {
-  id             String        @id @default(uuid())
+  id             String         @id @default(uuid())
   ownerUserId    String?
-  ownerUser      User?         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  ownerUser      User?          @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  name           String        @db.VarChar(255)
+  organization   Organization?  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String         @db.VarChar(255)
   mode           SpaceMode
   /// The switched-on modules, e.g. `["expiry","shopping"]`.
   modules        Json
-  timezone       String        @default("Europe/Berlin") @db.VarChar(64)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  timezone       String         @default("Europe/Berlin") @db.VarChar(64)
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
   grants         SpaceGrant[]
   invites        SpaceInvite[]
   locations      Location[]
@@ -324,28 +326,28 @@ model Location {
 /// A catalog entry of an owner (a user or an organization, exactly one),
 /// shared by all spaces of that owner.
 model Product {
-  id                 String        @id @default(uuid())
+  id                 String         @id @default(uuid())
   ownerUserId        String?
-  ownerUser          User?         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  ownerUser          User?          @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   organizationId     String?
-  organization       Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  name               String        @db.VarChar(255)
-  category           String?       @db.VarChar(255)
+  organization       Organization?  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name               String         @db.VarChar(255)
+  category           String?        @db.VarChar(255)
   /// e.g. `["Obst","Bio"]`.
-  tags               Json          @default("[]")
-  baseUnit           String        @default("Stück") @db.VarChar(32)
-  manufacturer       String?       @db.VarChar(255)
-  manufacturerNumber String?       @db.VarChar(255)
-  tracking           String        @default("none") @db.VarChar(16)
+  tags               Json           @default("[]")
+  baseUnit           String         @default("Stück") @db.VarChar(32)
+  manufacturer       String?        @db.VarChar(255)
+  manufacturerNumber String?        @db.VarChar(255)
+  tracking           String         @default("none") @db.VarChar(16)
   shelfLifeDays      Int?
-  wcpdProductId      String?       @db.VarChar(64)
-  imageFileId        String?       @db.VarChar(64)
+  wcpdProductId      String?        @db.VarChar(64)
+  imageFileId        String?        @db.VarChar(64)
   /// Lowercase name, category, manufacturer and tags for `products(search)`.
-  searchText         String        @db.Text
-  revision           Int           @default(1)
+  searchText         String         @db.Text
+  revision           Int            @default(1)
   deletedAt          DateTime?
-  createdAt          DateTime      @default(now())
-  updatedAt          DateTime      @updatedAt
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
   codes              ProductCode[]
   stockItems         StockItem[]
   movements          Movement[]
@@ -469,4 +471,21 @@ model ShoppingItem {
 
   @@index([spaceId, checkedAt])
   @@index([productId])
+}
+
+/// Reminder settings; no row means the defaults. The language is `User.locale`.
+model UserSetting {
+  userId       String  @id
+  user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiryDigest Boolean @default(true)
+  expiryDays   Int     @default(3)
+}
+
+/// One row per user and UTC day: the digest was started (inserted before sending).
+model ReminderLog {
+  userId String
+  user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  day    DateTime @db.Date
+
+  @@id([userId, day])
 }

@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+	<body
+		style="
+			margin: 0;
+			padding: 24px;
+			font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+			color: #1c1c1e;
+		"
+	>
+		<h1 style="font-size: 20px; margin: 0 0 16px">Items expiring soon</h1>
+		<p style="margin: 0 0 16px; line-height: 1.5">These items expire soon or have already expired:</p>
+		{% for space in spaces %}
+		<h2 style="font-size: 16px; margin: 24px 0 8px"><a href="{{ space.link }}">{{ space.name }}</a></h2>
+		<ul style="margin: 0; padding-left: 20px; line-height: 1.6">
+			{% for row in space.rows %}
+			<li>{{ row.product }}, {{ row.quantity }}, {{ row.location }}: <strong>{{ row.expiresOn }}</strong></li>
+			{% endfor %}
+		</ul>
+		{% endfor %}
+		<p style="margin: 24px 0 0; line-height: 1.5; color: #6b6b70; font-size: 13px">You do not want these emails? Turn them off in your settings: <a href="{{ link }}">{{ link }}</a></p>
+	</body>
+</html>

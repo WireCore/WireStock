@@ -1,0 +1,19 @@
+type UserSettings {
+	expiryDigest: Boolean!
+	expiryDays: Int!
+}
+
+input UpdateMySettingsInput {
+	expiryDigest: Boolean!
+	"1 to 30."
+	expiryDays: Int!
+}
+
+extend type Query {
+	"The signed-in user's reminder settings (defaults when never saved)."
+	mySettings: UserSettings!
+}
+
+extend type Mutation {
+	updateMySettings(input: UpdateMySettingsInput!): UserSettings!
+}

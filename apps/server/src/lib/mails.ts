@@ -13,7 +13,8 @@ export type MailKind =
 	| 'org-invitation'
 	| 'instance-invitation'
 	| 'space-invitation'
-	| 'password-reset';
+	| 'password-reset'
+	| 'expiry-digest';
 
 const SUBJECTS: Record<MailKind, Record<Locale, string>> = {
 	'email-verification': {
@@ -36,6 +37,10 @@ const SUBJECTS: Record<MailKind, Record<Locale, string>> = {
 		de: 'Passwort zurücksetzen',
 		en: 'Reset your password',
 	},
+	'expiry-digest': {
+		de: 'Bald ablaufende Artikel auf WireStock',
+		en: 'Items expiring soon on WireStock',
+	},
 };
 
 // `autoescape`: links and names are data, not markup.
@@ -50,6 +55,17 @@ export type MailData = {
 	organization?: string;
 	space?: string;
 	inviter?: string;
+	/// The digest: items per space, already formatted for the reader.
+	spaces?: {
+		name: string;
+		link: string;
+		rows: {
+			product: string;
+			quantity: string;
+			location: string;
+			expiresOn: string;
+		}[];
+	}[];
 };
 
 export function renderMail(kind: MailKind, locale: Locale, data: MailData) {

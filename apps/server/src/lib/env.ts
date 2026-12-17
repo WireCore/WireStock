@@ -52,4 +52,6 @@ export const env = {
 	TRUST_PROXY: trustProxy(process.env.TRUST_PROXY),
 	/// `off` only for tests that are not about rate limits.
 	RATE_LIMITS: process.env.RATE_LIMITS !== 'off',
+	/// `off` switches the hourly best-before digest off.
+	REMINDERS: process.env.REMINDERS !== 'off',
 };

@@ -476,18 +476,23 @@ export async function moveContainer(
 	);
 }
 
+/// The calendar date of `now` in `timezone`, plus `days`.
+export function dayIn(timezone: string, now: Date, days: number) {
+	const today = new Intl.DateTimeFormat('en-CA', {
+		timeZone: timezone,
+	}).format(now);
+	const date = new Date(`${today}T00:00:00Z`);
+	date.setUTCDate(date.getUTCDate() + days);
+	return date;
+}
+
 /// Today in the space's time zone, plus `days`, as a calendar date.
 async function dayInSpace(spaceId: string, days: number) {
 	const { timezone } = await prisma.space.findUniqueOrThrow({
 		where: { id: spaceId },
 		select: { timezone: true },
 	});
-	const today = new Intl.DateTimeFormat('en-CA', {
-		timeZone: timezone,
-	}).format(new Date());
-	const date = new Date(`${today}T00:00:00Z`);
-	date.setUTCDate(date.getUTCDate() + days);
-	return date;
+	return dayIn(timezone, new Date(), days);
 }
 
 /// Stock items other than zero, optionally under a location (with its

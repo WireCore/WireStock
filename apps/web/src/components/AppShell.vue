@@ -36,6 +36,9 @@
 						:to="{ name: 'admin' }"
 						>{{ t('admin.title') }}</RouterLink
 					>
+					<RouterLink :to="{ name: 'settings' }">{{
+						t('app.settings')
+					}}</RouterLink>
 					<ContextSwitcher />
 					<Button variant="secondary" @click="signOut">{{
 						t('app.signOut')

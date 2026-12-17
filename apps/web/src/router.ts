@@ -74,6 +74,11 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 						component: () => import('./views/SpaceMembersView.vue'),
 					},
 					{
+						path: 'settings',
+						name: 'settings',
+						component: () => import('./views/SettingsView.vue'),
+					},
+					{
 						path: 'orgs',
 						name: 'orgs',
 						component: () => import('./views/OrgsView.vue'),

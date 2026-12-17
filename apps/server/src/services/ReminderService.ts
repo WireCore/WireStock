@@ -1,0 +1,167 @@
+import prisma from '../database.js';
+import { roleOf, roleSelect } from '../graphql/policies/space.policy.js';
+import { env } from '../lib/env.js';
+import { sendTemplatedMail, toLocale, type Locale } from '../lib/mails.js';
+import { dayIn } from './StockService.js';
+
+const SEND_FROM_HOUR = 7;
+
+const localHour = (timezone: string, now: Date) =>
+	Number(
+		new Intl.DateTimeFormat('en-GB', {
+			timeZone: timezone,
+			hour: '2-digit',
+			hourCycle: 'h23',
+		}).format(now)
+	);
+
+/// Best-before digests: one mail per user and UTC day with the rows that expire
+/// within the user's days, for spaces where they are member or manager now.
+/// Sent from 7 o'clock in the time zone of the user's first space. The day is
+/// logged before sending: a crash afterwards skips that day instead of
+/// double-sending; a failed send deletes the log row so the next run retries.
+/// No SMTP: nothing happens.
+export async function runDigest(now: Date): Promise<void> {
+	if (!env.SMTP_HOST) return;
+	const day = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+	const users = await prisma.user.findMany({
+		where: {
+			OR: [{ setting: null }, { setting: { expiryDigest: true } }],
+			reminderLogs: { none: { day } },
+		},
+		select: {
+			id: true,
+			email: true,
+			locale: true,
+			setting: { select: { expiryDays: true } },
+		},
+	});
+	for (const user of users) {
+		try {
+			await digestFor(user, day, now);
+		} catch {
+			// no error object: it may carry the address
+			// eslint-disable-next-line no-console -- no request logger at hand here
+			console.error('reminder digest failed');
+		}
+	}
+}
+
+async function digestFor(
+	user: {
+		id: string;
+		email: string;
+		locale: string;
+		setting: { expiryDays: number } | null;
+	},
+	day: Date,
+	now: Date
+) {
+	const spaces = (
+		await prisma.space.findMany({
+			where: {
+				OR: [
+					{ ownerUserId: user.id },
+					{
+						organization: {
+							members: { some: { userId: user.id } },
+						},
+					},
+					{
+						grants: {
+							some: {
+								OR: [
+									{ userId: user.id },
+									{
+										team: {
+											members: {
+												some: { userId: user.id },
+											},
+										},
+									},
+								],
+							},
+						},
+					},
+				],
+			},
+			select: {
+				id: true,
+				name: true,
+				timezone: true,
+				...roleSelect(user.id),
+			},
+			orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+		})
+	).filter((s) => {
+		const role = roleOf(s, user.id);
+		return role === 'member' || role === 'manager';
+	});
+	const first = spaces[0];
+	if (!first || localHour(first.timezone, now) < SEND_FROM_HOUR) return;
+
+	const locale = toLocale(user.locale);
+	const days = user.setting?.expiryDays ?? 3;
+	const groups = [];
+	for (const space of spaces) {
+		const [items, locations] = await Promise.all([
+			prisma.stockItem.findMany({
+				where: {
+					spaceId: space.id,
+					NOT: { quantity: 0 },
+					expiresOn: { lte: dayIn(space.timezone, now, days) },
+				},
+				include: { product: true },
+				orderBy: [{ expiresOn: 'asc' }, { id: 'asc' }],
+			}),
+			prisma.location.findMany({ where: { spaceId: space.id } }),
+		]);
+		if (!items.length) continue;
+		const byId = new Map(locations.map((l) => [l.id, l]));
+		const pathOf = (id: string) => {
+			const names: string[] = [];
+			for (let l = byId.get(id); l; l = byId.get(l.parentId ?? ''))
+				names.unshift(l.name);
+			return names.join(' / ');
+		};
+		groups.push({
+			name: space.name,
+			link: `${env.PUBLIC_URL}/spaces/${space.id}`,
+			rows: items.map((i) => ({
+				product: i.product.name,
+				quantity: `${Number(i.quantity).toLocaleString(locale)} ${i.product.baseUnit}`,
+				location: pathOf(i.locationId),
+				expiresOn: formatDay(i.expiresOn!, locale),
+			})),
+		});
+	}
+	if (!groups.length) return;
+
+	const { count } = await prisma.reminderLog.createMany({
+		data: [{ userId: user.id, day }],
+		skipDuplicates: true,
+	});
+	if (!count) return;
+	try {
+		await sendTemplatedMail('expiry-digest', user.email, locale, {
+			link: `${env.PUBLIC_URL}/settings`,
+			spaces: groups,
+		});
+	} catch (error) {
+		await prisma.reminderLog.delete({
+			where: { userId_day: { userId: user.id, day } },
+		});
+		throw error;
+	}
+}
+
+/// German users read DD.MM.YYYY, everyone else the ISO date.
+const formatDay = (date: Date, locale: Locale) =>
+	locale === 'de'
+		? new Intl.DateTimeFormat('de-DE', {
+				timeZone: 'UTC',
+				day: '2-digit',
+				month: '2-digit',
+				year: 'numeric',
+			}).format(date)
+		: date.toISOString().slice(0, 10);

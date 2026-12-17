@@ -2,6 +2,7 @@
 	"app": {
 		"name": "WireStock",
 		"home": "Home",
+		"settings": "Settings",
 		"signOut": "Sign out",
 		"loading": "Loading…"
 	},
@@ -308,5 +309,12 @@
 		"uncheck": "Uncheck",
 		"addEmptied": "Add to shopping list",
 		"added": "Added to the shopping list."
+	},
+	"settings": {
+		"title": "Settings",
+		"language": "Language",
+		"expiryDigest": "Email me about items that expire soon",
+		"expiryDays": "Days ahead (1 to 30)",
+		"saved": "Settings saved."
 	}
 }
