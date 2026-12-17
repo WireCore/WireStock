@@ -10,6 +10,7 @@
 		"build": "tsc -p tsconfig.build.json && cp -r src/templates dist/ && cp src/graphql/schema/*.graphql dist/graphql/schema/",
 		"test": "vitest run --maxWorkers=2",
 		"typecheck": "tsc --noEmit",
+		"migrate:myventory": "tsx scripts/migrate-myventory.ts",
 		"postinstall": "prisma generate"
 	},
 	"devDependencies": {
@@ -36,10 +37,12 @@
 		"fastify": "^5.12.10",
 		"file-type": "^22.3.0",
 		"graphql": "^16.15.0",
+		"mariadb": "^3.5.6",
 		"mercurius": "^16.14.3",
 		"nodemailer": "^10.6.7",
 		"nunjucks": "^3.2.4",
 		"prisma": "~7.10.1",
-		"sharp": "^0.35.6"
+		"sharp": "^0.35.6",
+		"zod": "^4.6.7"
 	}
 }

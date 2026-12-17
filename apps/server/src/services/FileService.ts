@@ -8,7 +8,7 @@ import type { OwnerKey } from './ProductService.js';
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const THUMB_SIZE = 512;
-const MAX_PIXELS = 40_000_000;
+export const MAX_PIXELS = 40_000_000;
 const MAX_IMAGE_JOBS = 2;
 
 // Little RAM: one libvips thread per job, at most two jobs at once.
@@ -44,13 +44,9 @@ function invalid(message: string, reason?: string): never {
 export const imageUrl = (fileId: string | null) =>
 	fileId ? `/api/v1/files/${fileId}/thumb` : null;
 
-/// Validates the bytes (not the client's mime), stores the original and a
-/// WebP thumbnail (<= 512 px, EXIF orientation applied, metadata stripped).
-export async function createFile(
-	ownerKey: OwnerKey,
-	createdById: string,
-	data: Buffer
-) {
+/// The image type of `data` by its bytes (not the client's mime); other
+/// types are refused.
+export async function checkImage(data: Buffer) {
 	const type = await fileTypeFromBuffer(data);
 	if (!type || !ACCEPTED.has(type.mime)) {
 		const heic = type?.mime === 'image/heic' || type?.mime === 'image/heif';
@@ -61,6 +57,17 @@ export async function createFile(
 			heic ? 'HEIC' : 'TYPE'
 		);
 	}
+	return type;
+}
+
+/// Validates the bytes, stores the original and a WebP thumbnail (<= 512 px,
+/// EXIF orientation applied, metadata stripped).
+export async function createFile(
+	ownerKey: OwnerKey,
+	createdById: string,
+	data: Buffer
+) {
+	const type = await checkImage(data);
 	// sharp drops metadata unless asked to keep it. The pixel limit keeps a
 	// small but huge-when-decoded image from exhausting memory.
 	const read = () => sharp(data, { limitInputPixels: MAX_PIXELS }).rotate();

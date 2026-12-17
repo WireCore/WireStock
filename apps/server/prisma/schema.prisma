@@ -508,3 +508,16 @@ model ReminderLog {
 
   @@id([userId, day])
 }
+
+/// What an import created for a source row, so a second run skips it.
+/// `kind`: `user`, `org`, `stock`, `article`, `stock_article` or `file`; the
+/// `sourceId` of a per-owner copy or a split stock row carries a suffix.
+model MigrationRef {
+  source    String   @db.VarChar(32)
+  kind      String   @db.VarChar(32)
+  sourceId  String   @db.VarChar(200)
+  targetId  String   @db.VarChar(64)
+  createdAt DateTime @default(now())
+
+  @@id([source, kind, sourceId])
+}

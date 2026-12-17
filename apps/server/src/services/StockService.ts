@@ -43,7 +43,8 @@ export const movementInclude = {
 export type BookingInput = {
 	movementId: string;
 	spaceId: string;
-	type: 'receive' | 'consume' | 'move' | 'adjust' | 'empty';
+	/// `migration` only for imports (not in the API): a receipt of a known product.
+	type: 'receive' | 'consume' | 'move' | 'adjust' | 'empty' | 'migration';
 	productId?: string | null;
 	productName?: string | null;
 	code?: string | null;
@@ -344,6 +345,7 @@ export async function book(
 			let first: StockItem | undefined;
 			switch (input.type) {
 				case 'receive':
+				case 'migration':
 				case 'adjust': {
 					first =
 						picked ??
@@ -408,7 +410,9 @@ export async function book(
 					break;
 				}
 			}
-			const into = input.type === 'receive' || input.type === 'adjust';
+			const into = ['receive', 'adjust', 'migration'].includes(
+				input.type
+			);
 			const movement = await tx.movement.create({
 				data: {
 					id: input.movementId,
