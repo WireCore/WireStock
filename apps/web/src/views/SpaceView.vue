@@ -94,6 +94,18 @@
 						data-testid="catalog-link"
 						>{{ t('catalog.open') }}</RouterLink
 					>
+					<a
+						:href="`/api/v1/spaces/${id}/export/stock.csv`"
+						class="self-center text-primary underline"
+						data-testid="export-stock"
+						>{{ t('export.stock') }}</a
+					>
+					<a
+						:href="`/api/v1/spaces/${id}/export/movements.csv`"
+						class="self-center text-primary underline"
+						data-testid="export-movements"
+						>{{ t('export.movements') }}</a
+					>
 					<RouterLink
 						v-if="role === 'manager'"
 						:to="{ name: 'space-settings', params: { id } }"

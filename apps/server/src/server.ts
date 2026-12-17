@@ -6,6 +6,7 @@ import { originGuard } from './lib/originGuard.js';
 import { registerRateLimits } from './lib/rateLimits.js';
 import { registerAdminRoutes } from './routes/admin.route.js';
 import { registerAuthRoutes } from './routes/auth.route.js';
+import { registerExportRoutes } from './routes/export.route.js';
 import { registerFileRoutes } from './routes/files.route.js';
 import { registerInstanceRoutes } from './routes/instance.route.js';
 import { registerSpikeConnect } from './spike/connectMobile.js';
@@ -55,6 +56,7 @@ export function buildServer(
 	registerInstanceRoutes(app);
 	registerAdminRoutes(app);
 	registerFileRoutes(app);
+	registerExportRoutes(app);
 	registerGraphql(app);
 	if (options.spikeConnect ?? process.env.SPIKE_CONNECT === '1') {
 		registerSpikeConnect(app);

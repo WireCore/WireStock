@@ -28,11 +28,19 @@
 		<template v-else-if="space">
 			<div class="flex flex-wrap items-center justify-between gap-2">
 				<h1 class="text-2xl font-semibold">{{ t('catalog.title') }}</h1>
-				<RouterLink
-					:to="{ name: 'space', params: { id } }"
-					class="text-primary underline"
-					>{{ space.name }}</RouterLink
-				>
+				<div class="flex flex-wrap gap-4">
+					<a
+						:href="`/api/v1/spaces/${id}/export/products.csv`"
+						class="self-center text-primary underline"
+						data-testid="export-products"
+						>{{ t('export.products') }}</a
+					>
+					<RouterLink
+						:to="{ name: 'space', params: { id } }"
+						class="text-primary underline"
+						>{{ space.name }}</RouterLink
+					>
+				</div>
 			</div>
 			<div class="grid gap-4 md:grid-cols-2">
 				<ProductList

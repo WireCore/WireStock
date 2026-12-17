@@ -19,7 +19,7 @@ const STATUS: Partial<Record<string, number>> = {
 };
 
 /// The policies throw GraphQL errors; REST answers them as `{ code }`.
-async function asHttp<T>(work: Promise<T>): Promise<T> {
+export async function asHttp<T>(work: Promise<T>): Promise<T> {
 	try {
 		return await work;
 	} catch (error) {
@@ -32,7 +32,7 @@ async function asHttp<T>(work: Promise<T>): Promise<T> {
 	}
 }
 
-async function requireUser(request: FastifyRequest) {
+export async function requireUser(request: FastifyRequest) {
 	const session = await auth.api.getSession({
 		headers: fromNodeHeaders(request.headers),
 	});

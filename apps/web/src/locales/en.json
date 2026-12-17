@@ -265,6 +265,11 @@
 			"migration": "Imported"
 		}
 	},
+	"export": {
+		"stock": "Stock (CSV)",
+		"movements": "Movements (CSV)",
+		"products": "Products (CSV)"
+	},
 	"catalog": {
 		"title": "Catalog",
 		"search": "Search products",
