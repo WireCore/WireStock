@@ -469,6 +469,151 @@ describe('stock', () => {
 		]);
 	});
 
+	/// Milch in the fridge: an undated row (2) and one of 2027-01-10 (2).
+	async function twoRows() {
+		const base = await setup();
+		const receive = (expiresOn: string | null) =>
+			booked(base.alice, {
+				spaceId: base.spaceId,
+				type: 'receive',
+				productName: 'Milch',
+				locationId: base.fridge,
+				quantity: '2',
+				expiresOn,
+			});
+		const { movement, stockItems } = await receive(null);
+		await receive('2027-01-10');
+		return {
+			...base,
+			productId: movement.product!.id,
+			undated: stockItems[0]!.id,
+		};
+	}
+
+	it('empty on the undated row leaves the dated row', async () => {
+		const { alice, spaceId, fridge, productId, undated } = await twoRows();
+		const emptied = await booked(alice, {
+			spaceId,
+			type: 'empty',
+			productId,
+			locationId: fridge,
+			stockItemId: undated,
+		});
+		expect(emptied.movement.quantity).toBe('-2');
+		expect(await quantities(productId)).toEqual([
+			[null, '0'],
+			['2027-01-10', '2'],
+		]);
+	});
+
+	it('consume on a row with stockItemId takes only that row', async () => {
+		const { alice, spaceId, kitchen, fridge, productId, undated } =
+			await twoRows();
+		await booked(alice, {
+			spaceId,
+			type: 'consume',
+			productId,
+			locationId: fridge,
+			stockItemId: undated,
+			quantity: '3',
+		});
+		expect(await quantities(productId)).toEqual([
+			[null, '-1'],
+			['2027-01-10', '2'],
+		]);
+		expect((await rows(productId))[0]?.needsReview).toBe(true);
+		// Move and adjust act on that row too.
+		await booked(alice, {
+			spaceId,
+			type: 'adjust',
+			productId,
+			locationId: fridge,
+			stockItemId: undated,
+			quantity: '2',
+		});
+		await booked(alice, {
+			spaceId,
+			type: 'move',
+			productId,
+			locationId: fridge,
+			toLocationId: kitchen,
+			stockItemId: undated,
+			quantity: '1',
+		});
+		const left = await prisma.stockItem.findMany({
+			where: { productId },
+			orderBy: [{ locationId: 'asc' }, { expiresOn: 'asc' }],
+		});
+		expect(
+			left.map((r) => [
+				r.locationId === fridge ? 'fridge' : 'kitchen',
+				r.expiresOn?.toISOString().slice(0, 10) ?? null,
+				r.quantity.toString(),
+			])
+		).toEqual(
+			expect.arrayContaining([
+				['fridge', null, '1'],
+				['fridge', '2027-01-10', '2'],
+				['kitchen', null, '1'],
+			])
+		);
+	});
+
+	it('a stockItemId of another product or location gives VALIDATION', async () => {
+		const { alice, spaceId, kitchen, fridge, productId, undated } =
+			await twoRows();
+		const other = await booked(alice, {
+			spaceId,
+			type: 'receive',
+			productName: 'Brot',
+			locationId: fridge,
+			quantity: '1',
+		});
+		for (const input of [
+			{ locationId: kitchen, stockItemId: undated },
+			{ locationId: fridge, stockItemId: other.stockItems[0]!.id },
+			{ locationId: fridge, stockItemId: 'nope' },
+			{
+				locationId: fridge,
+				stockItemId: undated,
+				expiresOn: '2027-01-10',
+			},
+		]) {
+			const res = await book(alice, {
+				spaceId,
+				type: 'consume',
+				productId,
+				quantity: '1',
+				...input,
+			});
+			expect(codeOf(res)).toBe('VALIDATION');
+		}
+		const receive = await book(alice, {
+			spaceId,
+			type: 'receive',
+			productId,
+			locationId: fridge,
+			stockItemId: undated,
+			quantity: '1',
+		});
+		expect(codeOf(receive)).toBe('VALIDATION');
+		// The row is part of the payload: a retry with another row is refused.
+		const movementId = uuidv7();
+		const input = {
+			movementId,
+			spaceId,
+			type: 'consume',
+			productId,
+			locationId: fridge,
+			quantity: '1',
+		};
+		expect((await gql(alice, BOOK, { input })).errors).toBeUndefined();
+		const again = await gql(alice, BOOK, {
+			input: { ...input, stockItemId: undated },
+		});
+		expect(codeOf(again)).toBe('VALIDATION');
+	});
+
 	it('toLocationId is refused for consume', async () => {
 		const { alice, spaceId, kitchen, fridge } = await setup();
 		const { movement } = await booked(alice, {

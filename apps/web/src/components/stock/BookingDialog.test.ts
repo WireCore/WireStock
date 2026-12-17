@@ -167,3 +167,31 @@ it('an existing but hidden code books by code without a new name', async () => {
 	expect(calls.books[0]).toMatchObject({ code: '3017620422003' });
 	expect(calls.books[0]).not.toHaveProperty('productName');
 });
+
+it('a row action sends the stock item id of the row', async () => {
+	const wrapper = mount(BookingDialog, {
+		props: {
+			spaceId: 's1',
+			type: 'empty',
+			locations,
+			item: {
+				id: 'row1',
+				expiresOn: null,
+				quantity: '2',
+				needsReview: false,
+				updatedAt: '2026-12-17T00:00:00Z',
+				product: { id: 'p1', name: 'Milch', baseUnit: 'Stück' },
+				location: { id: 'l1', name: 'Pantry' },
+			},
+		},
+		global: { plugins: [VueQueryPlugin, i18n] },
+	});
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.books[0]).toMatchObject({
+		type: 'empty',
+		productId: 'p1',
+		locationId: 'l1',
+		stockItemId: 'row1',
+	});
+});

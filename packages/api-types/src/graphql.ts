@@ -12,6 +12,8 @@ export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' |
  * expiresOn picks the row, without it every row of the product there becomes 0.
  * move: productId, locationId, toLocationId (only move has one), quantity.
  * adjust: the counted quantity of a row.
+ * stockItemId (not for receive): exactly that row instead, which must be of the
+ * product at locationId; consuming more than it holds makes it negative.
  */
 export type BookingInput = {
   code?: string | null | undefined;
@@ -26,6 +28,7 @@ export type BookingInput = {
   productName?: string | null | undefined;
   quantity?: string | null | undefined;
   spaceId: string | number;
+  stockItemId?: string | number | null | undefined;
   toLocationId?: string | number | null | undefined;
   type: BookingType;
 };

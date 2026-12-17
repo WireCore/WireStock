@@ -49,6 +49,8 @@ export type BookingInput = {
 	code?: string | null;
 	locationId?: string | null;
 	toLocationId?: string | null;
+	/// The row a consume, move, adjust or empty acts on (instead of FEFO).
+	stockItemId?: string | null;
 	/// A `Decimal` scalar string.
 	quantity?: string | null;
 	expiresOn?: Date | null;
@@ -260,6 +262,7 @@ function checked(input: BookingInput) {
 			input.productId || input.code?.trim() || input.productName?.trim(),
 			'product'
 		);
+		need(!input.stockItemId, 'stockItemId');
 	}
 	// Only a move has a target; elsewhere it would create stock.
 	need(
@@ -288,6 +291,8 @@ export async function book(ctx: Booker, input: BookingInput) {
 		code: input.code?.replace(/\s+/g, '') || null,
 		locationId: input.locationId ?? null,
 		toLocationId: input.toLocationId ?? null,
+		// Left out when unset, so hashes of earlier bookings stay the same.
+		stockItemId: input.stockItemId ?? undefined,
 		quantity: input.quantity == null ? null : q.toString(),
 		expiresOn: input.expiresOn?.toISOString().slice(0, 10) ?? null,
 		note,
@@ -305,33 +310,56 @@ export async function book(ctx: Booker, input: BookingInput) {
 				? await liveLocation(tx, spaceId, input.toLocationId)
 				: null;
 			const product = await productOf(tx, input);
-			const expiresOn = input.expiresOn ?? null;
+			const picked = input.stockItemId
+				? ((await tx.stockItem.findFirst({
+						where: {
+							id: input.stockItemId,
+							spaceId,
+							productId: product.id,
+							locationId: at.id,
+						},
+					})) ?? invalid('Invalid stockItemId'))
+				: null;
+			if (
+				picked &&
+				input.expiresOn &&
+				input.expiresOn.getTime() !== picked.expiresOn?.getTime()
+			) {
+				invalid('Invalid expiresOn');
+			}
+			const expiresOn = picked
+				? picked.expiresOn
+				: (input.expiresOn ?? null);
 			let delta = q;
 			let first: StockItem | undefined;
 			switch (input.type) {
 				case 'receive':
 				case 'adjust': {
-					first = await rowFor(
-						tx,
-						spaceId,
-						product.id,
-						at.id,
-						expiresOn
-					);
+					first =
+						picked ??
+						(await rowFor(
+							tx,
+							spaceId,
+							product.id,
+							at.id,
+							expiresOn
+						));
 					if (input.type === 'adjust')
 						delta = q.minus(first.quantity);
 					await change(tx, first, delta, input.type === 'adjust');
 					break;
 				}
 				case 'empty': {
-					const rows = await rowsFrom(
-						tx,
-						spaceId,
-						product.id,
-						at.id,
-						expiresOn
-					);
-					// Without a date every row of the product here.
+					const rows = picked
+						? [picked]
+						: await rowsFrom(
+								tx,
+								spaceId,
+								product.id,
+								at.id,
+								expiresOn
+							);
+					// Without a row or date every row of the product here.
 					first = rows[0];
 					delta = new Decimal(0);
 					for (const row of rows) {
@@ -342,13 +370,15 @@ export async function book(ctx: Booker, input: BookingInput) {
 				}
 				case 'consume':
 				case 'move': {
-					const rows = await rowsFrom(
-						tx,
-						spaceId,
-						product.id,
-						at.id,
-						expiresOn
-					);
+					const rows = picked
+						? [picked]
+						: await rowsFrom(
+								tx,
+								spaceId,
+								product.id,
+								at.id,
+								expiresOn
+							);
 					const parts = split(rows, q);
 					first = parts[0]?.row;
 					for (const { row, take } of parts) {

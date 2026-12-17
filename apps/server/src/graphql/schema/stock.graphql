@@ -94,6 +94,8 @@ the earliest best-before date goes first. empty: productId and locationId;
 expiresOn picks the row, without it every row of the product there becomes 0.
 move: productId, locationId, toLocationId (only move has one), quantity.
 adjust: the counted quantity of a row.
+stockItemId (not for receive): exactly that row instead, which must be of the
+product at locationId; consuming more than it holds makes it negative.
 """
 input BookingInput {
 	"Client-generated UUID (v7); a retry with the same id books once."
@@ -105,6 +107,7 @@ input BookingInput {
 	code: String
 	locationId: ID
 	toLocationId: ID
+	stockItemId: ID
 	quantity: Decimal
 	expiresOn: Date
 	note: String

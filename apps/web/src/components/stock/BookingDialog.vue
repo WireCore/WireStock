@@ -170,6 +170,8 @@
 					type: props.type,
 					...product,
 					locationId: location.value,
+					// Exactly this row, not every row of the product there.
+					...(props.item && { stockItemId: props.item.id }),
 					...(props.type === 'move' && {
 						toLocationId: toLocation.value,
 					}),
