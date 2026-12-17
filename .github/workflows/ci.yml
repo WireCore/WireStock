@@ -1,0 +1,56 @@
+# The repository is private for now and no jobs may run there. Every job is skipped
+# while it is private and runs by itself once it is public.
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+jobs:
+    node:
+        if: ${{ !github.event.repository.private }}
+        runs-on: ubuntu-latest
+        services:
+            mariadb:
+                image: mariadb:11.8
+                env:
+                    MYSQL_ROOT_PASSWORD: root
+                    # The user gets all rights on this database, which the Myventory probe test uses.
+                    MYSQL_DATABASE: myventory_probe_test
+                    MYSQL_USER: wirestock
+                    MYSQL_PASSWORD: wirestock
+                ports:
+                    - 3306:3306
+                options: >-
+                    --health-cmd="healthcheck.sh --connect --innodb_initialized"
+                    --health-interval=5s --health-timeout=5s --health-retries=20
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 26
+                  cache: npm
+            - run: npm ci
+            - run: npm run lint
+            - run: npm run format:check
+            - run: npm run typecheck
+            - run: npm test
+              env:
+                  MYVENTORY_TEST_DATABASE_URL: mysql://wirestock:wirestock@127.0.0.1:3306/myventory_probe_test
+
+    mobile:
+        if: ${{ !github.event.repository.private }}
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+            - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+              with:
+                  node-version: 26
+                  cache: npm
+            - run: npm ci
+            - run: npm run typecheck -w @wirestock/mobile
+            - run: npm run export:android -w @wirestock/mobile
