@@ -60,6 +60,17 @@ services:
             SECRET_ACCESS_KEY: test
             USE_SSL: 'false'
 
+    # S3 for self-hosters (single node), only with `--profile garage`; set it up
+    # with `sh scripts/garage-init.sh`. Deliberately without `ports`.
+    wirestock_garage:
+        image: dxflrs/garage:v2.6.0@sha256:4b5a318fc9fe2fbec5d3af590eeafe05d83492e6411266fa0b9e215c20264013
+        container_name: wirestock_garage
+        profiles: [garage]
+        mem_limit: 256m
+        volumes:
+            - ./.docker/garage/garage.toml:/etc/garage.toml:ro
+            - garage-data:/var/lib/garage
+
     wirestock_dev:
         depends_on:
             - wirestock_db
@@ -87,3 +98,6 @@ services:
             - 8095:8095 # Metro
         volumes:
             - .:/workspace
+
+volumes:
+    garage-data:

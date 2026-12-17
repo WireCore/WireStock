@@ -1,0 +1,23 @@
+# Single-node Garage for development and small self-hosted setups.
+# The secrets below are DEV-ONLY placeholders: the ports are not published, so
+# Garage is reachable only from the Compose network. For a real install,
+# replace them (`openssl rand -hex 32` for rpc_secret, `openssl rand -base64 32`
+# for the tokens) or set GARAGE_RPC_SECRET / GARAGE_ADMIN_TOKEN in the environment.
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "sqlite"
+
+replication_factor = 1
+
+rpc_bind_addr = "[::]:3901"
+rpc_public_addr = "127.0.0.1:3901"
+rpc_secret = "0000000000000000000000000000000000000000000000000000000000000001"
+
+[s3_api]
+# Same region name as LocalStack, so S3_REGION stays eu-central-1 everywhere.
+s3_region = "eu-central-1"
+api_bind_addr = "[::]:3900"
+
+[admin]
+api_bind_addr = "[::]:3903"
+admin_token = "dev-only-admin-token"
