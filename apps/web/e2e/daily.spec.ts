@@ -62,6 +62,7 @@ test('shopping list and export', async ({ page }) => {
 	expect(body.startsWith(bom)).toBe(true);
 	const csv = body.slice(1);
 	const [header, ...lines] = csv.trim().split(/\r?\n/);
-	expect(header).toContain(';');
-	expect(lines.find((l) => l.includes('Milch'))).toContain(';');
+	const columns = header!.split(';');
+	const milch = lines.find((l) => l.includes('Milch'))!.split(';');
+	expect(milch[columns.indexOf('Menge')]).toBe('2');
 });

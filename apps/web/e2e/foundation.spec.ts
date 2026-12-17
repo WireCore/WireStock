@@ -8,11 +8,11 @@ test('setup, share a space and sign in as the invitee', async ({ page }) => {
 	await page.getByLabel('Name').fill('Zuhause');
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
 	// Other specs may have created spaces; use the card of this one.
-	await page
+	const card = page
 		.getByText('Zuhause')
-		.locator('xpath=ancestor::*[.//a[normalize-space()="Mitglieder"]][1]')
-		.getByRole('link', { name: 'Mitglieder' })
-		.click();
+		.locator('xpath=ancestor::*[.//a[normalize-space()="Mitglieder"]][1]');
+	await expect(card).toContainText('Haushalt');
+	await card.getByRole('link', { name: 'Mitglieder' }).click();
 	await page.getByLabel('E-Mail').fill('anna@example.test');
 	await page.getByLabel('Rolle').selectOption('member');
 	await page.getByTestId('share').click();
