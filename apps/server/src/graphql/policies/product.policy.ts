@@ -42,7 +42,7 @@ export async function visibleProductFilter(
 	if (await seesWholeCatalog(ctx, ownerKey)) return catalog;
 	// shortcut: StockItem/Movement arrive in Task 5 of 1a-2, which adds the condition
 	// (stock or movements in a space the caller can read); until then nothing.
-	return { ...catalog, id: { in: [] } };
+	return { AND: [catalog, { id: { in: [] } }] };
 }
 
 /// The catalog of the space, for a caller with `needed` there.
@@ -64,10 +64,10 @@ export async function assertProductRole(
 	needed: SpaceRole
 ) {
 	const ownerKey = await assertCatalogRole(ctx, spaceId, needed);
-	const product = await findProduct({
-		id,
-		...(await visibleProductFilter(ctx, ownerKey)),
-	});
+	const product = await findProduct(
+		await visibleProductFilter(ctx, ownerKey),
+		{ id }
+	);
 	if (!product) throw gqlError(ErrorCodes.NOT_FOUND);
 	return product;
 }

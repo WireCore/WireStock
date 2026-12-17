@@ -55,10 +55,10 @@ export const productResolvers = {
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'viewer');
 			const clean = code.replace(/\s+/g, '');
 			if (!clean) return null;
-			return ProductService.findProduct({
-				...(await visibleProductFilter(ctx, ownerKey)),
-				codes: { some: { code: clean } },
-			});
+			return ProductService.findProduct(
+				await visibleProductFilter(ctx, ownerKey),
+				{ codes: { some: { code: clean } } }
+			);
 		},
 	},
 	Mutation: {

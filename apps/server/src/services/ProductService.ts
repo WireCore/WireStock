@@ -171,10 +171,11 @@ async function codesUnique<T>(work: Promise<T>): Promise<T> {
 	}
 }
 
-/// Live products of a catalog matching `where` (the visibility filter),
-/// optionally by a search over name, category, manufacturer, tags and codes.
+/// Live products matching `visible` (the visibility filter), optionally by a
+/// search over name, category, manufacturer, tags and codes. Filters are
+/// combined with AND, so each may carry its own `OR` or `id`.
 export async function listProducts(
-	where: Prisma.ProductWhereInput,
+	visible: Prisma.ProductWhereInput,
 	{
 		search,
 		take,
@@ -185,10 +186,8 @@ export async function listProducts(
 		invalid('Invalid take');
 	if (!Number.isInteger(skip) || skip < 0) invalid('Invalid skip');
 	const s = search?.trim().toLowerCase();
-	return prisma.product.findMany({
-		where: {
-			...where,
-			...(s && {
+	const matches: Prisma.ProductWhereInput = s
+		? {
 				OR: [
 					{ searchText: { contains: s } },
 					{
@@ -197,8 +196,10 @@ export async function listProducts(
 						},
 					},
 				],
-			}),
-		},
+			}
+		: {};
+	return prisma.product.findMany({
+		where: { AND: [visible, matches, { deletedAt: null }] },
 		include: withCodes,
 		orderBy: [{ name: 'asc' }, { id: 'asc' }],
 		take,
@@ -206,10 +207,10 @@ export async function listProducts(
 	});
 }
 
-/// The first live product matching `where`, or null.
-export const findProduct = (where: Prisma.ProductWhereInput) =>
+/// The first live product matching all `filters` (combined with AND), or null.
+export const findProduct = (...filters: Prisma.ProductWhereInput[]) =>
 	prisma.product.findFirst({
-		where: { ...where, deletedAt: null },
+		where: { AND: [...filters, { deletedAt: null }] },
 		include: withCodes,
 	});
 

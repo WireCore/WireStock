@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
 import { buildServer } from '../src/server.js';
-import { findOrCreateByName } from '../src/services/ProductService.js';
+import {
+	findOrCreateByName,
+	findProduct,
+	listProducts,
+	ownerWhere,
+} from '../src/services/ProductService.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
 
@@ -395,5 +400,39 @@ describe('products', () => {
 		const eve = await user('eve@example.com');
 		const evesApples = await findOrCreateByName(`u:${eve.userId}`, 'Äpfel');
 		expect(evesApples.id).not.toBe(apples.id);
+	});
+
+	it('visibility filter is combined with AND', async () => {
+		const alice = await user('alice@example.com');
+		const home = await privateSpace(alice);
+		const ids: string[] = [];
+		for (const name of ['Alpha', 'Beta', 'Gamma']) {
+			ids.push((await create(alice, home, { name })).id);
+		}
+		const [a, b, c] = ids as [string, string, string];
+		// The forms Task 5 will use: its own `id` and its own `OR`. Visible: Alpha.
+		const visible = {
+			...ownerWhere(`u:${alice.userId}`),
+			id: { in: [a, b] },
+			OR: [{ name: 'Alpha' }, { name: 'Gamma' }],
+		};
+		// What product(spaceId, id) and productByCode pass to findProduct.
+		expect((await findProduct(visible, { id: a }))?.id).toBe(a);
+		expect(await findProduct(visible, { id: b })).toBeNull();
+		expect(await findProduct(visible, { id: c })).toBeNull();
+		// What products(spaceId, search) passes to listProducts.
+		for (const search of [null, 'a', 'beta', 'gamma']) {
+			const found = await listProducts(visible, {
+				search,
+				take: 50,
+				skip: 0,
+			});
+			expect(found.every((p) => p.id === a)).toBe(true);
+		}
+		expect(
+			(
+				await listProducts(visible, { search: 'a', take: 50, skip: 0 })
+			).map((p) => p.id)
+		).toEqual([a]);
 	});
 });
