@@ -4,6 +4,7 @@ import {
 	assertCatalogRole,
 	visibleProductFilter,
 } from '../graphql/policies/product.policy.js';
+import { assertRateLimit } from '../lib/rateLimits.js';
 import {
 	EXPORT_KINDS,
 	exportCsv,
@@ -22,6 +23,7 @@ export function registerExportRoutes(app: FastifyInstance): void {
 		Querystring: { locale?: string };
 	}>('/api/v1/spaces/:id/export/:kind.csv', async (request, reply) => {
 		const user = await requireUser(request);
+		await assertRateLimit(request, 'export', user.id);
 		const { id, kind } = request.params;
 		if (!EXPORT_KINDS.includes(kind)) {
 			throw new HttpError(404, ErrorCodes.NOT_FOUND);
@@ -58,6 +60,13 @@ export function registerExportRoutes(app: FastifyInstance): void {
 			kind,
 			new Date().toISOString().slice(0, 10)
 		);
+		// Headers only after the queries ran, so an error stays plain JSON.
+		const stream = await exportCsv({
+			spaceId: id,
+			kind: kind as ExportKind,
+			locale,
+			productWhere,
+		});
 		reply.header('Content-Type', 'text/csv; charset=utf-8');
 		reply.header(
 			'Content-Disposition',
@@ -65,13 +74,6 @@ export function registerExportRoutes(app: FastifyInstance): void {
 		);
 		reply.header('Cache-Control', 'private, no-store');
 		reply.header('X-Content-Type-Options', 'nosniff');
-		return reply.send(
-			await exportCsv({
-				spaceId: id,
-				kind: kind as ExportKind,
-				locale,
-				productWhere,
-			})
-		);
+		return reply.send(stream);
 	});
 }

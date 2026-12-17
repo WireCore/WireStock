@@ -97,19 +97,89 @@ describe('csv export', () => {
 			owner,
 			`/api/v1/spaces/${space.id}/export/products.csv?locale=en`
 		);
+		for (const [n, re] of [
+			['\tx', /^"?'\tx/],
+			['\rx', /^"'\rx/],
+		] as const) {
+			await prisma.product.create({
+				data: { ownerUserId: owner.userId, name: n, searchText: 'x' },
+			});
+			expect(
+				(
+					await get(
+						owner,
+						`/api/v1/spaces/${space.id}/export/products.csv?locale=en`
+					)
+				).body
+			).toMatch(new RegExp(`\\r\\n${re.source.slice(1)}`));
+		}
 		expect(res.body.split('\r\n')[1]).toMatch(
 			/^'=SUM\(A1\),'@cmd,,,[^,]*,"'-1\+1 ""x"""/
 		);
 	});
 
 	it('stranger gets NOT_FOUND', async () => {
-		const { stranger, space } = await setup();
+		const { owner, stranger, space } = await setup();
 		const res = await get(
 			stranger,
 			`/api/v1/spaces/${space.id}/export/products.csv`
 		);
 		expect(res.statusCode).toBe(404);
 		expect(res.json()).toEqual({ code: 'NOT_FOUND' });
+		expect(
+			(await get(owner, `/api/v1/spaces/${space.id}/export/products.csv`))
+				.statusCode
+		).toBe(200);
+	});
+
+	it('a viewer grant is enough to export', async () => {
+		const { stranger, space } = await setup();
+		await prisma.spaceGrant.create({
+			data: {
+				spaceId: space.id,
+				userId: stranger.userId,
+				role: 'viewer',
+			},
+		});
+		const res = await get(
+			stranger,
+			`/api/v1/spaces/${space.id}/export/stock.csv`
+		);
+		expect(res.statusCode).toBe(200);
+	});
+
+	it('negative quantities stay numbers', async () => {
+		const { owner, space, shelf } = await setup();
+		const product = await prisma.product.create({
+			data: { ownerUserId: owner.userId, name: '-1+1', searchText: 'x' },
+		});
+		for (const q of ['-2', '-2.5']) {
+			await prisma.stockItem.create({
+				data: {
+					spaceId: space.id,
+					productId: product.id,
+					locationId: shelf.id,
+					quantity: q,
+					expiresOn: new Date(
+						q === '-2' ? '2027-01-01' : '2027-01-02'
+					),
+				},
+			});
+		}
+		const stock = (
+			await get(
+				owner,
+				`/api/v1/spaces/${space.id}/export/stock.csv?locale=de`
+			)
+		).body.split('\r\n');
+		expect(
+			stock.some((r) => r.startsWith("'-1+1;Kitchen / Shelf;-2;"))
+		).toBe(true);
+		expect(stock.some((r) => r.includes(';-2,5;'))).toBe(true);
+		const products = (
+			await get(owner, `/api/v1/spaces/${space.id}/export/products.csv`)
+		).body;
+		expect(products).toContain("'-1+1");
 	});
 
 	it('movements export lists person names, not e-mails', async () => {
@@ -137,7 +207,7 @@ describe('csv export', () => {
 		expect(res.body).toContain('Alice Tester');
 		expect(res.body).not.toContain('owner@example.com');
 		expect(res.body.split('\r\n')[1]).toBe(
-			'2027-01-02 11:30,receive,Tea,2,,Kitchen / Shelf,,Alice Tester,'
+			'2027-01-02 11:30,Receipt,Tea,2,,Kitchen / Shelf,,Alice Tester,'
 		);
 	});
 

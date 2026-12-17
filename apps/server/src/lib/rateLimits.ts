@@ -8,6 +8,7 @@ const LIMITS = {
 	auth: { max: 10, timeWindow: '1 minute' },
 	invite: { max: 30, timeWindow: '1 hour' },
 	upload: { max: 30, timeWindow: '1 minute' },
+	export: { max: 20, timeWindow: '1 minute' },
 	lookup: { max: 60, timeWindow: '1 minute' },
 };
 type LimitName = keyof typeof LIMITS;

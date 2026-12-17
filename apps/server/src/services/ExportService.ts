@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import type { Prisma } from '../generated/prisma/client.js';
+import type { MovementType, Prisma } from '../generated/prisma/client.js';
 import prisma from '../database.js';
 
 export type ExportKind = 'products' | 'stock' | 'movements';
@@ -9,6 +9,27 @@ export const EXPORT_KINDS: readonly string[] = [
 	'stock',
 	'movements',
 ];
+
+const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
+	en: {
+		receive: 'Receipt',
+		consume: 'Consumption',
+		move: 'Transfer',
+		adjust: 'Correction',
+		empty: 'Emptied',
+		container_move: 'Container move',
+		migration: 'Migration',
+	},
+	de: {
+		receive: 'Zugang',
+		consume: 'Verbrauch',
+		move: 'Umlagerung',
+		adjust: 'Korrektur',
+		empty: 'Geleert',
+		container_move: 'Behälter umgelagert',
+		migration: 'Übernahme',
+	},
+};
 
 const BATCH = 500;
 const BOM = '﻿';
@@ -78,13 +99,17 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 	},
 };
 
+/// A formatted quantity: a number, so a leading minus is not a formula.
+class Num {
+	constructor(readonly text: string) {}
+}
+type Cell = string | number | null | undefined | Num;
+
 /// Neutralises a spreadsheet formula, then quotes when needed.
-export function cell(
-	value: string | number | null | undefined,
-	sep: string
-): string {
-	let text = value == null ? '' : String(value);
-	if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+export function cell(value: Cell, sep: string): string {
+	let text =
+		value instanceof Num ? value.text : value == null ? '' : String(value);
+	if (!(value instanceof Num) && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
 	return /["\r\n]/.test(text) || text.includes(sep)
 		? `"${text.replaceAll('"', '""')}"`
 		: text;
@@ -105,7 +130,9 @@ const two = (n: number) => String(n).padStart(2, '0');
 function formats(locale: ExportLocale, timezone: string) {
 	const de = locale === 'de';
 	const num = (v: { toString(): string } | null) =>
-		v == null ? '' : de ? v.toString().replace('.', ',') : v.toString();
+		new Num(
+			v == null ? '' : de ? v.toString().replace('.', ',') : v.toString()
+		);
 	const date = (d: Date | null) =>
 		d
 			? de
@@ -159,7 +186,7 @@ export async function exportCsv(args: {
 		select: { timezone: true },
 	});
 	const f = formats(locale, space.timezone);
-	const line = (cells: (string | number | null | undefined)[]) =>
+	const line = (cells: Cell[]) =>
 		cells.map((c) => cell(c, sep)).join(sep) + '\r\n';
 
 	const locations = await prisma.location.findMany({
@@ -245,7 +272,7 @@ export async function exportCsv(args: {
 				for (const m of batch) {
 					yield line([
 						f.time(m.occurredAt),
-						m.type,
+						TYPES[locale][m.type],
 						m.product?.name,
 						f.num(m.quantity),
 						path(m.fromLocationId ?? m.movedLocationId),
