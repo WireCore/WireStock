@@ -32,13 +32,18 @@ export async function asHttp<T>(work: Promise<T>): Promise<T> {
 	}
 }
 
-export async function requireUser(request: FastifyRequest) {
+/// The signed-in session (cookie or bearer) with its user.
+export async function requireSession(request: FastifyRequest) {
 	const session = await auth.api.getSession({
 		headers: fromNodeHeaders(request.headers),
 	});
 	if (!session) throw new HttpError(401, ErrorCodes.AUTH);
 	await assertTwoFactorSetUp(session.user);
-	return session.user;
+	return session;
+}
+
+export async function requireUser(request: FastifyRequest) {
+	return (await requireSession(request)).user;
 }
 
 export function registerFileRoutes(app: FastifyInstance): void {

@@ -321,5 +321,24 @@
 		"expiryDigest": "Email me about items that expire soon",
 		"expiryDays": "Days ahead (1 to 30)",
 		"saved": "Settings saved."
+	},
+	"connect": {
+		"title": "Connect the app",
+		"text": "The WireStock app on your phone asks for access to your account. Only confirm if you started this in the app yourself.",
+		"confirm": "Connect app",
+		"open": "Open the app",
+		"done": "Connected. Return to the app.",
+		"invalid": "This link is incomplete. Start connecting again in the app."
+	},
+	"sessions": {
+		"title": "Connected devices",
+		"web": "Browser",
+		"mobile": "App",
+		"current": "This device",
+		"created": "Signed in {date}",
+		"lastUsed": "last used {date}",
+		"revoke": "Sign out",
+		"revokeConfirm": "Sign out {label}? The device needs to connect again.",
+		"unknown": "Unknown device"
 	}
 }

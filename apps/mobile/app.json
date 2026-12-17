@@ -10,7 +10,8 @@
 			"expo-router",
 			"expo-status-bar",
 			"expo-font",
-			"expo-web-browser"
+			"expo-web-browser",
+			"expo-secure-store"
 		]
 	}
 }

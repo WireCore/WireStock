@@ -89,6 +89,13 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 						component: () => import('./views/OrgView.vue'),
 					},
 					{
+						// The app's connect link; signed out it comes back after the login.
+						path: 'connect-mobile',
+						name: 'connect-mobile',
+						component: () =>
+							import('./views/ConnectMobileView.vue'),
+					},
+					{
 						path: 'org-invite/:id',
 						name: 'org-invite',
 						component: () => import('./views/OrgInviteView.vue'),

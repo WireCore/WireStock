@@ -10,6 +10,7 @@
 		NativeSelect,
 		Switch,
 	} from '@wirecore/wirelayer-vue';
+	import Sessions from '../components/settings/Sessions.vue';
 	import { authClient } from '../lib/authClient';
 	import { errorText } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
@@ -80,42 +81,44 @@
 </script>
 
 <template>
-	<form
-		class="flex max-w-xl flex-col gap-4 p-6"
-		@submit.prevent="save.mutate()"
-	>
-		<h1 class="text-2xl font-semibold">{{ t('settings.title') }}</h1>
-		<Alert v-if="error" status="danger">{{ error }}</Alert>
-		<Alert v-if="saved" status="success">{{ t('settings.saved') }}</Alert>
-		<Field :label="t('settings.language')">
-			<NativeSelect
-				v-model="language"
-				:items="[
-					{ value: 'de', label: 'Deutsch' },
-					{ value: 'en', label: 'English' },
-				]"
-			/>
-		</Field>
-		<Switch
-			:checked="expiryDigest"
-			data-testid="expiry-digest"
-			@update:checked="(on: boolean) => (expiryDigest = on)"
-			>{{ t('settings.expiryDigest') }}</Switch
-		>
-		<Field :label="t('settings.expiryDays')">
-			<Input
-				v-model="expiryDays"
-				type="number"
-				min="1"
-				max="30"
-				:disabled="!expiryDigest"
-				required
-			/>
-		</Field>
-		<div>
-			<Button type="submit" :disabled="save.isPending.value">{{
-				t('common.save')
-			}}</Button>
-		</div>
-	</form>
+	<div class="flex max-w-xl flex-col gap-8 p-6">
+		<form class="flex flex-col gap-4" @submit.prevent="save.mutate()">
+			<h1 class="text-2xl font-semibold">{{ t('settings.title') }}</h1>
+			<Alert v-if="error" status="danger">{{ error }}</Alert>
+			<Alert v-if="saved" status="success">{{
+				t('settings.saved')
+			}}</Alert>
+			<Field :label="t('settings.language')">
+				<NativeSelect
+					v-model="language"
+					:items="[
+						{ value: 'de', label: 'Deutsch' },
+						{ value: 'en', label: 'English' },
+					]"
+				/>
+			</Field>
+			<Switch
+				:checked="expiryDigest"
+				data-testid="expiry-digest"
+				@update:checked="(on: boolean) => (expiryDigest = on)"
+				>{{ t('settings.expiryDigest') }}</Switch
+			>
+			<Field :label="t('settings.expiryDays')">
+				<Input
+					v-model="expiryDays"
+					type="number"
+					min="1"
+					max="30"
+					:disabled="!expiryDigest"
+					required
+				/>
+			</Field>
+			<div>
+				<Button type="submit" :disabled="save.isPending.value">{{
+					t('common.save')
+				}}</Button>
+			</div>
+		</form>
+		<Sessions />
+	</div>
 </template>

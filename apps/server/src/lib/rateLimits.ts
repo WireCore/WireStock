@@ -3,9 +3,11 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { env } from './env.js';
 
-/// `auth` counts per address, the others per user.
+/// Without a user (`auth`, the app's token exchange) they count per address,
+/// else per user.
 const LIMITS = {
 	auth: { max: 10, timeWindow: '1 minute' },
+	connect: { max: 10, timeWindow: '1 minute' },
 	invite: { max: 30, timeWindow: '1 hour' },
 	upload: { max: 30, timeWindow: '1 minute' },
 	export: { max: 20, timeWindow: '1 minute' },

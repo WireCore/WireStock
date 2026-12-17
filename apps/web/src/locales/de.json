@@ -321,5 +321,24 @@
 		"expiryDigest": "Per E-Mail über bald ablaufende Artikel informieren",
 		"expiryDays": "Tage im Voraus (1 bis 30)",
 		"saved": "Einstellungen gespeichert."
+	},
+	"connect": {
+		"title": "App verbinden",
+		"text": "Die WireStock-App auf deinem Handy möchte auf dein Konto zugreifen. Bestätige nur, wenn du das selbst in der App gestartet hast.",
+		"confirm": "App verbinden",
+		"open": "App öffnen",
+		"done": "Verbunden. Kehre zur App zurück.",
+		"invalid": "Dieser Link ist unvollständig. Starte das Verbinden erneut in der App."
+	},
+	"sessions": {
+		"title": "Verbundene Geräte",
+		"web": "Browser",
+		"mobile": "App",
+		"current": "Dieses Gerät",
+		"created": "Angemeldet {date}",
+		"lastUsed": "zuletzt genutzt {date}",
+		"revoke": "Abmelden",
+		"revokeConfirm": "{label} abmelden? Das Gerät muss sich danach neu verbinden.",
+		"unknown": "Unbekanntes Gerät"
 	}
 }

@@ -1,6 +1,5 @@
 import * as Crypto from 'expo-crypto';
 
-// shortcut: spike for Phase 0, replaced by /connect-mobile in Release 1 (BAUPLAN 7.2)
 const toBase64Url = (b64: string) =>
 	b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 

@@ -52,6 +52,8 @@ export const env = {
 	TRUST_PROXY: trustProxy(process.env.TRUST_PROXY),
 	/// `off` only for tests that are not about rate limits.
 	RATE_LIMITS: process.env.RATE_LIMITS !== 'off',
+	/// `1` lets the connect page send codes to `exp://…/--/connect` (Expo Go).
+	ALLOW_EXPO_REDIRECT: process.env.ALLOW_EXPO_REDIRECT === '1',
 	/// `off` switches the hourly best-before digest off.
 	REMINDERS: process.env.REMINDERS !== 'off',
 };

@@ -9,11 +9,12 @@ import { registerAuthRoutes } from './routes/auth.route.js';
 import { registerExportRoutes } from './routes/export.route.js';
 import { registerFileRoutes } from './routes/files.route.js';
 import { registerInstanceRoutes } from './routes/instance.route.js';
-import { registerSpikeConnect } from './spike/connectMobile.js';
+import { registerMobileRoutes } from './routes/mobile.route.js';
+import { registerSessionRoutes } from './routes/sessions.route.js';
 import { ErrorCodes, HttpError } from './utils/ErrorCodes.js';
 
 export function buildServer(
-	options: { logger?: boolean; spikeConnect?: boolean } = {}
+	options: { logger?: boolean } = {}
 ): FastifyInstance {
 	const trust = env.TRUST_PROXY;
 	const app = Fastify({
@@ -57,10 +58,9 @@ export function buildServer(
 	registerAdminRoutes(app);
 	registerFileRoutes(app);
 	registerExportRoutes(app);
+	registerMobileRoutes(app);
+	registerSessionRoutes(app);
 	registerGraphql(app);
-	if (options.spikeConnect ?? process.env.SPIKE_CONNECT === '1') {
-		registerSpikeConnect(app);
-	}
 	return app;
 }
 

@@ -1,0 +1,73 @@
+# Mobile app
+
+## Connect the app
+
+The app signs in through the web app with a custom-scheme deep link and PKCE
+(S256), after WireVault's desktop connect.
+
+1. The app makes a verifier (32 random bytes, base64url), its challenge
+   (base64url SHA-256, 43 characters) and a random `state`, and opens
+   `<server>/connect-mobile?challenge=…&state=…&redirect=…` in the system
+   browser (`WebBrowser.openAuthSessionAsync`).
+2. The web page (`apps/web/src/views/ConnectMobileView.vue`) needs a signed-in
+   user; signed out it goes to the login and comes back. On "App verbinden"
+   it sends `POST /api/v1/mobile/codes` `{ challenge, state, redirect }`
+   (cookie, same origin) and gets `{ redirectTo }` = `redirect?code=…&state=…`,
+   which it opens.
+3. The app checks `state` and sends `POST /api/v1/mobile/token`
+   `{ code, verifier, label }` without cookies. The answer `{ token }` is the
+   signed bearer token (`Authorization: Bearer …`), kept in
+   `expo-secure-store`.
+
+Rules (`apps/server/src/services/MobileSessionService.ts`):
+
+- `challenge` is exactly 43 base64url characters, `state` 1 to 128
+  characters, `label` at most 64; otherwise 400 `VALIDATION`.
+- `redirect` must be `wirestock://connect`; Expo Go's
+  `exp://<host>[:port]/--/connect` only with `ALLOW_EXPO_REDIRECT=1`
+  (development). Otherwise 400 `VALIDATION`/`REDIRECT`.
+- A code is 32 random bytes, valid 60 s, single use; only its SHA-256 is
+  stored (`MobileConnectCode`). Any exchange removes it, so a wrong verifier
+  burns it. Unknown, expired, used and wrong all answer 400
+  `VALIDATION`/`CODE`.
+- The token is a better-auth session with `clientKind = 'mobile'` and the
+  device label. At most 10 app sessions per account: the eleventh ends the
+  oldest; web sessions do not count.
+- An app session cannot request codes (403): a stolen app token cannot mint
+  further ones.
+- `POST /api/v1/mobile/token` is rate limited per address (10 per minute),
+  `POST /api/v1/mobile/codes` per user.
+
+Covered by `apps/server/test/mobile-connect.test.ts`.
+
+## Connected devices
+
+`GET /api/v1/sessions` lists the user's own live sessions (`id`, `kind`
+`web`/`mobile`, `label`: device name or browser, `createdAt`, `lastUsedAt`,
+`current`), never their tokens. `DELETE /api/v1/sessions/:id` ends one of
+them; another user's session answers 404 `NOT_FOUND`. The web settings show
+them under "Verbundene Geräte" (`apps/web/src/components/settings/Sessions.vue`);
+the current session has no sign-out button there.
+
+## Server address
+
+For now the app uses `EXPO_PUBLIC_SERVER_URL` (the server choice comes in
+Release 1c); without it the connect screen shows an error.
+
+## Hand check on a phone (pending user)
+
+The server must be reachable from the phone (LAN IP, port 8090 is published;
+set `REACT_NATIVE_PACKAGER_HOSTNAME` as in `docs/spikes/phase0.md`; these
+commands are not verified yet). In
+development the web app runs on Vite (8094) and proxies `/api`, so the app
+points at it:
+
+```bash
+docker compose exec -e ALLOW_EXPO_REDIRECT=1 -e PUBLIC_URL=http://<PC LAN IP>:8094 wirestock_dev sh -c 'cd /workspace/apps/server && npm run dev'
+docker compose exec wirestock_dev sh -c 'cd /workspace && npm run dev -w @wirestock/web'
+docker compose exec -e REACT_NATIVE_PACKAGER_HOSTNAME=<PC LAN IP> -e EXPO_PUBLIC_SERVER_URL=http://<PC LAN IP>:8094 wirestock_dev sh -c 'cd /workspace && npm run start -w @wirestock/mobile -- --lan'
+```
+
+Open the app in Expo Go, tap "Verbinden" twice, sign in in the browser if
+asked, tap "App verbinden". Expected: back in the app, "Verbunden"; the device
+appears in the web settings under "Verbundene Geräte". Result: _pending_.

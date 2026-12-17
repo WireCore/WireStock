@@ -5,6 +5,7 @@ import prisma from '../src/database.js';
 import { s3Client } from '../src/lib/storage.js';
 import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
+import { connectApp } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
 
@@ -129,6 +130,24 @@ describe('files', () => {
 		const meta = await sharp(thumb.rawPayload).metadata();
 		expect(meta.format).toBe('webp');
 		expect(meta.width).toBe(512);
+	});
+
+	it('bearer token can download a file', async () => {
+		const { owner, space } = await setup();
+		const content = await jpeg();
+		const { id } = (await upload(owner, space.id, content)).json<{
+			id: string;
+		}>();
+		// The app's token from the connect flow, no cookie.
+		const res = await app.inject({
+			method: 'GET',
+			url: `/api/v1/files/${id}`,
+			headers: await connectApp(app, owner.cookie),
+		});
+		expect(res.statusCode).toBe(200);
+		expect(res.headers['content-type']).toBe('image/jpeg');
+		const meta = await sharp(res.rawPayload).metadata();
+		expect(meta.format).toBe('jpeg');
 	});
 
 	it('a text file renamed to .jpg is refused', async () => {

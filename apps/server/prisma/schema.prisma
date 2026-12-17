@@ -56,6 +56,7 @@ model User {
   products         Product[]
   setting          UserSetting?
   reminderLogs     ReminderLog[]
+  mobileCodes      MobileConnectCode[]
 
   @@unique([email])
 }
@@ -72,8 +73,26 @@ model Session {
   user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   activeOrganizationId String?  @db.Text
   activeTeamId         String?  @db.Text
+  /// `mobile` for a session of the app (`/api/v1/mobile/token`), else `web`.
+  clientKind           String   @default("web") @db.VarChar(16)
+  /// The device name the app sent when it connected.
+  deviceLabel          String?  @db.VarChar(64)
 
   @@unique([token])
+  @@index([userId])
+}
+
+/// A one-time code of the connect page for the app, bound to its PKCE
+/// challenge; only the code's SHA-256 is stored.
+model MobileConnectCode {
+  id        String   @id @default(uuid())
+  codeHash  Bytes    @unique @db.Binary(32)
+  challenge String   @db.VarChar(43)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
   @@index([userId])
 }
 

@@ -59,6 +59,13 @@ export const auth = betterAuth({
 			},
 		},
 	},
+	session: {
+		additionalFields: {
+			// Set by `createMobileSession` only; the column defaults to `web`.
+			clientKind: { type: 'string', required: false, input: false },
+			deviceLabel: { type: 'string', required: false, input: false },
+		},
+	},
 	// Explicit: better-auth skips its origin check under NODE_ENV=test.
 	advanced: { disableOriginCheck: false },
 	databaseHooks: {
