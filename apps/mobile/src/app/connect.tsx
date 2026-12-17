@@ -1,5 +1,6 @@
 import { Button, Card, Text } from '@wirecore/wirelayer-native';
 import { getRandomBytes } from 'expo-crypto';
+import * as Linking from 'expo-linking';
 import * as WebBrowser from 'expo-web-browser';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -13,9 +14,11 @@ async function connect(): Promise<string> {
 	const state = Array.from(getRandomBytes(16), (b) =>
 		b.toString(16).padStart(2, '0')
 	).join('');
+	// wirestock:// in a dev client, exp:// in Expo Go
+	const redirect = Linking.createURL('connect');
 	const result = await WebBrowser.openAuthSessionAsync(
-		`${server}/spike/connect?challenge=${challenge}&state=${state}`,
-		'wirestock://connect'
+		`${server}/spike/connect?challenge=${challenge}&state=${state}&redirect=${encodeURIComponent(redirect)}`,
+		redirect
 	);
 	if (result.type !== 'success') return `Abgebrochen (${result.type})`;
 	const url = new URL(result.url);

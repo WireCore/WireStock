@@ -78,6 +78,25 @@ describe('spike connect mobile', () => {
 		expect(bad.statusCode).toBe(400);
 	});
 
+	it('uses an exp:// redirect', async () => {
+		const res = await buildServer({ spikeConnect: true }).inject({
+			method: 'GET',
+			url: `/spike/connect?challenge=${challenge}&state=abc&redirect=${encodeURIComponent('exp://192.168.1.5:8095/--/connect')}`,
+		});
+		expect(res.statusCode).toBe(200);
+		expect(res.body).toMatch(
+			/href="exp:\/\/192\.168\.1\.5:8095\/--\/connect\?code=[\w-]+&amp;state=abc"/
+		);
+	});
+
+	it('rejects a redirect with another scheme', async () => {
+		const res = await buildServer({ spikeConnect: true }).inject({
+			method: 'GET',
+			url: `/spike/connect?challenge=${challenge}&state=abc&redirect=${encodeURIComponent('https://evil.example')}`,
+		});
+		expect(res.statusCode).toBe(400);
+	});
+
 	it('has no spike routes without SPIKE_CONNECT', async () => {
 		const res = await buildServer({ spikeConnect: false }).inject({
 			method: 'GET',

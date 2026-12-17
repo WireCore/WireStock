@@ -15,30 +15,34 @@ const escapeHtml = (s: string) =>
 		.replace(/'/g, '&#39;');
 
 export function registerSpikeConnect(app: FastifyInstance): void {
-	app.get<{ Querystring: { challenge?: string; state?: string } }>(
-		'/spike/connect',
-		(req, reply) => {
-			const { challenge, state } = req.query;
-			if (
-				!challenge ||
-				!/^[A-Za-z0-9_-]{43}$/.test(challenge) ||
-				!state ||
-				state.length > 128
-			) {
-				return reply.code(400).send({ error: 'invalid_request' });
-			}
-			const code = randomBytes(32).toString('base64url');
-			codes.set(code, { challenge, expires: Date.now() + CODE_TTL_MS });
-			const href = escapeHtml(
-				`wirestock://connect?code=${code}&state=${encodeURIComponent(state)}`
-			);
-			return reply
-				.type('text/html')
-				.send(
-					`<!doctype html><meta charset="utf-8"><title>WireStock</title><a href="${href}">Open WireStock</a>`
-				);
+	app.get<{
+		Querystring: { challenge?: string; state?: string; redirect?: string };
+	}>('/spike/connect', (req, reply) => {
+		const {
+			challenge,
+			state,
+			redirect = 'wirestock://connect',
+		} = req.query;
+		if (
+			!challenge ||
+			!/^[A-Za-z0-9_-]{43}$/.test(challenge) ||
+			!state ||
+			state.length > 128 ||
+			!/^(wirestock|exp):\/\//.test(redirect)
+		) {
+			return reply.code(400).send({ error: 'invalid_request' });
 		}
-	);
+		const code = randomBytes(32).toString('base64url');
+		codes.set(code, { challenge, expires: Date.now() + CODE_TTL_MS });
+		const href = escapeHtml(
+			`${redirect}${redirect.includes('?') ? '&' : '?'}code=${code}&state=${encodeURIComponent(state)}`
+		);
+		return reply
+			.type('text/html')
+			.send(
+				`<!doctype html><meta charset="utf-8"><title>WireStock</title><a href="${href}">Open WireStock</a>`
+			);
+	});
 
 	app.post<{ Body: { code?: unknown; verifier?: unknown } }>(
 		'/spike/connect/token',
