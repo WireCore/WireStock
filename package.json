@@ -13,7 +13,8 @@
 		"lint": "eslint .",
 		"format": "prettier --write --no-error-on-unmatched-pattern apps packages scripts *.json *.js *.md",
 		"format:check": "prettier --check --no-error-on-unmatched-pattern apps packages scripts *.json *.js *.md",
-		"test": "npm test --workspaces --if-present",
+		"test:scripts": "node --test scripts/*.test.mjs",
+		"test": "npm run test:scripts && npm test --workspaces --if-present",
 		"typecheck": "npm run typecheck --workspaces --if-present"
 	},
 	"devDependencies": {
@@ -25,6 +26,7 @@
 		"eslint-plugin-react-hooks": "^7.1.1",
 		"eslint-plugin-security": "^4.2.1",
 		"eslint-plugin-vue": "^10.13.0",
+		"mariadb": "^3.5.6",
 		"prettier": "^3.10.3",
 		"typescript": "^6.0.3",
 		"typescript-eslint": "^8.76.0"
