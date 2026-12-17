@@ -9,6 +9,8 @@ import { operationName } from '../lib/testGql';
 import SpaceView from './SpaceView.vue';
 
 const books = vi.hoisted(() => [] as Record<string, unknown>[]);
+const adds = vi.hoisted(() => [] as Record<string, unknown>[]);
+let bookFails = true;
 let role = 'viewer';
 vi.mock('../lib/graphql', () => ({
 	gql: vi.fn(
@@ -22,10 +24,18 @@ vi.mock('../lib/graphql', () => ({
 			if (name === 'Me') return Promise.resolve({ me: { id: 'u1' } });
 			if (name === 'Book') {
 				books.push(vars!.input as Record<string, unknown>);
-				return Promise.reject(
-					Object.assign(new Error('x'), { code: 'INTERNAL' })
-				);
+				return bookFails
+					? Promise.reject(
+							Object.assign(new Error('x'), { code: 'INTERNAL' })
+						)
+					: Promise.resolve({ book: { movement: { id: 'm' } } });
 			}
+			if (name === 'AddShoppingItem') {
+				adds.push(vars!.input as Record<string, unknown>);
+				return Promise.resolve({ addShoppingItem: { id: 'x' } });
+			}
+			if (name === 'ShoppingList')
+				return Promise.resolve({ shoppingList: [] });
 			return Promise.resolve({
 				stock: [
 					{
@@ -89,4 +99,19 @@ it('switching the booking type on the same row uses a new movement id', async ()
 	await flushPromises();
 	expect(books).toHaveLength(2);
 	expect(books[0]!.movementId).not.toBe(books[1]!.movementId);
+});
+
+it('"Ist leer" offers adding to the shopping list', async () => {
+	role = 'member';
+	bookFails = false;
+	const wrapper = await mountView();
+	await wrapper.find('[data-testid="empty"]').trigger('click');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	await wrapper.find('[data-testid="add-emptied"]').trigger('click');
+	await flushPromises();
+	expect(adds).toHaveLength(1);
+	expect(adds[0]).toMatchObject({ spaceId: 's1', productId: 'p1' });
+	expect(wrapper.find('[data-testid="add-emptied"]').exists()).toBe(false);
+	bookFails = true;
 });

@@ -2,20 +2,25 @@
 	import { computed, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink, useRoute } from 'vue-router';
-	import { useQuery } from '@tanstack/vue-query';
+	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { Alert, Button } from '@wirecore/wirelayer-vue';
+	import ShoppingList from '../components/shopping/ShoppingList.vue';
 	import LocationTree from '../components/locations/LocationTree.vue';
 	import BookingDialog from '../components/stock/BookingDialog.vue';
 	import HistoryList from '../components/stock/HistoryList.vue';
 	import StockList from '../components/stock/StockList.vue';
 	import type { BookingKind, StockRow } from '../components/stock/types';
+	import { errorText } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
+	import { newMovementId } from '../lib/movementId';
+	import { addShoppingItemMutation } from '../lib/shopping';
 	import { meDocument } from '../lib/me';
 	import { spaceQuery } from '../lib/spaces';
 	import { canBook, locationsQuery } from '../lib/stock';
 
 	const { t } = useI18n();
 	const id = String(useRoute().params.id);
+	const queryClient = useQueryClient();
 
 	const { data, error } = useQuery({
 		queryKey: ['space', id],
@@ -34,12 +39,38 @@
 	const locations = computed(() => locationData.value?.locations ?? []);
 
 	const selected = ref<string | null>(null);
-	const tab = ref<'stock' | 'history'>('stock');
+	const tab = ref<'stock' | 'history' | 'shopping'>('stock');
 	const booking = ref<{ type: BookingKind; item?: StockRow } | null>(null);
 
 	function open(type: BookingKind, item?: StockRow) {
 		booking.value = { type, item };
 	}
+
+	// After "empty" succeeded: one tap puts the product on the shopping list.
+	const emptied = ref<StockRow['product'] | null>(null);
+	const offerError = ref('');
+	function done() {
+		const b = booking.value;
+		emptied.value = b?.type === 'empty' && b.item ? b.item.product : null;
+		offerError.value = '';
+		booking.value = null;
+	}
+	const addEmptied = useMutation({
+		mutationFn: () =>
+			gql(addShoppingItemMutation, {
+				input: {
+					id: newMovementId(),
+					spaceId: id,
+					productId: emptied.value!.id,
+				},
+			}),
+		onSuccess: async () => {
+			emptied.value = null;
+			tab.value = 'shopping';
+			await queryClient.invalidateQueries({ queryKey: ['shopping', id] });
+		},
+		onError: (e) => (offerError.value = errorText(e)),
+	});
 </script>
 
 <template>
@@ -79,9 +110,25 @@
 				:item="booking.item"
 				:location-id="selected"
 				:locations="locations"
-				@done="booking = null"
+				@done="done"
 				@cancel="booking = null"
 			/>
+			<Alert v-if="offerError" status="danger">{{ offerError }}</Alert>
+			<div
+				v-if="emptied"
+				class="flex flex-wrap items-center gap-2 rounded border p-3"
+			>
+				<span>{{ emptied.name }}</span>
+				<Button
+					data-testid="add-emptied"
+					:disabled="addEmptied.isPending.value"
+					@click="addEmptied.mutate()"
+					>{{ t('shopping.addEmptied') }}</Button
+				>
+				<Button variant="secondary" @click="emptied = null">{{
+					t('common.cancel')
+				}}</Button>
+			</div>
 			<div class="grid gap-4 md:grid-cols-[16rem_1fr]">
 				<LocationTree
 					:space-id="id"
@@ -106,6 +153,15 @@
 							@click="tab = 'history'"
 							>{{ t('history.tab') }}</Button
 						>
+						<Button
+							size="sm"
+							:variant="
+								tab === 'shopping' ? 'primary' : 'secondary'
+							"
+							data-testid="tab-shopping"
+							@click="tab = 'shopping'"
+							>{{ t('shopping.tab') }}</Button
+						>
 					</div>
 					<StockList
 						v-if="tab === 'stock'"
@@ -113,6 +169,12 @@
 						:location-id="selected"
 						:role="role"
 						@book="open"
+					/>
+					<ShoppingList
+						v-else-if="tab === 'shopping'"
+						:space-id="id"
+						:role="role"
+						:locations="locations"
 					/>
 					<HistoryList
 						v-else

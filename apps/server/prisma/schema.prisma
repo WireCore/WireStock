@@ -239,6 +239,7 @@ model Space {
   locations      Location[]
   stockItems     StockItem[]
   movements      Movement[]
+  shoppingItems  ShoppingItem[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -348,6 +349,7 @@ model Product {
   codes              ProductCode[]
   stockItems         StockItem[]
   movements          Movement[]
+  shoppingItems      ShoppingItem[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -445,4 +447,26 @@ model Movement {
 
   @@index([spaceId, seq])
   @@index([spaceId, userId])
+}
+
+/// An entry of a space's shopping list. The id comes from the client, so an
+/// add retried books once. `name` stays when a product is set (its name when
+/// added), so a deleted product does not empty the line.
+model ShoppingItem {
+  id          String    @id @db.VarChar(36)
+  spaceId     String
+  space       Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product?  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  name        String    @db.VarChar(255)
+  quantity    Decimal?  @db.Decimal(18, 3)
+  note        String?   @db.VarChar(1000)
+  createdById String    @db.VarChar(64)
+  createdAt   DateTime  @default(now())
+  checkedAt   DateTime?
+  checkedById String?   @db.VarChar(64)
+  revision    Int       @default(1)
+
+  @@index([spaceId, checkedAt])
+  @@index([productId])
 }

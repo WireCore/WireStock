@@ -279,8 +279,17 @@ function checked(input: BookingInput) {
 }
 
 /// One entry for every booking type; idempotent on `movementId`, one
-/// transaction with the stock update.
-export async function book(ctx: Booker, input: BookingInput) {
+/// transaction with the stock update. `link` runs in that transaction once the
+/// movement is stored (a shopping item checked off by the receipt); it is part
+/// of the payload, so a replay for another item is refused.
+export async function book(
+	ctx: Booker,
+	input: BookingInput,
+	link?: {
+		id: string;
+		onBooked: (tx: Tx, movement: Movement) => Promise<void>;
+	}
+) {
 	const userId = ctx.user?.id ?? invalid('No user');
 	const { q, note } = checked(input);
 	const payloadHash = hashOf(userId, {
@@ -293,6 +302,7 @@ export async function book(ctx: Booker, input: BookingInput) {
 		toLocationId: input.toLocationId ?? null,
 		// Left out when unset, so hashes of earlier bookings stay the same.
 		stockItemId: input.stockItemId ?? undefined,
+		shoppingItemId: link?.id,
 		quantity: input.quantity == null ? null : q.toString(),
 		expiresOn: input.expiresOn?.toISOString().slice(0, 10) ?? null,
 		note,
@@ -416,6 +426,7 @@ export async function book(ctx: Booker, input: BookingInput) {
 					payloadHash,
 				},
 			});
+			await link?.onBooked(tx, movement);
 			return resultOf(tx, movement);
 		}
 	);

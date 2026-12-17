@@ -1,0 +1,79 @@
+"A line of a space's shopping list."
+type ShoppingItem {
+	"Client-generated UUID; adding the same id again changes nothing."
+	id: ID!
+	spaceId: ID!
+	"Set when the line names a catalog product."
+	product: Product
+	name: String!
+	quantity: Decimal
+	note: String
+	createdById: ID!
+	createdAt: DateTime!
+	checkedAt: DateTime
+	checkedById: ID
+	revision: Int!
+}
+
+"""
+productId must be a product of the space's catalog; the name is then optional
+(default: the product's name). Only a name does not create a product.
+"""
+input AddShoppingItemInput {
+	id: ID!
+	spaceId: ID!
+	productId: ID
+	name: String
+	quantity: Decimal
+	note: String
+}
+
+"Absent fields stay; null clears quantity and note."
+input UpdateShoppingItemInput {
+	name: String
+	quantity: Decimal
+	note: String
+	"The revision the client saw; a stale one gives CONFLICT."
+	revision: Int!
+}
+
+"The receipt booked together with the check-off."
+input ShoppingReceiveInput {
+	"Client-generated UUID (v7); a retry with the same id books once."
+	movementId: ID!
+	locationId: ID!
+	quantity: Decimal!
+	expiresOn: Date
+}
+
+input CheckShoppingItemInput {
+	id: ID!
+	"Without it the item is only marked as checked."
+	receive: ShoppingReceiveInput
+}
+
+extend type Query {
+	"Open items, oldest first; includeChecked adds the checked ones."
+	shoppingList(
+		spaceId: ID!
+		includeChecked: Boolean = false
+	): [ShoppingItem!]!
+}
+
+extend type Mutation {
+	"Member."
+	addShoppingItem(input: AddShoppingItemInput!): ShoppingItem!
+	"Member."
+	updateShoppingItem(id: ID!, input: UpdateShoppingItemInput!): ShoppingItem!
+	"Member."
+	removeShoppingItem(id: ID!): Boolean!
+	"""
+	Member. With receive it books a receipt of the item's product (a name-only
+	item finds or creates the product) and checks the item in one transaction.
+	"""
+	checkShoppingItem(input: CheckShoppingItemInput!): ShoppingItem!
+	"Member."
+	uncheckShoppingItem(id: ID!): ShoppingItem!
+	"Member; removes the checked items and returns how many."
+	clearCheckedShoppingItems(spaceId: ID!): Int!
+}

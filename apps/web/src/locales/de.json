@@ -291,5 +291,22 @@
 		"open": "Scannen",
 		"suggestion": "In der Produktdatenbank gefunden: {name}. Du kannst den Namen ändern.",
 		"exists": "Dieser Code ist schon im Katalog."
+	},
+	"shopping": {
+		"tab": "Einkaufsliste",
+		"name": "Artikel",
+		"quantity": "Menge",
+		"noProduct": "Kein Katalogprodukt",
+		"add": "Hinzufügen",
+		"none": "Die Einkaufsliste ist leer.",
+		"checkOff": "Abhaken",
+		"receive": "Einbuchen",
+		"receiveInvalid": "Lagerort wählen und eine Menge größer 0 eingeben.",
+		"remove": "Entfernen",
+		"checked": "Erledigt",
+		"clear": "Erledigte entfernen",
+		"uncheck": "Wieder öffnen",
+		"addEmptied": "Auf die Einkaufsliste",
+		"added": "Auf die Einkaufsliste gesetzt."
 	}
 }

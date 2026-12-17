@@ -291,5 +291,22 @@
 		"open": "Scan",
 		"suggestion": "Found in the product database: {name}. You can change the name.",
 		"exists": "This code is already in the catalog."
+	},
+	"shopping": {
+		"tab": "Shopping list",
+		"name": "Item",
+		"quantity": "Quantity",
+		"noProduct": "No catalog product",
+		"add": "Add",
+		"none": "The shopping list is empty.",
+		"checkOff": "Check off",
+		"receive": "Add to stock",
+		"receiveInvalid": "Choose a location and enter a quantity greater than 0.",
+		"remove": "Remove",
+		"checked": "Checked",
+		"clear": "Clear checked",
+		"uncheck": "Uncheck",
+		"addEmptied": "Add to shopping list",
+		"added": "Added to the shopping list."
 	}
 }
