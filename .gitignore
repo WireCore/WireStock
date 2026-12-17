@@ -12,3 +12,5 @@ apps/mobile/.expo/
 apps/mobile/uniwind-types.d.ts
 WIRELAYER-LUECKEN.md
 apps/server/src/generated/
+apps/web/test-results/
+apps/web/playwright-report/

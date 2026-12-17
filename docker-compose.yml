@@ -102,5 +102,42 @@ services:
         volumes:
             - .:/workspace
 
+    # Browser test of the web app. Not started by `docker compose up`; never run
+    # it next to heavy jobs in wirestock_dev (little RAM). Deliberately without
+    # `ports`; no SMTP, so invites show as links.
+    # docker compose --profile e2e run --rm wirestock_e2e sh -c 'cd /workspace && npm run e2e -w @wirestock/web'
+    wirestock_e2e:
+        build:
+            context: .
+            dockerfile: ./.docker/e2e/Dockerfile
+        profiles: [e2e]
+        depends_on:
+            wirestock_e2e_db:
+                condition: service_healthy
+        user: node
+        mem_limit: 2g
+        environment:
+            DATABASE_URL: mysql://wirestock_e2e:wirestock_e2e@wirestock_e2e_db:3306/wirestock_e2e
+        volumes:
+            - .:/workspace
+
+    # Throwaway database (tmpfs) of the browser test, own credentials.
+    wirestock_e2e_db:
+        image: mariadb:11.8
+        container_name: wirestock_e2e_db
+        profiles: [e2e]
+        mem_limit: 512m
+        environment:
+            MYSQL_ROOT_PASSWORD: e2e
+            MYSQL_DATABASE: wirestock_e2e
+            MYSQL_USER: wirestock_e2e
+            MYSQL_PASSWORD: wirestock_e2e
+        healthcheck:
+            test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
+            interval: 2s
+            retries: 30
+        tmpfs:
+            - /var/lib/mysql
+
 volumes:
     garage-data:

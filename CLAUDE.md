@@ -46,6 +46,20 @@ docker compose exec wirestock_dev sh -c 'cd /workspace/apps/server && npx prisma
 shadow-database grant for `prisma migrate dev`; it runs only when `db-data/`
 is empty.
 
+## Browser test (e2e)
+
+Playwright runs the web app against the server and a throwaway database
+(`wirestock_e2e_db`, tmpfs) in its own container, without published ports. Not
+started by `docker compose up`; never run it next to heavy jobs (little RAM):
+
+```bash
+docker compose --profile e2e run --rm wirestock_e2e sh -c 'cd /workspace && npm run e2e -w @wirestock/web'
+docker compose --profile e2e stop wirestock_e2e_db && docker rm wirestock_e2e_db
+```
+
+The `@playwright/test` version must match `PLAYWRIGHT_VERSION` in
+`.docker/e2e/Dockerfile`.
+
 ## Rules
 
 - No data from the Myventory dump (names, e-mails) in git. Dump, probe output
