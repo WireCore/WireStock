@@ -51,3 +51,20 @@ it('setup route only while registration is first', async () => {
 	await router.push('/setup');
 	expect(router.currentRoute.value.name).toBe('login');
 });
+
+it('admin route redirects non-admins home', async () => {
+	instance('invite');
+	const me = (isInstanceAdmin: boolean) => ({
+		me: { id: 'u1', isInstanceAdmin },
+	});
+	gql.mockResolvedValue(me(false));
+	let router = createAppRouter(createMemoryHistory());
+	await router.push('/admin');
+	expect(router.currentRoute.value.name).toBe('home');
+
+	setActivePinia(createPinia());
+	gql.mockResolvedValue(me(true));
+	router = createAppRouter(createMemoryHistory());
+	await router.push('/admin');
+	expect(router.currentRoute.value.name).toBe('admin');
+});

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref } from 'vue';
+	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useRoute } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
@@ -70,6 +70,9 @@
 	const target = ref<'email' | 'team'>('email');
 	const email = ref('');
 	const teamId = ref('');
+	watch(teams, (list) => {
+		if (!teamId.value && list?.length) teamId.value = list[0]!.id;
+	});
 	const role = ref<'viewer' | 'member' | 'manager'>('member');
 	const error = ref('');
 	// Shown once, right after sharing and only without SMTP.
@@ -166,9 +169,12 @@
 						<NativeSelect v-model="role" :items="roleItems" />
 					</Field>
 					<div>
-						<Button type="submit" data-testid="share">{{
-							t('spaces.share')
-						}}</Button>
+						<Button
+							type="submit"
+							data-testid="share"
+							:disabled="target === 'team' && !teamId"
+							>{{ t('spaces.share') }}</Button
+						>
 					</div>
 				</form>
 				<div v-if="newLink" class="flex flex-col gap-2">

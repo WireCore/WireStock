@@ -4,7 +4,8 @@ import {
 	type RouteLocationNormalized,
 	type RouterHistory,
 } from 'vue-router';
-import { setAuthErrorHandler } from './lib/graphql';
+import { gql, setAuthErrorHandler } from './lib/graphql';
+import { meDocument } from './lib/me';
 import { resetUserState } from './lib/userState';
 import { useSessionStore } from './stores/session';
 
@@ -78,9 +79,10 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 						component: () => import('./views/OrgInviteView.vue'),
 					},
 					{
-						// The page itself checks `me.isInstanceAdmin`.
+						// Guarded on `me.isInstanceAdmin` below.
 						path: 'admin',
 						name: 'admin',
+						meta: { admin: true },
 						component: () => import('./views/AdminView.vue'),
 					},
 				],
@@ -125,6 +127,10 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 						name: 'two-factor-setup',
 						query: to.name === 'login' ? {} : { to: to.fullPath },
 					};
+		if (to.meta.admin) {
+			const { me } = await gql(meDocument, undefined, { silent: true });
+			if (!me.isInstanceAdmin) return { name: 'home' };
+		}
 		return to.meta.guest ? { name: 'home' } : true;
 	}
 

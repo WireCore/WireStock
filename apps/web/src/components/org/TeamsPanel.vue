@@ -46,6 +46,9 @@
 
 	const name = ref('');
 	const addUser = ref<Record<string, string>>({});
+	// The select shows the first member until the user picks another.
+	const pick = (teamId: string) =>
+		addUser.value[teamId] ?? props.members[0]?.userId;
 	const error = ref('');
 	const refresh = () => queryClient.invalidateQueries({ queryKey: key });
 	const onError = (e: unknown) => (error.value = errorText(e));
@@ -130,21 +133,22 @@
 			</ul>
 			<div v-if="canManage" class="flex items-end gap-2">
 				<NativeSelect
-					v-model="addUser[team.id]"
+					:model-value="pick(team.id)"
 					:items="
 						members.map((m) => ({
 							value: m.userId,
 							label: m.user.name,
 						}))
 					"
+					@update:model-value="(v: string) => (addUser[team.id] = v)"
 				/>
 				<Button
 					variant="secondary"
 					@click="
-						addUser[team.id] &&
+						pick(team.id) &&
 						add.mutate({
 							teamId: team.id,
-							userId: addUser[team.id]!,
+							userId: pick(team.id)!,
 						})
 					"
 					>{{ t('orgs.addToTeam') }}</Button

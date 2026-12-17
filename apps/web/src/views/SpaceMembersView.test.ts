@@ -9,42 +9,54 @@ import { operationName } from '../lib/testGql';
 import SpaceMembersView from './SpaceMembersView.vue';
 
 let role = 'manager';
-const gql = vi.fn((document: TypedDocumentNode) => {
-	switch (operationName(document)) {
-		case 'Space':
-			return Promise.resolve({
-				space: {
-					id: 's1',
-					name: 'Kitchen',
-					mode: 'household',
-					modules: [],
-					timezone: 'UTC',
-					owner: { kind: 'user', id: 'u1', name: 'Ada' },
-					myRole: role,
-				},
-			});
-		case 'SpaceGrants':
-			return Promise.resolve({ spaceGrants: [] });
-		case 'SpaceInvites':
-			return Promise.resolve({
-				spaceInvites: [
-					{
-						id: 'i1',
-						email: 'bob@example.org',
-						role: 'member',
-						expiresAt: '2030-01-01T00:00:00.000Z',
-						link: 'http://localhost/register?invite=abc',
+let ownerKind = 'user';
+const gql = vi.fn<(d: TypedDocumentNode, v?: unknown) => Promise<unknown>>(
+	(document) => {
+		switch (operationName(document)) {
+			case 'Space':
+				return Promise.resolve({
+					space: {
+						id: 's1',
+						name: 'Kitchen',
+						mode: 'household',
+						modules: [],
+						timezone: 'UTC',
+						owner: { kind: ownerKind, id: 'u1', name: 'Ada' },
+						myRole: role,
 					},
-				],
-			});
-		default:
-			return Promise.resolve({});
+				});
+			case 'SpaceGrants':
+				return Promise.resolve({ spaceGrants: [] });
+			case 'SpaceInvites':
+				return Promise.resolve({
+					spaceInvites: [
+						{
+							id: 'i1',
+							email: 'bob@example.org',
+							role: 'member',
+							expiresAt: '2030-01-01T00:00:00.000Z',
+							link: 'http://localhost/register?invite=abc',
+						},
+					],
+				});
+			default:
+				return Promise.resolve({});
+		}
 	}
-});
+);
 vi.mock('../lib/graphql', () => ({
 	gql: (...a: Parameters<typeof gql>) => gql(...a),
 }));
-vi.mock('../lib/authClient', () => ({ authClient: { organization: {} } }));
+const listTeams = vi.fn(() =>
+	Promise.resolve({ data: [{ id: 't1', name: 'Crew' }], error: null })
+);
+vi.mock('../lib/authClient', () => ({
+	authClient: {
+		organization: {
+			listTeams: (...a: unknown[]) => listTeams(...(a as [])),
+		},
+	},
+}));
 
 async function mountView() {
 	const router = createRouter({
@@ -75,4 +87,22 @@ it('viewer sees no share button', async () => {
 	role = 'viewer';
 	const wrapper = await mountView();
 	expect(wrapper.find('[data-testid="share"]').exists()).toBe(false);
+});
+
+it('sharing with a team sends the preselected team', async () => {
+	role = 'manager';
+	ownerKind = 'organization';
+	const wrapper = await mountView();
+	await wrapper.find('select').setValue('team');
+	gql.mockClear();
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	const share = gql.mock.calls.find(
+		([d]) => operationName(d) === 'ShareSpace'
+	);
+	expect(share?.[1]).toEqual({
+		spaceId: 's1',
+		input: { teamId: 't1', role: 'member' },
+	});
+	ownerKind = 'user';
 });
