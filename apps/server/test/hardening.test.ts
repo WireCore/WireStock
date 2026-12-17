@@ -68,6 +68,43 @@ describe('hardening', () => {
 		expect(await prisma.organization.count()).toBe(0);
 	});
 
+	it('deleting an organisation whose catalog remains works', async () => {
+		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
+		const orgId = await createOrg(alice.token, 'o1');
+		const product = (name: string, deletedAt: Date | null) =>
+			prisma.product.create({
+				data: {
+					organizationId: orgId,
+					name,
+					searchText: name,
+					deletedAt,
+					codes: { create: { code: name, ownerKey: `o:${orgId}` } },
+				},
+			});
+		await product('a', null);
+		await product('b', new Date());
+		await prisma.file.create({
+			data: {
+				ownerKey: `o:${orgId}`,
+				key: 'k',
+				thumbKey: 't',
+				mime: 'image/webp',
+				size: 1,
+				sha256: 'x',
+				createdById: alice.userId,
+			},
+		});
+		const res = await post(alice.token, '/api/auth/organization/delete', {
+			organizationId: orgId,
+		});
+		expect(res.statusCode).toBe(200);
+		expect(await prisma.organization.count()).toBe(0);
+		expect(await prisma.member.count()).toBe(0);
+		expect(await prisma.product.count()).toBe(0);
+		expect(await prisma.productCode.count()).toBe(0);
+		expect(await prisma.file.count()).toBe(0);
+	});
+
 	it('account deletion endpoint is not available', async () => {
 		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
 		const res = await post(alice.token, '/api/auth/delete-user', {});

@@ -140,6 +140,17 @@ export const auth = betterAuth({
 								'Delete or move the spaces of this organization first',
 						});
 					}
+					// The catalog would block the delete (Restrict) after
+					// better-auth already removed the members, without a transaction.
+					// shortcut: the S3 objects of the files stay, until a cleanup job removes orphans.
+					await prisma.$transaction([
+						prisma.product.deleteMany({
+							where: { organizationId: organization.id },
+						}),
+						prisma.file.deleteMany({
+							where: { ownerKey: `o:${organization.id}` },
+						}),
+					]);
 				},
 			},
 			// Without SMTP nothing is sent: the web app shows the link to copy.
