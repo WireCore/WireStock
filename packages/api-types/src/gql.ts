@@ -15,9 +15,31 @@ import type { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-
  */
 type Documents = {
     "\n\tquery Me {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tisInstanceAdmin\n\t\t\ttwoFactorEnabled\n\t\t\torganizations {\n\t\t\t\trole\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tslug\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": typeof types.MeDocument,
+    "\n\tquery Spaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t}\n\t}\n": typeof types.SpacesDocument,
+    "\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t}\n\t}\n": typeof types.SpaceDocument,
+    "\n\tmutation CreateSpace($input: CreateSpaceInput!) {\n\t\tcreateSpace(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.CreateSpaceDocument,
+    "\n\tmutation UpdateSpace($id: ID!, $input: UpdateSpaceInput!) {\n\t\tupdateSpace(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.UpdateSpaceDocument,
+    "\n\tmutation DeleteSpace($id: ID!) {\n\t\tdeleteSpace(id: $id)\n\t}\n": typeof types.DeleteSpaceDocument,
+    "\n\tquery SpaceGrants($spaceId: ID!) {\n\t\tspaceGrants(spaceId: $spaceId) {\n\t\t\tid\n\t\t\trole\n\t\t\tuser {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\temail\n\t\t\t}\n\t\t\tteam {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.SpaceGrantsDocument,
+    "\n\tquery SpaceInvites($spaceId: ID!) {\n\t\tspaceInvites(spaceId: $spaceId) {\n\t\t\tid\n\t\t\temail\n\t\t\trole\n\t\t\texpiresAt\n\t\t\tlink\n\t\t}\n\t}\n": typeof types.SpaceInvitesDocument,
+    "\n\tmutation ShareSpace($spaceId: ID!, $input: ShareSpaceInput!) {\n\t\tshareSpace(spaceId: $spaceId, input: $input) {\n\t\t\tgrant {\n\t\t\t\tid\n\t\t\t}\n\t\t\tinvite {\n\t\t\t\tid\n\t\t\t\tlink\n\t\t\t}\n\t\t}\n\t}\n": typeof types.ShareSpaceDocument,
+    "\n\tmutation UpdateSpaceGrant($id: ID!, $role: SpaceRole!) {\n\t\tupdateSpaceGrant(id: $id, role: $role) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.UpdateSpaceGrantDocument,
+    "\n\tmutation RevokeSpaceGrant($id: ID!) {\n\t\trevokeSpaceGrant(id: $id)\n\t}\n": typeof types.RevokeSpaceGrantDocument,
+    "\n\tmutation RevokeSpaceInvite($id: ID!) {\n\t\trevokeSpaceInvite(id: $id)\n\t}\n": typeof types.RevokeSpaceInviteDocument,
 };
 const documents: Documents = {
     "\n\tquery Me {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tisInstanceAdmin\n\t\t\ttwoFactorEnabled\n\t\t\torganizations {\n\t\t\t\trole\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tslug\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": types.MeDocument,
+    "\n\tquery Spaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t}\n\t}\n": types.SpacesDocument,
+    "\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t}\n\t}\n": types.SpaceDocument,
+    "\n\tmutation CreateSpace($input: CreateSpaceInput!) {\n\t\tcreateSpace(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.CreateSpaceDocument,
+    "\n\tmutation UpdateSpace($id: ID!, $input: UpdateSpaceInput!) {\n\t\tupdateSpace(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.UpdateSpaceDocument,
+    "\n\tmutation DeleteSpace($id: ID!) {\n\t\tdeleteSpace(id: $id)\n\t}\n": types.DeleteSpaceDocument,
+    "\n\tquery SpaceGrants($spaceId: ID!) {\n\t\tspaceGrants(spaceId: $spaceId) {\n\t\t\tid\n\t\t\trole\n\t\t\tuser {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\temail\n\t\t\t}\n\t\t\tteam {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.SpaceGrantsDocument,
+    "\n\tquery SpaceInvites($spaceId: ID!) {\n\t\tspaceInvites(spaceId: $spaceId) {\n\t\t\tid\n\t\t\temail\n\t\t\trole\n\t\t\texpiresAt\n\t\t\tlink\n\t\t}\n\t}\n": types.SpaceInvitesDocument,
+    "\n\tmutation ShareSpace($spaceId: ID!, $input: ShareSpaceInput!) {\n\t\tshareSpace(spaceId: $spaceId, input: $input) {\n\t\t\tgrant {\n\t\t\t\tid\n\t\t\t}\n\t\t\tinvite {\n\t\t\t\tid\n\t\t\t\tlink\n\t\t\t}\n\t\t}\n\t}\n": types.ShareSpaceDocument,
+    "\n\tmutation UpdateSpaceGrant($id: ID!, $role: SpaceRole!) {\n\t\tupdateSpaceGrant(id: $id, role: $role) {\n\t\t\tid\n\t\t}\n\t}\n": types.UpdateSpaceGrantDocument,
+    "\n\tmutation RevokeSpaceGrant($id: ID!) {\n\t\trevokeSpaceGrant(id: $id)\n\t}\n": types.RevokeSpaceGrantDocument,
+    "\n\tmutation RevokeSpaceInvite($id: ID!) {\n\t\trevokeSpaceInvite(id: $id)\n\t}\n": types.RevokeSpaceInviteDocument,
 };
 
 /**
@@ -38,6 +60,50 @@ export function graphql(source: string): unknown;
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n\tquery Me {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tisInstanceAdmin\n\t\t\ttwoFactorEnabled\n\t\t\torganizations {\n\t\t\t\trole\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tslug\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery Me {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tisInstanceAdmin\n\t\t\ttwoFactorEnabled\n\t\t\torganizations {\n\t\t\t\trole\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tslug\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery Spaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery Spaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation CreateSpace($input: CreateSpaceInput!) {\n\t\tcreateSpace(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation CreateSpace($input: CreateSpaceInput!) {\n\t\tcreateSpace(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation UpdateSpace($id: ID!, $input: UpdateSpaceInput!) {\n\t\tupdateSpace(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation UpdateSpace($id: ID!, $input: UpdateSpaceInput!) {\n\t\tupdateSpace(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation DeleteSpace($id: ID!) {\n\t\tdeleteSpace(id: $id)\n\t}\n"): (typeof documents)["\n\tmutation DeleteSpace($id: ID!) {\n\t\tdeleteSpace(id: $id)\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery SpaceGrants($spaceId: ID!) {\n\t\tspaceGrants(spaceId: $spaceId) {\n\t\t\tid\n\t\t\trole\n\t\t\tuser {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\temail\n\t\t\t}\n\t\t\tteam {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery SpaceGrants($spaceId: ID!) {\n\t\tspaceGrants(spaceId: $spaceId) {\n\t\t\tid\n\t\t\trole\n\t\t\tuser {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\temail\n\t\t\t}\n\t\t\tteam {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery SpaceInvites($spaceId: ID!) {\n\t\tspaceInvites(spaceId: $spaceId) {\n\t\t\tid\n\t\t\temail\n\t\t\trole\n\t\t\texpiresAt\n\t\t\tlink\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery SpaceInvites($spaceId: ID!) {\n\t\tspaceInvites(spaceId: $spaceId) {\n\t\t\tid\n\t\t\temail\n\t\t\trole\n\t\t\texpiresAt\n\t\t\tlink\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation ShareSpace($spaceId: ID!, $input: ShareSpaceInput!) {\n\t\tshareSpace(spaceId: $spaceId, input: $input) {\n\t\t\tgrant {\n\t\t\t\tid\n\t\t\t}\n\t\t\tinvite {\n\t\t\t\tid\n\t\t\t\tlink\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation ShareSpace($spaceId: ID!, $input: ShareSpaceInput!) {\n\t\tshareSpace(spaceId: $spaceId, input: $input) {\n\t\t\tgrant {\n\t\t\t\tid\n\t\t\t}\n\t\t\tinvite {\n\t\t\t\tid\n\t\t\t\tlink\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation UpdateSpaceGrant($id: ID!, $role: SpaceRole!) {\n\t\tupdateSpaceGrant(id: $id, role: $role) {\n\t\t\tid\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation UpdateSpaceGrant($id: ID!, $role: SpaceRole!) {\n\t\tupdateSpaceGrant(id: $id, role: $role) {\n\t\t\tid\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation RevokeSpaceGrant($id: ID!) {\n\t\trevokeSpaceGrant(id: $id)\n\t}\n"): (typeof documents)["\n\tmutation RevokeSpaceGrant($id: ID!) {\n\t\trevokeSpaceGrant(id: $id)\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation RevokeSpaceInvite($id: ID!) {\n\t\trevokeSpaceInvite(id: $id)\n\t}\n"): (typeof documents)["\n\tmutation RevokeSpaceInvite($id: ID!) {\n\t\trevokeSpaceInvite(id: $id)\n\t}\n"];
 
 export function graphql(source: string) {
   return (documents as any)[source] ?? {};

@@ -7,5 +7,9 @@ import { passkeyClient } from '@better-auth/passkey/client';
 
 // Same origin: Vite proxies `/api` in development, the server serves it later.
 export const authClient = createAuthClient({
-	plugins: [twoFactorClient(), passkeyClient(), organizationClient()],
+	plugins: [
+		twoFactorClient(),
+		passkeyClient(),
+		organizationClient({ teams: { enabled: true } }),
+	],
 });

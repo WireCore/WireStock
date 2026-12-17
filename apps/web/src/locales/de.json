@@ -69,16 +69,110 @@
 		"toLogin": "Zur Anmeldung",
 		"missingToken": "Der Link ist unvollständig."
 	},
-	"home": {
-		"title": "Willkommen",
-		"text": "Hier erscheinen bald deine Spaces."
-	},
 	"errors": {
 		"generic": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",
 		"A-REG": "Die Registrierung ist geschlossen.",
 		"INVALID_EMAIL_OR_PASSWORD": "E-Mail oder Passwort ist falsch.",
 		"USER_ALREADY_EXISTS": "Diese E-Mail ist bereits registriert.",
 		"PASSWORD_TOO_SHORT": "Das Passwort ist zu kurz.",
-		"PASSWORD_TOO_LONG": "Das Passwort ist zu lang."
+		"PASSWORD_TOO_LONG": "Das Passwort ist zu lang.",
+		"A-AUTH": "Du bist nicht angemeldet.",
+		"A-2FA": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
+		"A-FORBIDDEN": "Das darfst du nicht.",
+		"NOT_FOUND": "Das gibt es nicht oder du kannst es nicht sehen.",
+		"VALIDATION": "Bitte prüfe deine Eingabe."
+	},
+	"common": {
+		"cancel": "Abbrechen",
+		"save": "Speichern",
+		"copy": "Link kopieren"
+	},
+	"roles": {
+		"viewer": "Betrachter",
+		"member": "Mitglied",
+		"manager": "Verwalter"
+	},
+	"orgRoles": {
+		"owner": "Eigentümer",
+		"admin": "Admin",
+		"member": "Mitglied"
+	},
+	"spaces": {
+		"title": "Bereiche",
+		"new": "Neuer Bereich",
+		"create": "Bereich anlegen",
+		"empty": "Es gibt noch keine Bereiche.",
+		"name": "Name",
+		"mode": "Modus",
+		"household": "Haushalt",
+		"business": "Betrieb",
+		"timezone": "Zeitzone",
+		"settings": "Einstellungen",
+		"members": "Mitglieder",
+		"settingsOf": "Einstellungen von {name}",
+		"membersOf": "Mitglieder von {name}",
+		"managersOnly": "Nur Verwalter dieses Bereichs können diese Seite öffnen.",
+		"saved": "Gespeichert.",
+		"delete": "Bereich löschen",
+		"deleteConfirm": "Den Bereich „{name}“ mit allen Daten löschen?",
+		"modules": "Module",
+		"comingLater": "Kommt später",
+		"shareWith": "Teilen mit",
+		"byEmail": "E-Mail-Adresse",
+		"byTeam": "Team",
+		"team": "Team",
+		"teamName": "Team: {name}",
+		"role": "Rolle",
+		"share": "Teilen",
+		"inviteLinkHint": "Es wurde keine Mail gesendet. Gib diesen Link an die eingeladene Person weiter.",
+		"grants": "Zugriff",
+		"noGrants": "Noch hat niemand Zugriff.",
+		"invites": "Offene Einladungen",
+		"noInvites": "Keine offenen Einladungen.",
+		"revoke": "Entziehen"
+	},
+	"modules": {
+		"expiry": "MHD und Erinnerungen",
+		"shopping": "Einkaufsliste",
+		"minStock": "Mindestbestand",
+		"units": "Einheiten mit Umrechnung",
+		"inventory": "Inventur",
+		"batches": "Chargen",
+		"serials": "Seriennummern",
+		"orders": "Lieferanten und Bestellungen",
+		"projects": "Projekte",
+		"assignments": "Ausgabe und Wartung",
+		"valuation": "Bewertung"
+	},
+	"orgs": {
+		"title": "Organisationen",
+		"empty": "Du bist noch in keiner Organisation.",
+		"name": "Name",
+		"create": "Organisation anlegen",
+		"members": "Mitglieder",
+		"remove": "Entfernen",
+		"invite": "Einladen",
+		"invitations": "Offene Einladungen",
+		"inviteLinkHint": "Gib diesen Link an die eingeladene Person weiter; sie öffnet ihn nach der Anmeldung.",
+		"teams": "Teams",
+		"noTeams": "Es gibt noch keine Teams.",
+		"teamName": "Teamname",
+		"createTeam": "Team anlegen",
+		"deleteTeam": "Team löschen",
+		"addToTeam": "Zum Team hinzufügen",
+		"acceptTitle": "Organisation beitreten",
+		"acceptText": "Nimm die Einladung an, um der Organisation beizutreten.",
+		"accept": "Einladung annehmen"
+	},
+	"admin": {
+		"title": "Verwaltung",
+		"adminsOnly": "Nur Instanz-Administratoren können diese Seite öffnen.",
+		"require2fa": "Zwei-Faktor-Anmeldung vorschreiben",
+		"require2faHint": "Jede Person muss einen zweiten Faktor einrichten.",
+		"invite": "Instanz-Einladung",
+		"inviteEmail": "E-Mail (optional)",
+		"createInvite": "Einladungslink erstellen",
+		"users": "Benutzer",
+		"resetLink": "Link zum Zurücksetzen des Passworts"
 	}
 }

@@ -69,16 +69,110 @@
 		"toLogin": "Go to sign in",
 		"missingToken": "The link is incomplete."
 	},
-	"home": {
-		"title": "Welcome",
-		"text": "Your spaces will show up here."
-	},
 	"errors": {
 		"generic": "Something went wrong. Please try again.",
 		"A-REG": "Registration is closed.",
 		"INVALID_EMAIL_OR_PASSWORD": "E-mail or password is wrong.",
 		"USER_ALREADY_EXISTS": "This e-mail is already registered.",
 		"PASSWORD_TOO_SHORT": "The password is too short.",
-		"PASSWORD_TOO_LONG": "The password is too long."
+		"PASSWORD_TOO_LONG": "The password is too long.",
+		"A-AUTH": "You are not signed in.",
+		"A-2FA": "Set up two-factor authentication first.",
+		"A-FORBIDDEN": "You are not allowed to do this.",
+		"NOT_FOUND": "This does not exist or you cannot see it.",
+		"VALIDATION": "Please check your input."
+	},
+	"common": {
+		"cancel": "Cancel",
+		"save": "Save",
+		"copy": "Copy link"
+	},
+	"roles": {
+		"viewer": "Viewer",
+		"member": "Member",
+		"manager": "Manager"
+	},
+	"orgRoles": {
+		"owner": "Owner",
+		"admin": "Admin",
+		"member": "Member"
+	},
+	"spaces": {
+		"title": "Spaces",
+		"new": "New space",
+		"create": "Create space",
+		"empty": "There are no spaces yet.",
+		"name": "Name",
+		"mode": "Mode",
+		"household": "Household",
+		"business": "Business",
+		"timezone": "Time zone",
+		"settings": "Settings",
+		"members": "Members",
+		"settingsOf": "Settings of {name}",
+		"membersOf": "Members of {name}",
+		"managersOnly": "Only managers of this space can open this page.",
+		"saved": "Saved.",
+		"delete": "Delete space",
+		"deleteConfirm": "Delete the space \"{name}\" with all its data?",
+		"modules": "Modules",
+		"comingLater": "Coming later",
+		"shareWith": "Share with",
+		"byEmail": "E-mail address",
+		"byTeam": "Team",
+		"team": "Team",
+		"teamName": "Team: {name}",
+		"role": "Role",
+		"share": "Share",
+		"inviteLinkHint": "No mail was sent. Pass this link to the invited person.",
+		"grants": "Access",
+		"noGrants": "Nobody has access yet.",
+		"invites": "Open invitations",
+		"noInvites": "No open invitations.",
+		"revoke": "Revoke"
+	},
+	"modules": {
+		"expiry": "Expiry dates and reminders",
+		"shopping": "Shopping list",
+		"minStock": "Minimum stock",
+		"units": "Units with conversion",
+		"inventory": "Stocktaking",
+		"batches": "Batches",
+		"serials": "Serial numbers",
+		"orders": "Suppliers and orders",
+		"projects": "Projects",
+		"assignments": "Assignments and maintenance",
+		"valuation": "Valuation"
+	},
+	"orgs": {
+		"title": "Organisations",
+		"empty": "You are not a member of an organisation yet.",
+		"name": "Name",
+		"create": "Create organisation",
+		"members": "Members",
+		"remove": "Remove",
+		"invite": "Invite",
+		"invitations": "Open invitations",
+		"inviteLinkHint": "Pass this link to the invited person; they open it after signing in.",
+		"teams": "Teams",
+		"noTeams": "There are no teams yet.",
+		"teamName": "Team name",
+		"createTeam": "Create team",
+		"deleteTeam": "Delete team",
+		"addToTeam": "Add to team",
+		"acceptTitle": "Join organisation",
+		"acceptText": "Accept the invitation to join the organisation.",
+		"accept": "Accept invitation"
+	},
+	"admin": {
+		"title": "Administration",
+		"adminsOnly": "Only instance administrators can open this page.",
+		"require2fa": "Require two-factor authentication",
+		"require2faHint": "Every user must set up a second factor.",
+		"invite": "Instance invitation",
+		"inviteEmail": "E-mail (optional)",
+		"createInvite": "Create invitation link",
+		"users": "Users",
+		"resetLink": "Password reset link"
 	}
 }

@@ -49,7 +49,39 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 					{
 						path: '',
 						name: 'home',
-						component: () => import('./views/HomeView.vue'),
+						component: () => import('./views/SpacesView.vue'),
+					},
+					{
+						path: 'spaces/:id/settings',
+						name: 'space-settings',
+						component: () =>
+							import('./views/SpaceSettingsView.vue'),
+					},
+					{
+						path: 'spaces/:id/members',
+						name: 'space-members',
+						component: () => import('./views/SpaceMembersView.vue'),
+					},
+					{
+						path: 'orgs',
+						name: 'orgs',
+						component: () => import('./views/OrgsView.vue'),
+					},
+					{
+						path: 'orgs/:id',
+						name: 'org',
+						component: () => import('./views/OrgView.vue'),
+					},
+					{
+						path: 'org-invite/:id',
+						name: 'org-invite',
+						component: () => import('./views/OrgInviteView.vue'),
+					},
+					{
+						// The page itself checks `me.isInstanceAdmin`.
+						path: 'admin',
+						name: 'admin',
+						component: () => import('./views/AdminView.vue'),
 					},
 				],
 			},
