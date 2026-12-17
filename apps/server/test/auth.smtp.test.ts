@@ -1,9 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/database.js';
+import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
 import { createInvite } from '../src/services/InviteService.js';
 import { resetDb } from './helpers/db.js';
-import { signUp, tokenOf } from './helpers/auth.js';
+import { bearerOf, signUp, tokenOf } from './helpers/auth.js';
 
 // This file runs with SMTP (setup.ts switches it off): better-auth then
 // demands confirmed addresses. The mails are caught, not sent.
@@ -76,4 +77,32 @@ describe('sign-up with SMTP', () => {
 		expect(await prisma.user.count()).toBe(1);
 	});
 
+	it('org invitation mail links to the web route', async () => {
+		await adminId();
+		const headers = {
+			...(await bearerOf(app, 'admin@example.com')),
+			origin: env.PUBLIC_URL,
+		};
+		const org = await app.inject({
+			method: 'POST',
+			url: '/api/auth/organization/create',
+			headers,
+			payload: { name: 'Home', slug: 'home' },
+		});
+		expect(org.statusCode).toBe(200);
+		const invite = await app.inject({
+			method: 'POST',
+			url: '/api/auth/organization/invite-member',
+			headers,
+			payload: {
+				email: 'bob@example.com',
+				role: 'member',
+				organizationId: org.json<{ id: string }>().id,
+			},
+		});
+		expect(invite.statusCode).toBe(200);
+		const { id } = invite.json<{ id: string }>();
+		const mail = mails.find((m) => m.to === 'bob@example.com');
+		expect(mail?.html).toContain(`${env.PUBLIC_URL}/org-invite/${id}`);
+	});
 });

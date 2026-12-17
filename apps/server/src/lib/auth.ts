@@ -147,7 +147,7 @@ export const auth = betterAuth({
 							(inviter.user as { locale?: unknown }).locale
 					),
 					{
-						link: publicUrl(`/accept-invitation/${id}`),
+						link: publicUrl(`/org-invite/${id}`),
 						organization: organization.name,
 						inviter: inviter.user.name,
 					}
