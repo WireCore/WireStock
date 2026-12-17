@@ -26,10 +26,8 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 			const response =
 				request.method === 'POST' &&
 				url.pathname === '/api/auth/sign-up/email'
-					? await inRegistration(
-							(request.body as { inviteToken?: unknown } | null)
-								?.inviteToken,
-							() => auth.handler(req)
+					? await inRegistration(request.body, () =>
+							auth.handler(req)
 						)
 					: await auth.handler(req);
 

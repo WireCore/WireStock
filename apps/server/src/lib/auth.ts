@@ -6,12 +6,11 @@ import { APIError } from 'better-auth/api';
 import { bearer, organization, twoFactor } from 'better-auth/plugins';
 import prisma from '../database.js';
 import {
-	decideRole,
 	grantInvitedSpace,
 	registrationScope,
 } from '../services/InstanceService.js';
 import { publicUrl } from '../services/InviteService.js';
-import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { ErrorCodes } from '../utils/ErrorCodes.js';
 import { env } from './env.js';
 import { logMailError, sendTemplatedMail, toLocale } from './mails.js';
 
@@ -53,32 +52,29 @@ export const auth = betterAuth({
 	databaseHooks: {
 		user: {
 			create: {
-				// The registration rule. Runs inside `inRegistration`; without
-				// it nothing may create an account.
-				before: async (user) => {
+				// Fail-closed guard: only the address `inRegistration` decided
+				// on gets an account; nothing else may create one.
+				before: (user) => {
 					const scope = registrationScope.getStore();
-					try {
-						const role = scope
-							? await decideRole(scope, user.email)
-							: refuse();
-						return {
-							data: {
-								...user,
-								role,
-								locale: toLocale(
-									(user as { locale?: unknown }).locale
-								),
-							},
-						};
-					} catch (error) {
-						if (error instanceof HttpError) {
-							throw new APIError('FORBIDDEN', {
-								code: error.code,
-								message: error.code,
-							});
-						}
-						throw error;
+					if (
+						!scope?.decision ||
+						scope.decision.email !== user.email.toLowerCase()
+					) {
+						throw new APIError('FORBIDDEN', {
+							code: ErrorCodes.REGISTRATION_CLOSED,
+							message: ErrorCodes.REGISTRATION_CLOSED,
+						});
 					}
+					scope.created = true;
+					return Promise.resolve({
+						data: {
+							...user,
+							role: scope.decision.role,
+							locale: toLocale(
+								(user as { locale?: unknown }).locale
+							),
+						},
+					});
 				},
 				// Still inside `inRegistration`: a failure here undoes the sign-up.
 				after: async (user) => grantInvitedSpace(user.id),
@@ -160,10 +156,6 @@ export const auth = betterAuth({
 		}),
 	],
 });
-
-function refuse(): never {
-	throw new HttpError(403, ErrorCodes.REGISTRATION_CLOSED);
-}
 
 /// A password reset link for the account with `email`, valid for one hour
 /// (better-auth's default); mailed as well with SMTP.

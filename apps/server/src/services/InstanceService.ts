@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import prisma from '../database.js';
 import type { Prisma, SpaceRole } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
+import { HttpError } from '../utils/ErrorCodes.js';
 import { useInvite } from './InviteService.js';
 import { isRequired } from './TwoFactorPolicyService.js';
 
@@ -12,10 +13,14 @@ type Registration = {
 	inviteToken: unknown;
 	/// Set by a space invitation; created once the account row exists.
 	spaceGrant?: { spaceId: string; role: SpaceRole } | null;
+	/// The registration decision for this address, made before better-auth runs.
+	decision?: { email: string; role: 'admin' | null };
+	/// Set once better-auth creates the account.
+	created?: boolean;
 };
 
-/// The sign-up in progress: the transaction holding the registration lock
-/// and the `inviteToken` the client sent.
+/// The sign-up in progress: the transaction holding the registration lock,
+/// the `inviteToken` the client sent and the decision on it.
 export const registrationScope = new AsyncLocalStorage<Registration>();
 
 /// `GET /api/v1/instance`: `first` while there is no account yet.
@@ -43,7 +48,7 @@ async function lockRegistration(tx: Tx): Promise<void> {
 /// first account is the instance admin, later ones need an invitation unless
 /// `REGISTRATION=open`. Runs inside the transaction that holds the lock. A
 /// token sent to an open instance is still used up, for its space grant.
-export async function decideRole(
+async function decideRole(
 	scope: Registration,
 	email: string
 ): Promise<'admin' | null> {
@@ -71,22 +76,39 @@ class Refused extends Error {
 }
 
 /// Runs `signUp` (better-auth's handler) in one transaction holding the
-/// registration lock. better-auth writes through that transaction, so a
-/// refused or failed sign-up gives the used invitation back.
+/// registration lock. The registration rule is decided first, so a refusal is
+/// 403 A-REG before better-auth looks at the address (with SMTP it would turn
+/// it into a fake success, and an existing address must not show). better-auth
+/// writes through that transaction, so a refused or failed sign-up, or one
+/// that created no account, gives the used invitation back.
 export async function inRegistration(
-	inviteToken: unknown,
+	body: unknown,
 	signUp: () => Promise<Response>
 ): Promise<Response> {
+	const { inviteToken, email } = (body ?? {}) as Record<string, unknown>;
+	const address = typeof email === 'string' ? email.toLowerCase() : '';
 	try {
 		return await prisma.$transaction(
 			async (tx) => {
 				await lockRegistration(tx);
-				const response = await registrationScope.run(
-					{ tx, inviteToken },
-					signUp
-				);
+				const scope: Registration = { tx, inviteToken };
+				try {
+					scope.decision = {
+						email: address,
+						role: await decideRole(scope, address),
+					};
+				} catch (error) {
+					if (!(error instanceof HttpError)) throw error;
+					throw new Refused(
+						Response.json(
+							{ code: error.code },
+							{ status: error.status }
+						)
+					);
+				}
+				const response = await registrationScope.run(scope, signUp);
 				// better-auth answers errors as a response, not by throwing.
-				if (!response.ok) throw new Refused(response);
+				if (!response.ok || !scope.created) throw new Refused(response);
 				return response;
 			},
 			{ maxWait: 5_000, timeout: 20_000 }
