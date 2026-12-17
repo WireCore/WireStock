@@ -195,3 +195,23 @@ it('a row action sends the stock item id of the row', async () => {
 		stockItemId: 'row1',
 	});
 });
+
+it('the dialog scrolls into view, is labelled and focuses its first field', async () => {
+	const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+	const wrapper = mount(BookingDialog, {
+		props: { spaceId: 's1', type: 'receive', locations },
+		global: { plugins: [VueQueryPlugin, i18n] },
+		attachTo: document.body,
+	});
+	const form = wrapper.find('form').element;
+	expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+	expect(
+		document.getElementById(form.getAttribute('aria-labelledby')!)
+			?.textContent
+	).toContain(i18n.global.t('stock.title.receive'));
+	expect(document.activeElement).toBe(
+		wrapper.find('[data-testid="product-search"]').element
+	);
+	wrapper.unmount();
+	scroll.mockRestore();
+});

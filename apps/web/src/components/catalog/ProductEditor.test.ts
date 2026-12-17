@@ -146,3 +146,16 @@ it('refuses a too large image with the limit', async () => {
 	expect(wrapper.text()).toContain('10 MB');
 	vi.unstubAllGlobals();
 });
+
+it('the editor scrolls into view and focuses the name', async () => {
+	const scroll = vi.spyOn(Element.prototype, 'scrollIntoView');
+	const wrapper = mount(ProductEditor, {
+		props: { spaceId: 's', product, canEdit: true },
+		global: { plugins: [VueQueryPlugin, i18n] },
+		attachTo: document.body,
+	});
+	expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+	expect((document.activeElement as HTMLInputElement).value).toBe('Mine');
+	wrapper.unmount();
+	scroll.mockRestore();
+});

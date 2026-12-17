@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { ref } from 'vue';
+	import { onMounted, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQueryClient } from '@tanstack/vue-query';
 	import { Alert, Button, Field, Input } from '@wirecore/wirelayer-vue';
@@ -44,6 +44,17 @@
 	const error = ref('');
 	const conflict = ref('');
 	const confirming = ref(false);
+	const root = ref<HTMLElement>();
+
+	// Opened below the list on narrow screens: bring it into view.
+	onMounted(() => {
+		root.value?.scrollIntoView({ block: 'nearest' });
+		root.value
+			?.querySelector<HTMLElement>(
+				'input:not(:disabled):not([type=file])'
+			)
+			?.focus();
+	});
 
 	function take(p: Partial<ProductRow>) {
 		codes.value = p.codes ?? codes.value;
@@ -165,6 +176,7 @@
 
 <template>
 	<form
+		ref="root"
 		class="flex flex-col gap-2 rounded border p-3"
 		@submit.prevent="save.mutate()"
 	>

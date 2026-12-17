@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, nextTick, ref, watch } from 'vue';
+	import { computed, nextTick, onMounted, ref, useId, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { parseQuantity } from '@wirestock/client';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
@@ -63,6 +63,18 @@
 	const suggestion = ref(false);
 	const hidden = ref(false);
 	const nameField = ref<HTMLElement>();
+	const root = ref<HTMLElement>();
+	const titleId = useId();
+
+	// Opened above the grid or below the list: bring it into view.
+	onMounted(() => {
+		root.value?.scrollIntoView({ block: 'nearest' });
+		root.value
+			?.querySelector<HTMLElement>(
+				'input:not(:disabled), select:not(:disabled)'
+			)
+			?.focus();
+	});
 
 	// What a scanned code is: own product, WCPD suggestion, or unknown.
 	async function onScanned(scannedCode: string) {
@@ -202,11 +214,13 @@
 
 <template>
 	<form
+		ref="root"
 		class="flex flex-col gap-3 rounded border p-3"
 		role="dialog"
+		:aria-labelledby="titleId"
 		@submit.prevent="submit"
 	>
-		<h2 class="text-lg font-semibold">
+		<h2 :id="titleId" class="text-lg font-semibold">
 			{{ t(`stock.title.${type}`) }}
 			<template v-if="item"> – {{ item.product.name }}</template>
 		</h2>
