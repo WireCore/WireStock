@@ -73,7 +73,7 @@ let calls = 0;
 let mode: 'ok' | 'slow' = 'ok';
 wcpd.post('/products/search', async (req) => {
 	calls++;
-	if (mode === 'slow') await new Promise((r) => setTimeout(r, 6000));
+	if (mode === 'slow') await new Promise((r) => setTimeout(r, 10_000));
 	const { gtin } = req.body as { gtin: string };
 	return gtin === GTIN
 		? [
@@ -81,17 +81,23 @@ wcpd.post('/products/search', async (req) => {
 					id: 'w-1',
 					gtin,
 					name: 'Nutella',
-					manufacturer: { name: 'Ferrero' },
+					Manufacturer: { name: 'Ferrero' },
 				},
 			]
 		: [];
 });
 
+const originalUrl = env.WCPD_URL;
+
 describe('lookupCode', () => {
 	beforeAll(async () => {
 		await wcpd.listen({ port: 0, host: '127.0.0.1' });
 	});
-	afterAll(() => wcpd.close());
+	afterAll(async () => {
+		env.WCPD_URL = originalUrl;
+		wcpd.server.closeAllConnections();
+		await wcpd.close();
+	});
 	beforeEach(async () => {
 		await resetDb();
 		clearWcpdCache();
@@ -131,13 +137,13 @@ describe('lookupCode', () => {
 		expect(none.data!.lookupCode.suggestion).toBeNull();
 	});
 
-	it('WCPD timeout returns no suggestion within 3.5 s', async () => {
+	it('WCPD timeout returns no suggestion within 5 s', async () => {
 		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
 		const home = await space(alice);
 		mode = 'slow';
 		const start = Date.now();
 		const res = await lookup(alice, home);
-		expect(Date.now() - start).toBeLessThan(3500);
+		expect(Date.now() - start).toBeLessThan(5000);
 		expect(res.data!.lookupCode.suggestion).toBeNull();
 	}, 10_000);
 

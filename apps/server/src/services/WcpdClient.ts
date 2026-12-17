@@ -15,7 +15,7 @@ type Raw = {
 	id: string;
 	gtin: string;
 	name?: string;
-	manufacturer?: { name?: string } | null;
+	Manufacturer?: { name?: string } | null;
 };
 
 /// Products of the WCPD with exactly this GTIN. Errors and timeouts give `[]`
@@ -45,7 +45,7 @@ export async function searchByGtin(gtin: string): Promise<WcpdHit[]> {
 				id: p.id,
 				gtin: p.gtin,
 				name: p.name as string,
-				manufacturer: p.manufacturer?.name || null,
+				manufacturer: p.Manufacturer?.name || null,
 			}));
 		// Oldest first: a Map iterates in insertion order.
 		if (cache.size >= MAX_ENTRIES) {
