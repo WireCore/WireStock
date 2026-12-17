@@ -1,6 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-
-const PASSWORD = 'correct-horse-battery-staple';
+import { ensureAdminSignedIn } from './helpers';
 
 // Local date `YYYY-MM-DD`, as the date input expects it.
 function inDays(days: number): string {
@@ -27,20 +26,19 @@ async function createLocation(
 }
 
 test('household stock flow', async ({ page }) => {
-	// The first run sets the admin up; after foundation.spec.ts the admin exists.
-	await page.goto('/setup');
-	const submit = page.getByRole('button', {
-		name: /^(Konto anlegen|Anmelden)$/,
-	});
-	await submit.waitFor();
-	await page.getByLabel('E-Mail').fill('admin@example.test');
-	await page.getByLabel('Passwort').fill(PASSWORD);
-	await submit.click();
+	await ensureAdminSignedIn(page);
 
+	// Unique, so reruns on the same database open this run's space.
+	const space = `Zuhause ${Date.now()}`;
 	await page.getByRole('button', { name: 'Neuer Bereich' }).click();
-	await page.getByLabel('Name').fill('Zuhause');
+	await page.getByLabel('Name').fill(space);
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
-	await page.getByRole('link', { name: 'Öffnen' }).last().click();
+	// The card of this space: nearest ancestor holding an "Öffnen" link.
+	await page
+		.getByText(space)
+		.locator('xpath=ancestor::*[.//a[normalize-space()="Öffnen"]][1]')
+		.getByRole('link', { name: 'Öffnen' })
+		.click();
 
 	await createLocation(page, 'Küche', '');
 	await createLocation(page, 'Kühlschrank', 'Küche');
@@ -58,6 +56,19 @@ test('household stock flow', async ({ page }) => {
 	await page.getByRole('button', { name: 'Buchen' }).click();
 	const row = page.locator('li', { hasText: 'Milch' });
 	await expect(row).toContainText('2 Stück');
+	await expect(row).toContainText(`Haltbar bis ${inDays(3)}`);
+
+	// Rice without a best-before date, for the expiring filter.
+	await page.getByTestId('book-receive').click();
+	await page.getByTestId('mode-name').click();
+	await page.getByTestId('product-name').fill('Reis');
+	await page
+		.getByTestId('location')
+		.selectOption({ label: 'Küche / Kühlschrank' });
+	await page.getByTestId('quantity').fill('5');
+	await page.getByRole('button', { name: 'Buchen' }).click();
+	const rice = page.locator('li', { hasText: 'Reis' });
+	await expect(rice).toContainText('5 Stück');
 
 	// Consume 1.
 	await row.getByTestId('consume').click();
@@ -66,15 +77,21 @@ test('household stock flow', async ({ page }) => {
 	await expect(row).toContainText('1 Stück');
 	await expect(row).not.toContainText('2 Stück');
 
-	// The expiring filter still shows it.
+	// The expiring filter keeps the milk and hides the rice.
 	await page.getByTestId('expiring').check();
 	await expect(row).toBeVisible();
+	await expect(rice).toHaveCount(0);
 	await page.getByTestId('expiring').uncheck();
+	await expect(rice).toBeVisible();
 
 	// History lists both movements.
 	await page.getByRole('button', { name: 'Verlauf' }).click();
-	await expect(page.getByText('Eingelagert')).toBeVisible();
-	await expect(page.getByText('Verbraucht')).toBeVisible();
+	await expect(
+		page.locator('li', { hasText: 'Eingelagert · Milch · 2 Stück' })
+	).toBeVisible();
+	await expect(
+		page.locator('li', { hasText: 'Verbraucht · Milch · -1 Stück' })
+	).toBeVisible();
 	await page.getByRole('button', { name: 'Bestand' }).click();
 
 	// Move 1 Milch into the bag.
@@ -87,17 +104,17 @@ test('household stock flow', async ({ page }) => {
 	await expect(row).toContainText('Kühltasche');
 
 	// Move the bag to the top level; the milk stays in it.
-	await page
-		.locator('li', {
-			has: page.getByRole('button', { name: 'Kühltasche', exact: true }),
-		})
-		.getByRole('button', { name: 'Verschieben' })
-		.click();
+	const bag = page.locator('li', {
+		has: page.getByRole('button', { name: 'Kühltasche', exact: true }),
+	});
+	await expect(bag).toHaveCSS('padding-left', '16px'); // below Küche
+	await bag.getByRole('button', { name: 'Verschieben' }).click();
 	await page
 		.getByTestId('move-target')
 		.selectOption({ label: 'Oberste Ebene' });
 	await page.getByTestId('move-confirm').click();
 	await expect(page.getByTestId('move-target')).toHaveCount(0);
+	await expect(bag).toHaveCSS('padding-left', '0px'); // top level now
 	await expect(row).toContainText('Kühltasche');
 	await expect(row).toContainText('1 Stück');
 	await expect(row).not.toContainText('2 Stück');

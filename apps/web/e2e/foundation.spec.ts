@@ -1,12 +1,8 @@
 import { expect, test } from '@playwright/test';
-
-const PASSWORD = 'correct-horse-battery-staple';
+import { ensureAdminSignedIn, PASSWORD } from './helpers';
 
 test('setup, share a space and sign in as the invitee', async ({ page }) => {
-	await page.goto('/setup');
-	await page.getByLabel('E-Mail').fill('admin@example.test');
-	await page.getByLabel('Passwort').fill(PASSWORD);
-	await page.getByRole('button', { name: 'Konto anlegen' }).click();
+	await ensureAdminSignedIn(page);
 
 	await page.getByRole('button', { name: 'Neuer Bereich' }).click();
 	await page.getByLabel('Name').fill('Zuhause');
