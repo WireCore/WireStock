@@ -1,0 +1,11 @@
+{
+	"expo": {
+		"name": "WireStock",
+		"slug": "wirestock",
+		"scheme": "wirestock",
+		"version": "0.0.0",
+		"orientation": "portrait",
+		"userInterfaceStyle": "automatic",
+		"plugins": ["expo-router", "expo-status-bar", "expo-font"]
+	}
+}

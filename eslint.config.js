@@ -15,6 +15,7 @@ export default defineConfig(
 		's3-data/**',
 		'tmp/**',
 		'apps/mobile/.expo/**',
+		'apps/mobile/uniwind-types.d.ts',
 		'apps/server/src/generated/**',
 	]),
 	js.configs.recommended,
@@ -52,6 +53,15 @@ export default defineConfig(
 		// Plain JavaScript (this file, scripts/) has no types to check.
 		files: ['**/*.js', '**/*.mjs'],
 		extends: [tseslint.configs.disableTypeChecked],
+	},
+	{
+		// Metro loads its config as CommonJS.
+		files: ['apps/mobile/metro.config.js'],
+		languageOptions: {
+			sourceType: 'commonjs',
+			globals: { __dirname: 'readonly' },
+		},
+		rules: { '@typescript-eslint/no-require-imports': 0 },
 	},
 	{
 		rules: {
