@@ -12,7 +12,12 @@ const config: CodegenConfig = {
 			presetConfig: { fragmentMasking: false },
 			config: {
 				useTypeImports: true,
-				scalars: { DateTime: 'string', JSON: 'unknown' },
+				scalars: {
+					DateTime: 'string',
+					JSON: 'unknown',
+					Decimal: 'string',
+					Date: 'string',
+				},
 			},
 		},
 	},

@@ -41,6 +41,11 @@ async function mountView() {
 			{ path: '/', name: 'home', component: { template: '<i />' } },
 			{ path: '/orgs', name: 'orgs', component: { template: '<i />' } },
 			{
+				path: '/spaces/:id',
+				name: 'space',
+				component: { template: '<i />' },
+			},
+			{
 				path: '/spaces/:id/settings',
 				name: 'space-settings',
 				component: { template: '<i />' },

@@ -1,0 +1,232 @@
+<script setup lang="ts">
+	import { computed, ref, watch } from 'vue';
+	import { useI18n } from 'vue-i18n';
+	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+	import {
+		Alert,
+		Button,
+		Field,
+		Input,
+		NativeSelect,
+	} from '@wirecore/wirelayer-vue';
+	import { errorText } from '../../lib/errorText';
+	import { gql } from '../../lib/graphql';
+	import { newMovementId } from '../../lib/movementId';
+	import {
+		bookMutation,
+		locationLabel,
+		productsQuery,
+		type LocationRow,
+	} from '../../lib/stock';
+	import type { BookingKind, StockRow } from './types';
+
+	const props = defineProps<{
+		spaceId: string;
+		type: BookingKind;
+		locations: LocationRow[];
+		/// The row a consume/move/adjust/empty acts on.
+		item?: StockRow;
+		/// Preselected location of a receive.
+		locationId?: string | null;
+	}>();
+	const emit = defineEmits<{ done: []; cancel: [] }>();
+	const { t } = useI18n();
+	const queryClient = useQueryClient();
+
+	// Created once per opened dialog and reused on retry, so a double click
+	// or a retry books once.
+	const movementId = newMovementId();
+
+	const mode = ref<'search' | 'code' | 'name'>('search');
+	const search = ref('');
+	const productId = ref('');
+	const code = ref('');
+	const productName = ref('');
+	const location = ref(props.item?.location.id ?? props.locationId ?? '');
+	const toLocation = ref('');
+	const quantity = ref(
+		props.type === 'adjust' ? (props.item?.quantity ?? '') : ''
+	);
+	const expiresOn = ref(props.item?.expiresOn ?? '');
+	const note = ref('');
+	const error = ref('');
+
+	const { data: found } = useQuery({
+		queryKey: computed(() => ['products', props.spaceId, search.value]),
+		queryFn: () =>
+			gql(productsQuery, {
+				spaceId: props.spaceId,
+				search: search.value,
+			}),
+		enabled: computed(() => mode.value === 'search' && !!search.value),
+	});
+	const products = computed(() => found.value?.products ?? []);
+
+	function today(plusDays: number): string {
+		const d = new Date();
+		d.setDate(d.getDate() + plusDays);
+		const p = (n: number) => String(n).padStart(2, '0');
+		return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+	}
+	// Best-before default from the product's shelf life, unless typed.
+	watch(productId, (id) => {
+		const days = products.value.find((p) => p.id === id)?.shelfLifeDays;
+		if (props.type === 'receive' && days != null && !expiresOn.value)
+			expiresOn.value = today(days);
+	});
+
+	const needsQuantity = computed(() => props.type !== 'empty');
+	const unit = computed(
+		() =>
+			props.item?.product.baseUnit ??
+			products.value.find((p) => p.id === productId.value)?.baseUnit
+	);
+
+	const book = useMutation({
+		mutationFn: () => {
+			const product =
+				props.type !== 'receive'
+					? { productId: props.item!.product.id }
+					: mode.value === 'search'
+						? { productId: productId.value }
+						: mode.value === 'code'
+							? {
+									code: code.value,
+									...(productName.value && {
+										productName: productName.value,
+									}),
+								}
+							: { productName: productName.value };
+			return gql(bookMutation, {
+				input: {
+					movementId,
+					spaceId: props.spaceId,
+					type: props.type,
+					...product,
+					locationId: location.value,
+					...(props.type === 'move' && {
+						toLocationId: toLocation.value,
+					}),
+					...(needsQuantity.value && { quantity: quantity.value }),
+					...(expiresOn.value && { expiresOn: expiresOn.value }),
+					...(note.value && { note: note.value }),
+				},
+			});
+		},
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({ queryKey: ['stock'] });
+			await queryClient.invalidateQueries({ queryKey: ['movements'] });
+			emit('done');
+		},
+		onError: (e) => (error.value = errorText(e)),
+	});
+
+	const locationItems = computed(() => [
+		{ value: '', label: '–' },
+		...props.locations.map((l) => ({
+			value: l.id,
+			label: locationLabel(l),
+		})),
+	]);
+</script>
+
+<template>
+	<form
+		class="flex flex-col gap-3 rounded border p-3"
+		role="dialog"
+		@submit.prevent="book.mutate()"
+	>
+		<h2 class="text-lg font-semibold">
+			{{ t(`stock.title.${type}`) }}
+			<template v-if="item"> – {{ item.product.name }}</template>
+		</h2>
+		<Alert v-if="error" status="danger">{{ error }}</Alert>
+
+		<template v-if="type === 'receive'">
+			<div class="flex gap-2">
+				<Button
+					v-for="m in ['search', 'code', 'name'] as const"
+					:key="m"
+					type="button"
+					size="sm"
+					:variant="mode === m ? 'primary' : 'secondary'"
+					:data-testid="`mode-${m}`"
+					@click="mode = m"
+					>{{ t(`stock.mode.${m}`) }}</Button
+				>
+			</div>
+			<template v-if="mode === 'search'">
+				<Field :label="t('stock.productSearch')"
+					><Input v-model="search" data-testid="product-search"
+				/></Field>
+				<NativeSelect
+					v-model="productId"
+					data-testid="product"
+					:items="[
+						{ value: '', label: '–' },
+						...products.map((p) => ({
+							value: p.id,
+							label: p.name,
+						})),
+					]"
+				/>
+			</template>
+			<template v-else-if="mode === 'code'">
+				<Field :label="t('stock.code')"
+					><Input v-model="code" required data-testid="code"
+				/></Field>
+				<Field :label="t('stock.nameIfNew')"
+					><Input v-model="productName"
+				/></Field>
+			</template>
+			<Field v-else :label="t('stock.name')"
+				><Input
+					v-model="productName"
+					required
+					data-testid="product-name"
+			/></Field>
+		</template>
+
+		<Field :label="t('stock.location')">
+			<NativeSelect
+				v-model="location"
+				data-testid="location"
+				:disabled="type !== 'receive'"
+				:items="locationItems"
+			/>
+		</Field>
+		<Field v-if="type === 'move'" :label="t('stock.toLocation')">
+			<NativeSelect
+				v-model="toLocation"
+				data-testid="to-location"
+				:items="locationItems"
+			/>
+		</Field>
+		<Field
+			v-if="needsQuantity"
+			:label="
+				unit ? `${t('stock.quantity')} (${unit})` : t('stock.quantity')
+			"
+		>
+			<Input
+				v-model="quantity"
+				inputmode="decimal"
+				required
+				data-testid="quantity"
+			/>
+		</Field>
+		<Field v-if="type === 'receive'" :label="t('stock.bestBefore')">
+			<Input v-model="expiresOn" type="date" data-testid="expires-on" />
+		</Field>
+		<Field :label="t('stock.note')"><Input v-model="note" /></Field>
+
+		<div class="flex gap-2">
+			<Button type="submit" :disabled="book.isPending.value">{{
+				t('stock.book')
+			}}</Button>
+			<Button type="button" variant="secondary" @click="emit('cancel')">{{
+				t('common.cancel')
+			}}</Button>
+		</div>
+	</form>
+</template>

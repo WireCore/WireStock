@@ -1,0 +1,174 @@
+import { graphql } from '@wirestock/api-types';
+
+export const locationsQuery = graphql(`
+	query Locations($spaceId: ID!) {
+		locations(spaceId: $spaceId) {
+			id
+			name
+			type
+			movable
+			revision
+			parent {
+				id
+			}
+			path {
+				id
+				name
+			}
+		}
+	}
+`);
+
+export const createLocationMutation = graphql(`
+	mutation CreateLocation($input: CreateLocationInput!) {
+		createLocation(input: $input) {
+			id
+		}
+	}
+`);
+
+export const updateLocationMutation = graphql(`
+	mutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {
+		updateLocation(id: $id, input: $input) {
+			id
+		}
+	}
+`);
+
+export const deleteLocationMutation = graphql(`
+	mutation DeleteLocation($id: ID!, $revision: Int!) {
+		deleteLocation(id: $id, revision: $revision)
+	}
+`);
+
+export const moveLocationMutation = graphql(`
+	mutation MoveLocation($input: MoveLocationInput!) {
+		moveLocation(input: $input) {
+			id
+		}
+	}
+`);
+
+export const stockQuery = graphql(`
+	query Stock(
+		$spaceId: ID!
+		$locationId: ID
+		$search: String
+		$expiringWithinDays: Int
+		$sort: StockSort
+	) {
+		stock(
+			spaceId: $spaceId
+			locationId: $locationId
+			search: $search
+			expiringWithinDays: $expiringWithinDays
+			sort: $sort
+		) {
+			id
+			expiresOn
+			quantity
+			needsReview
+			updatedAt
+			product {
+				id
+				name
+				baseUnit
+				shelfLifeDays
+			}
+			location {
+				id
+				name
+			}
+		}
+	}
+`);
+
+export const productsQuery = graphql(`
+	query Products($spaceId: ID!, $search: String) {
+		products(spaceId: $spaceId, search: $search) {
+			id
+			name
+			baseUnit
+			shelfLifeDays
+		}
+	}
+`);
+
+export const productByCodeQuery = graphql(`
+	query ProductByCode($spaceId: ID!, $code: String!) {
+		productByCode(spaceId: $spaceId, code: $code) {
+			id
+			name
+			baseUnit
+			shelfLifeDays
+		}
+	}
+`);
+
+export const bookMutation = graphql(`
+	mutation Book($input: BookingInput!) {
+		book(input: $input) {
+			movement {
+				id
+			}
+		}
+	}
+`);
+
+export const movementsQuery = graphql(`
+	query Movements(
+		$spaceId: ID!
+		$productId: ID
+		$locationId: ID
+		$userId: ID
+	) {
+		movements(
+			spaceId: $spaceId
+			productId: $productId
+			locationId: $locationId
+			userId: $userId
+		) {
+			id
+			type
+			quantity
+			expiresOn
+			note
+			userId
+			occurredAt
+			product {
+				id
+				name
+				baseUnit
+			}
+			fromLocation {
+				id
+				name
+			}
+			toLocation {
+				id
+				name
+			}
+			movedLocation {
+				id
+				name
+			}
+		}
+	}
+`);
+
+export type LocationRow = {
+	id: string;
+	name: string;
+	type: string;
+	movable: boolean;
+	revision: number;
+	parent?: { id: string } | null;
+	path?: { id: string; name: string }[];
+};
+
+/// "House / Kitchen / Box" for a location.
+export const locationLabel = (l: LocationRow) =>
+	[...(l.path ?? []).map((p) => p.name), l.name].join(' / ');
+
+export const canBook = (role: string | undefined) =>
+	role === 'member' || role === 'manager';

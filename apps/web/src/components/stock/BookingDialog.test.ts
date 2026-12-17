@@ -1,0 +1,86 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { VueQueryPlugin } from '@tanstack/vue-query';
+import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '../../i18n';
+import { operationName } from '../../lib/testGql';
+import BookingDialog from './BookingDialog.vue';
+
+const calls = vi.hoisted(() => ({ books: [] as Record<string, unknown>[] }));
+let failFirst = false;
+vi.mock('../../lib/graphql', () => ({
+	gql: vi.fn(
+		(
+			document: TypedDocumentNode,
+			vars: { input: Record<string, unknown> }
+		) => {
+			if (operationName(document) === 'Book') {
+				calls.books.push(vars.input);
+				return failFirst && calls.books.length === 1
+					? Promise.reject(
+							Object.assign(new Error('x'), { code: 'INTERNAL' })
+						)
+					: Promise.resolve({ book: { movement: { id: 'm' } } });
+			}
+			return Promise.resolve({ products: [] });
+		}
+	),
+}));
+
+const locations = [
+	{
+		id: 'l1',
+		name: 'Pantry',
+		parent: null,
+		path: [],
+		movable: false,
+		type: 'room',
+		revision: 1,
+	},
+];
+
+function mountDialog() {
+	return mount(BookingDialog, {
+		props: { spaceId: 's1', type: 'receive', locations },
+		global: { plugins: [VueQueryPlugin, i18n] },
+	});
+}
+
+async function fill(wrapper: ReturnType<typeof mountDialog>) {
+	await wrapper.find('[data-testid="mode-name"]').trigger('click');
+	await wrapper.find('[data-testid="product-name"]').setValue('Rice');
+	await wrapper.find('[data-testid="location"]').setValue('l1');
+	await wrapper.find('[data-testid="quantity"]').setValue('1.5');
+}
+
+beforeEach(() => {
+	calls.books.length = 0;
+	failFirst = false;
+});
+
+it('receive with a free-text name sends productName', async () => {
+	const wrapper = mountDialog();
+	await fill(wrapper);
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.books[0]).toMatchObject({
+		spaceId: 's1',
+		type: 'receive',
+		productName: 'Rice',
+		locationId: 'l1',
+		quantity: '1.5',
+	});
+	expect(calls.books[0]).not.toHaveProperty('productId');
+});
+
+it('a retry of the same booking sends the same movement id', async () => {
+	failFirst = true;
+	const wrapper = mountDialog();
+	await fill(wrapper);
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.books).toHaveLength(2);
+	expect(calls.books[0]!.movementId).toBe(calls.books[1]!.movementId);
+});

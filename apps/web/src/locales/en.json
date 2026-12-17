@@ -80,7 +80,8 @@
 		"A-2FA": "Set up two-factor authentication first.",
 		"A-FORBIDDEN": "You are not allowed to do this.",
 		"NOT_FOUND": "This does not exist or you cannot see it.",
-		"VALIDATION": "Please check your input."
+		"VALIDATION": "Please check your input.",
+		"CONFLICT": "This was changed by someone else. Reload and try again."
 	},
 	"common": {
 		"cancel": "Cancel",
@@ -130,7 +131,8 @@
 		"noGrants": "Nobody has access yet.",
 		"invites": "Open invitations",
 		"noInvites": "No open invitations.",
-		"revoke": "Revoke"
+		"revoke": "Revoke",
+		"open": "Open"
 	},
 	"modules": {
 		"expiry": "Expiry dates and reminders",
@@ -175,5 +177,80 @@
 		"createInvite": "Create invitation link",
 		"users": "Users",
 		"resetLink": "Password reset link"
+	},
+	"locations": {
+		"all": "All places",
+		"move": "Move",
+		"edit": "Edit",
+		"new": "New location",
+		"moveTitle": "Move {name}",
+		"topLevel": "Top level",
+		"name": "Name",
+		"type": "Type",
+		"parent": "Inside",
+		"movable": "Movable container",
+		"delete": "Delete",
+		"types": {
+			"room": "Room",
+			"fridge": "Fridge",
+			"freezer": "Freezer",
+			"shelf": "Shelf",
+			"bin": "Bin",
+			"vehicle": "Vehicle",
+			"warehouse": "Warehouse",
+			"container": "Container",
+			"other": "Other"
+		}
+	},
+	"stock": {
+		"tab": "Stock",
+		"search": "Search",
+		"expiring": "Expiring soon",
+		"sortName": "Name",
+		"sortExpires": "Best-before",
+		"sortChanged": "Changed",
+		"empty": "Empty",
+		"bestBefore": "Best before",
+		"needsReview": "Check count",
+		"consume": "Use",
+		"move": "Move",
+		"adjust": "Count",
+		"title": {
+			"receive": "Add stock",
+			"consume": "Use",
+			"move": "Move",
+			"adjust": "Count",
+			"empty": "Mark empty"
+		},
+		"mode": {
+			"search": "Search",
+			"code": "Code",
+			"name": "New name"
+		},
+		"productSearch": "Search product",
+		"code": "Code",
+		"nameIfNew": "Name if new",
+		"name": "Name",
+		"location": "Location",
+		"toLocation": "To",
+		"quantity": "Quantity",
+		"note": "Note",
+		"book": "Book",
+		"none": "Nothing in stock here."
+	},
+	"history": {
+		"tab": "History",
+		"empty": "No bookings yet.",
+		"any": "All",
+		"you": "You",
+		"types": {
+			"receive": "Received",
+			"consume": "Used",
+			"move": "Moved",
+			"adjust": "Counted",
+			"empty": "Emptied",
+			"container_move": "Container moved",
+			"migration": "Imported"
+		}
 	}
 }

@@ -64,6 +64,13 @@
 					{{ t(`spaces.${space.mode}`) }} · {{ space.owner.name }} ·
 					{{ t(`roles.${space.myRole}`) }}
 				</p>
+				<div class="mt-2 flex gap-4">
+					<RouterLink
+						:to="{ name: 'space', params: { id: space.id } }"
+						class="text-primary underline"
+						>{{ t('spaces.open') }}</RouterLink
+					>
+				</div>
 				<div v-if="space.myRole === 'manager'" class="mt-2 flex gap-4">
 					<RouterLink
 						:to="{

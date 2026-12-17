@@ -80,7 +80,8 @@
 		"A-2FA": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
 		"A-FORBIDDEN": "Das darfst du nicht.",
 		"NOT_FOUND": "Das gibt es nicht oder du kannst es nicht sehen.",
-		"VALIDATION": "Bitte prüfe deine Eingabe."
+		"VALIDATION": "Bitte prüfe deine Eingabe.",
+		"CONFLICT": "Das wurde zwischenzeitlich geändert. Neu laden und erneut versuchen."
 	},
 	"common": {
 		"cancel": "Abbrechen",
@@ -130,7 +131,8 @@
 		"noGrants": "Noch hat niemand Zugriff.",
 		"invites": "Offene Einladungen",
 		"noInvites": "Keine offenen Einladungen.",
-		"revoke": "Entziehen"
+		"revoke": "Entziehen",
+		"open": "Öffnen"
 	},
 	"modules": {
 		"expiry": "MHD und Erinnerungen",
@@ -175,5 +177,80 @@
 		"createInvite": "Einladungslink erstellen",
 		"users": "Benutzer",
 		"resetLink": "Link zum Zurücksetzen des Passworts"
+	},
+	"locations": {
+		"all": "Alle Orte",
+		"move": "Verschieben",
+		"edit": "Bearbeiten",
+		"new": "Neuer Ort",
+		"moveTitle": "{name} verschieben",
+		"topLevel": "Oberste Ebene",
+		"name": "Name",
+		"type": "Art",
+		"parent": "Innerhalb von",
+		"movable": "Beweglicher Behälter",
+		"delete": "Löschen",
+		"types": {
+			"room": "Raum",
+			"fridge": "Kühlschrank",
+			"freezer": "Gefrierschrank",
+			"shelf": "Regal",
+			"bin": "Kiste",
+			"vehicle": "Fahrzeug",
+			"warehouse": "Lager",
+			"container": "Behälter",
+			"other": "Sonstiges"
+		}
+	},
+	"stock": {
+		"tab": "Bestand",
+		"search": "Suchen",
+		"expiring": "Läuft bald ab",
+		"sortName": "Name",
+		"sortExpires": "Haltbarkeit",
+		"sortChanged": "Geändert",
+		"empty": "Leer",
+		"bestBefore": "Haltbar bis",
+		"needsReview": "Bestand prüfen",
+		"consume": "Verbrauchen",
+		"move": "Verschieben",
+		"adjust": "Zählen",
+		"title": {
+			"receive": "Einlagern",
+			"consume": "Verbrauchen",
+			"move": "Verschieben",
+			"adjust": "Zählen",
+			"empty": "Als leer markieren"
+		},
+		"mode": {
+			"search": "Suchen",
+			"code": "Code",
+			"name": "Neuer Name"
+		},
+		"productSearch": "Produkt suchen",
+		"code": "Code",
+		"nameIfNew": "Name, falls neu",
+		"name": "Name",
+		"location": "Ort",
+		"toLocation": "Nach",
+		"quantity": "Menge",
+		"note": "Notiz",
+		"book": "Buchen",
+		"none": "Hier ist nichts auf Lager."
+	},
+	"history": {
+		"tab": "Verlauf",
+		"empty": "Noch keine Buchungen.",
+		"any": "Alle",
+		"you": "Du",
+		"types": {
+			"receive": "Eingelagert",
+			"consume": "Verbraucht",
+			"move": "Verschoben",
+			"adjust": "Gezählt",
+			"empty": "Geleert",
+			"container_move": "Behälter verschoben",
+			"migration": "Importiert"
+		}
 	}
 }

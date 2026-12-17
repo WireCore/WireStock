@@ -53,6 +53,11 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 						component: () => import('./views/SpacesView.vue'),
 					},
 					{
+						path: 'spaces/:id',
+						name: 'space',
+						component: () => import('./views/SpaceView.vue'),
+					},
+					{
 						path: 'spaces/:id/settings',
 						name: 'space-settings',
 						component: () =>
