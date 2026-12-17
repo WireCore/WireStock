@@ -53,4 +53,16 @@ jobs:
                   cache: npm
             - run: npm ci
             - run: npm run typecheck -w @wirestock/mobile
+            - run: npx expo-doctor
+              working-directory: apps/mobile
+            # Fails if react, react-dom or react-native resolve to more than one version.
+            - run: |
+                  npm ls react react-dom react-native --all --json | node -e "
+                  const seen = {};
+                  const walk = (d) => Object.entries(d ?? {}).forEach(([n, v]) => { if (/^react(-dom|-native)?$/.test(n)) (seen[n] ??= new Set()).add(v.version); walk(v.dependencies); });
+                  walk(JSON.parse(require('fs').readFileSync(0, 'utf8')).dependencies);
+                  const dup = Object.entries(seen).filter(([, v]) => v.size > 1);
+                  console.log(Object.entries(seen).map(([n, v]) => n + ' ' + [...v]).join('\n'));
+                  if (dup.length) { console.error('duplicate versions: ' + JSON.stringify(dup.map(([n, v]) => [n, [...v]]))); process.exit(1); }
+                  "
             - run: npm run export:android -w @wirestock/mobile
