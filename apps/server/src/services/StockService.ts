@@ -1,0 +1,554 @@
+import { createHash } from 'node:crypto';
+import prisma from '../database.js';
+import {
+	type Location,
+	type Movement,
+	Prisma,
+	type StockItem,
+} from '../generated/prisma/client.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import * as LocationService from './LocationService.js';
+import {
+	createProduct,
+	findOrCreateByName,
+	lockCatalog,
+	normalizeCode,
+	ownerOfSpace,
+	ownerWhere,
+	productSearch,
+	withCodes,
+} from './ProductService.js';
+import { lockSpace } from './SpaceService.js';
+
+type Tx = Prisma.TransactionClient;
+type Decimal = Prisma.Decimal;
+const { Decimal } = Prisma;
+
+function invalid(message: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+}
+
+export const stockInclude = {
+	product: { include: withCodes },
+	location: true,
+} satisfies Prisma.StockItemInclude;
+
+export const movementInclude = {
+	product: { include: withCodes },
+	fromLocation: true,
+	toLocation: true,
+	movedLocation: true,
+} satisfies Prisma.MovementInclude;
+
+export type BookingInput = {
+	movementId: string;
+	spaceId: string;
+	type: 'receive' | 'consume' | 'move' | 'adjust' | 'empty';
+	productId?: string | null;
+	productName?: string | null;
+	code?: string | null;
+	locationId?: string | null;
+	toLocationId?: string | null;
+	/// A `Decimal` scalar string.
+	quantity?: string | null;
+	expiresOn?: Date | null;
+	note?: string | null;
+	occurredAt?: Date | null;
+};
+
+type Booker = { user: { id: string } | null };
+
+const hashOf = (userId: string, payload: unknown) =>
+	createHash('sha256')
+		.update(JSON.stringify([userId, payload]))
+		.digest('hex');
+
+/// Runs `work` once per movement id: under the space lock, a known id with the
+/// same payload hash gives `replay` (no second booking), another payload
+/// VALIDATION. READ COMMITTED, so reads after the lock see what the previous
+/// holder committed.
+async function once<T>(
+	spaceId: string,
+	movementId: string,
+	payloadHash: string,
+	replay: (tx: Tx, movement: Movement) => Promise<T>,
+	work: (tx: Tx) => Promise<T>
+): Promise<T> {
+	LocationService.assertMovementId(movementId);
+	try {
+		return await prisma.$transaction(
+			async (tx) => {
+				await lockSpace(tx, spaceId);
+				const done = await tx.movement.findUnique({
+					where: { id: movementId },
+				});
+				if (!done) return work(tx);
+				if (done.payloadHash !== payloadHash) {
+					invalid('Movement id already used for another booking');
+				}
+				return replay(tx, done);
+			},
+			{ isolationLevel: 'ReadCommitted' }
+		);
+	} catch (error) {
+		// The same id booked at the same time in another space.
+		if (
+			error instanceof Prisma.PrismaClientKnownRequestError &&
+			error.code === 'P2002'
+		) {
+			invalid('Movement id already used for another booking');
+		}
+		throw error;
+	}
+}
+
+const fefo = (rows: StockItem[]) =>
+	[...rows].sort(
+		(a, b) =>
+			(a.expiresOn?.getTime() ?? Infinity) -
+			(b.expiresOn?.getTime() ?? Infinity)
+	);
+
+/// The row of (product, location, best-before date), created empty if missing.
+async function rowFor(
+	tx: Tx,
+	spaceId: string,
+	productId: string,
+	locationId: string,
+	expiresOn: Date | null
+) {
+	return (
+		(await tx.stockItem.findFirst({
+			where: { productId, locationId, expiresOn },
+		})) ??
+		tx.stockItem.create({
+			data: { spaceId, productId, locationId, expiresOn, quantity: 0 },
+		})
+	);
+}
+
+/// The rows to take from: the one of `expiresOn`, else all rows earliest
+/// best-before date first (none: an empty row without date).
+async function rowsFrom(
+	tx: Tx,
+	spaceId: string,
+	productId: string,
+	locationId: string,
+	expiresOn: Date | null | undefined
+) {
+	if (expiresOn) {
+		return [await rowFor(tx, spaceId, productId, locationId, expiresOn)];
+	}
+	const rows = fefo(
+		await tx.stockItem.findMany({ where: { productId, locationId } })
+	);
+	return rows.length
+		? rows
+		: [await rowFor(tx, spaceId, productId, locationId, null)];
+}
+
+/// How much to take from which row (FEFO): positive rows in order; what is
+/// left after them makes the last row negative.
+function split(rows: StockItem[], quantity: Decimal) {
+	const parts = new Map<string, { row: StockItem; take: Decimal }>();
+	let rest = quantity;
+	for (const row of rows) {
+		if (rest.lte(0)) break;
+		if (row.quantity.lte(0)) continue;
+		const take = Decimal.min(row.quantity, rest);
+		parts.set(row.id, { row, take });
+		rest = rest.minus(take);
+	}
+	const last = rows.at(-1);
+	if (rest.gt(0) && last) {
+		const part = parts.get(last.id);
+		parts.set(last.id, {
+			row: last,
+			take: (part?.take ?? new Decimal(0)).plus(rest),
+		});
+	}
+	return [...parts.values()];
+}
+
+/// Adds `delta`; a negative result marks the row for review. A count
+/// (`counted`) sets the quantity and clears the mark.
+const change = (tx: Tx, row: StockItem, delta: Decimal, counted = false) => {
+	const quantity = row.quantity.plus(delta);
+	return tx.stockItem.update({
+		where: { id: row.id },
+		data: {
+			quantity,
+			needsReview: !counted && (row.needsReview || quantity.isNeg()),
+		},
+	});
+};
+
+async function liveLocation(tx: Tx, spaceId: string, id: string) {
+	const location = await tx.location.findFirst({
+		where: { id, spaceId, deletedAt: null },
+	});
+	return location ?? invalid('Invalid location');
+}
+
+/// The product of the booking. A code is resolved in the whole catalog of the
+/// owner (not only what the caller sees), so a scan never duplicates a code.
+async function productOf(tx: Tx, input: BookingInput) {
+	const ownerKey = await ownerOfSpace(input.spaceId);
+	if (input.productId) {
+		const product = await tx.product.findFirst({
+			where: {
+				id: input.productId,
+				...ownerWhere(ownerKey),
+				deletedAt: null,
+			},
+		});
+		return product ?? invalid('Invalid product');
+	}
+	await lockCatalog(tx, ownerKey);
+	if (input.code) {
+		const code = normalizeCode(input.code);
+		const product = await tx.product.findFirst({
+			where: {
+				...ownerWhere(ownerKey),
+				deletedAt: null,
+				codes: { some: { code } },
+			},
+		});
+		if (product) return product;
+		if (!input.productName) invalid('Unknown code');
+		return createProduct(
+			ownerKey,
+			{ name: input.productName, codes: [code] },
+			tx
+		);
+	}
+	return findOrCreateByName(ownerKey, input.productName ?? '', tx);
+}
+
+/// The booking's result: the movement and the product's rows at its locations.
+async function resultOf(tx: Tx, movement: Movement) {
+	const locations = [movement.fromLocationId, movement.toLocationId].filter(
+		(id): id is string => id !== null
+	);
+	return {
+		movement: await tx.movement.findUniqueOrThrow({
+			where: { id: movement.id },
+			include: movementInclude,
+		}),
+		stockItems: movement.productId
+			? await tx.stockItem.findMany({
+					where: {
+						productId: movement.productId,
+						locationId: { in: locations },
+					},
+					include: stockInclude,
+					orderBy: [{ locationId: 'asc' }, { expiresOn: 'asc' }],
+				})
+			: [],
+	};
+}
+
+function checked(input: BookingInput) {
+	const q = input.quantity == null ? null : new Decimal(input.quantity);
+	const need = (ok: unknown, what: string) =>
+		ok || invalid(`Invalid ${what}`);
+	need(input.locationId, 'locationId');
+	if (input.type !== 'receive') need(input.productId, 'productId');
+	if (input.type === 'receive') {
+		need(
+			input.productId || input.code?.trim() || input.productName?.trim(),
+			'product'
+		);
+	}
+	if (input.type === 'move') {
+		need(
+			input.toLocationId && input.toLocationId !== input.locationId,
+			'toLocationId'
+		);
+	}
+	if (input.type === 'adjust') need(q?.gte(0), 'quantity');
+	else if (input.type !== 'empty') need(q?.gt(0), 'quantity');
+	const note = input.note?.trim() || null;
+	if (note && note.length > 1000) invalid('Invalid note');
+	return { q: q ?? new Decimal(0), note };
+}
+
+/// One entry for every booking type; idempotent on `movementId`, one
+/// transaction with the stock update.
+export async function book(ctx: Booker, input: BookingInput) {
+	const userId = ctx.user?.id ?? invalid('No user');
+	const { q, note } = checked(input);
+	const payloadHash = hashOf(userId, {
+		spaceId: input.spaceId,
+		type: input.type,
+		productId: input.productId ?? null,
+		productName: input.productName?.trim() || null,
+		code: input.code?.replace(/\s+/g, '') || null,
+		locationId: input.locationId ?? null,
+		toLocationId: input.toLocationId ?? null,
+		quantity: input.quantity == null ? null : q.toString(),
+		expiresOn: input.expiresOn?.toISOString().slice(0, 10) ?? null,
+		note,
+		occurredAt: input.occurredAt?.toISOString() ?? null,
+	});
+	return once(
+		input.spaceId,
+		input.movementId,
+		payloadHash,
+		resultOf,
+		async (tx) => {
+			const { spaceId } = input;
+			const at = await liveLocation(tx, spaceId, input.locationId!);
+			const to = input.toLocationId
+				? await liveLocation(tx, spaceId, input.toLocationId)
+				: null;
+			const product = await productOf(tx, input);
+			const expiresOn = input.expiresOn ?? null;
+			let delta = q;
+			let first: StockItem | undefined;
+			switch (input.type) {
+				case 'receive':
+				case 'adjust': {
+					first = await rowFor(
+						tx,
+						spaceId,
+						product.id,
+						at.id,
+						expiresOn
+					);
+					if (input.type === 'adjust')
+						delta = q.minus(first.quantity);
+					await change(tx, first, delta, input.type === 'adjust');
+					break;
+				}
+				case 'empty': {
+					const rows = await rowsFrom(
+						tx,
+						spaceId,
+						product.id,
+						at.id,
+						expiresOn
+					);
+					first = rows.find((r) => !r.quantity.isZero()) ?? rows[0]!;
+					delta = first.quantity.neg();
+					await change(tx, first, delta, true);
+					break;
+				}
+				case 'consume':
+				case 'move': {
+					const rows = await rowsFrom(
+						tx,
+						spaceId,
+						product.id,
+						at.id,
+						expiresOn
+					);
+					const parts = split(rows, q);
+					first = parts[0]?.row;
+					for (const { row, take } of parts) {
+						await change(tx, row, take.neg());
+						if (to) {
+							const target = await rowFor(
+								tx,
+								spaceId,
+								product.id,
+								to.id,
+								row.expiresOn
+							);
+							await change(tx, target, take);
+						}
+					}
+					if (input.type === 'consume') delta = q.neg();
+					break;
+				}
+			}
+			const into = input.type === 'receive' || input.type === 'adjust';
+			const movement = await tx.movement.create({
+				data: {
+					id: input.movementId,
+					spaceId,
+					type: input.type,
+					productId: product.id,
+					stockItemId: first?.id ?? null,
+					quantity: delta,
+					fromLocationId: into ? null : at.id,
+					toLocationId: into ? at.id : (to?.id ?? null),
+					expiresOn,
+					note,
+					userId,
+					occurredAt: input.occurredAt ?? new Date(),
+					payloadHash,
+				},
+			});
+			return resultOf(tx, movement);
+		}
+	);
+}
+
+/// Moves a container (with its content) and records a `container_move`, with
+/// the same idempotency as `book`.
+export async function moveContainer(
+	ctx: Booker,
+	location: Location,
+	input: { movementId: string; toParentId?: string | null }
+) {
+	const userId = ctx.user?.id ?? invalid('No user');
+	const toParentId = input.toParentId ?? null;
+	const payloadHash = hashOf(userId, {
+		spaceId: location.spaceId,
+		type: 'container_move',
+		movedLocationId: location.id,
+		toLocationId: toParentId,
+	});
+	return once(
+		location.spaceId,
+		input.movementId,
+		payloadHash,
+		(tx) => tx.location.findUniqueOrThrow({ where: { id: location.id } }),
+		async (tx) => {
+			const { from, moved } = await LocationService.moveContainer(
+				tx,
+				location,
+				toParentId
+			);
+			await tx.movement.create({
+				data: {
+					id: input.movementId,
+					spaceId: location.spaceId,
+					type: 'container_move',
+					movedLocationId: location.id,
+					fromLocationId: from,
+					toLocationId: toParentId,
+					userId,
+					occurredAt: new Date(),
+					payloadHash,
+				},
+			});
+			return moved;
+		}
+	);
+}
+
+/// Today in the space's time zone, plus `days`, as a calendar date.
+async function dayInSpace(spaceId: string, days: number) {
+	const { timezone } = await prisma.space.findUniqueOrThrow({
+		where: { id: spaceId },
+		select: { timezone: true },
+	});
+	const today = new Intl.DateTimeFormat('en-CA', {
+		timeZone: timezone,
+	}).format(new Date());
+	const date = new Date(`${today}T00:00:00Z`);
+	date.setUTCDate(date.getUTCDate() + days);
+	return date;
+}
+
+/// Stock items other than zero, optionally under a location (with its
+/// sub-locations), by search or by best-before date.
+export async function listStock(
+	spaceId: string,
+	args: {
+		locationId?: string | null;
+		includeSublocations: boolean;
+		search?: string | null;
+		expiringWithinDays?: number | null;
+		sort: 'NAME' | 'EXPIRES_ON';
+	}
+) {
+	let locationIds: string[] | undefined;
+	if (args.locationId) {
+		const all = await LocationService.listLocations(spaceId);
+		if (!all.some((l) => l.id === args.locationId))
+			invalid('Invalid location');
+		locationIds = args.includeSublocations
+			? LocationService.subtreeIds(all, args.locationId)
+			: [args.locationId];
+	}
+	const days = args.expiringWithinDays;
+	if (days != null && (!Number.isInteger(days) || days < 0)) {
+		invalid('Invalid expiringWithinDays');
+	}
+	const byDate = { expiresOn: { sort: 'asc', nulls: 'last' } } as const;
+	const byName = { product: { name: 'asc' } } as const;
+	return prisma.stockItem.findMany({
+		where: {
+			spaceId,
+			NOT: { quantity: 0 },
+			...(locationIds && { locationId: { in: locationIds } }),
+			...(days != null && {
+				expiresOn: { lte: await dayInSpace(spaceId, days) },
+			}),
+			product: productSearch(args.search),
+		},
+		include: stockInclude,
+		orderBy:
+			args.sort === 'EXPIRES_ON'
+				? [byDate, byName, { id: 'asc' }]
+				: [byName, byDate, { id: 'asc' }],
+	});
+}
+
+/// The quantity per product across the space's locations.
+export async function stockTotals(spaceId: string, search?: string | null) {
+	const sums = await prisma.stockItem.groupBy({
+		by: ['productId'],
+		where: {
+			spaceId,
+			NOT: { quantity: 0 },
+			product: productSearch(search),
+		},
+		_sum: { quantity: true },
+	});
+	const products = await prisma.product.findMany({
+		where: { id: { in: sums.map((s) => s.productId) } },
+		include: withCodes,
+		orderBy: [{ name: 'asc' }, { id: 'asc' }],
+	});
+	return products.map((product) => ({
+		product,
+		quantity: sums.find((s) => s.productId === product.id)?._sum.quantity,
+	}));
+}
+
+/// The space's movements, newest first; `before` is a movement id.
+export async function listMovements(
+	spaceId: string,
+	args: {
+		productId?: string | null;
+		locationId?: string | null;
+		userId?: string | null;
+		take: number;
+		before?: string | null;
+	}
+) {
+	if (!Number.isInteger(args.take) || args.take < 1 || args.take > 200) {
+		invalid('Invalid take');
+	}
+	const before = args.before
+		? ((
+				await prisma.movement.findFirst({
+					where: { id: args.before, spaceId },
+					select: { seq: true },
+				})
+			)?.seq ?? invalid('Invalid before'))
+		: undefined;
+	const at = args.locationId;
+	return prisma.movement.findMany({
+		where: {
+			spaceId,
+			...(args.productId && { productId: args.productId }),
+			...(args.userId && { userId: args.userId }),
+			...(at && {
+				OR: [
+					{ fromLocationId: at },
+					{ toLocationId: at },
+					{ movedLocationId: at },
+				],
+			}),
+			...(before !== undefined && { seq: { lt: before } }),
+		},
+		include: movementInclude,
+		orderBy: { seq: 'desc' },
+		take: args.take,
+	});
+}

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
 import { buildServer } from '../src/server.js';
@@ -140,9 +141,60 @@ describe('products', () => {
 		).toBe('NOT_FOUND');
 	});
 
-	it.todo(
-		'a family member sees products with stock or movements in his space (Task 5 adds StockItem/Movement)'
-	);
+	it('a family member sees products with stock or movements in his space', async () => {
+		const alice = await user('alice@example.com');
+		const home = await privateSpace(alice, 'Home');
+		const cellar = await privateSpace(alice, 'Cellar');
+		const milk = await create(alice, home, { name: 'Milch' });
+		const bread = await create(alice, home, { name: 'Brot' });
+		await create(alice, home, { name: 'Käse' });
+		const bob = await user('bob@example.com');
+		await grant(home, bob, 'member');
+		const location = async (spaceId: string) =>
+			prisma.location.create({
+				data: { spaceId, name: 'Shelf', type: 'shelf' },
+			});
+		const fridge = await location(home);
+		const shelf = await location(cellar);
+		// Milch has stock in Home; Brot only a movement there (moved out to
+		// the cellar); Käse nothing in Home.
+		await prisma.stockItem.create({
+			data: {
+				spaceId: home,
+				productId: milk.id,
+				locationId: fridge.id,
+				quantity: '1',
+			},
+		});
+		await prisma.movement.create({
+			data: {
+				id: randomUUID(),
+				spaceId: home,
+				type: 'consume',
+				productId: bread.id,
+				quantity: '-1',
+				fromLocationId: fridge.id,
+				userId: alice.userId,
+				occurredAt: new Date(),
+				payloadHash: 'x',
+			},
+		});
+		await prisma.stockItem.create({
+			data: {
+				spaceId: cellar,
+				productId: bread.id,
+				locationId: shelf.id,
+				quantity: '1',
+			},
+		});
+		expect(names(await gql(bob, LIST, { spaceId: home }))).toEqual([
+			'Brot',
+			'Milch',
+		]);
+		expect(
+			(await gql(bob, ONE, { spaceId: home, id: milk.id })).data?.product
+		).toMatchObject({ id: milk.id });
+	});
 
 	it('org member sees the org catalog', async () => {
 		const alice = await user('alice@example.com');

@@ -1,0 +1,135 @@
+enum BookingType {
+	receive
+	consume
+	move
+	adjust
+	empty
+}
+
+enum MovementType {
+	receive
+	consume
+	move
+	adjust
+	empty
+	container_move
+	migration
+}
+
+enum StockSort {
+	"Product name, then best-before date."
+	NAME
+	"Earliest best-before date first, rows without one last."
+	EXPIRES_ON
+}
+
+"The quantity of a product at a location, one row per best-before date."
+type StockItem {
+	id: ID!
+	spaceId: ID!
+	product: Product!
+	location: Location!
+	expiresOn: Date
+	quantity: Decimal!
+	"A booking left the quantity negative; a count (adjust, empty) clears it."
+	needsReview: Boolean!
+	updatedAt: DateTime!
+}
+
+"A booking, append-only."
+type Movement {
+	id: ID!
+	spaceId: ID!
+	type: MovementType!
+	product: Product
+	"The delta (negative for consume and empty); for move the amount moved."
+	quantity: Decimal
+	fromLocation: Location
+	toLocation: Location
+	"The container of a container_move."
+	movedLocation: Location
+	expiresOn: Date
+	note: String
+	userId: ID!
+	occurredAt: DateTime!
+	createdAt: DateTime!
+}
+
+type StockTotal {
+	product: Product!
+	quantity: Decimal!
+}
+
+type BookingResult {
+	movement: Movement!
+	"The product's stock items at the locations of the booking."
+	stockItems: [StockItem!]!
+}
+
+type Changes {
+	"Opaque; pass it as since next time."
+	cursor: String!
+	"More than 500 movements were left: call again with the cursor."
+	hasMore: Boolean!
+	movements: [Movement!]!
+	stockItems: [StockItem!]!
+	locations: [Location!]!
+	products: [Product!]!
+	deletedLocationIds: [ID!]!
+	deletedProductIds: [ID!]!
+}
+
+"""
+receive: locationId, quantity > 0 and productId, code or productName (an
+unknown code with productName creates the product with that code).
+consume, empty: productId and locationId; expiresOn picks the row, without it
+the earliest best-before date goes first. move: productId, locationId,
+toLocationId, quantity. adjust: the counted quantity of a row.
+"""
+input BookingInput {
+	"Client-generated UUID (v7); a retry with the same id books once."
+	movementId: ID!
+	spaceId: ID!
+	type: BookingType!
+	productId: ID
+	productName: String
+	code: String
+	locationId: ID
+	toLocationId: ID
+	quantity: Decimal
+	expiresOn: Date
+	note: String
+	"When it happened on the device; default now."
+	occurredAt: DateTime
+}
+
+extend type Query {
+	"Stock items with a quantity other than zero."
+	stock(
+		spaceId: ID!
+		locationId: ID
+		includeSublocations: Boolean = true
+		search: String
+		"Best-before date within this many days (expired ones included)."
+		expiringWithinDays: Int
+		sort: StockSort = NAME
+	): [StockItem!]!
+	"Per product across the space's locations."
+	stockTotals(spaceId: ID!, search: String): [StockTotal!]!
+	"Newest first; before is a movement id."
+	movements(
+		spaceId: ID!
+		productId: ID
+		locationId: ID
+		userId: ID
+		take: Int = 50
+		before: ID
+	): [Movement!]!
+	"What changed in the space since the cursor (null: everything)."
+	changes(spaceId: ID!, since: String): Changes!
+}
+
+extend type Mutation {
+	"Member."
+	book(input: BookingInput!): BookingResult!
+}

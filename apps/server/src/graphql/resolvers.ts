@@ -3,6 +3,7 @@ import { locationResolvers } from './resolvers/location.resolver.js';
 import { meResolvers } from './resolvers/me.resolver.js';
 import { productResolvers } from './resolvers/product.resolver.js';
 import { spaceResolvers } from './resolvers/space.resolver.js';
+import { stockResolvers } from './resolvers/stock.resolver.js';
 import { DateScalar, DateTime, Decimal, JSONScalar } from './scalars.js';
 
 export const resolvers = {
@@ -19,11 +20,13 @@ export const resolvers = {
 		...spaceResolvers.Query,
 		...locationResolvers.Query,
 		...productResolvers.Query,
+		...stockResolvers.Query,
 	},
 	Mutation: {
 		...(meResolvers as { Mutation?: object }).Mutation,
 		...spaceResolvers.Mutation,
 		...locationResolvers.Mutation,
 		...productResolvers.Mutation,
+		...stockResolvers.Mutation,
 	},
 } as unknown as IResolvers;

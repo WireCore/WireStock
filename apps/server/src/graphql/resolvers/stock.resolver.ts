@@ -1,0 +1,72 @@
+import * as ChangeService from '../../services/ChangeService.js';
+import * as StockService from '../../services/StockService.js';
+import type { Context } from '../context.js';
+import { requireUser, withHttpErrors } from '../errors.js';
+import {
+	assertCatalogRole,
+	visibleProductFilter,
+} from '../policies/product.policy.js';
+import { assertSpaceRole } from '../policies/space.policy.js';
+import { assertBookingRole } from '../policies/stock.policy.js';
+
+type InSpace = { spaceId: string };
+
+export const stockResolvers = {
+	Query: {
+		stock: async (
+			_: unknown,
+			args: InSpace & Parameters<typeof StockService.listStock>[1],
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, args.spaceId, 'viewer');
+			return withHttpErrors(StockService.listStock(args.spaceId, args));
+		},
+		stockTotals: async (
+			_: unknown,
+			{ spaceId, search }: InSpace & { search?: string | null },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, spaceId, 'viewer');
+			return StockService.stockTotals(spaceId, search);
+		},
+		movements: async (
+			_: unknown,
+			args: InSpace & Parameters<typeof StockService.listMovements>[1],
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, args.spaceId, 'viewer');
+			return withHttpErrors(
+				StockService.listMovements(args.spaceId, args)
+			);
+		},
+		changes: async (
+			_: unknown,
+			{ spaceId, since }: InSpace & { since?: string | null },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			const ownerKey = await assertCatalogRole(ctx, spaceId, 'viewer');
+			return withHttpErrors(
+				ChangeService.changes(
+					await visibleProductFilter(ctx, ownerKey),
+					spaceId,
+					since
+				)
+			);
+		},
+	},
+	Mutation: {
+		book: async (
+			_: unknown,
+			{ input }: { input: StockService.BookingInput },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertBookingRole(ctx, input);
+			return withHttpErrors(StockService.book(ctx, input));
+		},
+	},
+};

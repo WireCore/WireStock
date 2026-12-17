@@ -23,7 +23,7 @@ export type ProductInput = {
 	wcpdProductId?: string | null;
 };
 
-const withCodes = {
+export const withCodes = {
 	codes: { orderBy: { code: 'asc' } },
 } satisfies Prisma.ProductInclude;
 
@@ -172,6 +172,25 @@ async function codesUnique<T>(work: Promise<T>): Promise<T> {
 	}
 }
 
+/// Products whose name, category, manufacturer, tags or codes contain `search`.
+export function productSearch(
+	search: string | null | undefined
+): Prisma.ProductWhereInput {
+	const s = search?.trim().toLowerCase();
+	return s
+		? {
+				OR: [
+					{ searchText: { contains: s } },
+					{
+						codes: {
+							some: { code: { contains: s.replace(/\s+/g, '') } },
+						},
+					},
+				],
+			}
+		: {};
+}
+
 /// Live products matching `visible` (the visibility filter), optionally by a
 /// search over name, category, manufacturer, tags and codes. Filters are
 /// combined with AND, so each may carry its own `OR` or `id`.
@@ -186,21 +205,8 @@ export async function listProducts(
 	if (!Number.isInteger(take) || take < 1 || take > 200)
 		invalid('Invalid take');
 	if (!Number.isInteger(skip) || skip < 0) invalid('Invalid skip');
-	const s = search?.trim().toLowerCase();
-	const matches: Prisma.ProductWhereInput = s
-		? {
-				OR: [
-					{ searchText: { contains: s } },
-					{
-						codes: {
-							some: { code: { contains: s.replace(/\s+/g, '') } },
-						},
-					},
-				],
-			}
-		: {};
 	return prisma.product.findMany({
-		where: { AND: [visible, matches, { deletedAt: null }] },
+		where: { AND: [visible, productSearch(search), { deletedAt: null }] },
 		include: withCodes,
 		orderBy: [{ name: 'asc' }, { id: 'asc' }],
 		take,
@@ -217,14 +223,15 @@ export const findProduct = (...filters: Prisma.ProductWhereInput[]) =>
 
 export async function createProduct(
 	ownerKey: OwnerKey,
-	input: ProductInput & { name: string; codes?: string[] | null }
+	input: ProductInput & { name: string; codes?: string[] | null },
+	db: Prisma.TransactionClient = prisma
 ) {
 	const data = columns(input);
 	const name = data.name ?? invalid('Invalid name');
 	const tags = data.tags ?? [];
 	const codes = [...new Set((input.codes ?? []).map(normalizeCode))];
 	return codesUnique(
-		prisma.product.create({
+		db.product.create({
 			data: {
 				...data,
 				...ownerWhere(ownerKey),
@@ -321,11 +328,16 @@ const bump = (id: string) =>
 	});
 
 /// The live product of the catalog with this name (case-insensitive, accents
-/// count), else a new one. Bookings use it for free-text articles.
-export async function findOrCreateByName(ownerKey: OwnerKey, name: string) {
+/// count), else a new one. Bookings use it for free-text articles, inside a
+/// transaction that holds `lockCatalog`, so parallel bookings create it once.
+export async function findOrCreateByName(
+	ownerKey: OwnerKey,
+	name: string,
+	db: Prisma.TransactionClient = prisma
+) {
 	const clean = text(name, 'name', 255);
 	// The column collation ignores case and accents; JS decides on accents.
-	const candidates = await prisma.product.findMany({
+	const candidates = await db.product.findMany({
 		where: { ...ownerWhere(ownerKey), deletedAt: null, name: clean },
 		include: withCodes,
 		orderBy: { createdAt: 'asc' },
@@ -333,6 +345,20 @@ export async function findOrCreateByName(ownerKey: OwnerKey, name: string) {
 	const lower = clean.toLowerCase();
 	return (
 		candidates.find((p) => p.name.toLowerCase() === lower) ??
-		createProduct(ownerKey, { name: clean })
+		createProduct(ownerKey, { name: clean }, db)
 	);
+}
+
+/// Locks the catalog owner's row until the transaction ends: product creation
+/// by bookings is serialised per catalog. A unique index on the name would not
+/// do: the collation ignores accents (Äpfel/Apfel are two products) and
+/// managers may create two products of the same name.
+export async function lockCatalog(
+	tx: Prisma.TransactionClient,
+	ownerKey: OwnerKey
+) {
+	const { ownerUserId, organizationId } = ownerWhere(ownerKey);
+	await (organizationId
+		? tx.$queryRaw`SELECT id FROM \`Organization\` WHERE id = ${organizationId} FOR UPDATE`
+		: tx.$queryRaw`SELECT id FROM \`User\` WHERE id = ${ownerUserId} FOR UPDATE`);
 }

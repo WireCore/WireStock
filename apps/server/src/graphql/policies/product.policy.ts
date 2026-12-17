@@ -33,16 +33,38 @@ async function seesWholeCatalog(ctx: PolicyContext, ownerKey: OwnerKey) {
 	return spaces.some((space) => roleOf(space, userId) === 'manager');
 }
 
-/// The live products of `ownerKey` the caller may see.
+/// The spaces of `ownerKey` the caller can read.
+async function readableSpaceIds(ctx: PolicyContext, ownerKey: OwnerKey) {
+	const userId = ctx.user?.id;
+	if (!userId) return [];
+	const spaces = await ctx.prisma.space.findMany({
+		where: ownerWhere(ownerKey),
+		select: { id: true, ...roleSelect(userId) },
+	});
+	return spaces.filter((s) => roleOf(s, userId)).map((s) => s.id);
+}
+
+/// The products of `ownerKey` the caller may see, live and deleted (the
+/// callers add `deletedAt`): the whole catalog, or else those with stock or
+/// movements in a space the caller can read.
 export async function visibleProductFilter(
 	ctx: PolicyContext,
 	ownerKey: OwnerKey
 ): Promise<Prisma.ProductWhereInput> {
-	const catalog = { ...ownerWhere(ownerKey), deletedAt: null };
+	const catalog = ownerWhere(ownerKey);
 	if (await seesWholeCatalog(ctx, ownerKey)) return catalog;
-	// shortcut: StockItem/Movement arrive in Task 5 of 1a-2, which adds the condition
-	// (stock or movements in a space the caller can read); until then nothing.
-	return { AND: [catalog, { id: { in: [] } }] };
+	const inSpaces = { spaceId: { in: await readableSpaceIds(ctx, ownerKey) } };
+	return {
+		AND: [
+			catalog,
+			{
+				OR: [
+					{ stockItems: { some: inSpaces } },
+					{ movements: { some: inSpaces } },
+				],
+			},
+		],
+	};
 }
 
 /// The catalog of the space, for a caller with `needed` there.

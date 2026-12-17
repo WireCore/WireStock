@@ -165,9 +165,16 @@ export async function updateSpace(
 	return (await getSpace(userId, id)) as SpaceView;
 }
 
-/// Grants and invitations go with it (cascade).
+/// Grants, invitations, locations, stock and movements go with it (cascade).
 export async function deleteSpace(id: string) {
-	await prisma.space.delete({ where: { id } });
+	await prisma.$transaction([
+		// The location tree's parent key restricts, so flatten it first.
+		prisma.location.updateMany({
+			where: { spaceId: id },
+			data: { parentId: null },
+		}),
+		prisma.space.delete({ where: { id } }),
+	]);
 	return true;
 }
 
@@ -283,4 +290,12 @@ export async function revokeGrant(id: string) {
 export async function revokeInvite(id: string) {
 	await prisma.spaceInvite.delete({ where: { id } });
 	return true;
+}
+
+/// Locks the space row until the transaction ends. Bookings, container moves
+/// and location deletes of a space take it first, so they run one after the
+/// other: no cycle from two moves, no stock in a location being deleted, and
+/// movement seq follows commit order (which `changes` relies on).
+export async function lockSpace(tx: Prisma.TransactionClient, spaceId: string) {
+	await tx.$queryRaw`SELECT id FROM \`Space\` WHERE id = ${spaceId} FOR UPDATE`;
 }

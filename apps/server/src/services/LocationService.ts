@@ -1,7 +1,12 @@
 import prisma from '../database.js';
-import type { Location, LocationType } from '../generated/prisma/client.js';
+import type {
+	Location,
+	LocationType,
+	Prisma,
+} from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
 import { imageUrl } from './FileService.js';
+import { lockSpace } from './SpaceService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
 function invalid(message: string): never {
@@ -105,7 +110,7 @@ export const setImage = (location: Location, fileId: string) =>
 	});
 
 /// The location with all its descendants' ids.
-function subtreeIds(all: Location[], rootId: string): string[] {
+export function subtreeIds(all: Location[], rootId: string): string[] {
 	const ids = [rootId];
 	for (const id of ids) {
 		for (const l of all) if (l.parentId === id) ids.push(l.id);
@@ -113,52 +118,63 @@ function subtreeIds(all: Location[], rootId: string): string[] {
 	return ids;
 }
 
-// shortcut: StockItem arrives in Task 5 of 1a-2, which replaces this
-// eslint-disable-next-line @typescript-eslint/no-unused-vars -- until then
-async function hasStock(_locationIds: string[]): Promise<boolean> {
-	return false;
-}
-
-/// Soft delete of the location and its sub-locations; refused while any holds stock.
+/// Soft delete of the location and its sub-locations; refused while any holds
+/// stock. Under the space lock, so no booking adds stock meanwhile.
 export async function deleteLocation(location: Location, revision: number) {
-	const ids = subtreeIds(await listLocations(location.spaceId), location.id);
-	if (await hasStock(ids)) invalid('Location holds stock');
 	if (location.revision !== revision) {
 		throw conflictError(view(location));
 	}
-	await prisma.$transaction(async (tx) => {
-		const { count } = await tx.location.updateMany({
-			where: { id: location.id, revision, deletedAt: null },
-			data: { deletedAt: new Date(), revision: { increment: 1 } },
-		});
-		if (!count) throw conflictError(view(location));
-		await tx.location.updateMany({
-			where: { id: { in: ids.slice(1) }, deletedAt: null },
-			data: { deletedAt: new Date(), revision: { increment: 1 } },
-		});
-	});
+	await prisma.$transaction(
+		async (tx) => {
+			await lockSpace(tx, location.spaceId);
+			const all = await tx.location.findMany({
+				where: { spaceId: location.spaceId, deletedAt: null },
+			});
+			const ids = subtreeIds(all, location.id);
+			const stock = await tx.stockItem.count({
+				where: { locationId: { in: ids }, quantity: { not: 0 } },
+			});
+			if (stock) invalid('Location holds stock');
+			const { count } = await tx.location.updateMany({
+				where: { id: location.id, revision, deletedAt: null },
+				data: { deletedAt: new Date(), revision: { increment: 1 } },
+			});
+			if (!count) throw conflictError(view(location));
+			await tx.location.updateMany({
+				where: { id: { in: ids.slice(1) }, deletedAt: null },
+				data: { deletedAt: new Date(), revision: { increment: 1 } },
+			});
+		},
+		{ isolationLevel: 'ReadCommitted' }
+	);
 	return true;
 }
 
-/// Moves a movable container under another location of its space (or to the
-/// top level); never into itself or its descendants. Task 5 wraps this with
-/// the movement record.
+/// Moves a live movable container under another location of its space (or to
+/// the top level); never into itself or its descendants. Runs in the
+/// transaction of `StockService.moveContainer`, which holds the space lock.
 export async function moveContainer(
+	tx: Prisma.TransactionClient,
 	location: Location,
 	toParentId: string | null
 ) {
-	if (!location.movable) invalid('Location is not movable');
+	const all = await tx.location.findMany({
+		where: { spaceId: location.spaceId, deletedAt: null },
+	});
+	const live =
+		all.find((l) => l.id === location.id) ?? invalid('Location is gone');
+	if (!live.movable) invalid('Location is not movable');
 	if (toParentId) {
-		await parentIn(location.spaceId, toParentId);
-		const all = await listLocations(location.spaceId);
-		if (subtreeIds(all, location.id).includes(toParentId)) {
+		if (!all.some((l) => l.id === toParentId)) invalid('Invalid parent');
+		if (subtreeIds(all, live.id).includes(toParentId)) {
 			invalid('A container cannot move into itself');
 		}
 	}
-	return prisma.location.update({
-		where: { id: location.id },
+	const moved = await tx.location.update({
+		where: { id: live.id, deletedAt: null },
 		data: { parentId: toParentId, revision: { increment: 1 } },
 	});
+	return { from: live.parentId, moved };
 }
 
 export function assertMovementId(movementId: string) {

@@ -237,6 +237,8 @@ model Space {
   grants         SpaceGrant[]
   invites        SpaceInvite[]
   locations      Location[]
+  stockItems     StockItem[]
+  movements      Movement[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -309,6 +311,10 @@ model Location {
   deletedAt   DateTime?
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
+  stockItems  StockItem[]
+  movedFrom   Movement[]   @relation("MovementFrom")
+  movedTo     Movement[]   @relation("MovementTo")
+  moves       Movement[]   @relation("MovementMoved")
 
   @@unique([spaceId, code])
   @@index([spaceId, parentId])
@@ -340,6 +346,8 @@ model Product {
   createdAt          DateTime      @default(now())
   updatedAt          DateTime      @updatedAt
   codes              ProductCode[]
+  stockItems         StockItem[]
+  movements          Movement[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -374,4 +382,67 @@ model File {
   createdAt   DateTime @default(now())
 
   @@index([ownerKey])
+}
+
+/// The current quantity of a product at a location, one row per best-before
+/// date. Written in the same transaction as the movement that changes it.
+model StockItem {
+  id          String    @id @default(uuid())
+  spaceId     String
+  space       Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  locationId  String
+  location    Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  expiresOn   DateTime? @db.Date
+  quantity    Decimal   @db.Decimal(18, 3)
+  /// Set when a booking left the quantity negative; a count (adjust, empty) clears it.
+  needsReview Boolean   @default(false)
+  updatedAt   DateTime  @updatedAt
+
+  @@index([spaceId, updatedAt])
+  @@index([locationId, productId])
+}
+
+enum MovementType {
+  receive
+  consume
+  move
+  adjust
+  empty
+  container_move
+  migration
+}
+
+/// A booking, append-only. The id comes from the client (UUIDv7), so a retry
+/// books once; `seq` orders the movements for sync.
+model Movement {
+  id              String       @id @db.VarChar(36)
+  seq             BigInt       @unique @default(autoincrement())
+  spaceId         String
+  space           Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  type            MovementType
+  productId       String?
+  product         Product?     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  /// The (first) stock item the booking changed.
+  stockItemId     String?
+  /// The delta (negative for consume and empty); for move the amount moved.
+  quantity        Decimal?     @db.Decimal(18, 3)
+  fromLocationId  String?
+  fromLocation    Location?    @relation("MovementFrom", fields: [fromLocationId], references: [id], onDelete: Cascade)
+  toLocationId    String?
+  toLocation      Location?    @relation("MovementTo", fields: [toLocationId], references: [id], onDelete: Cascade)
+  /// The container of a `container_move`.
+  movedLocationId String?
+  movedLocation   Location?    @relation("MovementMoved", fields: [movedLocationId], references: [id], onDelete: Cascade)
+  expiresOn       DateTime?    @db.Date
+  note            String?      @db.VarChar(1000)
+  userId          String       @db.VarChar(64)
+  occurredAt      DateTime
+  createdAt       DateTime     @default(now())
+  /// sha256 of the normalised input: a retry must send the same booking.
+  payloadHash     String       @db.VarChar(64)
+
+  @@index([spaceId, seq])
+  @@index([spaceId, userId])
 }

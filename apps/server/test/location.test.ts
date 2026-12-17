@@ -282,5 +282,46 @@ describe('locations', () => {
 		).toBe(2);
 	});
 
-	it.todo('delete refuses a location with stock in a descendant (Task 5)');
+	it('delete refuses a location with stock in a descendant', async () => {
+		const { alice, spaceId } = await setup();
+		const a = await loc(alice, { spaceId, name: 'A', type: 'room' });
+		const b = await loc(alice, {
+			spaceId,
+			parentId: a.id,
+			name: 'B',
+			type: 'shelf',
+		});
+		const book = async (type: string, quantity?: string) => {
+			const res = await gql(
+				alice,
+				`mutation ($input: BookingInput!) {
+					book(input: $input) { movement { product { id } } }
+				}`,
+				{
+					input: {
+						movementId: randomUUID(),
+						spaceId,
+						type,
+						locationId: b.id,
+						quantity,
+						...(type === 'receive'
+							? { productName: 'Milch' }
+							: {
+									productId: (
+										await prisma.product.findFirstOrThrow()
+									).id,
+								}),
+					},
+				}
+			);
+			expect(res.errors).toBeUndefined();
+		};
+		await book('receive', '1');
+		const refused = await gql(alice, DELETE, { id: a.id, revision: 1 });
+		expect(codeOf(refused)).toBe('VALIDATION');
+		// An empty row is no stock.
+		await book('empty');
+		const res = await gql(alice, DELETE, { id: a.id, revision: 1 });
+		expect(res.data?.deleteLocation).toBe(true);
+	});
 });

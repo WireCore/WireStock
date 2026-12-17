@@ -2,6 +2,7 @@ import type { Location, LocationType } from '../../generated/prisma/client.js';
 import { imageUrl } from '../../services/FileService.js';
 import { ownerOfSpace } from '../../services/ProductService.js';
 import * as LocationService from '../../services/LocationService.js';
+import * as StockService from '../../services/StockService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import { assertFileAttachable } from '../policies/file.policy.js';
@@ -120,13 +121,7 @@ export const locationResolvers = {
 			await requireUser(ctx);
 			const location = await assertLocationRole(ctx, input.id, 'member');
 			return withHttpErrors(
-				(async () => {
-					LocationService.assertMovementId(input.movementId);
-					return LocationService.moveContainer(
-						location,
-						input.toParentId ?? null
-					);
-				})()
+				StockService.moveContainer(ctx, location, input)
 			);
 		},
 	},
