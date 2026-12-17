@@ -1,6 +1,6 @@
 import helmet from '@fastify/helmet';
 import fastifyStatic from '@fastify/static';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { join } from 'node:path';
 import { registerGraphql } from './graphql/plugin.js';
 import { env } from './lib/env.js';
@@ -17,11 +17,17 @@ import { registerSessionRoutes } from './routes/sessions.route.js';
 import { ErrorCodes, HttpError } from './utils/ErrorCodes.js';
 
 export function buildServer(
-	options: { logger?: boolean } = {}
+	options: {
+		logger?: boolean;
+		/// Where the log goes instead of stdout (tests).
+		logStream?: { write(line: string): void };
+	} = {}
 ): FastifyInstance {
 	const trust = env.TRUST_PROXY;
 	const app = Fastify({
-		logger: options.logger ?? false,
+		logger: options.logger
+			? { serializers: { req: logRequest }, stream: options.logStream }
+			: false,
 		// A hop count trusts that many proxies next to the server.
 		trustProxy:
 			typeof trust === 'number'
@@ -79,6 +85,16 @@ export function buildServer(
 	registerGraphql(app);
 	return app;
 }
+
+/// Method and path only: query strings (reset, invite and verify tokens) and
+/// the org invitation id in the path are secrets.
+const logRequest = (request: FastifyRequest) => ({
+	method: request.method,
+	url: request.url
+		.split('?')[0]
+		?.replace(/^\/org-invite\/[^/]+/, '/org-invite/***'),
+	remoteAddress: request.ip,
+});
 
 const NOT_SPA = /^\/(api|graphi?ql|health|\.well-known|assets)(\/|\?|$)/;
 

@@ -87,7 +87,12 @@ export async function sendTemplatedMail(
 }
 
 /// A failed mail is logged, not thrown: the invitation or account exists, and
-/// the link can still be handed on.
-export const logMailError = (error: unknown) =>
+/// the link can still be handed on. Only the codes: the error names recipients.
+export const logMailError = (error: unknown) => {
+	const { code, responseCode } = (error ?? {}) as {
+		code?: unknown;
+		responseCode?: unknown;
+	};
 	// eslint-disable-next-line no-console -- no request logger at hand here
-	console.error('mail not sent', error);
+	console.error('mail not sent', { code, responseCode });
+};
