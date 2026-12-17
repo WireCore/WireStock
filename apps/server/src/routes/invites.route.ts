@@ -11,7 +11,13 @@ export function registerInviteRoutes(app: FastifyInstance): void {
 		{ logLevel: 'warn' },
 		async (request) => {
 			await assertRateLimit(request, 'inviteLookup');
-			const invite = await lookupInvite(request.params.token);
+			const { token } = request.params;
+			// Only the two shapes reach the database: an org invitation id
+			// (32) or a base64url token (43); the rest gets the same 404.
+			const invite =
+				token.length === 32 || token.length === 43
+					? await lookupInvite(token)
+					: null;
 			if (!invite) throw new HttpError(404, ErrorCodes.NOT_FOUND);
 			return invite;
 		}

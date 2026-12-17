@@ -123,4 +123,10 @@ it('session is refreshed on load', async () => {
 	await session.signOut();
 	await vi.advanceTimersByTimeAsync(12 * 3_600_000);
 	expect(getSession).toHaveBeenCalledTimes(2);
+
+	// A session the API refused stops the refresh too.
+	await session.load();
+	session.expire('A-AUTH');
+	await vi.advanceTimersByTimeAsync(12 * 3_600_000);
+	expect(getSession).toHaveBeenCalledTimes(3);
 });

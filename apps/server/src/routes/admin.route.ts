@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { fromNodeHeaders } from 'better-auth/node';
 import prisma from '../database.js';
 import { assertInstanceAdmin } from '../graphql/policies/instance.policy.js';
-import { auth, createResetLink } from '../lib/auth.js';
+import { createResetLink, sessionOf } from '../lib/auth.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
 import { createInvite } from '../services/InviteService.js';
 import {
@@ -14,9 +14,7 @@ import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
 /// The signed-in instance admin, or 401 A-AUTH / 403 A-FORBIDDEN.
 async function requireAdmin(request: FastifyRequest) {
-	const session = await auth.api.getSession({
-		headers: fromNodeHeaders(request.headers),
-	});
+	const session = await sessionOf(fromNodeHeaders(request.headers));
 	if (!session) throw new HttpError(401, ErrorCodes.AUTH);
 	await assertTwoFactorSetUp(session.user);
 	assertInstanceAdmin(session.user);

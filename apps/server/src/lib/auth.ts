@@ -209,6 +209,17 @@ export const auth = betterAuth({
 	],
 });
 
+/// The session of a request (cookie or bearer). A cookie request does not
+/// extend it: its Set-Cookie would be lost here, so only the web app's own
+/// get-session extends a cookie session (and its cookie). Bearer sessions
+/// (the app) extend here.
+export function sessionOf(headers: Headers) {
+	return auth.api.getSession({
+		headers,
+		query: { disableRefresh: !headers.has('authorization') },
+	});
+}
+
 /// A password reset link for the account with `email`, valid for one hour
 /// (`resetPasswordTokenExpiresIn`); mailed as well with SMTP.
 export async function createResetLink(email: string): Promise<string> {

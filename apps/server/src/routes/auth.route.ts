@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { auth } from '../lib/auth.js';
+import { auth, sessionOf } from '../lib/auth.js';
 import { env } from '../lib/env.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
 import { inRegistration } from '../services/InstanceService.js';
@@ -26,7 +26,7 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 				await assertRateLimit(request, 'auth');
 			}
 			if (url.pathname === '/api/auth/organization/invite-member') {
-				const session = await auth.api.getSession({ headers });
+				const session = await sessionOf(headers);
 				await assertRateLimit(request, 'invite', session?.user.id);
 			}
 			const req = new Request(url, {

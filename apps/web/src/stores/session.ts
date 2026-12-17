@@ -29,6 +29,11 @@ export const useSessionStore = defineStore('session', () => {
 		void authClient.getSession().catch(() => undefined);
 	}
 
+	function stopRefresh() {
+		clearInterval(refresh);
+		refresh = undefined;
+	}
+
 	async function load() {
 		refreshSession();
 		refresh ??= setInterval(refreshSession, REFRESH_MS);
@@ -54,12 +59,12 @@ export const useSessionStore = defineStore('session', () => {
 
 	/// The API refused the session mid-use.
 	function expire(code: AuthErrorCode) {
+		stopRefresh();
 		status.value = code === 'A-AUTH' ? 'anonymous' : 'needs2fa';
 	}
 
 	async function signOut() {
-		clearInterval(refresh);
-		refresh = undefined;
+		stopRefresh();
 		await authClient.signOut();
 		resetUserState();
 		status.value = 'anonymous';

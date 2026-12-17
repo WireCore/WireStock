@@ -5,7 +5,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import prisma from '../database.js';
 import { assertFileReadable } from '../graphql/policies/file.policy.js';
 import { assertCatalogRole } from '../graphql/policies/product.policy.js';
-import { auth } from '../lib/auth.js';
+import { sessionOf } from '../lib/auth.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
 import { getObject } from '../lib/storage.js';
 import { createFile, MAX_FILE_SIZE } from '../services/FileService.js';
@@ -34,9 +34,7 @@ export async function asHttp<T>(work: Promise<T>): Promise<T> {
 
 /// The signed-in session (cookie or bearer) with its user.
 export async function requireSession(request: FastifyRequest) {
-	const session = await auth.api.getSession({
-		headers: fromNodeHeaders(request.headers),
-	});
+	const session = await sessionOf(fromNodeHeaders(request.headers));
 	if (!session) throw new HttpError(401, ErrorCodes.AUTH);
 	await assertTwoFactorSetUp(session.user);
 	return session;

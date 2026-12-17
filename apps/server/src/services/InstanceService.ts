@@ -71,6 +71,8 @@ export async function grantInvitation(userId: string): Promise<void> {
 	if ('spaceId' in grant) {
 		await scope.tx.spaceGrant.create({ data: { ...grant, userId } });
 	} else {
+		// shortcut: better-auth's membershipLimit and accept-invitation hooks
+		// are skipped (none configured); revisit once one is configured.
 		await scope.tx.member.create({
 			data: { id: randomUUID(), ...grant, userId, createdAt: new Date() },
 		});

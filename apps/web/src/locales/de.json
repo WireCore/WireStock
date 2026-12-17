@@ -82,6 +82,7 @@
 		"A-AUTH": "Du bist nicht angemeldet.",
 		"A-2FA": "Richte zuerst die Zwei-Faktor-Anmeldung ein.",
 		"A-FORBIDDEN": "Das darfst du nicht.",
+		"YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION": "Du bist mit einem anderen Konto angemeldet als dem eingeladenen. Melde dich mit der eingeladenen E-Mail-Adresse an.",
 		"NOT_FOUND": "Das gibt es nicht oder du kannst es nicht sehen.",
 		"VALIDATION": "Bitte prüfe deine Eingabe.",
 		"CONFLICT": "Das wurde zwischenzeitlich geändert. Neu laden und erneut versuchen.",

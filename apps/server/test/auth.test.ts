@@ -5,6 +5,7 @@ import { buildServer } from '../src/server.js';
 import { createInvite } from '../src/services/InviteService.js';
 import { resetDb } from './helpers/db.js';
 import { signIn, signUp, tokenOf } from './helpers/auth.js';
+import { signUpAndSignIn } from './helpers/session.js';
 
 const app = buildServer();
 
@@ -158,5 +159,72 @@ describe('sign-up and sign-in', () => {
 		expect(session.json()).toMatchObject({
 			user: { email: 'admin@example.com' },
 		});
+	});
+});
+
+describe('session refresh', () => {
+	beforeEach(resetDb);
+
+	it('a cookie request leaves the extension to get-session', async () => {
+		const { cookie, userId } = await signUpAndSignIn(app, {
+			email: 'admin@example.com',
+			admin: true,
+		});
+		// Two days old: past `updateAge` (1 day), five days left.
+		const DAY = 86_400_000;
+		await prisma.session.updateMany({
+			where: { userId },
+			data: { expiresAt: new Date(Date.now() + 5 * DAY) },
+		});
+		const gql = await app.inject({
+			method: 'POST',
+			url: '/graphql',
+			headers: { cookie, origin: env.PUBLIC_URL },
+			payload: { query: '{ me { id } }' },
+		});
+		expect(gql.json<{ data: unknown }>().data).toEqual({
+			me: { id: userId },
+		});
+
+		const res = await app.inject({
+			method: 'GET',
+			url: '/api/auth/get-session',
+			headers: { cookie },
+		});
+		expect(res.statusCode).toBe(200);
+		expect(String(res.headers['set-cookie'])).toContain('session_token');
+		// The sign-up left a second session; the refreshed one lasts longest.
+		const session = await prisma.session.findFirstOrThrow({
+			where: { userId },
+			orderBy: { expiresAt: 'desc' },
+		});
+		expect(session.expiresAt.getTime()).toBeGreaterThan(
+			Date.now() + 6.9 * DAY
+		);
+	});
+
+	it('a bearer request still extends the session', async () => {
+		const { token, userId } = await signUpAndSignIn(app, {
+			email: 'admin@example.com',
+			admin: true,
+		});
+		const DAY = 86_400_000;
+		await prisma.session.updateMany({
+			where: { userId },
+			data: { expiresAt: new Date(Date.now() + 5 * DAY) },
+		});
+		await app.inject({
+			method: 'POST',
+			url: '/graphql',
+			headers: { authorization: `Bearer ${token}` },
+			payload: { query: '{ me { id } }' },
+		});
+		const session = await prisma.session.findFirstOrThrow({
+			where: { userId },
+			orderBy: { expiresAt: 'desc' },
+		});
+		expect(session.expiresAt.getTime()).toBeGreaterThan(
+			Date.now() + 6.9 * DAY
+		);
 	});
 });

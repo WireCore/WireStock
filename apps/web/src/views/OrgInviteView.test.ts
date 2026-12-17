@@ -6,7 +6,12 @@ import { expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
 import OrgInviteView from './OrgInviteView.vue';
 
-const acceptInvitation = vi.fn(() =>
+const acceptInvitation = vi.fn<
+	() => Promise<{
+		data: { member: { organizationId: string } } | null;
+		error: { code: string } | null;
+	}>
+>(() =>
 	Promise.resolve({
 		data: { member: { organizationId: 'o1' } },
 		error: null,
@@ -21,7 +26,7 @@ vi.mock('../lib/authClient', () => ({
 	},
 }));
 
-it('accepting calls acceptInvitation and opens the organisation', async () => {
+async function mountAt(path: string) {
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
@@ -34,12 +39,30 @@ it('accepting calls acceptInvitation and opens the organisation', async () => {
 			{ path: '/orgs', name: 'orgs', component: { template: '<i />' } },
 		],
 	});
-	await router.push('/org-invite/inv1');
+	await router.push(path);
 	const wrapper = mount(OrgInviteView, {
 		global: { plugins: [createPinia(), router, VueQueryPlugin, i18n] },
 	});
+	return { router, wrapper };
+}
+
+it('accepting calls acceptInvitation and opens the organisation', async () => {
+	const { router, wrapper } = await mountAt('/org-invite/inv1');
 	await wrapper.find('button').trigger('click');
 	await flushPromises();
 	expect(acceptInvitation).toHaveBeenCalledWith({ invitationId: 'inv1' });
 	expect(router.currentRoute.value.fullPath).toBe('/orgs/o1');
+});
+
+it('the wrong account is told to use the invited address', async () => {
+	acceptInvitation.mockResolvedValueOnce({
+		data: null,
+		error: { code: 'YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION' },
+	});
+	const { wrapper } = await mountAt('/org-invite/inv1');
+	await wrapper.find('button').trigger('click');
+	await flushPromises();
+	expect(wrapper.text()).toContain(
+		i18n.global.t('errors.YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION')
+	);
 });

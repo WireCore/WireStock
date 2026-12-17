@@ -82,6 +82,7 @@
 		"A-AUTH": "You are not signed in.",
 		"A-2FA": "Set up two-factor authentication first.",
 		"A-FORBIDDEN": "You are not allowed to do this.",
+		"YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION": "You are signed in with a different account than the invited one. Sign in with the invited e-mail address.",
 		"NOT_FOUND": "This does not exist or you cannot see it.",
 		"VALIDATION": "Please check your input.",
 		"CONFLICT": "This was changed by someone else. Reload and try again.",
