@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/database.js';
+import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
 import { setRequired } from '../src/services/TwoFactorPolicyService.js';
 import { resetDb } from './helpers/db.js';
@@ -7,11 +8,12 @@ import { signUpAndSignIn } from './helpers/session.js';
 
 const app = buildServer();
 
+/// As the web app sends it: the origin check refuses cookie POSTs without it.
 function gql(query: string, headers: Record<string, string> = {}) {
 	return app.inject({
 		method: 'POST',
 		url: '/graphql',
-		headers,
+		headers: { origin: env.PUBLIC_URL, ...headers },
 		payload: { query },
 	});
 }

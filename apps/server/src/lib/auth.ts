@@ -49,8 +49,27 @@ export const auth = betterAuth({
 			},
 		},
 	},
+	// Explicit: better-auth skips its origin check under NODE_ENV=test.
+	advanced: { disableOriginCheck: false },
 	databaseHooks: {
 		user: {
+			update: {
+				// The mails pick their template by it; the column is short.
+				before: (data) => {
+					const locale = (data as { locale?: unknown }).locale;
+					if (
+						locale !== undefined &&
+						locale !== 'de' &&
+						locale !== 'en'
+					) {
+						throw new APIError('BAD_REQUEST', {
+							code: ErrorCodes.VALIDATION,
+							message: 'locale must be de or en',
+						});
+					}
+					return Promise.resolve({ data });
+				},
+			},
 			create: {
 				// Fail-closed guard: only the address `inRegistration` decided
 				// on gets an account; nothing else may create one.
@@ -86,6 +105,7 @@ export const auth = betterAuth({
 		// Without SMTP nobody can confirm an address (D40).
 		requireEmailVerification: smtp,
 		revokeSessionsOnPasswordReset: true,
+		resetPasswordTokenExpiresIn: 3600,
 		// For the admin's link (`createResetLink`) and, with SMTP, the mail.
 		sendResetPassword: async ({ user, token }) => {
 			const link = publicUrl(`/reset-password?token=${token}`);
@@ -184,7 +204,7 @@ export const auth = betterAuth({
 });
 
 /// A password reset link for the account with `email`, valid for one hour
-/// (better-auth's default); mailed as well with SMTP.
+/// (`resetPasswordTokenExpiresIn`); mailed as well with SMTP.
 export async function createResetLink(email: string): Promise<string> {
 	const scope: { link?: string } = {};
 	await resetLinks.run(scope, () =>

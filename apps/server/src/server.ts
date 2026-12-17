@@ -1,5 +1,9 @@
+import helmet from '@fastify/helmet';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { registerGraphql } from './graphql/plugin.js';
+import { env } from './lib/env.js';
+import { originGuard } from './lib/originGuard.js';
+import { registerRateLimits } from './lib/rateLimits.js';
 import { registerAdminRoutes } from './routes/admin.route.js';
 import { registerAuthRoutes } from './routes/auth.route.js';
 import { registerFileRoutes } from './routes/files.route.js';
@@ -10,7 +14,18 @@ import { ErrorCodes, HttpError } from './utils/ErrorCodes.js';
 export function buildServer(
 	options: { logger?: boolean; spikeConnect?: boolean } = {}
 ): FastifyInstance {
-	const app = Fastify({ logger: options.logger ?? false });
+	const trust = env.TRUST_PROXY;
+	const app = Fastify({
+		logger: options.logger ?? false,
+		// A hop count trusts that many proxies next to the server.
+		trustProxy:
+			typeof trust === 'number'
+				? (_address: string, hop: number) => hop < trust
+				: trust,
+	});
+	if (process.env.NODE_ENV === 'production') registerHelmet(app);
+	registerRateLimits(app);
+	app.addHook('onRequest', originGuard);
 	// REST errors are `{ code }`; details stay in the log.
 	app.setErrorHandler((error, request, reply) => {
 		if (error instanceof HttpError) {
@@ -21,6 +36,9 @@ export function buildServer(
 		}
 		const status = (error as { statusCode?: number }).statusCode ?? 500;
 		if (status < 500) {
+			if (status === 429) {
+				return reply.status(429).send({ code: ErrorCodes.RATE_LIMIT });
+			}
 			return reply.status(status).send({
 				code: ErrorCodes.VALIDATION,
 				...(status === 413 && { reason: 'SIZE' }),
@@ -29,6 +47,9 @@ export function buildServer(
 		request.log.error(error);
 		return reply.status(500).send({ code: ErrorCodes.INTERNAL });
 	});
+	app.setNotFoundHandler((_request, reply) =>
+		reply.status(404).send({ code: ErrorCodes.NOT_FOUND })
+	);
 	app.get('/health', () => ({ status: 'ok' }));
 	registerAuthRoutes(app);
 	registerInstanceRoutes(app);
@@ -39,4 +60,25 @@ export function buildServer(
 		registerSpikeConnect(app);
 	}
 	return app;
+}
+
+/// Security headers; the CSP lets the barcode scanner (zxing) run its
+/// WebAssembly and shows uploaded and captured images.
+function registerHelmet(app: FastifyInstance): void {
+	const origin = new URL(env.PUBLIC_URL);
+	app.register(helmet, {
+		contentSecurityPolicy: {
+			directives: {
+				scriptSrc: ["'self'", "'wasm-unsafe-eval'"],
+				imgSrc: ["'self'", 'blob:', 'data:'],
+				connectSrc: [
+					"'self'",
+					`${origin.protocol === 'https:' ? 'wss' : 'ws'}://${origin.host}`,
+				],
+				// An instance on plain http (LAN) would otherwise break.
+				upgradeInsecureRequests:
+					origin.protocol === 'https:' ? [] : null,
+			},
+		},
+	});
 }

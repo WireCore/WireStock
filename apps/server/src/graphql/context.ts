@@ -17,6 +17,8 @@ export type Context = {
 	prisma: PrismaClient;
 	/// DataLoaders per request; filled as the resolvers need them.
 	loaders: Loaders;
+	/// For the rate limits.
+	request: FastifyRequest;
 };
 
 declare module 'mercurius' {
@@ -34,5 +36,6 @@ export async function createContext(request: FastifyRequest): Promise<Context> {
 		session: result?.session ?? null,
 		prisma,
 		loaders: createLoaders(prisma),
+		request,
 	};
 }

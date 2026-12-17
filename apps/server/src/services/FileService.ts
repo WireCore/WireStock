@@ -9,6 +9,26 @@ import type { OwnerKey } from './ProductService.js';
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const THUMB_SIZE = 512;
 const MAX_PIXELS = 40_000_000;
+const MAX_IMAGE_JOBS = 2;
+
+// Little RAM: one libvips thread per job, at most two jobs at once.
+sharp.concurrency(1);
+let imageJobs = 0;
+const waitingJobs: (() => void)[] = [];
+
+/// Runs `job` once fewer than `MAX_IMAGE_JOBS` image jobs are running.
+export async function inImageSlot<T>(job: () => Promise<T>): Promise<T> {
+	if (imageJobs < MAX_IMAGE_JOBS) imageJobs++;
+	else await new Promise<void>((resolve) => waitingJobs.push(resolve));
+	try {
+		return await job();
+	} finally {
+		// The slot passes straight to the next waiting job.
+		const next = waitingJobs.shift();
+		if (next) next();
+		else imageJobs--;
+	}
+}
 
 // HEIC/HEIF is refused: the prebuilt libvips of sharp decodes AV1 (AVIF) only,
 // not HEVC, and a native build is out of scope.
@@ -45,25 +65,26 @@ export async function createFile(
 	// small but huge-when-decoded image from exhausting memory.
 	const read = () => sharp(data, { limitInputPixels: MAX_PIXELS }).rotate();
 	const unreadable = () => invalid('The image cannot be read');
-	const thumb = await read()
-		.resize(THUMB_SIZE, THUMB_SIZE, {
-			fit: 'inside',
-			withoutEnlargement: true,
-		})
-		.webp()
-		.toBuffer()
-		.catch(unreadable);
-	// The original is re-encoded in its format: no EXIF/GPS, orientation applied.
-	const clean = read();
-	const original = await (
-		type.mime === 'image/jpeg'
-			? clean.jpeg({ quality: 90 })
-			: type.mime === 'image/png'
-				? clean.png()
-				: clean.webp({ quality: 90 })
-	)
-		.toBuffer()
-		.catch(unreadable);
+	const [thumb, original] = await inImageSlot(async () => [
+		await read()
+			.resize(THUMB_SIZE, THUMB_SIZE, {
+				fit: 'inside',
+				withoutEnlargement: true,
+			})
+			.webp()
+			.toBuffer()
+			.catch(unreadable),
+		// The original is re-encoded in its format: no EXIF/GPS, orientation applied.
+		await (
+			type.mime === 'image/jpeg'
+				? read().jpeg({ quality: 90 })
+				: type.mime === 'image/png'
+					? read().png()
+					: read().webp({ quality: 90 })
+		)
+			.toBuffer()
+			.catch(unreadable),
+	]);
 	const id = randomUUID();
 	const key = `files/${id}`;
 	const thumbKey = `files/${id}.thumb.webp`;

@@ -1,17 +1,19 @@
 import type { FastifyInstance } from 'fastify';
-import { GraphQLError } from 'graphql';
+import { GraphQLError, visit } from 'graphql';
 import mercurius from 'mercurius';
 import { ErrorCodes } from '../utils/ErrorCodes.js';
 import { createContext } from './context.js';
+import { gqlError } from './errors.js';
 import { resolvers } from './resolvers.js';
 import { schema } from './schema/index.js';
 
 export function registerGraphql(app: FastifyInstance): void {
+	const production = process.env.NODE_ENV === 'production';
 	app.register(mercurius, {
 		schema,
 		resolvers,
 		context: createContext,
-		graphiql: process.env.NODE_ENV !== 'production',
+		graphiql: !production,
 		queryDepth: 10,
 		subscription: true,
 		// Unexpected errors (DB, bugs) are logged, never shown to the client.
@@ -38,5 +40,22 @@ export function registerGraphql(app: FastifyInstance): void {
 				context
 			);
 		},
+	}).after(() => {
+		if (!production) return;
+		// Anonymous clients get no schema. Checked before execution, as
+		// mercurius skips validation for queries it has cached.
+		// (`visit`, not `validate`: mercurius' schema is from graphql's CJS build.)
+		app.graphql.addHook('preExecution', (_schema, document, context) => {
+			if (context.user) return;
+			visit(document, {
+				Field(node) {
+					if (
+						node.name.value === '__schema' ||
+						node.name.value === '__type'
+					)
+						throw gqlError(ErrorCodes.AUTH);
+				},
+			});
+		});
 	});
 }

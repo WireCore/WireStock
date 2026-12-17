@@ -6,6 +6,7 @@ import prisma from '../database.js';
 import { assertFileReadable } from '../graphql/policies/file.policy.js';
 import { assertCatalogRole } from '../graphql/policies/product.policy.js';
 import { auth } from '../lib/auth.js';
+import { assertRateLimit } from '../lib/rateLimits.js';
 import { getObject } from '../lib/storage.js';
 import { createFile, MAX_FILE_SIZE } from '../services/FileService.js';
 import { assertTwoFactorSetUp } from '../services/TwoFactorPolicyService.js';
@@ -47,6 +48,7 @@ export function registerFileRoutes(app: FastifyInstance): void {
 		'/api/v1/files',
 		async (request) => {
 			const user = await requireUser(request);
+			await assertRateLimit(request, 'upload', user.id);
 			const { spaceId } = request.query;
 			if (!spaceId) throw new HttpError(400, ErrorCodes.VALIDATION);
 			const ownerKey = await asHttp(

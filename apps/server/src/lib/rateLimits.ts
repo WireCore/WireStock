@@ -1,0 +1,60 @@
+import rateLimit, { normalizeIP } from '@fastify/rate-limit';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { env } from './env.js';
+
+/// `auth` counts per address, the others per user.
+const LIMITS = {
+	auth: { max: 10, timeWindow: '1 minute' },
+	invite: { max: 30, timeWindow: '1 hour' },
+	upload: { max: 30, timeWindow: '1 minute' },
+	lookup: { max: 60, timeWindow: '1 minute' },
+};
+type LimitName = keyof typeof LIMITS;
+type Limiter = ReturnType<FastifyInstance['createRateLimit']>;
+
+declare module 'fastify' {
+	interface FastifyInstance {
+		rateLimiters: Record<LimitName, Limiter>;
+	}
+}
+
+// The user a request counts for; read by the key generator.
+const userOf = new WeakMap<FastifyRequest, string>();
+
+/// shortcut: the counters live in the memory of one process, so each instance
+/// counts on its own; give @fastify/rate-limit a shared store (Redis) once
+/// WireStock runs as several instances.
+export function registerRateLimits(app: FastifyInstance): void {
+	app.register(rateLimit, {
+		global: false,
+		keyGenerator: (request) =>
+			userOf.get(request) ?? normalizeIP(request.ip),
+	}).after(() => {
+		app.decorate(
+			'rateLimiters',
+			Object.fromEntries(
+				Object.entries(LIMITS).map(([name, limit]) => [
+					name,
+					app.createRateLimit(limit),
+				])
+			) as Record<LimitName, Limiter>
+		);
+	});
+}
+
+/// Counts the request against `name`, per user when `userId` is given, else
+/// per address; over the limit 429 `RATE_LIMIT`.
+export async function assertRateLimit(
+	request: FastifyRequest,
+	name: LimitName,
+	userId?: string
+): Promise<void> {
+	if (!env.RATE_LIMITS) return;
+	if (userId) userOf.set(request, `u:${userId}`);
+	// eslint-disable-next-line security/detect-object-injection -- closed union
+	const result = await request.server.rateLimiters[name](request);
+	if (!result.isAllowed && result.isExceeded) {
+		throw new HttpError(429, ErrorCodes.RATE_LIMIT);
+	}
+}

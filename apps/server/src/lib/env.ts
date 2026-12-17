@@ -22,6 +22,15 @@ if (registration !== 'invite' && registration !== 'open') {
 	throw new Error('REGISTRATION must be invite or open');
 }
 
+/// Fastify's `trustProxy`: off by default, `true`, a hop count or a CSV of
+/// proxy addresses/CIDRs. Required behind a reverse proxy, else every client
+/// has the proxy's address (rate limits, sessions).
+function trustProxy(value = ''): boolean | number | string {
+	if (value === '' || value === 'false') return false;
+	if (value === 'true') return true;
+	return /^\d+$/.test(value) ? Number(value) : value;
+}
+
 export const env = {
 	DATABASE_URL: required('DATABASE_URL'),
 	PUBLIC_URL: process.env.PUBLIC_URL || 'http://localhost:8094',
@@ -40,4 +49,7 @@ export const env = {
 	/// Base URL of the product database; without it only the own catalog is searched.
 	WCPD_URL: optional('WCPD_URL')?.replace(/\/+$/, ''),
 	S3_FORCE_PATH_STYLE: process.env.S3_FORCE_PATH_STYLE !== 'false',
+	TRUST_PROXY: trustProxy(process.env.TRUST_PROXY),
+	/// `off` only for tests that are not about rate limits.
+	RATE_LIMITS: process.env.RATE_LIMITS !== 'off',
 };

@@ -1,7 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 import { auth } from '../lib/auth.js';
 import { env } from '../lib/env.js';
+import { assertRateLimit } from '../lib/rateLimits.js';
 import { inRegistration } from '../services/InstanceService.js';
+
+const PER_ADDRESS =
+	/^\/api\/auth\/(sign-in|sign-up|request-password-reset|reset-password)\b/;
 
 /// better-auth answers everything under /api/auth itself; this passes the
 /// request through and wraps the sign-up in the registration transaction.
@@ -15,9 +19,16 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 			for (const [key, value] of Object.entries(request.headers)) {
 				if (value) headers.append(key, value.toString());
 			}
-			// better-auth's rate limit keys on this header: the address Fastify
-			// determined, never one the client sent.
+			// better-auth's rate limit and sessions key on this header: the
+			// address Fastify resolved (`TRUST_PROXY`), never one the client sent.
 			headers.set('x-forwarded-for', request.ip);
+			if (request.method === 'POST' && PER_ADDRESS.test(url.pathname)) {
+				await assertRateLimit(request, 'auth');
+			}
+			if (url.pathname === '/api/auth/organization/invite-member') {
+				const session = await auth.api.getSession({ headers });
+				await assertRateLimit(request, 'invite', session?.user.id);
+			}
 			const req = new Request(url, {
 				method: request.method,
 				headers,

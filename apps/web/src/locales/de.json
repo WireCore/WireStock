@@ -82,6 +82,7 @@
 		"NOT_FOUND": "Das gibt es nicht oder du kannst es nicht sehen.",
 		"VALIDATION": "Bitte prüfe deine Eingabe.",
 		"CONFLICT": "Das wurde zwischenzeitlich geändert. Neu laden und erneut versuchen.",
+		"RATE_LIMIT": "Zu viele Versuche. Bitte warte kurz und versuche es erneut.",
 		"reasons": {
 			"HAS_STOCK": "Dieses Produkt hat noch Bestand und kann nicht gelöscht werden. Buche es zuerst aus.",
 			"HEIC": "HEIC/HEIF-Fotos werden nicht unterstützt. Bitte ein JPEG-, PNG- oder WebP-Bild verwenden.",

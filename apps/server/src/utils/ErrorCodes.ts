@@ -12,6 +12,8 @@ export enum ErrorCodes {
 	VALIDATION = 'VALIDATION',
 	/// A stale revision; `extensions.current` carries the current object.
 	CONFLICT = 'CONFLICT',
+	/// Too many requests; try again later.
+	RATE_LIMIT = 'RATE_LIMIT',
 	/// Anything unexpected; the details stay in the log.
 	INTERNAL = 'INTERNAL',
 	/// Reserved for the WireCloud limits (release 1b).

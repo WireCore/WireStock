@@ -1,4 +1,5 @@
 import type { SpaceMode, SpaceRole } from '../../generated/prisma/client.js';
+import { assertRateLimit } from '../../lib/rateLimits.js';
 import * as SpaceService from '../../services/SpaceService.js';
 import { ErrorCodes, HttpError } from '../../utils/ErrorCodes.js';
 import type { Context } from '../context.js';
@@ -130,6 +131,7 @@ export const spaceResolvers = {
 		) => {
 			const user = await requireUser(ctx);
 			await assertSpaceRole(ctx, spaceId, 'manager');
+			await run(assertRateLimit(ctx.request, 'invite', user.id));
 			return run(SpaceService.shareSpace(user.id, spaceId, input));
 		},
 		updateSpaceGrant: async (

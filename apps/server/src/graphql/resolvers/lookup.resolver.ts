@@ -3,6 +3,7 @@ import {
 	normalizeCode,
 	ownerWhere,
 } from '../../services/ProductService.js';
+import { assertRateLimit } from '../../lib/rateLimits.js';
 import { searchByGtin } from '../../services/WcpdClient.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
@@ -18,8 +19,11 @@ export const lookupResolvers = {
 			{ spaceId, code }: { spaceId: string; code: string },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'member');
+			await withHttpErrors(
+				assertRateLimit(ctx.request, 'lookup', user.id)
+			);
 			const clean = await withHttpErrors(
 				Promise.resolve().then(() => normalizeCode(code))
 			);

@@ -82,6 +82,7 @@
 		"NOT_FOUND": "This does not exist or you cannot see it.",
 		"VALIDATION": "Please check your input.",
 		"CONFLICT": "This was changed by someone else. Reload and try again.",
+		"RATE_LIMIT": "Too many attempts. Please wait a moment and try again.",
 		"reasons": {
 			"HAS_STOCK": "This product still has stock and cannot be deleted. Empty it first.",
 			"HEIC": "HEIC/HEIF photos are not supported. Please use a JPEG, PNG or WebP image.",

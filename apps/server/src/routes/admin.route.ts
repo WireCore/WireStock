@@ -3,6 +3,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import prisma from '../database.js';
 import { assertInstanceAdmin } from '../graphql/policies/instance.policy.js';
 import { auth, createResetLink } from '../lib/auth.js';
+import { assertRateLimit } from '../lib/rateLimits.js';
 import { createInvite } from '../services/InviteService.js';
 import {
 	assertHasSecondFactor,
@@ -57,6 +58,7 @@ export function registerAdminRoutes(app: FastifyInstance): void {
 		},
 		async (request, reply) => {
 			const admin = await requireAdmin(request);
+			await assertRateLimit(request, 'invite', admin.id);
 			const { link } = await createInvite(admin.id, request.body?.email);
 			return reply.status(201).send({ link });
 		}

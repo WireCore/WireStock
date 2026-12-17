@@ -1,0 +1,40 @@
+# Security notes
+
+## Running behind a reverse proxy
+
+Set `TRUST_PROXY` (Fastify `trustProxy`) when the server sits behind a reverse
+proxy, otherwise every client has the proxy's address and shares one rate
+limit:
+
+| Value                    | Meaning                                                       |
+| ------------------------ | ------------------------------------------------------------- |
+| unset / `false`          | no proxy, `X-Forwarded-For` is ignored                        |
+| `true`                   | trust every proxy (only if nothing else can reach the server) |
+| `1`, `2`, …              | number of proxies in front of the server                      |
+| `10.0.0.0/8,192.168.1.2` | addresses/CIDRs of the trusted proxies                        |
+
+## Request protection
+
+- Cookie sessions: a state-changing request (`POST` …) with a session cookie to
+  `/api/v1` or `/graphql` must carry an `Origin` (or `Referer`) equal to
+  `PUBLIC_URL`, else 403 `A-FORBIDDEN` / `ORIGIN`. `/api/auth` is checked by
+  better-auth's own origin check. Bearer clients (mobile) are not affected.
+- Rate limits (in memory, one counter per instance): sign-in, sign-up and
+  password reset 10/min per address; invitations (`shareSpace`, admin and
+  organisation invites) 30/h per user; uploads 30/min per user; `lookupCode`
+  60/min per user. Over the limit: 429 `RATE_LIMIT`. Several instances need a
+  shared store (Redis) for `@fastify/rate-limit`.
+- Production (`NODE_ENV=production`): no GraphiQL, no introspection for
+  anonymous requests, security headers (helmet) with a CSP that allows
+  `'wasm-unsafe-eval'` for the barcode scanner.
+
+## `npm audit --omit=dev` (2026-12-17)
+
+No finding has a fix without a breaking change; `npm audit fix` changes
+nothing. The remaining findings:
+
+| Package                                                 | Severity | Path                                                                                                | Why it stays                                                                                                                                                                                     |
+| ------------------------------------------------------- | -------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `effect` ≤ 3.22.0 (ReDoS in `Schema.TemplateLiteral`)   | high     | `prisma` → `@prisma/config` (pins `effect@3.20.0`)                                                  | Only parses our own `prisma.config.ts` when the Prisma CLI starts; no request data reaches it. The suggested fix downgrades Prisma to 6.12. Goes away with a Prisma release that bumps `effect`. |
+| `css-what` ≤ 8.0.0 (selector injection, stack overflow) | moderate | `react-native-svg` → `css-select` (mobile app, also via WireLayer native and `lucide-react-native`) | Parses the CSS of the SVGs bundled with the app, never user input. `css-select` has no release with a fixed `css-what` yet.                                                                      |
+| `minimatch` 7.0.0–11.0.7 (globparts DoS, `escape()`)    | moderate | `expo` → `@expo/fingerprint`                                                                        | Build tooling of the mobile app with our own patterns; the fix offered downgrades Expo to 52.                                                                                                    |
