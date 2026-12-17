@@ -31,6 +31,16 @@ const scopedClient = new Proxy(prisma, {
 const resetLinks = new AsyncLocalStorage<{ link?: string }>();
 
 const smtp = Boolean(env.SMTP_HOST);
+
+/// The mails pick their template by the locale; the column is short.
+function assertLocale(locale: unknown): void {
+	if (locale !== undefined && locale !== 'de' && locale !== 'en') {
+		throw new APIError('BAD_REQUEST', {
+			code: ErrorCodes.VALIDATION,
+			message: 'locale must be de or en',
+		});
+	}
+}
 const origin = new URL(env.PUBLIC_URL);
 
 export const auth = betterAuth({
@@ -54,19 +64,8 @@ export const auth = betterAuth({
 	databaseHooks: {
 		user: {
 			update: {
-				// The mails pick their template by it; the column is short.
 				before: (data) => {
-					const locale = (data as { locale?: unknown }).locale;
-					if (
-						locale !== undefined &&
-						locale !== 'de' &&
-						locale !== 'en'
-					) {
-						throw new APIError('BAD_REQUEST', {
-							code: ErrorCodes.VALIDATION,
-							message: 'locale must be de or en',
-						});
-					}
+					assertLocale((data as { locale?: unknown }).locale);
 					return Promise.resolve({ data });
 				},
 			},
@@ -84,14 +83,14 @@ export const auth = betterAuth({
 							message: ErrorCodes.REGISTRATION_CLOSED,
 						});
 					}
+					const locale = (user as { locale?: unknown }).locale;
+					assertLocale(locale);
 					scope.created = true;
 					return Promise.resolve({
 						data: {
 							...user,
 							role: scope.decision.role,
-							locale: toLocale(
-								(user as { locale?: unknown }).locale
-							),
+							locale: toLocale(locale),
 						},
 					});
 				},

@@ -15,10 +15,12 @@ limit:
 
 ## Request protection
 
-- Cookie sessions: a state-changing request (`POST` …) with a session cookie to
-  `/api/v1` or `/graphql` must carry an `Origin` (or `Referer`) equal to
-  `PUBLIC_URL`, else 403 `A-FORBIDDEN` / `ORIGIN`. `/api/auth` is checked by
-  better-auth's own origin check. Bearer clients (mobile) are not affected.
+- Cookie sessions: every state-changing request (`POST` …) with a session
+  cookie must carry an `Origin` (or `Referer`) equal to `PUBLIC_URL`, else 403
+  `A-FORBIDDEN` / `ORIGIN`, also when it carries a bearer token as well.
+  Routes under `/api/auth/` (matched on the routed, decoded path) are checked
+  by better-auth's own origin check. Clients without the cookie (mobile,
+  bearer only) are not affected.
 - Rate limits (in memory, one counter per instance): sign-in, sign-up and
   password reset 10/min per address; invitations (`shareSpace`, admin and
   organisation invites) 30/h per user; uploads 30/min per user; `lookupCode`

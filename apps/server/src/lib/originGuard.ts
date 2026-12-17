@@ -7,9 +7,12 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 const originOf = (request: FastifyRequest) =>
 	request.headers.origin ?? URL.parse(request.headers.referer ?? '')?.origin;
 
-/// CSRF guard: a state-changing request with a session cookie to `/api/v1`
-/// or `/graphql` must come from the web app (`PUBLIC_URL`). Bearer clients
-/// skip it; `/api/auth` is checked by better-auth's own origin check.
+/// CSRF guard: every state-changing request with a session cookie must come
+/// from the web app (`PUBLIC_URL`), unknown routes included. Only clients
+/// without the cookie (bearer) skip it; a bearer next to the cookie does not,
+/// better-auth falls back to the cookie when the bearer is invalid. Routes
+/// under `/api/auth/` are checked by better-auth's own origin check; matched
+/// on the routed path, as the raw URL may be percent-encoded.
 /// Answers itself: mercurius' error handler would turn a throw into INTERNAL.
 export async function originGuard(
 	request: FastifyRequest,
@@ -17,9 +20,8 @@ export async function originGuard(
 ) {
 	if (
 		!SAFE_METHODS.has(request.method) &&
-		/^\/(api\/v1\/|graphql)/.test(request.url) &&
 		/session_token=/.test(request.headers.cookie ?? '') &&
-		!/^Bearer /i.test(request.headers.authorization ?? '') &&
+		!request.routeOptions.url?.startsWith('/api/auth/') &&
 		originOf(request) !== new URL(env.PUBLIC_URL).origin
 	) {
 		return reply

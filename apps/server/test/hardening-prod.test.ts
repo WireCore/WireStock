@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
 import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
 import { inImageSlot } from '../src/services/FileService.js';
 import { resetDb } from './helpers/db.js';
+import { PASSWORD } from './helpers/auth.js';
 import { signUpAndSignIn } from './helpers/session.js';
 
 const app = buildServer();
@@ -19,12 +20,20 @@ function gql(headers: Record<string, string>, query = ME) {
 	});
 }
 
+// The servers a test builds besides `app`; closed at the end.
+const extraServers: ReturnType<typeof buildServer>[] = [];
+function extraServer() {
+	const server = buildServer();
+	extraServers.push(server);
+	return server;
+}
+
 /// A server built as in production (GraphiQL, introspection, headers).
 function productionServer() {
 	const previous = process.env.NODE_ENV;
 	process.env.NODE_ENV = 'production';
 	try {
-		return buildServer();
+		return extraServer();
 	} finally {
 		process.env.NODE_ENV = previous;
 	}
@@ -35,6 +44,63 @@ describe('hardening for production', () => {
 	afterEach(() => {
 		env.RATE_LIMITS = false;
 		env.TRUST_PROXY = false;
+	});
+	afterAll(() => Promise.all([app, ...extraServers].map((s) => s.close())));
+
+	it('encoded path to files is refused cross-origin', async () => {
+		const { cookie } = await signUpAndSignIn(app, { email: 'a@x.com' });
+		const res = await app.inject({
+			method: 'POST',
+			url: '/api/v%31/files?spaceId=x',
+			headers: { cookie, origin: EVIL },
+		});
+		expect(res.statusCode).toBe(403);
+		expect(res.json()).toEqual({ code: 'A-FORBIDDEN', reason: 'ORIGIN' });
+	});
+
+	it('encoded path to graphql is refused cross-origin', async () => {
+		const { cookie } = await signUpAndSignIn(app, { email: 'a@x.com' });
+		const res = await app.inject({
+			method: 'POST',
+			url: '/%67raphql',
+			headers: { cookie, origin: EVIL },
+			payload: { query: ME },
+		});
+		expect(res.statusCode).toBe(403);
+		expect(res.json()).toEqual({ code: 'A-FORBIDDEN', reason: 'ORIGIN' });
+	});
+
+	it('cookie plus bearer from another origin is refused', async () => {
+		const { cookie, token } = await signUpAndSignIn(app, {
+			email: 'a@x.com',
+		});
+		for (const authorization of [`Bearer ${token}`, 'Bearer invalid']) {
+			const res = await gql({ cookie, authorization, origin: EVIL });
+			expect(res.statusCode).toBe(403);
+			expect(res.json()).toEqual({
+				code: 'A-FORBIDDEN',
+				reason: 'ORIGIN',
+			});
+		}
+	});
+
+	it('sign-up with an invalid locale is refused', async () => {
+		for (const locale of ['fr', 'a-very-long-locale']) {
+			const res = await app.inject({
+				method: 'POST',
+				url: '/api/auth/sign-up/email',
+				headers: { origin: env.PUBLIC_URL },
+				payload: {
+					email: 'a@x.com',
+					password: PASSWORD,
+					name: 'A',
+					locale,
+				},
+			});
+			expect(res.statusCode).toBe(400);
+			expect(res.json<{ code: string }>().code).toBe('VALIDATION');
+		}
+		expect(await prisma.user.count()).toBe(0);
 	});
 
 	it('cross-origin cookie POST to graphql is refused', async () => {
@@ -171,7 +237,7 @@ describe('hardening for production', () => {
 		// Without a trusted proxy the header of the client is ignored.
 		expect(await ipOfSignIn(app)).toBe('127.0.0.1');
 		env.TRUST_PROXY = 1;
-		expect(await ipOfSignIn(buildServer())).toBe('203.0.113.7');
+		expect(await ipOfSignIn(extraServer())).toBe('203.0.113.7');
 	});
 
 	it('production disables introspection for anonymous requests', async () => {
