@@ -5,7 +5,9 @@ import { ClientError, GraphQLClient } from 'graphql-request';
 export class GqlError extends Error {
 	constructor(
 		readonly code: string,
-		message: string
+		message: string,
+		/// `extensions.current` of a CONFLICT: the object as it is now.
+		readonly current?: unknown
 	) {
 		super(message);
 	}
@@ -44,6 +46,10 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 		const code = typeof raw === 'string' ? raw : 'INTERNAL';
 		if (!options.silent && (code === 'A-AUTH' || code === 'A-2FA'))
 			onAuthError?.(code);
-		throw new GqlError(code, first?.message ?? error.message);
+		throw new GqlError(
+			code,
+			first?.message ?? error.message,
+			first?.extensions?.current
+		);
 	}
 }

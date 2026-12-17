@@ -55,13 +55,15 @@
 		);
 	});
 
+	let movementId = '';
 	function startMove(location: LocationRow) {
+		// A new id per move dialog; a retry inside it reuses it.
+		movementId = newMovementId();
 		moving.value = location;
 		target.value = '';
 		error.value = '';
 	}
 
-	// One id per move dialog, reused when the request is retried.
 	const move = useMutation({
 		mutationFn: (vars: { id: string; movementId: string; to: string }) =>
 			gql(moveLocationMutation, {
@@ -78,10 +80,8 @@
 		},
 		onError: (e) => (error.value = errorText(e)),
 	});
-	let movementId = '';
 	function confirmMove() {
 		if (!moving.value) return;
-		movementId ||= newMovementId();
 		move.mutate({
 			id: moving.value.id,
 			movementId,
@@ -90,8 +90,12 @@
 	}
 	function cancelMove() {
 		moving.value = null;
-		movementId = '';
 	}
+
+	// Narrow screens act on the location chosen in the select.
+	const selectedLocation = computed(() =>
+		props.locations.find((l) => l.id === props.selected)
+	);
 
 	const options = computed(() => [
 		{ value: '', label: t('locations.all') },
@@ -111,6 +115,24 @@
 				:items="options"
 				@update:model-value="(v: string) => emit('select', v || null)"
 			/>
+		</div>
+		<div v-if="selectedLocation" class="flex gap-2 md:hidden">
+			<Button
+				v-if="selectedLocation.movable && canBook(role)"
+				size="sm"
+				variant="secondary"
+				data-testid="sel-move"
+				@click="startMove(selectedLocation)"
+				>{{ t('locations.move') }}</Button
+			>
+			<Button
+				v-if="manager"
+				size="sm"
+				variant="secondary"
+				data-testid="sel-edit"
+				@click="editing = selectedLocation"
+				>{{ t('locations.edit') }}</Button
+			>
 		</div>
 		<ul class="hidden flex-col gap-1 md:flex">
 			<li>
@@ -170,6 +192,7 @@
 		>
 		<LocationForm
 			v-if="editing"
+			:key="editing === 'new' ? 'new' : editing.id"
 			:space-id="spaceId"
 			:locations="locations"
 			:location="editing === 'new' ? null : editing"

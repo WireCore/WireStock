@@ -67,7 +67,7 @@
 			</div>
 			<BookingDialog
 				v-if="booking"
-				:key="booking.item?.id ?? 'new'"
+				:key="`${booking.type}:${booking.item?.id ?? 'new'}`"
 				:space-id="id"
 				:type="booking.type"
 				:item="booking.item"

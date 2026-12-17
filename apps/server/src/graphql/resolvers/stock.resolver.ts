@@ -12,6 +12,10 @@ import { assertBookingRole } from '../policies/stock.policy.js';
 type InSpace = { spaceId: string };
 
 export const stockResolvers = {
+	Movement: {
+		user: (m: { userId: string }, _: unknown, ctx: Context) =>
+			ctx.loaders.userNames.load(m.userId),
+	},
 	Query: {
 		stock: async (
 			_: unknown,
@@ -41,6 +45,15 @@ export const stockResolvers = {
 			return withHttpErrors(
 				StockService.listMovements(args.spaceId, args)
 			);
+		},
+		movementUsers: async (
+			_: unknown,
+			{ spaceId }: InSpace,
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, spaceId, 'viewer');
+			return StockService.movementUsers(spaceId);
 		},
 		changes: async (
 			_: unknown,

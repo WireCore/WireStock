@@ -134,6 +134,10 @@ export const movementsQuery = graphql(`
 			expiresOn
 			note
 			userId
+			user {
+				id
+				name
+			}
 			occurredAt
 			product {
 				id
@@ -152,6 +156,15 @@ export const movementsQuery = graphql(`
 				id
 				name
 			}
+		}
+	}
+`);
+
+export const movementUsersQuery = graphql(`
+	query MovementUsers($spaceId: ID!) {
+		movementUsers(spaceId: $spaceId) {
+			id
+			name
 		}
 	}
 `);

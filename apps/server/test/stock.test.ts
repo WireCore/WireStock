@@ -779,6 +779,43 @@ describe('stock', () => {
 		]);
 	});
 
+	it('movements expose the user name and list the space users', async () => {
+		const { alice, spaceId, fridge } = await setup();
+		const bob = await user('bob@example.com');
+		await grant(spaceId, bob, 'viewer');
+		await booked(alice, {
+			spaceId,
+			type: 'receive',
+			productName: 'Milch',
+			locationId: fridge,
+			quantity: '2',
+		});
+		const res = await gql(
+			bob,
+			`query ($spaceId: ID!) {
+				movements(spaceId: $spaceId) { user { id name } }
+				movementUsers(spaceId: $spaceId) { id name }
+			}`,
+			{ spaceId }
+		);
+		expect(res.errors).toBeUndefined();
+		const row = await prisma.user.findUniqueOrThrow({
+			where: { id: alice.userId },
+		});
+		const who = { id: alice.userId, name: row.name };
+		expect(res.data).toEqual({
+			movements: [{ user: who }],
+			movementUsers: [who],
+		});
+		// No e-mail is exposed.
+		const bad = await gql(
+			bob,
+			`query ($spaceId: ID!) { movements(spaceId: $spaceId) { user { email } } }`,
+			{ spaceId }
+		);
+		expect(bad.errors).toBeDefined();
+	});
+
 	it('history lists movements newest first and filters by user', async () => {
 		const { alice, spaceId, fridge } = await setup();
 		const bob = await user('bob@example.com');

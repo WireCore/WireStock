@@ -16,6 +16,7 @@ export const resolvers = {
 	...spaceResolvers,
 	...locationResolvers,
 	...productResolvers,
+	...stockResolvers,
 	Query: {
 		...meResolvers.Query,
 		...spaceResolvers.Query,

@@ -200,7 +200,8 @@
 			"warehouse": "Lager",
 			"container": "Behälter",
 			"other": "Sonstiges"
-		}
+		},
+		"conflict": "Jemand hat diesen Ort geändert. Das Formular zeigt jetzt die aktuellen Werte ({name}); prüfen und erneut speichern."
 	},
 	"stock": {
 		"tab": "Bestand",
@@ -236,7 +237,8 @@
 		"quantity": "Menge",
 		"note": "Notiz",
 		"book": "Buchen",
-		"none": "Hier ist nichts auf Lager."
+		"none": "Hier ist nichts auf Lager.",
+		"quantityInvalid": "Bitte eine Zahl mit bis zu 3 Nachkommastellen eingeben (größer als 0)."
 	},
 	"history": {
 		"tab": "Verlauf",

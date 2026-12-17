@@ -49,6 +49,9 @@
 	const movable = ref(props.location?.movable ?? false);
 	const parentId = ref(props.parentId ?? '');
 	const error = ref('');
+	// The revision this form saves against; a CONFLICT replaces it.
+	const revision = ref(props.location?.revision ?? 0);
+	const conflict = ref('');
 
 	const save = useMutation({
 		mutationFn: (): Promise<unknown> =>
@@ -59,7 +62,7 @@
 							name: name.value,
 							type: type.value as (typeof TYPES)[number],
 							movable: movable.value,
-							revision: props.location.revision,
+							revision: revision.value,
 						},
 					})
 				: gql(createLocationMutation, {
@@ -72,14 +75,28 @@
 						},
 					}),
 		onSuccess: finish,
-		onError: (e) => (error.value = errorText(e)),
+		onError: onError,
 	});
 	const remove = useMutation({
 		mutationFn: (l: LocationRow) =>
-			gql(deleteLocationMutation, { id: l.id, revision: l.revision }),
+			gql(deleteLocationMutation, { id: l.id, revision: revision.value }),
 		onSuccess: finish,
-		onError: (e) => (error.value = errorText(e)),
+		onError: onError,
 	});
+
+	async function onError(e: unknown) {
+		error.value = errorText(e);
+		const current = (e as { code?: string; current?: Partial<LocationRow> })
+			.current;
+		if ((e as { code?: string }).code !== 'CONFLICT' || !current) return;
+		// Show what is saved now; the next save goes against its revision.
+		name.value = current.name ?? name.value;
+		type.value = current.type ?? type.value;
+		movable.value = current.movable ?? movable.value;
+		revision.value = current.revision ?? revision.value;
+		conflict.value = t('locations.conflict', { name: name.value });
+		await queryClient.invalidateQueries({ queryKey: ['locations'] });
+	}
 
 	async function finish() {
 		await queryClient.invalidateQueries({ queryKey: ['locations'] });
@@ -93,6 +110,7 @@
 		@submit.prevent="save.mutate()"
 	>
 		<Alert v-if="error" status="danger">{{ error }}</Alert>
+		<Alert v-if="conflict" status="info">{{ conflict }}</Alert>
 		<Field :label="t('locations.name')"
 			><Input v-model="name" required
 		/></Field>

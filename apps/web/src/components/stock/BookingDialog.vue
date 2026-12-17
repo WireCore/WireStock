@@ -1,6 +1,7 @@
 <script setup lang="ts">
 	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
+	import { parseQuantity } from '@wirestock/client';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		Alert,
@@ -50,6 +51,7 @@
 	const expiresOn = ref(props.item?.expiresOn ?? '');
 	const note = ref('');
 	const error = ref('');
+	const quantityError = ref(false);
 
 	const { data: found } = useQuery({
 		queryKey: computed(() => ['products', props.spaceId, search.value]),
@@ -82,6 +84,19 @@
 			products.value.find((p) => p.id === productId.value)?.baseUnit
 	);
 
+	// Comma or dot; adjust may count 0, the other bookings need more than 0.
+	function submit() {
+		quantityError.value = false;
+		if (needsQuantity.value) {
+			const q = parseQuantity(quantity.value);
+			if (q === null || (props.type !== 'adjust' && Number(q) === 0)) {
+				quantityError.value = true;
+				return;
+			}
+		}
+		book.mutate();
+	}
+
 	const book = useMutation({
 		mutationFn: () => {
 			const product =
@@ -107,7 +122,9 @@
 					...(props.type === 'move' && {
 						toLocationId: toLocation.value,
 					}),
-					...(needsQuantity.value && { quantity: quantity.value }),
+					...(needsQuantity.value && {
+						quantity: parseQuantity(quantity.value)!,
+					}),
 					...(expiresOn.value && { expiresOn: expiresOn.value }),
 					...(note.value && { note: note.value }),
 				},
@@ -134,7 +151,7 @@
 	<form
 		class="flex flex-col gap-3 rounded border p-3"
 		role="dialog"
-		@submit.prevent="book.mutate()"
+		@submit.prevent="submit"
 	>
 		<h2 class="text-lg font-semibold">
 			{{ t(`stock.title.${type}`) }}
@@ -214,6 +231,9 @@
 				required
 				data-testid="quantity"
 			/>
+			<p v-if="quantityError" role="alert" class="text-danger">
+				{{ t('stock.quantityInvalid') }}
+			</p>
 		</Field>
 		<Field v-if="type === 'receive'" :label="t('stock.bestBefore')">
 			<Input v-model="expiresOn" type="date" data-testid="expires-on" />

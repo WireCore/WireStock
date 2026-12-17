@@ -17,6 +17,16 @@ export function createLoaders(prisma: PrismaClient) {
 				);
 			}
 		),
+		/// Id and name of users, for the history (never the e-mail).
+		userNames: new DataLoader(async (ids: readonly string[]) => {
+			const rows = await prisma.user.findMany({
+				where: { id: { in: [...ids] } },
+				select: { id: true, name: true },
+			});
+			return ids.map(
+				(id) => rows.find((u) => u.id === id) ?? { id, name: '' }
+			);
+		}),
 		/// All teams of a user (across organisations), oldest first.
 		teamsByUser: new DataLoader(async (userIds: readonly string[]) => {
 			const rows = await prisma.teamMember.findMany({

@@ -36,6 +36,12 @@ type StockItem {
 	updatedAt: DateTime!
 }
 
+"Who booked: id and name only."
+type MovementUser {
+	id: ID!
+	name: String!
+}
+
 "A booking, append-only."
 type Movement {
 	id: ID!
@@ -51,6 +57,7 @@ type Movement {
 	expiresOn: Date
 	note: String
 	userId: ID!
+	user: MovementUser!
 	occurredAt: DateTime!
 	createdAt: DateTime!
 }
@@ -127,6 +134,8 @@ extend type Query {
 		take: Int = 50
 		before: ID
 	): [Movement!]!
+	"The users who booked in the space, for the history filter."
+	movementUsers(spaceId: ID!): [MovementUser!]!
 	"What changed in the space since the cursor (null: everything)."
 	changes(spaceId: ID!, since: String): Changes!
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, watch } from 'vue';
+	import { computed, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useQuery } from '@tanstack/vue-query';
 	import { formatQuantity } from '@wirestock/client';
@@ -8,6 +8,7 @@
 	import {
 		locationLabel,
 		movementsQuery,
+		movementUsersQuery,
 		type LocationRow,
 	} from '../../lib/stock';
 
@@ -41,17 +42,19 @@
 	});
 	const movements = computed(() => data.value?.movements ?? []);
 
-	// The filter options come from what the unfiltered history showed so far.
-	const seen = ref(new Map<string, string>());
-	const users = ref(new Set<string>());
-	watch(movements, (list) => {
-		for (const m of list) {
-			if (m.product) seen.value.set(m.product.id, m.product.name);
-			users.value.add(m.userId);
-		}
+	const { data: userData } = useQuery({
+		queryKey: computed(() => ['movements', props.spaceId, 'users']),
+		queryFn: () => gql(movementUsersQuery, { spaceId: props.spaceId }),
 	});
-	const person = (id: string) =>
-		id === props.meId ? t('history.you') : id.slice(0, 8);
+	// Products of the shown rows; the history has no product list of its own.
+	const products = computed(
+		() =>
+			new Map(
+				movements.value.flatMap((m) =>
+					m.product ? [[m.product.id, m.product.name] as const] : []
+				)
+			)
+	);
 	const withAll = (items: { value: string; label: string }[]) => [
 		{ value: '', label: t('history.any') },
 		...items,
@@ -66,7 +69,10 @@
 				data-testid="filter-product"
 				:items="
 					withAll(
-						[...seen].map(([value, label]) => ({ value, label }))
+						[...products].map(([value, label]) => ({
+							value,
+							label,
+						}))
 					)
 				"
 			/>
@@ -87,7 +93,10 @@
 				data-testid="filter-user"
 				:items="
 					withAll(
-						[...users].map((v) => ({ value: v, label: person(v) }))
+						(userData?.movementUsers ?? []).map((u) => ({
+							value: u.id,
+							label: u.id === meId ? t('history.you') : u.name,
+						}))
 					)
 				"
 			/>
@@ -128,7 +137,7 @@
 						m.toLocation.name
 					}}</template>
 					· {{ new Date(m.occurredAt).toLocaleString(locale) }} ·
-					{{ person(m.userId) }}
+					{{ m.user.id === meId ? t('history.you') : m.user.name }}
 					<template v-if="m.note"> · {{ m.note }}</template>
 				</p>
 			</li>

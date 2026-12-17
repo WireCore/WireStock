@@ -84,3 +84,22 @@ it('a retry of the same booking sends the same movement id', async () => {
 	expect(calls.books).toHaveLength(2);
 	expect(calls.books[0]!.movementId).toBe(calls.books[1]!.movementId);
 });
+
+it('a German comma quantity is sent as 1.5', async () => {
+	const wrapper = mountDialog();
+	await fill(wrapper);
+	await wrapper.find('[data-testid="quantity"]').setValue('1,5');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.books[0]).toMatchObject({ quantity: '1.5' });
+});
+
+it('an invalid quantity is not sent', async () => {
+	const wrapper = mountDialog();
+	await fill(wrapper);
+	await wrapper.find('[data-testid="quantity"]').setValue('abc');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.books).toHaveLength(0);
+	expect(wrapper.text()).toContain(i18n.global.t('stock.quantityInvalid'));
+});

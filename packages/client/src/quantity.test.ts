@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatQuantity } from './quantity';
+import { formatQuantity, parseQuantity } from './quantity';
 
 describe('formatQuantity', () => {
 	it('formats whole numbers', () => {
@@ -12,4 +12,16 @@ describe('formatQuantity', () => {
 	it('rounds to at most 3 decimals', () => {
 		expect(formatQuantity(0.333333, 'l', 'de-DE')).toBe('0,333 l');
 	});
+});
+
+it('parseQuantity accepts comma and dot and normalises to a dot', () => {
+	expect(parseQuantity('1,5')).toBe('1.5');
+	expect(parseQuantity(' 2.25 ')).toBe('2.25');
+	expect(parseQuantity('3')).toBe('3');
+	expect(parseQuantity('0')).toBe('0');
+});
+
+it('parseQuantity rejects anything else', () => {
+	for (const bad of ['', 'a', '-1', '1.2345', '1,', '.5', '1e3', '1,2,3'])
+		expect(parseQuantity(bad)).toBeNull();
 });

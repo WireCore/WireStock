@@ -200,7 +200,8 @@
 			"warehouse": "Warehouse",
 			"container": "Container",
 			"other": "Other"
-		}
+		},
+		"conflict": "Someone else changed this location. The form now shows the current values ({name}); check them and save again."
 	},
 	"stock": {
 		"tab": "Stock",
@@ -236,7 +237,8 @@
 		"quantity": "Quantity",
 		"note": "Note",
 		"book": "Book",
-		"none": "Nothing in stock here."
+		"none": "Nothing in stock here.",
+		"quantityInvalid": "Enter a number with up to 3 decimals (greater than 0)."
 	},
 	"history": {
 		"tab": "History",

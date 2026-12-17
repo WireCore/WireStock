@@ -558,3 +558,17 @@ export async function listMovements(
 		take: args.take,
 	});
 }
+
+/// The users who booked in a space, by name.
+export async function movementUsers(spaceId: string) {
+	const ids = await prisma.movement.findMany({
+		where: { spaceId },
+		distinct: ['userId'],
+		select: { userId: true },
+	});
+	return prisma.user.findMany({
+		where: { id: { in: ids.map((m) => m.userId) } },
+		select: { id: true, name: true },
+		orderBy: { name: 'asc' },
+	});
+}

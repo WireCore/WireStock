@@ -57,3 +57,48 @@ it('location tree shows nested locations and moves a container', async () => {
 	expect(calls.moves[0]).toMatchObject({ id: 'c1', toParentId: 'r2' });
 	expect(calls.moves[0]!.movementId as string).toMatch(/^[0-9a-f-]{36}$/);
 });
+
+function mountTree(role: string, selected: string | null = null) {
+	return mount(LocationTree, {
+		props: { spaceId: 's', locations, role, selected },
+		global: { plugins: [VueQueryPlugin, i18n] },
+	});
+}
+
+it('a second container move sends a new movement id', async () => {
+	calls.moves.length = 0;
+	const wrapper = mountTree('member');
+	for (let i = 0; i < 2; i++) {
+		await wrapper.find('[data-testid="move-c1"]').trigger('click');
+		await wrapper.find('[data-testid="move-target"]').setValue('r2');
+		await wrapper.find('[data-testid="move-confirm"]').trigger('click');
+		await flushPromises();
+	}
+	expect(calls.moves).toHaveLength(2);
+	expect(calls.moves[0]!.movementId).not.toBe(calls.moves[1]!.movementId);
+});
+
+it('editing another location shows its values', async () => {
+	const wrapper = mountTree('manager');
+	await wrapper.find('[data-testid="edit-s1"]').trigger('click');
+	expect((wrapper.find('form input').element as HTMLInputElement).value).toBe(
+		'Kitchen'
+	);
+	await wrapper.find('[data-testid="edit-r2"]').trigger('click');
+	expect((wrapper.find('form input').element as HTMLInputElement).value).toBe(
+		'Garage'
+	);
+});
+
+it('on a narrow screen the selected location offers edit and move', async () => {
+	const wrapper = mountTree('manager', 'c1');
+	expect(wrapper.find('[data-testid="sel-edit"]').exists()).toBe(true);
+	expect(wrapper.find('[data-testid="sel-move"]').exists()).toBe(true);
+	const plain = mountTree('manager', 'r1');
+	expect(plain.find('[data-testid="sel-edit"]').exists()).toBe(true);
+	expect(plain.find('[data-testid="sel-move"]').exists()).toBe(false);
+	await wrapper.find('[data-testid="sel-edit"]').trigger('click');
+	expect((wrapper.find('form input').element as HTMLInputElement).value).toBe(
+		'Box'
+	);
+});

@@ -1,1 +1,1 @@
-export { formatQuantity } from './quantity';
+export { formatQuantity, parseQuantity } from './quantity';
