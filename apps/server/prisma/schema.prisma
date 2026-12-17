@@ -1,0 +1,199 @@
+// WireStock backend.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  // tsc writes the extension unchanged to dist/, which only has .js.
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model InstanceSetting {
+  key       String   @id @db.VarChar(64)
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+/// An invitation to register.
+model InstanceInvite {
+  id          String    @id @default(uuid())
+  token       String    @unique @db.VarChar(128)
+  email       String?   @db.VarChar(255)
+  createdById String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+// The models below are the tables better-auth reads and writes
+// (emailAndPassword, organization with teams, twoFactor, passkey, bearer);
+// the field names are its own.
+model User {
+  id               String       @id
+  name             String       @db.Text
+  email            String       @db.VarChar(255)
+  emailVerified    Boolean      @default(false)
+  image            String?      @db.Text
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  /// `admin` for the instance admin, null for everyone else.
+  role             String?      @db.VarChar(16)
+  twoFactorEnabled Boolean      @default(false)
+  sessions         Session[]
+  accounts         Account[]
+  twoFactor        TwoFactor?
+  passkeys         Passkey[]
+  memberships      Member[]
+  invitationsSent  Invitation[]
+  teamMemberships  TeamMember[]
+
+  @@unique([email])
+}
+
+model Session {
+  id                   String   @id
+  expiresAt            DateTime
+  token                String   @db.VarChar(255)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  ipAddress            String?  @db.Text
+  userAgent            String?  @db.Text
+  userId               String
+  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeOrganizationId String?  @db.Text
+  activeTeamId         String?  @db.Text
+
+  @@unique([token])
+  @@index([userId])
+}
+
+model Account {
+  id                    String    @id
+  accountId             String    @db.Text
+  providerId            String    @db.Text
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?   @db.Text
+  password              String?   @db.Text
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+}
+
+model Verification {
+  id         String   @id
+  identifier String   @db.Text
+  value      String   @db.Text
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier(length: 191)])
+}
+
+model TwoFactor {
+  id                      String    @id
+  secret                  String    @db.Text
+  backupCodes             String    @db.Text
+  userId                  String    @unique
+  user                    User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verified                Boolean   @default(true)
+  failedVerificationCount Int       @default(0)
+  lockedUntil             DateTime?
+}
+
+model Passkey {
+  id           String    @id
+  name         String?   @db.Text
+  publicKey    String    @db.Text
+  userId       String
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  credentialID String    @db.VarChar(512)
+  counter      Int
+  deviceType   String    @db.VarChar(32)
+  backedUp     Boolean
+  transports   String?   @db.Text
+  createdAt    DateTime? @default(now())
+  aaguid       String?   @db.VarChar(64)
+
+  @@index([userId])
+  @@index([credentialID])
+}
+
+model Organization {
+  id          String       @id
+  name        String       @db.Text
+  slug        String       @db.VarChar(255)
+  logo        String?      @db.Text
+  createdAt   DateTime
+  metadata    String?      @db.Text
+  members     Member[]
+  invitations Invitation[]
+  teams       Team[]
+
+  @@unique([slug])
+}
+
+model Member {
+  id             String       @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role           String       @db.VarChar(64)
+  createdAt      DateTime
+
+  @@unique([organizationId, userId])
+  @@index([organizationId])
+  @@index([userId])
+}
+
+model Invitation {
+  id             String       @id
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  email          String       @db.VarChar(255)
+  role           String?      @db.VarChar(64)
+  status         String       @db.VarChar(16)
+  expiresAt      DateTime
+  createdAt      DateTime     @default(now())
+  inviterId      String
+  inviter        User         @relation(fields: [inviterId], references: [id], onDelete: Cascade)
+  teamId         String?      @db.Text
+
+  @@index([organizationId])
+  @@index([email])
+}
+
+model Team {
+  id             String       @id
+  name           String       @db.Text
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime
+  updatedAt      DateTime?
+  members        TeamMember[]
+
+  @@index([organizationId])
+}
+
+model TeamMember {
+  id        String    @id
+  teamId    String
+  team      Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime?
+
+  @@index([teamId])
+  @@index([userId])
+}
