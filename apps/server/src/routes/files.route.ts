@@ -75,6 +75,7 @@ export function registerFileRoutes(app: FastifyInstance): void {
 			// eslint-disable-next-line security/detect-object-injection -- closed union
 			const object = await getObject(file[variant]);
 			reply.header('Cache-Control', 'private, max-age=3600');
+			reply.header('X-Content-Type-Options', 'nosniff');
 			reply.header(
 				'Content-Type',
 				variant === 'key' ? file.mime : 'image/webp'

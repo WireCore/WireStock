@@ -8,6 +8,7 @@ import type { OwnerKey } from './ProductService.js';
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const THUMB_SIZE = 512;
+const MAX_PIXELS = 40_000_000;
 
 // HEIC/HEIF is refused: the prebuilt libvips of sharp decodes AV1 (AVIF) only,
 // not HEVC, and a native build is out of scope.
@@ -36,20 +37,33 @@ export async function createFile(
 				: 'Only JPEG, PNG and WebP images are accepted'
 		);
 	}
-	// sharp drops metadata unless asked to keep it.
-	const thumb = await sharp(data)
-		.rotate()
+	// sharp drops metadata unless asked to keep it. The pixel limit keeps a
+	// small but huge-when-decoded image from exhausting memory.
+	const read = () => sharp(data, { limitInputPixels: MAX_PIXELS }).rotate();
+	const unreadable = () => invalid('The image cannot be read');
+	const thumb = await read()
 		.resize(THUMB_SIZE, THUMB_SIZE, {
 			fit: 'inside',
 			withoutEnlargement: true,
 		})
 		.webp()
 		.toBuffer()
-		.catch(() => invalid('The image cannot be read'));
+		.catch(unreadable);
+	// The original is re-encoded in its format: no EXIF/GPS, orientation applied.
+	const clean = read();
+	const original = await (
+		type.mime === 'image/jpeg'
+			? clean.jpeg({ quality: 90 })
+			: type.mime === 'image/png'
+				? clean.png()
+				: clean.webp({ quality: 90 })
+	)
+		.toBuffer()
+		.catch(unreadable);
 	const id = randomUUID();
 	const key = `files/${id}`;
 	const thumbKey = `files/${id}.thumb.webp`;
-	await putObject(key, data, type.mime);
+	await putObject(key, original, type.mime);
 	await putObject(thumbKey, thumb, 'image/webp');
 	return prisma.file.create({
 		data: {
@@ -58,8 +72,8 @@ export async function createFile(
 			key,
 			thumbKey,
 			mime: type.mime,
-			size: data.length,
-			sha256: createHash('sha256').update(data).digest('hex'),
+			size: original.length,
+			sha256: createHash('sha256').update(original).digest('hex'),
 			createdById,
 		},
 	});

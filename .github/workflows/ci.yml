@@ -35,6 +35,9 @@ jobs:
                     SERVICES: s3
                 ports:
                     - 4566:4566
+                options: >-
+                    --health-cmd="curl -fs http://localhost:4566/_localstack/health"
+                    --health-interval=5s --health-timeout=5s --health-retries=20
         steps:
             - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
             - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

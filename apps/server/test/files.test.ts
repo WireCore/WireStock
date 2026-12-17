@@ -239,6 +239,42 @@ describe('files', () => {
 		expect(res.errors?.[0]?.extensions.code).toBe('NOT_FOUND');
 	});
 
+	it('an image over 40 megapixels is refused', async () => {
+		const { owner, space } = await setup();
+		const huge = await sharp({
+			create: {
+				width: 8000,
+				height: 8000,
+				channels: 3,
+				background: '#fff',
+			},
+		})
+			.png()
+			.toBuffer();
+		const res = await upload(owner, space.id, huge);
+		expect(res.statusCode).toBe(400);
+		expect(res.json()).toEqual({ code: 'VALIDATION' });
+	});
+
+	it('the stored original has no EXIF metadata', async () => {
+		const { owner, space } = await setup();
+		const { id } = (
+			await upload(owner, space.id, await jpeg(40, 20, 6))
+		).json<{
+			id: string;
+		}>();
+		const res = await app.inject({
+			method: 'GET',
+			url: `/api/v1/files/${id}`,
+			headers: bearer(owner),
+		});
+		expect(res.headers['x-content-type-options']).toBe('nosniff');
+		const meta = await sharp(res.rawPayload).metadata();
+		expect(meta.exif).toBeUndefined();
+		expect(meta.orientation).toBeUndefined();
+		expect([meta.width, meta.height]).toEqual([20, 40]);
+	});
+
 	it('thumbnail has no EXIF metadata', async () => {
 		const { owner, space } = await setup();
 		const original = await jpeg(40, 20, 6);

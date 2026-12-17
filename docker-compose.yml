@@ -40,6 +40,7 @@ services:
         container_name: wirestock_s3
         volumes:
             - ./s3-data:/persisted-data
+            - ./.docker/s3/create-bucket.sh:/etc/localstack/init/ready.d/create-bucket.sh:ro
         environment:
             SERVICES: s3
             AWS_DEFAULT_REGION: eu-central-1
