@@ -5,6 +5,7 @@ import {
 	type RouterHistory,
 } from 'vue-router';
 import { setAuthErrorHandler } from './lib/graphql';
+import { resetUserState } from './lib/userState';
 import { useSessionStore } from './stores/session';
 
 export function createAppRouter(history: RouterHistory = createWebHistory()) {
@@ -59,6 +60,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 	// `A-AUTH` and `A-2FA` from the GraphQL API mid-use.
 	setAuthErrorHandler((code) => {
 		useSessionStore().expire(code);
+		if (code === 'A-AUTH') resetUserState();
 		void router.push(
 			code === 'A-AUTH'
 				? {

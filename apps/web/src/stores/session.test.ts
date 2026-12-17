@@ -1,0 +1,71 @@
+import { createPinia, setActivePinia } from 'pinia';
+import { createMemoryHistory } from 'vue-router';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { meDocument } from '../lib/me';
+import { queryClient } from '../lib/queryClient';
+import { createAppRouter } from '../router';
+import { useContextStore } from './context';
+import { useSessionStore } from './session';
+
+const gql = vi.fn();
+const { gql: realGql } =
+	await vi.importActual<typeof import('../lib/graphql')>('../lib/graphql');
+vi.mock('../lib/graphql', async (original) => ({
+	...(await original<typeof import('../lib/graphql')>()),
+	gql: (...args: unknown[]) => gql(...args) as unknown,
+}));
+vi.mock('../lib/authClient', () => ({
+	authClient: { signOut: vi.fn(async () => ({})) },
+}));
+
+const org = {
+	kind: 'organization',
+	id: 'o1',
+	name: 'Acme',
+	role: 'admin',
+} as const;
+
+beforeEach(() => {
+	setActivePinia(createPinia());
+	gql.mockReset();
+	queryClient.setQueryData(['me'], { me: { id: 'u1' } });
+	useContextStore().select(org);
+});
+
+it('sign-out clears the query cache and resets the context', async () => {
+	await useSessionStore().signOut();
+	expect(queryClient.getQueryData(['me'])).toBeUndefined();
+	expect(useContextStore().current).toEqual({ kind: 'personal' });
+});
+
+it('an expired session clears the query cache and resets the context', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () =>
+			Response.json({
+				registration: 'invite',
+				smtp: false,
+				require2fa: false,
+				locale: 'de',
+			})
+		)
+	);
+	gql.mockResolvedValue({}); // session.load: signed in
+	const router = createAppRouter(createMemoryHistory());
+	await router.push('/');
+	useContextStore().select(org);
+
+	// The real request helper reports A-AUTH to the handler the router set.
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () =>
+			Response.json({
+				errors: [{ message: 'x', extensions: { code: 'A-AUTH' } }],
+			})
+		)
+	);
+	await realGql(meDocument).catch(() => undefined);
+
+	expect(queryClient.getQueryData(['me'])).toBeUndefined();
+	expect(useContextStore().current).toEqual({ kind: 'personal' });
+});

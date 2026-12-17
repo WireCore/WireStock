@@ -44,5 +44,11 @@ export const useContextStore = defineStore('context', () => {
 		if (userId) localStorage.setItem(key(userId), JSON.stringify(context));
 	}
 
-	return { current, restore, select };
+	/// Back to personal in memory; the saved choice per user stays.
+	function reset() {
+		current.value = { kind: 'personal' };
+		userId = undefined;
+	}
+
+	return { current, restore, select, reset };
 });

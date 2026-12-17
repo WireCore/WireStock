@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { authClient } from '../lib/authClient';
 import { GqlError, gql, type AuthErrorCode } from '../lib/graphql';
 import { meDocument } from '../lib/me';
+import { resetUserState } from '../lib/userState';
 
 export type Instance = {
 	registration: 'first' | 'invite' | 'open';
@@ -40,6 +41,7 @@ export const useSessionStore = defineStore('session', () => {
 
 	async function signOut() {
 		await authClient.signOut();
+		resetUserState();
 		status.value = 'anonymous';
 	}
 

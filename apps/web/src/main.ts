@@ -5,6 +5,7 @@ import { registerLocale } from '@wirecore/wirelayer-vue';
 import { de } from '@wirecore/wirelayer-vue/locales/de';
 import App from './App.vue';
 import { i18n } from './i18n';
+import { queryClient } from './lib/queryClient';
 import { createAppRouter } from './router';
 import { useSessionStore } from './stores/session';
 import './style.css';
@@ -13,7 +14,10 @@ import './style.css';
 registerLocale('de', de);
 
 const pinia = createPinia();
-const app = createApp(App).use(pinia).use(VueQueryPlugin).use(i18n);
+const app = createApp(App)
+	.use(pinia)
+	.use(VueQueryPlugin, { queryClient })
+	.use(i18n);
 const router = createAppRouter();
 app.use(router);
 
