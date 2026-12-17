@@ -1,3 +1,4 @@
+import { toLocale } from '../../lib/mails.js';
 import { requireUser } from '../errors.js';
 import type { Context } from '../context.js';
 
@@ -12,6 +13,7 @@ export const meResolvers = {
 			user.role === 'admin',
 		twoFactorEnabled: (user: { twoFactorEnabled?: boolean | null }) =>
 			user.twoFactorEnabled === true,
+		locale: (user: { locale?: unknown }) => toLocale(user.locale),
 		organizations: async (
 			user: { id: string },
 			_: unknown,

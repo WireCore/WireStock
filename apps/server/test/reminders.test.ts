@@ -27,13 +27,17 @@ async function user(email: string) {
 	return (await signUpAndSignIn(app, { email })).userId;
 }
 
-async function space(ownerUserId: string, timezone = 'Europe/Berlin') {
+async function space(
+	ownerUserId: string,
+	timezone = 'Europe/Berlin',
+	modules: string[] = ['expiry']
+) {
 	return prisma.space.create({
 		data: {
 			ownerUserId,
 			name: 'Home',
 			mode: 'household',
-			modules: [],
+			modules,
 			timezone,
 		},
 	});
@@ -161,13 +165,15 @@ describe('best-before digest', () => {
 		await runDigest(now);
 		expect(mails).toHaveLength(1);
 
-		mails.length = 0;
-		await prisma.reminderLog.deleteMany();
-		await prisma.space.delete({ where: { id: ahead.id } });
-		const behind = await space(id, 'Pacific/Pago_Pago');
+		// Pago Pago is still Dec 17 there: the row is not yet in range.
+		const bob = await user('bob@example.com');
+		await prisma.userSetting.create({
+			data: { userId: bob, expiryDays: 1 },
+		});
+		const behind = await space(bob, 'Pacific/Pago_Pago');
 		await stock(behind.id, 'Milk', '2026-12-19');
 		await runDigest(now);
-		expect(mails).toHaveLength(0);
+		expect(mails).toHaveLength(1);
 	}, 20_000);
 
 	it('the digest waits for 7 o clock in the first space', async () => {
@@ -175,6 +181,84 @@ describe('best-before digest', () => {
 		await stock((await space(id)).id, 'Milk', '2026-12-18');
 		await runDigest(new Date('2026-12-17T05:00:00Z')); // 06:00 Berlin
 		expect(mails).toHaveLength(0);
+	});
+
+	it('negative rows are not in the digest', async () => {
+		const id = await user('ada@example.com');
+		await stock((await space(id)).id, 'Milk', '2026-12-18', -1);
+		await runDigest(NOON);
+		expect(mails).toHaveLength(0);
+	});
+
+	it('spaces without the expiry module are skipped', async () => {
+		const id = await user('ada@example.com');
+		await stock(
+			(await space(id, 'Europe/Berlin', [])).id,
+			'Milk',
+			'2026-12-18'
+		);
+		await runDigest(NOON);
+		expect(mails).toHaveLength(0);
+	});
+
+	it('the log day is the local day of the first space', async () => {
+		// Kiritimati (UTC+14) and Pago Pago (UTC-11), each with 07:00 passed.
+		const ahead = await user('ada@example.com');
+		const behind = await user('bob@example.com');
+		await stock(
+			(await space(ahead, 'Pacific/Kiritimati')).id,
+			'Milk',
+			'2026-12-19'
+		);
+		await stock(
+			(await space(behind, 'Pacific/Pago_Pago')).id,
+			'Milk',
+			'2026-12-18'
+		);
+		await runDigest(new Date('2026-12-17T20:00:00Z'));
+		await runDigest(new Date('2026-12-17T22:00:00Z'));
+		expect(mails.map((m) => m.to).sort()).toEqual([
+			'ada@example.com',
+			'bob@example.com',
+		]);
+		// Dec 18 18:00Z is a new local day in both zones.
+		await runDigest(new Date('2026-12-18T18:00:00Z'));
+		expect(mails.map((m) => m.to).sort()).toEqual([
+			'ada@example.com',
+			'ada@example.com',
+			'bob@example.com',
+			'bob@example.com',
+		]);
+	});
+
+	it('an org member with access through the organisation gets the digest; after leaving the org not', async () => {
+		const bob = await user('bob@example.com');
+		const org = await prisma.organization.create({
+			data: { id: 'o1', name: 'Acme', slug: 'acme', createdAt: NOON },
+		});
+		const s = await prisma.space.create({
+			data: {
+				organizationId: org.id,
+				name: 'Shop',
+				mode: 'business',
+				modules: ['expiry'],
+			},
+		});
+		await stock(s.id, 'Milk', '2026-12-18');
+		await prisma.member.create({
+			data: {
+				id: 'm1',
+				organizationId: org.id,
+				userId: bob,
+				role: 'admin',
+				createdAt: NOON,
+			},
+		});
+		await runDigest(NOON);
+		expect(mails.map((m) => m.to)).toEqual(['bob@example.com']);
+		await prisma.member.deleteMany();
+		await runDigest(new Date('2026-12-18T12:00:00Z'));
+		expect(mails).toHaveLength(1);
 	});
 
 	it('users who switched the digest off get none', async () => {

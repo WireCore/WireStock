@@ -3,6 +3,7 @@ import { createMemoryHistory } from 'vue-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { meDocument } from '../lib/me';
 import { queryClient } from '../lib/queryClient';
+import { i18n } from '../i18n';
 import { createAppRouter } from '../router';
 import { useContextStore } from './context';
 import { useSessionStore } from './session';
@@ -68,4 +69,22 @@ it('an expired session clears the query cache and resets the context', async () 
 
 	expect(queryClient.getQueryData(['me'])).toBeUndefined();
 	expect(useContextStore().current).toEqual({ kind: 'personal' });
+});
+
+it("the UI switches to the user's language after sign-in", async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () =>
+			Response.json({
+				registration: 'invite',
+				smtp: false,
+				require2fa: false,
+				locale: 'en',
+			})
+		)
+	);
+	gql.mockResolvedValue({ me: { id: 'u1', locale: 'de' } });
+	await useSessionStore().load();
+	expect(i18n.global.locale.value).toBe('de');
+	i18n.global.locale.value = 'en';
 });

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
 import { ref } from 'vue';
+import { i18n } from '../i18n';
 import { authClient } from '../lib/authClient';
 import { GqlError, gql, type AuthErrorCode } from '../lib/graphql';
 import { meDocument } from '../lib/me';
@@ -23,7 +24,12 @@ export const useSessionStore = defineStore('session', () => {
 		if (!response.ok) throw new Error('instance unavailable');
 		instance.value = (await response.json()) as Instance;
 		try {
-			await gql(meDocument, undefined, { silent: true });
+			const { me } = await gql(meDocument, undefined, { silent: true });
+			// The account's language wins over the instance default.
+			if (me?.locale === 'de' || me?.locale === 'en') {
+				i18n.global.locale.value = me.locale;
+				document.documentElement.lang = me.locale;
+			}
 			status.value = 'ready';
 		} catch (error) {
 			if (!(error instanceof GqlError)) throw error;

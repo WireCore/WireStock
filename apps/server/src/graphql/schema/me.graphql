@@ -27,6 +27,8 @@ type Me {
 	email: String!
 	isInstanceAdmin: Boolean!
 	twoFactorEnabled: Boolean!
+	"The language of the UI and mails: de or en."
+	locale: String!
 	organizations: [Membership!]!
 }
 

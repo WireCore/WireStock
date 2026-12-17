@@ -23,8 +23,9 @@ app.use(router);
 
 // The instance default language, once the first guard has loaded it.
 void router.isReady().then(() => {
-	const locale = useSessionStore().instance?.locale;
-	if (locale === 'de' || locale === 'en') {
+	const session = useSessionStore();
+	const locale = session.instance?.locale;
+	if ((session.status !== 'ready' && locale === 'de') || locale === 'en') {
 		i18n.global.locale.value = locale;
 		document.documentElement.lang = locale;
 	}

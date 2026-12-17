@@ -15,19 +15,17 @@ const localHour = (timezone: string, now: Date) =>
 		}).format(now)
 	);
 
-/// Best-before digests: one mail per user and UTC day with the rows that expire
-/// within the user's days, for spaces where they are member or manager now.
+/// Best-before digests: one mail per user and local day with the rows that expire
+/// within the user's days, for spaces with the expiry module where they are member or manager now.
 /// Sent from 7 o'clock in the time zone of the user's first space. The day is
 /// logged before sending: a crash afterwards skips that day instead of
 /// double-sending; a failed send deletes the log row so the next run retries.
 /// No SMTP: nothing happens.
 export async function runDigest(now: Date): Promise<void> {
 	if (!env.SMTP_HOST) return;
-	const day = new Date(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
 	const users = await prisma.user.findMany({
 		where: {
 			OR: [{ setting: null }, { setting: { expiryDigest: true } }],
-			reminderLogs: { none: { day } },
 		},
 		select: {
 			id: true,
@@ -38,7 +36,7 @@ export async function runDigest(now: Date): Promise<void> {
 	});
 	for (const user of users) {
 		try {
-			await digestFor(user, day, now);
+			await digestFor(user, now);
 		} catch {
 			// no error object: it may carry the address
 			// eslint-disable-next-line no-console -- no request logger at hand here
@@ -54,7 +52,6 @@ async function digestFor(
 		locale: string;
 		setting: { expiryDays: number } | null;
 	},
-	day: Date,
 	now: Date
 ) {
 	const spaces = (
@@ -89,16 +86,28 @@ async function digestFor(
 				id: true,
 				name: true,
 				timezone: true,
+				modules: true,
 				...roleSelect(user.id),
 			},
 			orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
 		})
 	).filter((s) => {
 		const role = roleOf(s, user.id);
-		return role === 'member' || role === 'manager';
+		return (
+			Array.isArray(s.modules) &&
+			s.modules.includes('expiry') &&
+			(role === 'member' || role === 'manager')
+		);
 	});
 	const first = spaces[0];
 	if (!first || localHour(first.timezone, now) < SEND_FROM_HOUR) return;
+
+	// One mail per local calendar day of the first space, the day the gate uses.
+	const day = dayIn(first.timezone, now, 0);
+	const sent = await prisma.reminderLog.findUnique({
+		where: { userId_day: { userId: user.id, day } },
+	});
+	if (sent) return;
 
 	const locale = toLocale(user.locale);
 	const days = user.setting?.expiryDays ?? 3;
@@ -108,7 +117,7 @@ async function digestFor(
 			prisma.stockItem.findMany({
 				where: {
 					spaceId: space.id,
-					NOT: { quantity: 0 },
+					quantity: { gt: 0 },
 					expiresOn: { lte: dayIn(space.timezone, now, days) },
 				},
 				include: { product: true },

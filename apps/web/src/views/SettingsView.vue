@@ -13,6 +13,7 @@
 	import { authClient } from '../lib/authClient';
 	import { errorText } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
+	import { meDocument } from '../lib/me';
 	import { mySettingsQuery, updateMySettingsMutation } from '../lib/settings';
 
 	const { t, locale } = useI18n();
@@ -23,11 +24,23 @@
 		queryFn: () => gql(mySettingsQuery),
 	});
 
+	const { data: me } = useQuery({
+		queryKey: ['me'],
+		queryFn: () => gql(meDocument),
+	});
+
 	const language = ref<string>(locale.value);
 	const expiryDigest = ref(true);
 	const expiryDays = ref('3');
 	const error = ref('');
 	const saved = ref(false);
+	watch(
+		me,
+		(m) => {
+			if (m) language.value = m.me.locale;
+		},
+		{ immediate: true }
+	);
 	watch(
 		data,
 		(d) => {
@@ -41,10 +54,12 @@
 	const save = useMutation({
 		mutationFn: async () => {
 			// The language lives on the account (it picks the mail template).
-			const result = await authClient.updateUser({
-				locale: language.value,
-			} as Parameters<typeof authClient.updateUser>[0]);
-			if (result.error) throw new Error(result.error.message);
+			if (language.value !== me.value?.me.locale) {
+				const result = await authClient.updateUser({
+					locale: language.value,
+				} as Parameters<typeof authClient.updateUser>[0]);
+				if (result.error) throw new Error(result.error.message);
+			}
 			return gql(updateMySettingsMutation, {
 				input: {
 					expiryDigest: expiryDigest.value,
@@ -58,6 +73,7 @@
 			locale.value = language.value;
 			document.documentElement.lang = language.value;
 			await queryClient.invalidateQueries({ queryKey: ['mySettings'] });
+			await queryClient.invalidateQueries({ queryKey: ['me'] });
 		},
 		onError: (e) => (error.value = errorText(e)),
 	});
