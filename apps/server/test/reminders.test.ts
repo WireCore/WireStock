@@ -231,6 +231,19 @@ describe('best-before digest', () => {
 		]);
 	});
 
+	it('one UTC day can hold two local days', async () => {
+		// Kiritimati: 09:00Z is Dec 17 23:00 local, 18:00Z is Dec 18 08:00 local.
+		const id = await user('ada@example.com');
+		await stock(
+			(await space(id, 'Pacific/Kiritimati')).id,
+			'Milk',
+			'2026-12-19'
+		);
+		await runDigest(new Date('2026-12-17T09:00:00Z'));
+		await runDigest(new Date('2026-12-17T18:00:00Z'));
+		expect(mails).toHaveLength(2);
+	});
+
 	it('an org member with access through the organisation gets the digest; after leaving the org not', async () => {
 		const bob = await user('bob@example.com');
 		const org = await prisma.organization.create({

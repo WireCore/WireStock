@@ -7,6 +7,7 @@ import App from './App.vue';
 import { i18n } from './i18n';
 import { queryClient } from './lib/queryClient';
 import { createAppRouter } from './router';
+import { startupLocale } from './lib/startupLocale';
 import { useSessionStore } from './stores/session';
 import './style.css';
 
@@ -24,8 +25,8 @@ app.use(router);
 // The instance default language, once the first guard has loaded it.
 void router.isReady().then(() => {
 	const session = useSessionStore();
-	const locale = session.instance?.locale;
-	if ((session.status !== 'ready' && locale === 'de') || locale === 'en') {
+	const locale = startupLocale(session.status, session.instance?.locale);
+	if (locale) {
 		i18n.global.locale.value = locale;
 		document.documentElement.lang = locale;
 	}
