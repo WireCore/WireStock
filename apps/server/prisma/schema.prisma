@@ -500,7 +500,8 @@ model UserSetting {
   expiryDays   Int     @default(3)
 }
 
-/// One row per user and UTC day: the digest was started (inserted before sending).
+/// One row per user and local day (time zone of the user's first space with the
+/// expiry module): the digest was started (inserted before sending).
 model ReminderLog {
   userId String
   user   User     @relation(fields: [userId], references: [id], onDelete: Cascade)

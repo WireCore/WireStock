@@ -67,6 +67,12 @@ Compose passes these from `.env` (see `.env.example`):
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY`                                    | Required. The key WireStock uses; `garage-init` imports it into Garage.                                                                     |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional. Without `SMTP_HOST` no mails go out: no e-mail verification, invitations show a link to copy. Port 465 uses TLS, others STARTTLS. |
 | `WCPD_URL`                                                          | Optional product database for barcode lookups.                                                                                              |
+| `REMINDERS`                                                         | `off` switches the best-before digest off (not in `docker-compose.prod.yml`; add it to `environment` if needed).                            |
+
+With SMTP, the server checks every hour (first 30 s after the start) and mails
+each member or manager of a space with the expiry module one best-before
+digest a day: from 7 o'clock in the time zone of their first such space, with
+the rows that expire within their chosen days (default 3).
 
 ### Secrets from files
 

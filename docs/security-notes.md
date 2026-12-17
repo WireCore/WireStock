@@ -24,7 +24,9 @@ limit:
 - Rate limits (in memory, one counter per instance): sign-in, sign-up and
   password reset 10/min per address; invitations (`shareSpace`, admin and
   organisation invites) 30/h per user; uploads 30/min per user; `lookupCode`
-  60/min per user. Over the limit: 429 `RATE_LIMIT`. Several instances need a
+  60/min per user; CSV exports 20/min per user; connecting the app
+  10/min (per user for the code, per address for the exchange); the public invitation lookup 20/min per
+  address. Over the limit: 429 `RATE_LIMIT`. Several instances need a
   shared store (Redis) for `@fastify/rate-limit`.
 - Production (`NODE_ENV=production`): no GraphiQL, no introspection for
   anonymous requests, security headers (helmet) with a CSP that allows

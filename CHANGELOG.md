@@ -31,4 +31,4 @@ Release 1a: server and web app (plans 1a-1 to 1a-3).
 
 ### Notes
 
-- Managers create products by booking (no pre-create form in R1).
+- Products are created by booking (name or scan); no pre-create form in R1.
