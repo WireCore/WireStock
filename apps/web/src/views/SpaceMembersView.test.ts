@@ -1,6 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { expect, it, vi } from 'vitest';
@@ -58,7 +58,7 @@ vi.mock('../lib/authClient', () => ({
 	},
 }));
 
-async function mountView() {
+async function mountView(queryClient?: QueryClient) {
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
@@ -70,7 +70,14 @@ async function mountView() {
 	});
 	await router.push('/spaces/s1/members');
 	const wrapper = mount(SpaceMembersView, {
-		global: { plugins: [createPinia(), router, VueQueryPlugin, i18n] },
+		global: {
+			plugins: [
+				createPinia(),
+				router,
+				[VueQueryPlugin, { queryClient }],
+				i18n,
+			],
+		},
 	});
 	await flushPromises();
 	return wrapper;
@@ -93,6 +100,40 @@ it('sharing with a team sends the preselected team', async () => {
 	role = 'manager';
 	ownerKind = 'organization';
 	const wrapper = await mountView();
+	await wrapper.find('select').setValue('team');
+	gql.mockClear();
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	const share = gql.mock.calls.find(
+		([d]) => operationName(d) === 'ShareSpace'
+	);
+	expect(share?.[1]).toEqual({
+		spaceId: 's1',
+		input: { teamId: 't1', role: 'member' },
+	});
+	ownerKind = 'user';
+});
+
+it('preselects the first team when teams are already cached', async () => {
+	role = 'manager';
+	ownerKind = 'organization';
+	const queryClient = new QueryClient();
+	queryClient.setQueryData(['space', 's1'], {
+		space: {
+			id: 's1',
+			name: 'Kitchen',
+			mode: 'household',
+			modules: [],
+			timezone: 'UTC',
+			owner: { kind: 'organization', id: 'u1', name: 'Ada' },
+			myRole: 'manager',
+		},
+	});
+	queryClient.setQueryData(
+		['space-teams', 's1'],
+		[{ id: 't1', name: 'Crew' }]
+	);
+	const wrapper = await mountView(queryClient);
 	await wrapper.find('select').setValue('team');
 	gql.mockClear();
 	await wrapper.find('form').trigger('submit');

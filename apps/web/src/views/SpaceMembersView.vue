@@ -70,9 +70,13 @@
 	const target = ref<'email' | 'team'>('email');
 	const email = ref('');
 	const teamId = ref('');
-	watch(teams, (list) => {
-		if (!teamId.value && list?.length) teamId.value = list[0]!.id;
-	});
+	watch(
+		teams,
+		(list) => {
+			if (!teamId.value && list?.length) teamId.value = list[0]!.id;
+		},
+		{ immediate: true }
+	);
 	const role = ref<'viewer' | 'member' | 'manager'>('member');
 	const error = ref('');
 	// Shown once, right after sharing and only without SMTP.
