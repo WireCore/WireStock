@@ -44,8 +44,14 @@ export const listLocations = (spaceId: string) =>
 export const findLocation = (id: string) =>
 	prisma.location.findFirst({ where: { id, deletedAt: null } });
 
-async function parentIn(spaceId: string, parentId: string): Promise<Location> {
-	const parent = await findLocation(parentId);
+async function parentIn(
+	tx: Prisma.TransactionClient,
+	spaceId: string,
+	parentId: string
+): Promise<Location> {
+	const parent = await tx.location.findFirst({
+		where: { id: parentId, deletedAt: null },
+	});
 	if (!parent || parent.spaceId !== spaceId) invalid('Invalid parent');
 	return parent;
 }
@@ -58,16 +64,24 @@ export async function createLocation(input: {
 	movable?: boolean | null;
 }) {
 	const name = cleanName(input.name);
-	if (input.parentId) await parentIn(input.spaceId, input.parentId);
-	return prisma.location.create({
-		data: {
-			spaceId: input.spaceId,
-			parentId: input.parentId ?? null,
-			name,
-			type: input.type,
-			movable: input.movable ?? false,
+	// Under the space lock, so the parent is not deleted meanwhile.
+	return prisma.$transaction(
+		async (tx) => {
+			await lockSpace(tx, input.spaceId);
+			if (input.parentId)
+				await parentIn(tx, input.spaceId, input.parentId);
+			return tx.location.create({
+				data: {
+					spaceId: input.spaceId,
+					parentId: input.parentId ?? null,
+					name,
+					type: input.type,
+					movable: input.movable ?? false,
+				},
+			});
 		},
-	});
+		{ isolationLevel: 'ReadCommitted' }
+	);
 }
 
 /// Applies `data` when the caller saw the current revision, else CONFLICT.

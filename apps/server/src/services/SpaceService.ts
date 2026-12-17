@@ -166,15 +166,21 @@ export async function updateSpace(
 }
 
 /// Grants, invitations, locations, stock and movements go with it (cascade).
+/// Under the space lock first, like bookings, so the two cannot deadlock.
 export async function deleteSpace(id: string) {
-	await prisma.$transaction([
-		// The location tree's parent key restricts, so flatten it first.
-		prisma.location.updateMany({
-			where: { spaceId: id },
-			data: { parentId: null },
-		}),
-		prisma.space.delete({ where: { id } }),
-	]);
+	await prisma.$transaction(
+		async (tx) => {
+			await lockSpace(tx, id);
+			// The location tree's parent key restricts, so flatten it first.
+			await tx.location.updateMany({
+				where: { spaceId: id },
+				data: { parentId: null },
+			});
+			await tx.space.delete({ where: { id } });
+		},
+		// The cascade over a long history can outlast the 5 s default.
+		{ timeout: 60_000 }
+	);
 	return true;
 }
 
@@ -292,9 +298,9 @@ export async function revokeInvite(id: string) {
 	return true;
 }
 
-/// Locks the space row until the transaction ends. Bookings, container moves
-/// and location deletes of a space take it first, so they run one after the
-/// other: no cycle from two moves, no stock in a location being deleted, and
+/// Locks the space row until the transaction ends. Bookings, container moves,
+/// location creates and deletes and the space delete take it first, so they
+/// run one after the other: no cycle from two moves, no stock in a location being deleted, and
 /// movement seq follows commit order (which `changes` relies on).
 export async function lockSpace(tx: Prisma.TransactionClient, spaceId: string) {
 	await tx.$queryRaw`SELECT id FROM \`Space\` WHERE id = ${spaceId} FOR UPDATE`;

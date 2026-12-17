@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import { buildServer } from '../src/server.js';
+import { lockSpace } from '../src/services/SpaceService.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
 
@@ -323,5 +325,71 @@ describe('locations', () => {
 		await book('empty');
 		const res = await gql(alice, DELETE, { id: a.id, revision: 1 });
 		expect(res.data?.deleteLocation).toBe(true);
+	});
+
+	/// Runs `start` while another transaction holds the space lock, which
+	/// then calls `after` and commits.
+	async function underLock<T>(
+		spaceId: string,
+		start: () => Promise<T>,
+		after: (tx: Prisma.TransactionClient) => Promise<unknown>
+	) {
+		let started!: Promise<T>;
+		await prisma.$transaction(async (tx) => {
+			await lockSpace(tx, spaceId);
+			started = start();
+			await new Promise((r) => setTimeout(r, 300));
+			await after(tx);
+		});
+		return started;
+	}
+
+	it('a location created while its parent is deleted is refused', async () => {
+		const { alice, spaceId } = await setup();
+		const a = await loc(alice, { spaceId, name: 'A', type: 'room' });
+		const res = await underLock(
+			spaceId,
+			() =>
+				gql(alice, CREATE, {
+					input: {
+						spaceId,
+						parentId: a.id,
+						name: 'B',
+						type: 'shelf',
+					},
+				}),
+			(tx) =>
+				tx.location.update({
+					where: { id: a.id },
+					data: { deletedAt: new Date() },
+				})
+		);
+		expect(codeOf(res)).toBe('VALIDATION');
+		expect(
+			await prisma.location.count({ where: { deletedAt: null } })
+		).toBe(0);
+	});
+
+	it('deleting a space waits for the space lock', async () => {
+		const { alice, spaceId } = await setup();
+		const a = await loc(alice, { spaceId, name: 'A', type: 'room' });
+		const b = await loc(alice, {
+			spaceId,
+			parentId: a.id,
+			name: 'B',
+			type: 'shelf',
+		});
+		const res = await underLock(
+			spaceId,
+			() =>
+				gql(alice, 'mutation ($id: ID!) { deleteSpace(id: $id) }', {
+					id: spaceId,
+				}),
+			// Like a booking: location rows after the space lock.
+			(tx) =>
+				tx.location.update({ where: { id: b.id }, data: { name: 'C' } })
+		);
+		expect(res.errors).toBeUndefined();
+		expect(await prisma.space.count()).toBe(0);
 	});
 });
