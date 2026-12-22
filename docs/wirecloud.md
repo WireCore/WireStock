@@ -128,6 +128,10 @@ keys are ignored. At the limit a write answers `409 WC-LIM` with
   once it ends: WireCloud refuses the sign-in (`no_grant`). Read-only access
   and the export then last only while a current session lives, so such a
   person should export their personal spaces before private access ends.
+- The same holds for a person whose **only** company stops booking: WireCloud
+  refuses the sign-in (`no_grant`) and every session ends, so the kept
+  read-only membership is reachable only for people who still have another
+  booking company or private access. Export before the booking ends.
 
 ## Troubleshooting
 
