@@ -270,7 +270,8 @@ export async function shareSpace(
 			? await withinLimit(
 					ownerKey(space),
 					{ key: 'members', teamId },
-					upsert
+					upsert,
+					spaceId
 				)
 			: await upsert(prisma);
 		return { grant, invite: null };
@@ -315,7 +316,12 @@ export async function shareSpace(
 			include: grantInclude,
 		});
 	const grant = limited
-		? await withinLimit(ownerKey(space), { key: 'members', userId }, upsert)
+		? await withinLimit(
+				ownerKey(space),
+				{ key: 'members', userId },
+				upsert,
+				spaceId
+			)
 		: await upsert(prisma);
 	return { grant, invite: null };
 }

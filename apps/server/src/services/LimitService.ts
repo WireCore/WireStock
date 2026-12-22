@@ -3,6 +3,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { lockCatalog, ownerWhere, type OwnerKey } from './ProductService.js';
+import { lockSpace } from './SpaceService.js';
 
 const MB = 1024 * 1024;
 
@@ -23,7 +24,7 @@ export async function assertWithinLimit(
 	if (env.AUTH_MODE !== 'wirecloud' || !env.WIRECLOUD_PLAN_LIMITS) return;
 	const row = await tx.planLimit.findUnique({ where: { ownerKey } });
 	const max = (row?.limits as Record<string, unknown> | null)?.[growth.key];
-	if (typeof max !== 'number' || !Number.isFinite(max)) return;
+	if (typeof max !== 'number' || !Number.isFinite(max) || max < 0) return;
 	const owner = ownerWhere(ownerKey);
 	let over = false;
 	if (growth.key === 'spaces') {
@@ -58,17 +59,21 @@ export async function assertWithinLimit(
 }
 
 /// Runs `work` (the create) under the catalog lock with the limit checked in
-/// the same transaction; without plan limits it just runs.
+/// the same transaction; without plan limits it just runs. With `spaceId` the
+/// space is locked first (lock order space -> catalog): the create has a key
+/// to that space row, which a booking holding the space lock would block.
 export function withinLimit<T>(
 	ownerKey: OwnerKey,
 	growth: Growth,
-	work: (db: Prisma.TransactionClient) => Promise<T>
+	work: (db: Prisma.TransactionClient) => Promise<T>,
+	spaceId?: string
 ): Promise<T> {
 	if (env.AUTH_MODE !== 'wirecloud' || !env.WIRECLOUD_PLAN_LIMITS) {
 		return work(prisma);
 	}
 	return prisma.$transaction(
 		async (tx) => {
+			if (spaceId) await lockSpace(tx, spaceId);
 			await lockCatalog(tx, ownerKey);
 			await assertWithinLimit(tx, ownerKey, growth);
 			return work(tx);

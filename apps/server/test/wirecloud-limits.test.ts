@@ -16,10 +16,25 @@ vi.hoisted(() => {
 	process.env.WIRECLOUD_PLAN_LIMITS = '1';
 });
 
+// A test can hold `putObject` back to see what the upload holds meanwhile.
+const slow = vi.hoisted(() => ({ gate: null as Promise<void> | null }));
+vi.mock('../src/lib/storage.js', async (importOriginal) => {
+	const actual =
+		await importOriginal<typeof import('../src/lib/storage.js')>();
+	return {
+		...actual,
+		putObject: async (...args: Parameters<typeof actual.putObject>) => {
+			await slow.gate;
+			return actual.putObject(...args);
+		},
+	};
+});
+
 import prisma from '../src/database.js';
 import { auth } from '../src/lib/auth.js';
 import { env } from '../src/lib/env.js';
 import { s3Client } from '../src/lib/storage.js';
+import { lockCatalog } from '../src/services/ProductService.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
 import { uuidv7 } from './helpers/uuid.js';
@@ -318,6 +333,49 @@ describe('plan limits', () => {
 			max: 1,
 		});
 		expect(await prisma.file.count()).toBe(2);
+	});
+
+	it('an upload does not hold the catalog lock while it writes to S3', async () => {
+		const olga = await person('olga', true);
+		await limit(`u:${olga.id}`, { storage_mb: 5 });
+		const space = await prisma.space.create({
+			data: {
+				ownerUserId: olga.id,
+				name: 'S',
+				mode: 'household',
+				modules: [],
+			},
+		});
+		const png = await sharp({
+			create: { width: 8, height: 8, channels: 3, background: '#c00' },
+		})
+			.png()
+			.toBuffer();
+		let release = () => {};
+		slow.gate = new Promise<void>((resolve) => (release = resolve));
+		try {
+			const pending = upload(olga, space.id, png);
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			// would wait for the lock (and time out) while the upload holds it
+			await prisma.$transaction((tx) => lockCatalog(tx, `u:${olga.id}`), {
+				timeout: 2000,
+				maxWait: 2000,
+			});
+			release();
+			expect((await pending).statusCode).toBe(200);
+		} finally {
+			release();
+			slow.gate = null;
+		}
+	});
+
+	it('a negative or non-numeric limit is unlimited', async () => {
+		const olga = await person('olga', true);
+		await limit(`u:${olga.id}`, { spaces: -1, products: 'x' as never });
+		const res = await gql(olga, CREATE_SPACE, {
+			input: { name: 'S', mode: 'household' },
+		});
+		expect(res.errors).toBeUndefined();
 	});
 
 	it('existing data above a lowered limit stays readable and editable', async () => {

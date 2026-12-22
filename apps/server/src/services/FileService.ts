@@ -5,7 +5,7 @@ import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { putObject } from '../lib/storage.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
-import { withinLimit } from './LimitService.js';
+import { assertWithinLimit, withinLimit } from './LimitService.js';
 import type { OwnerKey } from './ProductService.js';
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -99,10 +99,14 @@ export async function createFile(
 	const id = randomUUID();
 	const key = `files/${id}`;
 	const thumbKey = `files/${id}.thumb.webp`;
-	const store = async (db: Prisma.TransactionClient) => {
-		await putObject(key, original, type.mime);
-		await putObject(thumbKey, thumb, 'image/webp');
-		return db.file.create({
+	const growth = { key: 'storage_mb', bytes: original.length } as const;
+	// Refuse before anything is stored (no lock), store outside any
+	// transaction, then record the file under a short lock that checks again.
+	if (limited) await assertWithinLimit(prisma, ownerKey, growth);
+	await putObject(key, original, type.mime);
+	await putObject(thumbKey, thumb, 'image/webp');
+	const record = (db: Prisma.TransactionClient) =>
+		db.file.create({
 			data: {
 				id,
 				ownerKey,
@@ -114,15 +118,9 @@ export async function createFile(
 				createdById,
 			},
 		});
-	};
-	// The limit is checked under the catalog lock before anything is stored.
-	return limited
-		? withinLimit(
-				ownerKey,
-				{ key: 'storage_mb', bytes: original.length },
-				store
-			)
-		: store(prisma);
+	// shortcut: a refusal by the second check (a race) leaves the two objects
+	// in S3; a cleanup job for orphaned objects comes later.
+	return limited ? withinLimit(ownerKey, growth, record) : record(prisma);
 }
 
 export const findFile = (id: string) =>
