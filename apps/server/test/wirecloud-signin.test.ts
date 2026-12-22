@@ -834,6 +834,9 @@ describe('myventory migration with wirecloud accounts', () => {
 		});
 		expect(await prisma.user.count()).toBe(0);
 		expect(await prisma.organization.count()).toBe(0);
+		expect(await prisma.migrationRef.count()).toBe(0);
+		expect(await prisma.externalRef.count()).toBe(0);
+		expect(await prisma.member.count()).toBe(0);
 
 		const report = await run();
 		expect(report.created).toMatchObject({
@@ -924,6 +927,67 @@ describe('myventory migration with wirecloud accounts', () => {
 				org: [{ name: 'org stock', myRole: 'manager' }],
 			},
 		});
+	});
+
+	it('a person and company that signed in before the run are reused', async () => {
+		const { session } = await signInThroughWireCloud({
+			sub: 'acc-2',
+			email: 'two@example.test',
+			wc: contract({
+				memberships: [
+					{ company: 'c1', name: 'Acme GmbH', tool_role: 'member' },
+				],
+			}),
+		});
+		expect(session).toBeDefined();
+		const two = await prisma.user.findUniqueOrThrow({
+			where: { email: 'two@example.test' },
+		});
+		const company = await orgOfCompany('c1');
+
+		const report = await run();
+		expect(report.created).toMatchObject({ users: 1, organizations: 0 });
+		expect(report.existing).toMatchObject({ users: 1, organizations: 1 });
+		expect(await prisma.organization.count()).toBe(1);
+		expect((await orgOfCompany('c1')).localId).toBe(company.localId);
+		// WireCloud's role stays; with no owner or admin nobody books there.
+		expect(await membersOf(two.id)).toEqual([
+			{ role: 'member', organization: { name: 'Acme GmbH' } },
+		]);
+		expect(report.problems).toEqual(
+			expect.arrayContaining([
+				{ kind: 'org', id: 'o1', reason: 'no owner or admin' },
+				{ kind: 'stock', id: 's4', reason: 'owner unmapped' },
+			])
+		);
+		expect(
+			await prisma.migrationRef.findFirst({
+				where: { kind: 'user', sourceId: 'u2' },
+			})
+		).toMatchObject({ targetId: two.id });
+
+		const again = await run();
+		expect(Object.values(again.created).every((n) => n === 0)).toBe(true);
+		expect(await prisma.organization.count()).toBe(1);
+		expect(await prisma.user.count()).toBe(2);
+	});
+
+	it('a company ref whose organisation was deleted is replaced', async () => {
+		await prisma.externalRef.create({
+			data: {
+				issuer: ISSUER,
+				kind: 'company',
+				externalId: 'c1',
+				localId: 'deleted-org',
+			},
+		});
+		const report = await run();
+		expect(report.created).toMatchObject({ organizations: 1 });
+		const org = await prisma.organization.findFirstOrThrow();
+		expect((await orgOfCompany('c1')).localId).toBe(org.id);
+		expect(
+			await prisma.externalRef.count({ where: { kind: 'company' } })
+		).toBe(1);
 	});
 
 	it('email of a local user is reported, not linked', async () => {
