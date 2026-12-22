@@ -135,16 +135,16 @@ keys are ignored. At the limit a write answers `409 WC-LIM` with
 A refused sign-in returns to `/login?sso_error=<reason>`; the web app shows a
 text for these reasons and a generic one for anything else:
 
-| `sso_error`             | Meaning                                                                                                                                                                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `no_grant`              | The account has no role in a booking company and no private access.                                                                                                                                                                  |
-| `subscription_required` | The instance needs a subscription the company does not have.                                                                                                                                                                         |
-| `mfa_required`          | WireCloud requires a second factor for this instance; set it up in WireCloud and sign in again.                                                                                                                                      |
-| `app_not_available`     | The tool is not released for this account or company.                                                                                                                                                                                |
-| `account_suspended`     | The WireCloud account is suspended.                                                                                                                                                                                                  |
-| `unknown_audience`      | WireCloud does not know the instance, or it is disabled.                                                                                                                                                                             |
-| `email_conflict`        | A local account with the same e-mail exists and is not linked to this WireCloud account (logged as `WC-EC`). Accounts are never merged by e-mail; map the person in the migration (`docs/migration.md`) or rename the local account. |
-| `invalid_contract`      | The ID token's `wc` claim is missing or not contract version 1.                                                                                                                                                                      |
+| `sso_error`             | Meaning                                                                                                                                                                               |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `no_grant`              | The account has no role in a booking company and no private access.                                                                                                                   |
+| `subscription_required` | The instance needs a subscription the company does not have.                                                                                                                          |
+| `mfa_required`          | WireCloud requires a second factor for this instance; set it up in WireCloud and sign in again.                                                                                       |
+| `app_not_available`     | The tool is not released for this account or company.                                                                                                                                 |
+| `account_suspended`     | The WireCloud account is suspended.                                                                                                                                                   |
+| `unknown_audience`      | WireCloud does not know the instance, or it is disabled.                                                                                                                              |
+| `email_conflict`        | A local account with the same e-mail exists and is not linked to this WireCloud account (logged as `WC-EC`). Accounts are never merged by e-mail; rename or remove the local account. |
+| `invalid_contract`      | The ID token's `wc` claim is missing or not contract version 1.                                                                                                                       |
 
 `mfa_required`, `unknown_audience` and `invalid_contract` refuse only this
 sign-in; memberships and other sessions stay. `no_grant`,

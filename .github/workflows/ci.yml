@@ -50,10 +50,6 @@ jobs:
             # Explicit, so it does not depend on npm running the postinstall script.
             - run: npx prisma generate
               working-directory: apps/server
-            # The database of the Myventory probe test, with the same rights.
-            - run: >-
-                  mysql -h127.0.0.1 -uroot -proot -e
-                  "CREATE DATABASE myventory_probe_test; GRANT ALL ON myventory_probe_test.* TO 'wirestock'@'%';"
             - run: npm run lint
             - run: npm run format:check
             - run: npm run typecheck
@@ -70,7 +66,6 @@ jobs:
                   S3_ACCESS_KEY: test
                   S3_SECRET_KEY: test
                   S3_REGION: eu-central-1
-                  MYVENTORY_TEST_DATABASE_URL: mysql://wirestock:wirestock@127.0.0.1:3306/myventory_probe_test
 
     mobile:
         if: ${{ !github.event.repository.private }}

@@ -42,7 +42,7 @@ container, never on the host:
 docker compose exec wirestock_dev sh -c 'cd /workspace/apps/server && npx prisma migrate dev --name <change>'
 ```
 
-`.docker/db/init.sql` creates the test and probe databases and the
+`.docker/db/init.sql` creates the test database and the
 shadow-database grant for `prisma migrate dev`; it runs only when `db-data/`
 is empty.
 
@@ -84,8 +84,6 @@ repository is private); never push images or log in to registries by hand.
 
 ## Rules
 
-- No data from the Myventory dump (names, e-mails) in git. Dump, probe output
-  and `migration-map*.json` live under the gitignored `tmp/`.
 - Package scope `@wirestock/*`, license `AGPL-3.0-only`, author `WireCore GmbH`.
 - Install `@wirecore/wirelayer-*@latest`, never copy versions from other projects.
 - Commits: short lowercase English sentences, signed off (`git commit -s`).

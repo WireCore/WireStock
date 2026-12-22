@@ -10,7 +10,6 @@
 		"build": "tsc -p tsconfig.build.json && cp -r src/templates dist/ && cp src/graphql/schema/*.graphql dist/graphql/schema/",
 		"test": "vitest run --maxWorkers=2",
 		"typecheck": "tsc --noEmit",
-		"migrate:myventory": "tsx scripts/migrate-myventory.ts",
 		"postinstall": "prisma generate"
 	},
 	"devDependencies": {

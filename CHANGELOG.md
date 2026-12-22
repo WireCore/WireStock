@@ -28,16 +28,12 @@ mobile app (plan 1c).
   [`docs/mobile.md`](docs/mobile.md).
 - Self-hosting with one Docker image and `docker-compose.prod.yml`, see
   [`docs/self-hosting.md`](docs/self-hosting.md).
-- Migration script for Myventory data, see
-  [`docs/migration.md`](docs/migration.md).
 - WireCloud mode (`AUTH_MODE=wirecloud`, default stays `local`): sign-in
   through WireCloud (OIDC), companies, teams and roles from its contract,
   WireCloud's events (`/wc/v1/events`) and the tool descriptor, plan limits
   (`WC-LIM`), read-only suspended companies and personal spaces without
   private access (`WC-SUS`), and the matching sign-in and read-only states in
   the web app. See [`docs/wirecloud.md`](docs/wirecloud.md).
-- The migration maps Myventory accounts and organisations to WireCloud
-  accounts and companies.
 - Mobile app (Expo, Android and iOS, German and English): connect through
   the web app, choose a space, scan or type a code, find or create a product,
   receive, consume and move, search the stock, check off the shopping list
