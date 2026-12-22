@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
 	testDir: 'e2e',
-	// Needs the local WireCloud: playwright.wirecloud.config.ts.
+	// Needs a local WireCloud (internal tooling, not in this repository).
 	testIgnore: 'wirecloud.spec.ts',
 	// One browser at a time: the machine has little RAM.
 	workers: 1,

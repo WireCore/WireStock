@@ -7,9 +7,6 @@ WireCloud's events. It is meant for the instances WireCore hosts. A
 self-hosted WireStock stays in the default `local` mode with its own accounts
 ([`self-hosting.md`](self-hosting.md)).
 
-The local WireCloud for development and the browser test are described in
-[`wirecloud-dev.md`](wirecloud-dev.md).
-
 ## Register WireStock in WireCloud
 
 A WireCloud platform admin sets up, in WireCloud's admin area or through its

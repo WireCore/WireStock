@@ -12,8 +12,8 @@ const env = {
 	// The origin the browser uses, so invite links work.
 	PUBLIC_URL: 'http://localhost:8094',
 	SMTP_HOST: '',
-	// WireCloud mode (playwright.wirecloud.config.ts): the second instance's
-	// values from `scripts/wirecloud-e2e.sh`, which also holds the OIDC secret.
+	// WireCloud mode (E2E_WIRECLOUD=1, internal tooling not in this
+	// repository): the instance's values, including the OIDC secret.
 	...(process.env.E2E_WIRECLOUD === '1'
 		? parseEnv(readFileSync(`${root}tmp/wirecloud-e2e.env`, 'utf8'))
 		: {}),

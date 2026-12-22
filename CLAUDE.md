@@ -62,19 +62,9 @@ The `@playwright/test` version must match `PLAYWRIGHT_VERSION` in
 
 ## Local WireCloud
 
-For the WireCloud mode, WireCloud runs from `../WireCloud` (read-only, never
-edit it) on 8200 (API), 5173 (login) and 8202 (its maildev); guide in
-`docs/wirecloud-dev.md`. `up` checks RAM and recreates `wirestock_dev`;
-`register` writes `tmp/wirecloud-dev.env` (client secret, gitignored). Never
-next to vitest, e2e, a Docker build or `expo export`; `down` when done:
-
-```bash
-sh scripts/wirecloud-dev.sh up && sh scripts/wirecloud-dev.sh register
-sh scripts/wirecloud-dev.sh down
-```
-
-The one exception is the WireCloud browser test, which needs it (nothing else
-heavy next to it): `sh scripts/wirecloud-e2e.sh`, then `down`.
+Developing against a local WireCloud needs internal tooling that is not part
+of this repository (WireCore's infrastructure repository copies it in). The
+WireCloud mode's unit tests run without it.
 
 ## Production image
 

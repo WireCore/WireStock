@@ -38,8 +38,6 @@ mobile app (plan 1c).
   the web app. See [`docs/wirecloud.md`](docs/wirecloud.md).
 - The migration maps Myventory accounts and organisations to WireCloud
   accounts and companies.
-- A local WireCloud for development and a browser test of the WireCloud mode,
-  see [`docs/wirecloud-dev.md`](docs/wirecloud-dev.md).
 - Mobile app (Expo, Android and iOS, German and English): connect through
   the web app, choose a space, scan or type a code, find or create a product,
   receive, consume and move, search the stock, check off the shopping list
