@@ -154,10 +154,14 @@ export async function uploadImage(
 		const failure = (await response.json().catch(() => ({}))) as {
 			code?: string;
 			reason?: string;
+			limit?: string;
+			max?: number;
 		};
 		throw Object.assign(new Error('upload'), {
 			code: failure.code ?? 'INTERNAL',
 			reason: failure.reason,
+			limit: failure.limit,
+			max: failure.max,
 		});
 	}
 	return ((await response.json()) as { id: string }).id;

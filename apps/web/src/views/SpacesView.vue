@@ -6,12 +6,26 @@
 	import { Alert, Button, Card } from '@wirecore/wirelayer-vue';
 	import SpaceCreateForm from '../components/spaces/SpaceCreateForm.vue';
 	import { gql } from '../lib/graphql';
+	import { meDocument } from '../lib/me';
 	import { spacesQuery } from '../lib/spaces';
+	import { useSessionStore } from '../stores/session';
 	import { useContextStore } from '../stores/context';
 
 	const { t } = useI18n();
 	const context = useContextStore();
+	const session = useSessionStore();
 	const creating = ref(false);
+	const { data: me } = useQuery({
+		queryKey: ['me'],
+		queryFn: () => gql(meDocument),
+	});
+	// WireCloud: a personal space needs private access.
+	const noPrivate = computed(
+		() =>
+			session.wirecloud &&
+			context.current.kind === 'personal' &&
+			me.value?.me.privateAccess === false
+	);
 
 	const organizationId = computed(() =>
 		context.current.kind === 'organization' ? context.current.id : undefined
@@ -24,8 +38,9 @@
 	// Plain organisation members cannot create spaces.
 	const canCreate = computed(
 		() =>
-			context.current.kind === 'personal' ||
-			['owner', 'admin'].includes(context.current.role)
+			(context.current.kind === 'personal' && !noPrivate.value) ||
+			(context.current.kind === 'organization' &&
+				['owner', 'admin'].includes(context.current.role))
 	);
 </script>
 
@@ -52,6 +67,9 @@
 			:organization-id="organizationId"
 			@done="creating = false"
 		/>
+		<Alert v-if="noPrivate" status="info">{{
+			t('wirecloud.noPrivate')
+		}}</Alert>
 		<Alert v-if="error" status="danger">{{ t('errors.generic') }}</Alert>
 		<p v-else-if="data && !data.spaces.length">{{ t('spaces.empty') }}</p>
 		<div class="grid gap-4 sm:grid-cols-2">

@@ -9,7 +9,10 @@ export class GqlError extends Error {
 		/// `extensions.current` of a CONFLICT: the object as it is now.
 		readonly current?: unknown,
 		/// `extensions.reason`: a stable detail inside the code, e.g. HAS_STOCK.
-		readonly reason?: string
+		readonly reason?: string,
+		/// `extensions.limit` and `extensions.max` of a WC-LIM.
+		readonly limit?: string,
+		readonly max?: number
 	) {
 		super(message);
 	}
@@ -54,6 +57,12 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 			first?.extensions?.current,
 			typeof first?.extensions?.reason === 'string'
 				? first.extensions.reason
+				: undefined,
+			typeof first?.extensions?.limit === 'string'
+				? first.extensions.limit
+				: undefined,
+			typeof first?.extensions?.max === 'number'
+				? first.extensions.max
 				: undefined
 		);
 	}

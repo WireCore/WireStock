@@ -3,10 +3,15 @@ import { i18n } from '../i18n';
 /// A readable message for a `GqlError`, `ApiError` or better-auth error
 /// (all carry a stable `code`).
 export function errorText(error: unknown): string {
-	const { code, reason } = (error ?? {}) as {
+	const { code, reason, limit, max } = (error ?? {}) as {
 		code?: string;
 		reason?: string;
+		limit?: string;
+		max?: number;
 	};
+	// A plan limit names what is full and the maximum.
+	if (code === 'WC-LIM' && limit && i18n.global.te(`errors.limits.${limit}`))
+		return i18n.global.t(`errors.limits.${limit}`, { max });
 	if (reason && i18n.global.te(`errors.reasons.${reason}`))
 		return i18n.global.t(`errors.reasons.${reason}`);
 	return code && i18n.global.te(`errors.${code}`)

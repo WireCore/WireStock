@@ -133,7 +133,18 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 		const session = useSessionStore();
 		if (!session.loaded) await session.load();
 
-		if (session.instance?.registration === 'first')
+		// WireCloud owns accounts: no setup, sign-up, reset or 2FA here.
+		if (
+			session.wirecloud &&
+			[
+				'setup',
+				'register',
+				'reset-password',
+				'two-factor-setup',
+			].includes(String(to.name))
+		)
+			return { name: 'login' };
+		if (session.instance?.registration === 'first' && !session.wirecloud)
 			return to.name === 'setup' ? true : { name: 'setup' };
 		if (to.name === 'setup') return { name: 'login' };
 		if (to.meta.public) return true;
@@ -148,7 +159,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 				? true
 				: { name: 'login', query: { to: to.fullPath } };
 		// Signed in, but the instance requires a second factor.
-		if (session.status === 'needs2fa')
+		if (session.status === 'needs2fa' && !session.wirecloud)
 			return to.name === 'two-factor-setup'
 				? true
 				: {

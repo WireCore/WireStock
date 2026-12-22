@@ -28,6 +28,8 @@ type Space {
 	timezone: String!
 	owner: SpaceOwner!
 	myRole: SpaceRole!
+	"Why writes are refused: PRIVATE_ACCESS or SUSPENDED; null when writable."
+	readOnlyReason: String
 }
 
 type GrantUser {

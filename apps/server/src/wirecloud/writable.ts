@@ -19,6 +19,32 @@ export async function assertNotSuspended(
 	}
 }
 
+/// Why a space is read-only (`PRIVATE_ACCESS`, `SUSPENDED`) or null; always
+/// null in local mode. The one rule behind the write guard and the web banner.
+export async function readOnlyReason(
+	db: Pick<PrismaClient, 'space' | 'suspension'> | Prisma.TransactionClient,
+	spaceId: string
+): Promise<'PRIVATE_ACCESS' | 'SUSPENDED' | null> {
+	if (env.AUTH_MODE !== 'wirecloud') return null;
+	const space = await db.space.findUnique({
+		where: { id: spaceId },
+		select: {
+			ownerUserId: true,
+			organizationId: true,
+			ownerUser: { select: { privateAccess: true } },
+		},
+	});
+	if (!space) return null;
+	if (space.ownerUser && !space.ownerUser.privateAccess)
+		return 'PRIVATE_ACCESS';
+	const ownerKey = space.organizationId
+		? `o:${space.organizationId}`
+		: `u:${space.ownerUserId}`;
+	return (await db.suspension.findUnique({ where: { ownerKey } }))
+		? 'SUSPENDED'
+		: null;
+}
+
 /// The one guard of every write into a space (called by the space policies):
 /// in `wirecloud` mode a personal space whose owner has no private access, and
 /// every space of a suspended owner, is read-only. Reads and the CSV export
@@ -28,26 +54,8 @@ export async function assertOwnerWritable(
 	db: Pick<PrismaClient, 'space' | 'suspension'> | Prisma.TransactionClient,
 	spaceId: string
 ): Promise<void> {
-	if (env.AUTH_MODE !== 'wirecloud') return;
-	const space = await db.space.findUnique({
-		where: { id: spaceId },
-		select: {
-			ownerUserId: true,
-			organizationId: true,
-			ownerUser: { select: { privateAccess: true } },
-		},
-	});
-	if (space?.ownerUser && !space.ownerUser.privateAccess) {
-		throw suspended('PRIVATE_ACCESS');
-	}
-	if (space) {
-		await assertNotSuspended(
-			db,
-			space.organizationId
-				? `o:${space.organizationId}`
-				: `u:${space.ownerUserId}`
-		);
-	}
+	const reason = await readOnlyReason(db, spaceId);
+	if (reason) throw suspended(reason);
 }
 
 /// A personal space needs private access in `wirecloud` mode.

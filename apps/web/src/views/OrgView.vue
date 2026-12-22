@@ -17,10 +17,13 @@
 	import { errorText, ok } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
 	import { meDocument } from '../lib/me';
+	import WireCloudManage from '../components/org/WireCloudManage.vue';
+	import { useSessionStore } from '../stores/session';
 
 	type Role = 'owner' | 'admin' | 'member';
 	const { t } = useI18n();
 	const id = String(useRoute().params.id);
+	const session = useSessionStore();
 	const queryClient = useQueryClient();
 
 	const { data: me } = useQuery({
@@ -30,8 +33,11 @@
 	const membership = computed(() =>
 		me.value?.me.organizations.find((m) => m.organization.id === id)
 	);
-	const canManage = computed(() =>
-		['owner', 'admin'].includes(membership.value?.role ?? '')
+	// Organisations are managed in WireCloud there.
+	const canManage = computed(
+		() =>
+			!session.wirecloud &&
+			['owner', 'admin'].includes(membership.value?.role ?? '')
 	);
 
 	const { data: members } = useQuery({
@@ -142,6 +148,7 @@
 				{{ membership.organization.name }}
 			</h1>
 			<Alert v-if="error" status="danger">{{ error }}</Alert>
+			<WireCloudManage v-if="session.wirecloud" />
 
 			<h2 class="text-lg font-semibold">{{ t('orgs.members') }}</h2>
 			<ul class="flex flex-col gap-2">

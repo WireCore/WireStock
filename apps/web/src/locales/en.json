@@ -91,7 +91,19 @@
 			"HAS_STOCK": "This product still has stock and cannot be deleted. Empty it first.",
 			"HEIC": "HEIC/HEIF photos are not supported. Please use a JPEG, PNG or WebP image.",
 			"TYPE": "This file type is not supported. Please use a JPEG, PNG or WebP image.",
-			"SIZE": "The image is too large. The limit is 10 MB."
+			"SIZE": "The image is too large. The limit is 10 MB.",
+			"WIRECLOUD": "This is managed in WireCloud.",
+			"PRIVATE_ACCESS": "This needs private access in WireCloud. Existing personal spaces are read-only; you can still export them.",
+			"SUSPENDED": "The WireCloud organisation is suspended. Its spaces are read-only; you can still export them."
+		},
+		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
+		"WC-LIM": "The limit of your WireCloud plan is reached.",
+		"WC-EC": "An account with this e-mail address already exists here and is not linked to WireCloud.",
+		"limits": {
+			"spaces": "Your WireCloud plan allows at most {max} spaces.",
+			"products": "Your WireCloud plan allows at most {max} products.",
+			"members": "Your WireCloud plan allows at most {max} members.",
+			"storage_mb": "Your WireCloud plan allows at most {max} MB of storage."
 		}
 	},
 	"common": {
@@ -343,5 +355,24 @@
 		"revoke": "Sign out",
 		"revokeConfirm": "Sign out {label}? The device needs to connect again.",
 		"unknown": "Unknown device"
+	},
+	"wirecloud": {
+		"signIn": "Sign in with WireCloud",
+		"manage": "Manage in WireCloud",
+		"managedHint": "Organisations, members and teams are managed in WireCloud.",
+		"noPrivate": "Personal spaces need private access in WireCloud.",
+		"readOnlySuspended": "This space is read-only: the WireCloud organisation is suspended. You can still read and export.",
+		"readOnlyPrivate": "This space is read-only: your account has no private access in WireCloud. You can still read and export.",
+		"ssoErrors": {
+			"no_grant": "Your WireCloud account has no access to WireStock.",
+			"subscription_required": "WireStock needs an active subscription in WireCloud.",
+			"mfa_required": "WireCloud requires a second factor. Set it up there and sign in again.",
+			"app_not_available": "WireStock is not available for your WireCloud account.",
+			"account_suspended": "Your WireCloud account is suspended.",
+			"unknown_audience": "This WireStock is not registered in WireCloud.",
+			"email_conflict": "An account with this e-mail address already exists here and is not linked to WireCloud.",
+			"invalid_contract": "WireCloud sent data WireStock cannot read.",
+			"generic": "The WireCloud sign-in failed. Please try again."
+		}
 	}
 }

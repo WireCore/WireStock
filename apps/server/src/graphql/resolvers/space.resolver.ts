@@ -13,6 +13,7 @@ import {
 import {
 	assertMayCreatePersonal,
 	assertNotSuspended,
+	readOnlyReason,
 } from '../../wirecloud/writable.js';
 
 /// The service's validation errors carry their code to the client.
@@ -51,6 +52,10 @@ async function assertManagerOf(
 type Id = { id: string };
 
 export const spaceResolvers = {
+	Space: {
+		readOnlyReason: (space: { id: string }, _: unknown, ctx: Context) =>
+			readOnlyReason(ctx.prisma, space.id),
+	},
 	Query: {
 		spaces: async (
 			_: unknown,

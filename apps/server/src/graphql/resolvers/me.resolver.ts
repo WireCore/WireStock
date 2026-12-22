@@ -15,6 +15,15 @@ export const meResolvers = {
 			env.AUTH_MODE !== 'wirecloud' && user.role === 'admin',
 		twoFactorEnabled: (user: { twoFactorEnabled?: boolean | null }) =>
 			user.twoFactorEnabled === true,
+		// The session user carries no plugin columns: read the flag.
+		privateAccess: async (user: { id: string }, _: unknown, ctx: Context) =>
+			env.AUTH_MODE !== 'wirecloud' ||
+			(
+				await ctx.prisma.user.findUnique({
+					where: { id: user.id },
+					select: { privateAccess: true },
+				})
+			)?.privateAccess === true,
 		locale: (user: { locale?: unknown }) => toLocale(user.locale),
 		organizations: async (
 			user: { id: string },

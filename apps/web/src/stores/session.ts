@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { i18n } from '../i18n';
 import { authClient } from '../lib/authClient';
 import { GqlError, gql, type AuthErrorCode } from '../lib/graphql';
@@ -11,6 +11,9 @@ export type Instance = {
 	smtp: boolean;
 	require2fa: boolean;
 	locale: string;
+	/// Only sent in wirecloud mode.
+	authMode?: 'wirecloud';
+	wirecloudUrl?: string | null;
 };
 
 /// better-auth extends a session (7 days) on get-session once it is a day
@@ -22,6 +25,7 @@ export const useSessionStore = defineStore('session', () => {
 	// `needs2fa`: signed in, but the instance requires a second factor.
 	const status = ref<'anonymous' | 'needs2fa' | 'ready'>('anonymous');
 	const loaded = ref(false);
+	const wirecloud = computed(() => instance.value?.authMode === 'wirecloud');
 	let refresh: ReturnType<typeof setInterval> | undefined;
 
 	/// Also sets the extended cookie; a failure only skips this round.
@@ -70,5 +74,5 @@ export const useSessionStore = defineStore('session', () => {
 		status.value = 'anonymous';
 	}
 
-	return { instance, status, loaded, load, expire, signOut };
+	return { instance, wirecloud, status, loaded, load, expire, signOut };
 });

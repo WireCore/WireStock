@@ -14,6 +14,7 @@ export const spacesQuery = graphql(`
 				name
 			}
 			myRole
+			readOnlyReason
 		}
 	}
 `);
@@ -32,6 +33,7 @@ export const spaceQuery = graphql(`
 				name
 			}
 			myRole
+			readOnlyReason
 		}
 	}
 `);

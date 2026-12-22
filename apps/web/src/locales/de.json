@@ -91,7 +91,19 @@
 			"HAS_STOCK": "Dieses Produkt hat noch Bestand und kann nicht gelöscht werden. Buche es zuerst aus.",
 			"HEIC": "HEIC/HEIF-Fotos werden nicht unterstützt. Bitte ein JPEG-, PNG- oder WebP-Bild verwenden.",
 			"TYPE": "Dieser Dateityp wird nicht unterstützt. Bitte ein JPEG-, PNG- oder WebP-Bild verwenden.",
-			"SIZE": "Das Bild ist zu groß. Das Limit ist 10 MB."
+			"SIZE": "Das Bild ist zu groß. Das Limit ist 10 MB.",
+			"WIRECLOUD": "Das wird in WireCloud verwaltet.",
+			"PRIVATE_ACCESS": "Dafür brauchst du privaten Zugang in WireCloud. Bestehende persönliche Bereiche sind nur lesbar; exportieren geht weiterhin.",
+			"SUSPENDED": "Die WireCloud-Organisation ist gesperrt. Ihre Bereiche sind nur lesbar; exportieren geht weiterhin."
+		},
+		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
+		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
+		"WC-EC": "Hier gibt es schon ein Konto mit dieser E-Mail-Adresse, das nicht mit WireCloud verknüpft ist.",
+		"limits": {
+			"spaces": "Dein WireCloud-Tarif erlaubt höchstens {max} Bereiche.",
+			"products": "Dein WireCloud-Tarif erlaubt höchstens {max} Produkte.",
+			"members": "Dein WireCloud-Tarif erlaubt höchstens {max} Mitglieder.",
+			"storage_mb": "Dein WireCloud-Tarif erlaubt höchstens {max} MB Speicher."
 		}
 	},
 	"common": {
@@ -343,5 +355,24 @@
 		"revoke": "Abmelden",
 		"revokeConfirm": "{label} abmelden? Das Gerät muss sich danach neu verbinden.",
 		"unknown": "Unbekanntes Gerät"
+	},
+	"wirecloud": {
+		"signIn": "Mit WireCloud anmelden",
+		"manage": "In WireCloud verwalten",
+		"managedHint": "Organisationen, Mitglieder und Teams werden in WireCloud verwaltet.",
+		"noPrivate": "Persönliche Bereiche brauchen privaten Zugang in WireCloud.",
+		"readOnlySuspended": "Dieser Bereich ist nur lesbar: Die WireCloud-Organisation ist gesperrt. Lesen und Exportieren geht weiterhin.",
+		"readOnlyPrivate": "Dieser Bereich ist nur lesbar: Dein Konto hat keinen privaten Zugang in WireCloud. Lesen und Exportieren geht weiterhin.",
+		"ssoErrors": {
+			"no_grant": "Dein WireCloud-Konto hat keinen Zugriff auf WireStock.",
+			"subscription_required": "WireStock braucht ein aktives Abonnement in WireCloud.",
+			"mfa_required": "WireCloud verlangt einen zweiten Faktor. Richte ihn dort ein und melde dich erneut an.",
+			"app_not_available": "WireStock ist für dein WireCloud-Konto nicht verfügbar.",
+			"account_suspended": "Dein WireCloud-Konto ist gesperrt.",
+			"unknown_audience": "Dieses WireStock ist in WireCloud nicht registriert.",
+			"email_conflict": "Hier gibt es schon ein Konto mit dieser E-Mail-Adresse, das nicht mit WireCloud verknüpft ist.",
+			"invalid_contract": "WireCloud hat Daten gesendet, die WireStock nicht lesen kann.",
+			"generic": "Die Anmeldung über WireCloud ist fehlgeschlagen. Bitte versuche es erneut."
+		}
 	}
 }

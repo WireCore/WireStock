@@ -8,6 +8,7 @@ export const meDocument = graphql(`
 			email
 			isInstanceAdmin
 			twoFactorEnabled
+			privateAccess
 			locale
 			organizations {
 				role

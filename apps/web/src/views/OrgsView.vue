@@ -8,8 +8,11 @@
 	import { errorText, ok } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
 	import { meDocument } from '../lib/me';
+	import WireCloudManage from '../components/org/WireCloudManage.vue';
+	import { useSessionStore } from '../stores/session';
 
 	const { t } = useI18n();
+	const session = useSessionStore();
 	const queryClient = useQueryClient();
 	const { data } = useQuery({
 		queryKey: ['me'],
@@ -59,7 +62,12 @@
 			</li>
 		</ul>
 		<Alert v-if="error" status="danger">{{ error }}</Alert>
-		<form class="flex items-end gap-2" @submit.prevent="create.mutate()">
+		<WireCloudManage v-if="session.wirecloud" />
+		<form
+			v-else
+			class="flex items-end gap-2"
+			@submit.prevent="create.mutate()"
+		>
 			<Field :label="t('orgs.name')"
 				><Input v-model="name" required
 			/></Field>

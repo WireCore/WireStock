@@ -89,7 +89,7 @@
 				<h1 class="text-2xl font-semibold">{{ space.name }}</h1>
 				<div class="flex flex-wrap gap-2">
 					<Button
-						v-if="canBook(role)"
+						v-if="canBook(role) && !space.readOnlyReason"
 						data-testid="book-receive"
 						@click="open('receive')"
 						>{{ t('stock.title.receive') }}</Button
@@ -120,6 +120,13 @@
 					>
 				</div>
 			</div>
+			<Alert v-if="space.readOnlyReason" status="warn">{{
+				t(
+					space.readOnlyReason === 'SUSPENDED'
+						? 'wirecloud.readOnlySuspended'
+						: 'wirecloud.readOnlyPrivate'
+				)
+			}}</Alert>
 			<BookingDialog
 				v-if="booking"
 				:key="`${booking.type}:${booking.item?.id ?? 'new'}`"

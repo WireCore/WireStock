@@ -503,3 +503,71 @@ describe('organisations are read-only', () => {
 		expect(leave.statusCode, leave.body).toBe(200);
 	});
 });
+
+describe('what the web needs to know', () => {
+	const ME = '{ me { privateAccess } }';
+	const SPACES = '{ spaces { id name readOnlyReason } }';
+
+	it('me.privateAccess follows the user in wirecloud mode', async () => {
+		const olga = await person('olga', true);
+		const max = await person('max', false);
+		expect((await gql(olga, ME)).data).toEqual({
+			me: { privateAccess: true },
+		});
+		expect((await gql(max, ME)).data).toEqual({
+			me: { privateAccess: false },
+		});
+	});
+
+	it('me.privateAccess is true in local mode', async () => {
+		const max = await person('max', false);
+		(env as { AUTH_MODE: string }).AUTH_MODE = 'local';
+		expect((await gql(max, ME)).data).toEqual({
+			me: { privateAccess: true },
+		});
+	});
+
+	it('space.readOnlyReason names why a space is read-only', async () => {
+		const olga = await person('olga', false);
+		await org('acme', { [olga.id]: 'owner' });
+		await org('gone', { [olga.id]: 'owner' });
+		await prisma.suspension.create({ data: { ownerKey: 'o:gone' } });
+		for (const [name, organizationId, ownerUserId] of [
+			['Org', 'acme', null],
+			['Suspended', 'gone', null],
+			['Mine', null, olga.id],
+		] as const) {
+			await prisma.space.create({
+				data: {
+					id: uuidv7(),
+					name,
+					mode: 'household',
+					modules: [],
+					organizationId,
+					ownerUserId,
+					grants: {
+						create: {
+							id: randomUUID(),
+							userId: olga.id,
+							role: 'manager',
+						},
+					},
+				},
+			});
+		}
+		const res = await gql(olga, SPACES);
+		const byName = Object.fromEntries(
+			(
+				res.data!.spaces as {
+					name: string;
+					readOnlyReason: string | null;
+				}[]
+			).map((s) => [s.name, s.readOnlyReason])
+		);
+		expect(byName).toEqual({
+			Org: null,
+			Suspended: 'SUSPENDED',
+			Mine: 'PRIVATE_ACCESS',
+		});
+	});
+});
