@@ -10,12 +10,13 @@ import {
 	assertSpaceRole,
 	spaceRole,
 } from '../policies/space.policy.js';
+import { assertMayCreatePersonal } from '../../wirecloud/writable.js';
 
 /// The service's validation errors carry their code to the client.
 const run = <T>(work: Promise<T>) =>
 	work.catch((error: unknown) => {
 		if (error instanceof HttpError)
-			throw gqlError(error.code, error.message);
+			throw gqlError(error.code, error.message, error.reason);
 		throw error;
 	});
 
@@ -75,7 +76,7 @@ export const spaceResolvers = {
 			ctx: Context
 		) => {
 			await requireUser(ctx);
-			await assertSpaceRole(ctx, spaceId, 'manager');
+			await assertSpaceRole(ctx, spaceId, 'manager', true);
 			// The token is stored hashed: a listed invitation has no link.
 			const invites = await SpaceService.listInvites(spaceId);
 			return invites.map((invite) => ({ ...invite, link: null }));
@@ -98,6 +99,8 @@ export const spaceResolvers = {
 			const user = await requireUser(ctx);
 			if (input.organizationId) {
 				await assertOrgAdmin(ctx, input.organizationId);
+			} else {
+				await assertMayCreatePersonal(ctx.prisma, user.id);
 			}
 			return run(SpaceService.createSpace(user.id, input));
 		},

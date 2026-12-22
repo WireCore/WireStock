@@ -6,6 +6,7 @@ import type {
 } from '../generated/prisma/client.js';
 import { roleOf, roleSelect } from '../graphql/policies/space.policy.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { env } from '../lib/env.js';
 import { createSpaceInvite } from './InviteService.js';
 
 /// The modules a new space starts with (BAUPLAN 6.1).
@@ -266,6 +267,10 @@ export async function shareSpace(
 		if (!member) invalid('only members of the organization can be added');
 	}
 	if (!user) {
+		// People join through WireCloud, never by a WireStock invitation.
+		if (env.AUTH_MODE === 'wirecloud') {
+			throw new HttpError(403, ErrorCodes.FORBIDDEN, 'WIRECLOUD');
+		}
 		return {
 			grant: null,
 			invite: await createSpaceInvite(space, email, role, actorId),

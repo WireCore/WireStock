@@ -71,9 +71,10 @@ export async function visibleProductFilter(
 export async function assertCatalogRole(
 	ctx: PolicyContext,
 	spaceId: string,
-	needed: SpaceRole
+	needed: SpaceRole,
+	read = false
 ): Promise<OwnerKey> {
-	await assertSpaceRole(ctx, spaceId, needed);
+	await assertSpaceRole(ctx, spaceId, needed, read);
 	return ownerOfSpace(spaceId);
 }
 

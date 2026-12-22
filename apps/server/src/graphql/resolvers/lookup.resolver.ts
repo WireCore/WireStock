@@ -20,7 +20,12 @@ export const lookupResolvers = {
 			ctx: Context
 		) => {
 			const user = await requireUser(ctx);
-			const ownerKey = await assertCatalogRole(ctx, spaceId, 'member');
+			const ownerKey = await assertCatalogRole(
+				ctx,
+				spaceId,
+				'member',
+				true
+			);
 			await withHttpErrors(
 				assertRateLimit(ctx.request, 'lookup', user.id)
 			);

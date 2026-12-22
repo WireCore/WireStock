@@ -1,5 +1,6 @@
 import type { Prisma, SpaceRole } from '../../generated/prisma/client.js';
 import { ErrorCodes } from '../../utils/ErrorCodes.js';
+import { assertOwnerWritable } from '../../wirecloud/writable.js';
 import { gqlError } from '../errors.js';
 import type { Context } from '../context.js';
 
@@ -86,16 +87,21 @@ export const canManageSpace = async (ctx: PolicyContext, spaceId: string) =>
 
 // The rule for every space operation: a space the caller cannot see is
 // NOT_FOUND (no existence leak); a visible space with too low a role is
-// A-FORBIDDEN.
+// A-FORBIDDEN. A role above viewer is a write and needs a writable owner
+// (WC-SUS); `read` marks the few reads that need a higher role.
 export async function assertSpaceRole(
 	ctx: PolicyContext,
 	spaceId: string,
-	needed: SpaceRole
+	needed: SpaceRole,
+	read = false
 ): Promise<void> {
 	const role = await spaceRole(ctx, spaceId);
 	if (!role) throw gqlError(ErrorCodes.NOT_FOUND);
 	// eslint-disable-next-line security/detect-object-injection -- closed union
 	if (RANK[role] < RANK[needed]) throw gqlError(ErrorCodes.FORBIDDEN);
+	if (needed !== 'viewer' && !read) {
+		await assertOwnerWritable(ctx.prisma, spaceId);
+	}
 }
 
 /// Deleting a space is for its owner: the user of a private space, an org
@@ -113,6 +119,7 @@ export async function assertSpaceOwner(
 		space.ownerUserId === userId ||
 		isOrgAdmin(space.organization?.members[0]?.role);
 	if (!owner) throw gqlError(ErrorCodes.FORBIDDEN);
+	await assertOwnerWritable(ctx.prisma, spaceId);
 }
 
 /// Org spaces are created by the organization's owners and admins.

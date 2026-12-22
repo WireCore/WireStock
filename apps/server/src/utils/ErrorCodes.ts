@@ -16,6 +16,8 @@ export enum ErrorCodes {
 	RATE_LIMIT = 'RATE_LIMIT',
 	/// Anything unexpected; the details stay in the log.
 	INTERNAL = 'INTERNAL',
+	/// A write into something WireCloud suspended (read-only); `reason` says what.
+	WIRECLOUD_SUSPENDED = 'WC-SUS',
 	/// Reserved for the WireCloud limits (release 1b).
 	WIRECLOUD_LIMIT = 'WC-LIM',
 	/// A WireCloud sign-in whose e-mail belongs to another account (refused).

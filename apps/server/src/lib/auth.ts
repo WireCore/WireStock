@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { passkey } from '@better-auth/passkey';
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
-import { APIError } from 'better-auth/api';
+import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { bearer, organization, twoFactor } from 'better-auth/plugins';
 import prisma from '../database.js';
 import {
@@ -45,6 +45,21 @@ function assertLocale(locale: unknown): void {
 const origin = new URL(env.PUBLIC_URL);
 const wirecloud = env.AUTH_MODE === 'wirecloud';
 
+/// Organisations, members, roles, teams and invitations are WireCloud's: in
+/// `wirecloud` mode the plugin's own endpoints refuse them (its hooks, so no
+/// route list to keep in sync). WireCloud's contract writes with Prisma and
+/// never passes here. Read at call time: local mode is untouched.
+function refuseInWireCloud(): Promise<void> {
+	if (env.AUTH_MODE === 'wirecloud') {
+		throw new APIError('FORBIDDEN', {
+			code: ErrorCodes.FORBIDDEN,
+			message: ErrorCodes.FORBIDDEN,
+			reason: 'WIRECLOUD',
+		});
+	}
+	return Promise.resolve();
+}
+
 /// `wirecloud` mode: the account row keeps no ID token.
 const withoutIdToken = <T extends { idToken?: string | null }>(account: T) =>
 	Promise.resolve({
@@ -85,6 +100,13 @@ export const auth = betterAuth({
 		// Never link a WireCloud account to another account by its e-mail.
 		accountLinking: { disableImplicitLinking: wirecloud },
 		encryptOAuthTokens: wirecloud,
+	},
+	hooks: {
+		// The plugin has no hook for leaving an organisation.
+		before: createAuthMiddleware((ctx) => {
+			if (ctx.path === '/organization/leave') return refuseInWireCloud();
+			return Promise.resolve();
+		}),
 	},
 	databaseHooks: {
 		// The ID token (with the contract and the e-mail) is read in the
@@ -205,8 +227,21 @@ export const auth = betterAuth({
 		organization({
 			teams: { enabled: true },
 			organizationHooks: {
+				beforeCreateOrganization: refuseInWireCloud,
+				beforeUpdateOrganization: refuseInWireCloud,
+				beforeAddMember: refuseInWireCloud,
+				beforeRemoveMember: refuseInWireCloud,
+				beforeUpdateMemberRole: refuseInWireCloud,
+				beforeCreateInvitation: refuseInWireCloud,
+				beforeAcceptInvitation: refuseInWireCloud,
+				beforeCreateTeam: refuseInWireCloud,
+				beforeUpdateTeam: refuseInWireCloud,
+				beforeDeleteTeam: refuseInWireCloud,
+				beforeAddTeamMember: refuseInWireCloud,
+				beforeRemoveTeamMember: refuseInWireCloud,
 				// The DB restricts it too; this gives the stable code.
 				beforeDeleteOrganization: async ({ organization }) => {
+					await refuseInWireCloud();
 					const spaces = await prisma.space.count({
 						where: { organizationId: organization.id },
 					});

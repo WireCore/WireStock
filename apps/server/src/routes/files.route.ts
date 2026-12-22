@@ -16,6 +16,7 @@ const STATUS: Partial<Record<string, number>> = {
 	[ErrorCodes.AUTH]: 401,
 	[ErrorCodes.FORBIDDEN]: 403,
 	[ErrorCodes.NOT_FOUND]: 404,
+	[ErrorCodes.WIRECLOUD_SUSPENDED]: 409,
 };
 
 /// The policies throw GraphQL errors; REST answers them as `{ code }`.
