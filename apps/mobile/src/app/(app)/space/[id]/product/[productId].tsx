@@ -14,6 +14,7 @@ import { QueueStatus } from '../../../../../components/booking/QueueStatus';
 import { StockRow } from '../../../../../components/stock/StockRow';
 import { t, useLocale } from '../../../../../i18n';
 import type { BookingKind, Row } from '../../../../../lib/booking';
+import { addItem } from '../../../../../lib/shopping';
 import { canCreate, useProduct } from '../../../../../lib/products';
 import {
 	useExpiryDays,
@@ -45,6 +46,8 @@ export default function ProductScreen() {
 	// Offline the product may not be loaded yet; its rows carry it too.
 	const info = product.data ?? rows[0]?.product;
 	const writable = canCreate(space);
+	const shopping = space?.modules.includes('shopping');
+	const [added, setAdded] = useState(false);
 	const [sheet, setSheet] = useState<{ kind: BookingKind; row?: Row }>();
 	return (
 		<ScrollView contentContainerClassName="gap-4 p-4">
@@ -79,6 +82,11 @@ export default function ProductScreen() {
 					{t('booking.receive')}
 				</Button>
 			)}
+			{added && info && (
+				<Alert status="success">
+					{t('shopping.added', { name: info.name })}
+				</Alert>
+			)}
 			<Text>{t('product.stock')}</Text>
 			{rows.map((row) => (
 				<StockRow key={row.id} row={row} expiryDays={expiryDays}>
@@ -95,6 +103,22 @@ export default function ProductScreen() {
 									{t(`booking.${kind}`)}
 								</Button>
 							))}
+							{shopping && (
+								<Button
+									size="sm"
+									variant="outline"
+									onPress={() => {
+										addItem(id, {
+											productId: row.product.id,
+											productName: row.product.name,
+										});
+										setAdded(true);
+									}}
+									accessibilityLabel={`${t('shopping.addFromRow')}: ${row.product.name}, ${row.location.name}`}
+								>
+									{t('shopping.addFromRow')}
+								</Button>
+							)}
 						</View>
 					)}
 				</StockRow>

@@ -3,6 +3,7 @@ import { graphql } from '@wirestock/api-types';
 import { gql } from './api';
 import {
 	locationsKey,
+	shoppingKey,
 	spacesKey,
 	stockKey,
 	type Choice,
@@ -98,6 +99,41 @@ export const bookDocument = graphql(`
 	}
 `);
 
+export const shoppingDocument = graphql(`
+	query AppShopping($spaceId: ID!) {
+		shoppingList(spaceId: $spaceId, includeChecked: true) {
+			id
+			name
+			quantity
+			note
+			checkedAt
+			revision
+			product {
+				id
+				name
+				baseUnit
+				shelfLifeDays
+			}
+		}
+	}
+`);
+
+export const addShoppingDocument = graphql(`
+	mutation AppAddShopping($input: AddShoppingItemInput!) {
+		addShoppingItem(input: $input) {
+			id
+		}
+	}
+`);
+
+export const checkShoppingDocument = graphql(`
+	mutation AppCheckShopping($input: CheckShoppingItemInput!) {
+		checkShoppingItem(input: $input) {
+			id
+		}
+	}
+`);
+
 export const settingsDocument = graphql(`
 	query AppSettings {
 		mySettings {
@@ -150,4 +186,11 @@ export const useExpiryDays = () =>
 		queryKey: ['settings', 'expiry'],
 		queryFn: async () =>
 			(await gql(settingsDocument)).mySettings.expiryDays,
+	});
+
+export const useShopping = (spaceId: string) =>
+	useQuery({
+		queryKey: shoppingKey(spaceId),
+		queryFn: async () =>
+			(await gql(shoppingDocument, { spaceId })).shoppingList,
 	});

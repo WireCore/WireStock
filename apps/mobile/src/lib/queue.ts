@@ -3,15 +3,24 @@ import { gql, GqlError } from './api';
 import { getAccount } from './auth';
 import { serverUrl } from './config';
 import { queryClient } from './queryClient';
-import { bookDocument } from './spaces';
+import {
+	addShoppingDocument,
+	bookDocument,
+	checkShoppingDocument,
+} from './spaces';
 import { storage } from './storage';
 
 /// The mutations that can wait in the queue, by name.
-const MUTATIONS = { book: bookDocument };
+const MUTATIONS = {
+	book: bookDocument,
+	addShopping: addShoppingDocument,
+	checkShopping: checkShoppingDocument,
+};
 export type MutationName = keyof typeof MUTATIONS;
 
 export type QueueEntry = {
-	/// The movement id: the server books it once, however often it is sent.
+	/// The movement id (or the client id of the shopping change): the server
+	/// applies it once, however often it is sent.
 	id: string;
 	accountId: string;
 	serverUrl: string;
@@ -119,6 +128,7 @@ export function retry(id: string): void {
 export function discard(id: string): void {
 	save(({ pending, failed }) => ({ pending, failed: without(failed, id) }));
 	void queryClient.invalidateQueries({ queryKey: ['stock'] });
+	void queryClient.invalidateQueries({ queryKey: ['shopping'] });
 }
 
 /// Only the signed-in account's entries for the current server go out.
@@ -160,7 +170,9 @@ async function send(): Promise<boolean> {
 			const timeout = setTimeout(() => abort.abort(), TIMEOUT_MS);
 			try {
 				await gql(
-					MUTATIONS[entry.mutation],
+					// shortcut: the variables were typed when queued; the union of
+					// documents cannot be narrowed by the stored name.
+					MUTATIONS[entry.mutation] as typeof bookDocument,
 					entry.variables as never,
 					abort.signal
 				);
@@ -211,8 +223,10 @@ async function send(): Promise<boolean> {
 		}
 	} finally {
 		// The server's stock replaces the optimistic one.
-		if (changed)
+		if (changed) {
 			void queryClient.invalidateQueries({ queryKey: ['stock'] });
+			void queryClient.invalidateQueries({ queryKey: ['shopping'] });
+		}
 	}
 }
 

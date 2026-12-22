@@ -121,6 +121,17 @@ export default function SpaceScreen() {
 								</View>
 							)}
 						</View>
+						{space?.modules.includes('shopping') && (
+							<Button
+								variant="outline"
+								onPress={() =>
+									router.push(`/space/${id}/shopping`)
+								}
+								accessibilityLabel={t('shopping.open')}
+							>
+								{t('shopping.title')}
+							</Button>
+						)}
 						<SearchField
 							value={search}
 							onValueChange={setSearch}

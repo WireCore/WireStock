@@ -60,6 +60,8 @@ export const stockKey = (spaceId: string, filter: StockFilter) => [
 	filter.expiringWithinDays,
 ];
 
+export const shoppingKey = (spaceId: string) => ['shopping', spaceId];
+
 export const locationsKey = (spaceId: string) => ['locations', spaceId];
 
 /// Spaces grouped by owner: the person's own first, then organisations in the

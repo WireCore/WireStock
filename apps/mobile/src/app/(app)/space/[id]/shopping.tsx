@@ -1,0 +1,149 @@
+import { parseQuantity } from '@wirestock/client';
+import {
+	Alert,
+	Button,
+	Card,
+	Collapse,
+	EmptyState,
+	Field,
+	Input,
+	Spinner,
+	Text,
+} from '@wirecore/wirelayer-native';
+import { Stack, useLocalSearchParams } from 'expo-router';
+import { useState } from 'react';
+import { ScrollView, View } from 'react-native';
+import { QueueStatus } from '../../../../components/booking/QueueStatus';
+import { CheckSheet } from '../../../../components/shopping/CheckSheet';
+import { t, useLocale } from '../../../../i18n';
+import { canCreate } from '../../../../lib/products';
+import {
+	addItem,
+	splitItems,
+	type ShoppingRow,
+} from '../../../../lib/shopping';
+import { useLocations, useShopping, useSpace } from '../../../../lib/spaces';
+
+const line = (r: ShoppingRow) =>
+	r.quantity
+		? `${r.name} (${r.quantity}${r.product ? ` ${r.product.baseUnit}` : ''})`
+		: r.name;
+
+/// The open items of the space's shopping list; the checked ones collapse.
+export default function ShoppingScreen() {
+	useLocale();
+	const { id } = useLocalSearchParams<{ id: string }>();
+	const space = useSpace(id).data;
+	const list = useShopping(id);
+	const locations = useLocations(id).data ?? [];
+	const writable = canCreate(space);
+	const [name, setName] = useState('');
+	const [quantity, setQuantity] = useState('');
+	const [touched, setTouched] = useState(false);
+	const [checking, setChecking] = useState<ShoppingRow>();
+	const [showDone, setShowDone] = useState(false);
+	const { open, done } = splitItems(list.data ?? []);
+	const q = quantity.trim() ? parseQuantity(quantity) : null;
+	const quantityBad = !!quantity.trim() && (q === null || Number(q) <= 0);
+
+	function add() {
+		setTouched(true);
+		if (!name.trim() || quantityBad) return;
+		addItem(id, { name: name.trim(), ...(q && { quantity: q }) });
+		setName('');
+		setQuantity('');
+		setTouched(false);
+	}
+
+	return (
+		<ScrollView contentContainerClassName="gap-3 p-4">
+			<Stack.Screen options={{ title: t('shopping.title') }} />
+			<QueueStatus spaceId={id} />
+			{writable && (
+				<View className="gap-3">
+					<Field
+						label={t('shopping.name')}
+						error={
+							touched && !name.trim()
+								? t('shopping.nameMissing')
+								: undefined
+						}
+					>
+						<Input value={name} onChangeText={setName} />
+					</Field>
+					<Field
+						label={t('shopping.quantity')}
+						error={
+							touched && quantityBad
+								? t('shopping.quantityInvalid')
+								: undefined
+						}
+					>
+						<Input
+							value={quantity}
+							onChangeText={setQuantity}
+							keyboardType="decimal-pad"
+						/>
+					</Field>
+					<Button
+						onPress={add}
+						accessibilityLabel={t('shopping.add')}
+					>
+						{t('shopping.add')}
+					</Button>
+				</View>
+			)}
+			{list.isPending && <Spinner />}
+			{list.isError && !list.data && (
+				<Alert status="danger">{t('shopping.error')}</Alert>
+			)}
+			{list.data && !open.length && (
+				<EmptyState
+					title={t('shopping.none')}
+					description={t('shopping.noneText')}
+				/>
+			)}
+			{open.map((row) => (
+				<Card key={row.id} title={line(row)}>
+					{writable && (
+						<Button
+							size="sm"
+							variant="outline"
+							onPress={() => setChecking(row)}
+							accessibilityLabel={`${t('shopping.checkOff')}: ${row.name}`}
+						>
+							{t('shopping.checkOff')}
+						</Button>
+					)}
+				</Card>
+			))}
+			{done.length > 0 && (
+				<>
+					<Button
+						variant="outline"
+						onPress={() => setShowDone(!showDone)}
+						aria-expanded={showDone}
+						accessibilityLabel={t('shopping.checked', {
+							count: String(done.length),
+						})}
+					>
+						{t('shopping.checked', { count: String(done.length) })}
+					</Button>
+					<Collapse open={showDone}>
+						{done.map((row) => (
+							<Text key={row.id}>{line(row)}</Text>
+						))}
+					</Collapse>
+				</>
+			)}
+			{checking && (
+				<CheckSheet
+					spaceId={id}
+					row={checking}
+					locations={locations}
+					onClose={() => setChecking(undefined)}
+				/>
+			)}
+		</ScrollView>
+	);
+}
