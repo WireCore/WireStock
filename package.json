@@ -10,7 +10,7 @@
 		"packages/*"
 	],
 	"scripts": {
-		"lint": "eslint .",
+		"lint": "NODE_OPTIONS=--max-old-space-size=3584 eslint .",
 		"format": "prettier --write --no-error-on-unmatched-pattern apps packages scripts docs .github *.json *.js *.md *.yml",
 		"format:check": "prettier --check --no-error-on-unmatched-pattern apps packages scripts docs .github *.json *.js *.md *.yml",
 		"test": "npm test --workspaces --if-present",
