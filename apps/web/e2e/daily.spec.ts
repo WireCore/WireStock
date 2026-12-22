@@ -10,6 +10,7 @@ test('shopping list and export', async ({ page }) => {
 	await page.getByLabel('Name').fill(space);
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
 	await page
+		.getByRole('main')
 		.getByText(space)
 		.locator('xpath=ancestor::*[.//a[normalize-space()="Öffnen"]][1]')
 		.getByRole('link', { name: 'Öffnen' })
@@ -19,7 +20,9 @@ test('shopping list and export', async ({ page }) => {
 	const form = page.locator('form');
 	await form.getByLabel('Name').fill('Regal');
 	await form.getByRole('button', { name: 'Speichern' }).click();
-	await expect(page.getByRole('button', { name: 'Regal' })).toBeVisible();
+	await expect(
+		page.getByRole('link', { name: 'Regal', exact: true })
+	).toBeVisible();
 
 	// Book Milch, mark it empty and put it on the shopping list.
 	await page.getByTestId('book-receive').click();

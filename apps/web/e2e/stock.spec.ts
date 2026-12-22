@@ -26,7 +26,7 @@ async function createLocation(
 		await form.getByLabel('Innerhalb von').selectOption({ label: parent });
 	if (movable) await form.getByText('Beweglicher Behälter').click();
 	await form.getByRole('button', { name: 'Speichern' }).click();
-	await expect(page.getByRole('button', { name, exact: true })).toBeVisible();
+	await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
 }
 
 test('household stock flow', async ({ page }) => {
@@ -39,6 +39,7 @@ test('household stock flow', async ({ page }) => {
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
 	// The card of this space: nearest ancestor holding an "Öffnen" link.
 	await page
+		.getByRole('main')
 		.getByText(space)
 		.locator('xpath=ancestor::*[.//a[normalize-space()="Öffnen"]][1]')
 		.getByRole('link', { name: 'Öffnen' })
@@ -108,17 +109,17 @@ test('household stock flow', async ({ page }) => {
 	await expect(row).toContainText('Kühltasche');
 
 	// Move the bag to the top level; the milk stays in it.
-	const bag = page.locator('li', {
-		has: page.getByRole('button', { name: 'Kühltasche', exact: true }),
-	});
-	await expect(bag).toHaveCSS('padding-left', '16px'); // below Küche
-	await bag.getByRole('button', { name: 'Verschieben' }).click();
+	const bag = page.getByRole('link', { name: 'Kühltasche', exact: true });
+	await expect(bag).toHaveCSS('padding-left', '52px'); // below Küche
+	await page
+		.getByRole('button', { name: 'Kühltasche samt Inhalt verschieben' })
+		.click();
 	await page
 		.getByTestId('move-target')
 		.selectOption({ label: 'Oberste Ebene' });
 	await page.getByTestId('move-confirm').click();
 	await expect(page.getByTestId('move-target')).toHaveCount(0);
-	await expect(bag).toHaveCSS('padding-left', '0px'); // top level now
+	await expect(bag).toHaveCSS('padding-left', '36px'); // top level now
 	await expect(row).toContainText('Kühltasche');
 	await expect(row).toContainText('1 Stück');
 	await expect(row).not.toContainText('2 Stück');

@@ -5,7 +5,6 @@
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { Alert, Button } from '@wirecore/wirelayer-vue';
 	import ShoppingList from '../components/shopping/ShoppingList.vue';
-	import LocationTree from '../components/locations/LocationTree.vue';
 	import BookingDialog from '../components/stock/BookingDialog.vue';
 	import HistoryList from '../components/stock/HistoryList.vue';
 	import StockList from '../components/stock/StockList.vue';
@@ -19,7 +18,8 @@
 	import { canBook, locationsQuery } from '../lib/stock';
 
 	const { t } = useI18n();
-	const id = String(useRoute().params.id);
+	const route = useRoute();
+	const id = String(route.params.id);
 	const queryClient = useQueryClient();
 
 	const { data, error } = useQuery({
@@ -41,7 +41,10 @@
 		() => space.value?.modules.includes('shopping') ?? false
 	);
 
-	const selected = ref<string | null>(null);
+	// The location chosen in the sidebar.
+	const selected = computed(() =>
+		typeof route.query.location === 'string' ? route.query.location : null
+	);
 	const tab = ref<'stock' | 'history' | 'shopping'>('stock');
 	const booking = ref<{ type: BookingKind; item?: StockRow } | null>(null);
 
@@ -154,61 +157,48 @@
 					t('common.cancel')
 				}}</Button>
 			</div>
-			<div class="grid gap-4 md:grid-cols-[16rem_1fr]">
-				<LocationTree
+			<div class="flex flex-col gap-3">
+				<div class="flex gap-2">
+					<Button
+						size="sm"
+						:variant="tab === 'stock' ? 'primary' : 'secondary'"
+						@click="tab = 'stock'"
+						>{{ t('stock.tab') }}</Button
+					>
+					<Button
+						size="sm"
+						:variant="tab === 'history' ? 'primary' : 'secondary'"
+						@click="tab = 'history'"
+						>{{ t('history.tab') }}</Button
+					>
+					<Button
+						v-if="shopping"
+						size="sm"
+						:variant="tab === 'shopping' ? 'primary' : 'secondary'"
+						data-testid="tab-shopping"
+						@click="tab = 'shopping'"
+						>{{ t('shopping.tab') }}</Button
+					>
+				</div>
+				<StockList
+					v-if="tab === 'stock'"
+					:space-id="id"
+					:location-id="selected"
+					:role="role"
+					@book="open"
+				/>
+				<ShoppingList
+					v-else-if="tab === 'shopping'"
+					:space-id="id"
+					:role="role"
+					:locations="locations"
+				/>
+				<HistoryList
+					v-else
 					:space-id="id"
 					:locations="locations"
-					:role="role"
-					:selected="selected"
-					@select="selected = $event"
+					:me-id="me?.me.id"
 				/>
-				<div class="flex flex-col gap-3">
-					<div class="flex gap-2">
-						<Button
-							size="sm"
-							:variant="tab === 'stock' ? 'primary' : 'secondary'"
-							@click="tab = 'stock'"
-							>{{ t('stock.tab') }}</Button
-						>
-						<Button
-							size="sm"
-							:variant="
-								tab === 'history' ? 'primary' : 'secondary'
-							"
-							@click="tab = 'history'"
-							>{{ t('history.tab') }}</Button
-						>
-						<Button
-							v-if="shopping"
-							size="sm"
-							:variant="
-								tab === 'shopping' ? 'primary' : 'secondary'
-							"
-							data-testid="tab-shopping"
-							@click="tab = 'shopping'"
-							>{{ t('shopping.tab') }}</Button
-						>
-					</div>
-					<StockList
-						v-if="tab === 'stock'"
-						:space-id="id"
-						:location-id="selected"
-						:role="role"
-						@book="open"
-					/>
-					<ShoppingList
-						v-else-if="tab === 'shopping'"
-						:space-id="id"
-						:role="role"
-						:locations="locations"
-					/>
-					<HistoryList
-						v-else
-						:space-id="id"
-						:locations="locations"
-						:me-id="me?.me.id"
-					/>
-				</div>
 			</div>
 		</template>
 	</section>

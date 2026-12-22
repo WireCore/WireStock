@@ -7,7 +7,7 @@
 	import SpaceCreateForm from '../components/spaces/SpaceCreateForm.vue';
 	import { gql } from '../lib/graphql';
 	import { meDocument } from '../lib/me';
-	import { spacesQuery } from '../lib/spaces';
+	import { useContextSpaces } from '../lib/spaces';
 	import { useSessionStore } from '../stores/session';
 	import { useContextStore } from '../stores/context';
 
@@ -27,14 +27,7 @@
 			me.value?.me.privateAccess === false
 	);
 
-	const organizationId = computed(() =>
-		context.current.kind === 'organization' ? context.current.id : undefined
-	);
-	const { data, error } = useQuery({
-		queryKey: computed(() => ['spaces', organizationId.value ?? null]),
-		queryFn: () =>
-			gql(spacesQuery, { organizationId: organizationId.value }),
-	});
+	const { organizationId, data, error } = useContextSpaces();
 	// Plain organisation members cannot create spaces.
 	const canCreate = computed(
 		() =>

@@ -4,7 +4,11 @@
 		"home": "Start",
 		"settings": "Einstellungen",
 		"signOut": "Abmelden",
-		"loading": "Lädt …"
+		"loading": "Lädt …",
+		"allSpaces": "WireStock, alle Bereiche",
+		"account": "Konto von {name}",
+		"navigation": "Bereiche und Orte",
+		"morePages": "Weitere Seiten"
 	},
 	"context": {
 		"label": "Arbeitsbereich",
@@ -226,7 +230,10 @@
 			"container": "Behälter",
 			"other": "Sonstiges"
 		},
-		"conflict": "Jemand hat diesen Ort geändert. Das Formular zeigt jetzt die aktuellen Werte ({name}); prüfen und erneut speichern."
+		"conflict": "Jemand hat diesen Ort geändert. Das Formular zeigt jetzt die aktuellen Werte ({name}); prüfen und erneut speichern.",
+		"places": "Orte",
+		"moveWith": "{name} samt Inhalt verschieben",
+		"editNamed": "{name} bearbeiten"
 	},
 	"stock": {
 		"tab": "Bestand",

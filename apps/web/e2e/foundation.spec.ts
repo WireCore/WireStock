@@ -9,6 +9,7 @@ test('setup, share a space and sign in as the invitee', async ({ page }) => {
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
 	// Other specs may have created spaces; use the card of this one.
 	const card = page
+		.getByRole('main')
 		.getByText('Zuhause')
 		.locator('xpath=ancestor::*[.//a[normalize-space()="Mitglieder"]][1]');
 	await expect(card).toContainText('Haushalt');
@@ -19,7 +20,8 @@ test('setup, share a space and sign in as the invitee', async ({ page }) => {
 	const link = await page.getByTestId('new-invite-link').inputValue();
 	expect(link).toContain('/register?invite=');
 
-	await page.getByRole('button', { name: 'Abmelden' }).click();
+	await page.getByRole('button', { name: 'Konto von' }).click();
+	await page.getByRole('menuitem', { name: 'Abmelden' }).click();
 	await page.goto(link);
 	// Prefilled from the invitation and locked.
 	await expect(page.getByLabel('E-Mail')).toHaveValue('anna@example.test');
@@ -27,9 +29,9 @@ test('setup, share a space and sign in as the invitee', async ({ page }) => {
 	await page.getByLabel('Passwort').fill(PASSWORD);
 	await page.getByRole('button', { name: 'Registrieren' }).click();
 
-	await expect(page.getByText('Zuhause')).toBeVisible();
+	await expect(page.getByRole('main').getByText('Zuhause')).toBeVisible();
 	await expect(page.getByText('Mitglied', { exact: false })).toBeVisible();
-	// The space settings; the header has the account settings link.
+	// The space settings; the sidebar has the account settings link.
 	await expect(
 		page.getByRole('main').getByRole('link', { name: 'Einstellungen' })
 	).toHaveCount(0);

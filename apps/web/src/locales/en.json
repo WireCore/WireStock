@@ -4,7 +4,11 @@
 		"home": "Home",
 		"settings": "Settings",
 		"signOut": "Sign out",
-		"loading": "Loading…"
+		"loading": "Loading…",
+		"allSpaces": "WireStock, all spaces",
+		"account": "Account of {name}",
+		"navigation": "Spaces and locations",
+		"morePages": "More pages"
 	},
 	"context": {
 		"label": "Workspace",
@@ -226,7 +230,10 @@
 			"container": "Container",
 			"other": "Other"
 		},
-		"conflict": "Someone else changed this location. The form now shows the current values ({name}); check them and save again."
+		"conflict": "Someone else changed this location. The form now shows the current values ({name}); check them and save again.",
+		"places": "Locations",
+		"moveWith": "Move {name} with its contents",
+		"editNamed": "Edit {name}"
 	},
 	"stock": {
 		"tab": "Stock",

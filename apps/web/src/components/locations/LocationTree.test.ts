@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { expect, it, vi } from 'vitest';
@@ -41,16 +41,41 @@ const locations = [
 	loc('c1', 'Box', 's1', true),
 ];
 
-it('location tree shows nested locations and moves a container', async () => {
-	const wrapper = mount(LocationTree, {
-		props: { spaceId: 's', locations, role: 'member', selected: null },
-		global: { plugins: [VueQueryPlugin, i18n] },
+function mountTree(role: string, selected: string | null = null) {
+	return mount(LocationTree, {
+		props: { spaceId: 's', locations, role, selected },
+		global: {
+			plugins: [VueQueryPlugin, i18n],
+			stubs: { RouterLink: RouterLinkStub },
+		},
 	});
-	const text = wrapper.text();
-	for (const name of ['All places', 'House', 'Kitchen', 'Box', 'Garage'])
-		expect(text).toContain(name);
-	expect(wrapper.find('[data-testid="move-r1"]').exists()).toBe(false);
-	await wrapper.find('[data-testid="move-c1"]').trigger('click');
+}
+
+it('location tree links nested locations and moves a container', async () => {
+	const wrapper = mountTree('member', 's1');
+	const links = wrapper.findAllComponents(RouterLinkStub);
+	expect(links.map((l) => l.text())).toEqual([
+		'House',
+		'Kitchen',
+		'Box',
+		'Garage',
+	]);
+	expect(links[1]!.props('to')).toEqual({
+		name: 'space',
+		params: { id: 's' },
+		query: { location: 's1' },
+	});
+	expect(links[1]!.attributes('aria-current')).toBe('page');
+	expect(links[0]!.attributes('aria-current')).toBeUndefined();
+	// Indented 16 px per level below the space row.
+	expect(links[2]!.attributes('style')).toContain(
+		'padding-inline-start: 68px'
+	);
+	// Only movable containers get the move button, with the design's name.
+	expect(wrapper.findAll('[data-testid^="move-"]')).toHaveLength(1);
+	const move = wrapper.get('[data-testid="move-c1"]');
+	expect(move.attributes('aria-label')).toBe('Move Box with its contents');
+	await move.trigger('click');
 	await wrapper.find('[data-testid="move-target"]').setValue('r2');
 	await wrapper.find('[data-testid="move-confirm"]').trigger('click');
 	await flushPromises();
@@ -58,12 +83,16 @@ it('location tree shows nested locations and moves a container', async () => {
 	expect(calls.moves[0]!.movementId as string).toMatch(/^[0-9a-f-]{36}$/);
 });
 
-function mountTree(role: string, selected: string | null = null) {
-	return mount(LocationTree, {
-		props: { spaceId: 's', locations, role, selected },
-		global: { plugins: [VueQueryPlugin, i18n] },
-	});
-}
+it('only managers get "New location" and edit buttons', () => {
+	const member = mountTree('member');
+	expect(member.find('[data-testid="new-location"]').exists()).toBe(false);
+	expect(member.find('[data-testid^="edit-"]').exists()).toBe(false);
+	const manager = mountTree('manager');
+	expect(manager.get('[data-testid="new-location"]').text()).toBe(
+		'New location'
+	);
+	expect(manager.findAll('[data-testid^="edit-"]')).toHaveLength(4);
+});
 
 it('a second container move sends a new movement id', async () => {
 	calls.moves.length = 0;
@@ -87,18 +116,5 @@ it('editing another location shows its values', async () => {
 	await wrapper.find('[data-testid="edit-r2"]').trigger('click');
 	expect((wrapper.find('form input').element as HTMLInputElement).value).toBe(
 		'Garage'
-	);
-});
-
-it('on a narrow screen the selected location offers edit and move', async () => {
-	const wrapper = mountTree('manager', 'c1');
-	expect(wrapper.find('[data-testid="sel-edit"]').exists()).toBe(true);
-	expect(wrapper.find('[data-testid="sel-move"]').exists()).toBe(true);
-	const plain = mountTree('manager', 'r1');
-	expect(plain.find('[data-testid="sel-edit"]').exists()).toBe(true);
-	expect(plain.find('[data-testid="sel-move"]').exists()).toBe(false);
-	await wrapper.find('[data-testid="sel-edit"]').trigger('click');
-	expect((wrapper.find('form input').element as HTMLInputElement).value).toBe(
-		'Box'
 	);
 });

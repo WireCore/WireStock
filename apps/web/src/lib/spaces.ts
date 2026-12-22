@@ -1,4 +1,8 @@
+import { computed } from 'vue';
+import { useQuery } from '@tanstack/vue-query';
 import { graphql } from '@wirestock/api-types';
+import { useContextStore } from '../stores/context';
+import { gql } from './graphql';
 
 export const spacesQuery = graphql(`
 	query Spaces($organizationId: ID) {
@@ -18,6 +22,20 @@ export const spacesQuery = graphql(`
 		}
 	}
 `);
+
+/// The spaces of the chosen context (personal or one organisation).
+export function useContextSpaces() {
+	const context = useContextStore();
+	const organizationId = computed(() =>
+		context.current.kind === 'organization' ? context.current.id : undefined
+	);
+	const query = useQuery({
+		queryKey: computed(() => ['spaces', organizationId.value ?? null]),
+		queryFn: () =>
+			gql(spacesQuery, { organizationId: organizationId.value }),
+	});
+	return { organizationId, ...query };
+}
 
 export const spaceQuery = graphql(`
 	query Space($id: ID!) {

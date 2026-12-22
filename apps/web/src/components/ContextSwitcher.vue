@@ -2,7 +2,11 @@
 	import { computed, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useQuery } from '@tanstack/vue-query';
-	import { Field, NativeSelect } from '@wirecore/wirelayer-vue';
+	import {
+		NativeSelect,
+		SegmentedControl,
+		SegmentedControlItem,
+	} from '@wirecore/wirelayer-vue';
 	import { gql } from '../lib/graphql';
 	import { meDocument } from '../lib/me';
 	import { useContextStore } from '../stores/context';
@@ -47,11 +51,26 @@
 </script>
 
 <template>
-	<Field :label="t('context.label')">
+	<!-- More than three entries do not fit the header: a select instead. -->
+	<SegmentedControl
+		v-if="items.length <= 3"
+		:label="t('context.label')"
+		:model-value="selected"
+		@update:model-value="(v) => v && choose(v)"
+	>
+		<SegmentedControlItem
+			v-for="item in items"
+			:key="item.value"
+			:value="item.value"
+			:label="item.label"
+		/>
+	</SegmentedControl>
+	<div v-else class="w-56">
 		<NativeSelect
+			:aria-label="t('context.label')"
 			:model-value="selected"
 			:items="items"
 			@update:model-value="choose"
 		/>
-	</Field>
+	</div>
 </template>

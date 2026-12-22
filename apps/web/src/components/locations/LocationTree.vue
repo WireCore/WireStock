@@ -1,8 +1,16 @@
 <script setup lang="ts">
 	import { computed, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
+	import { RouterLink } from 'vue-router';
 	import { useMutation, useQueryClient } from '@tanstack/vue-query';
-	import { Alert, Button, NativeSelect } from '@wirecore/wirelayer-vue';
+	import { Move, Pencil, Plus } from '@lucide/vue';
+	import {
+		Alert,
+		Button,
+		IconButton,
+		NativeSelect,
+	} from '@wirecore/wirelayer-vue';
+	import { sidebarNav } from '@wirecore/wirelayer-recipes';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { newMovementId } from '@wirestock/client';
@@ -20,8 +28,9 @@
 		role: string;
 		selected: string | null;
 	}>();
-	const emit = defineEmits<{ select: [id: string | null] }>();
 	const { t } = useI18n();
+	// Rows look like SidebarNav links; SidebarNav itself has no link rows with actions.
+	const nav = sidebarNav();
 	const queryClient = useQueryClient();
 
 	type Node = { location: LocationRow; depth: number };
@@ -91,145 +100,103 @@
 	function cancelMove() {
 		moving.value = null;
 	}
-
-	// Narrow screens act on the location chosen in the select.
-	const selectedLocation = computed(() =>
-		props.locations.find((l) => l.id === props.selected)
-	);
-
-	const options = computed(() => [
-		{ value: '', label: t('locations.all') },
-		...rows.value.map(({ location }) => ({
-			value: location.id,
-			label: locationLabel(location),
-		})),
-	]);
 </script>
 
 <template>
-	<div class="flex flex-col gap-2">
-		<!-- Narrow screens: a select instead of the tree. -->
-		<div class="md:hidden">
-			<NativeSelect
-				:model-value="selected ?? ''"
-				:items="options"
-				@update:model-value="(v: string) => emit('select', v || null)"
-			/>
-		</div>
-		<div v-if="selectedLocation" class="flex gap-2 md:hidden">
-			<Button
-				v-if="selectedLocation.movable && canBook(role)"
+	<ul
+		:aria-label="t('locations.places')"
+		:class="nav.sublist({ class: 'mb-2' })"
+	>
+		<li
+			v-for="{ location, depth } in rows"
+			:key="location.id"
+			class="flex items-center"
+		>
+			<RouterLink
+				:to="{
+					name: 'space',
+					params: { id: spaceId },
+					query: { location: location.id },
+				}"
+				:aria-current="selected === location.id ? 'page' : undefined"
+				:class="nav.link({ class: 'h-8 min-w-0 flex-1' })"
+				:style="{ paddingInlineStart: `${36 + depth * 16}px` }"
+				><span :class="nav.label()">{{
+					location.name
+				}}</span></RouterLink
+			>
+			<IconButton
+				v-if="location.movable && canBook(role)"
+				:icon="Move"
+				variant="text"
 				size="sm"
-				variant="secondary"
-				data-testid="sel-move"
-				@click="startMove(selectedLocation)"
+				:label="t('locations.moveWith', { name: location.name })"
+				:data-testid="`move-${location.id}`"
+				@click="startMove(location)"
+			/>
+			<IconButton
+				v-if="manager"
+				:icon="Pencil"
+				variant="text"
+				size="sm"
+				:label="t('locations.editNamed', { name: location.name })"
+				:data-testid="`edit-${location.id}`"
+				@click="editing = location"
+			/>
+		</li>
+		<li v-if="manager && !editing">
+			<button
+				type="button"
+				:class="nav.link({ class: 'h-8' })"
+				data-testid="new-location"
+				@click="editing = 'new'"
+			>
+				<Plus :class="nav.icon()" aria-hidden="true" /><span
+					:class="nav.label({ class: 'text-muted' })"
+					>{{ t('locations.new') }}</span
+				>
+			</button>
+		</li>
+	</ul>
+	<LocationForm
+		v-if="editing"
+		:key="editing === 'new' ? 'new' : editing.id"
+		:space-id="spaceId"
+		:locations="locations"
+		:location="editing === 'new' ? null : editing"
+		:parent-id="selected"
+		@done="editing = null"
+	/>
+	<div
+		v-if="moving"
+		class="flex flex-col gap-2 rounded border p-2"
+		role="dialog"
+	>
+		<p class="font-semibold">
+			{{ t('locations.moveTitle', { name: moving.name }) }}
+		</p>
+		<Alert v-if="error" status="danger">{{ error }}</Alert>
+		<NativeSelect
+			v-model="target"
+			data-testid="move-target"
+			:items="[
+				{ value: '', label: t('locations.topLevel') },
+				...targets.map((l) => ({
+					value: l.id,
+					label: locationLabel(l),
+				})),
+			]"
+		/>
+		<div class="flex gap-2">
+			<Button
+				data-testid="move-confirm"
+				:disabled="move.isPending.value"
+				@click="confirmMove"
 				>{{ t('locations.move') }}</Button
 			>
-			<Button
-				v-if="manager"
-				size="sm"
-				variant="secondary"
-				data-testid="sel-edit"
-				@click="editing = selectedLocation"
-				>{{ t('locations.edit') }}</Button
-			>
-		</div>
-		<ul class="hidden flex-col gap-1 md:flex">
-			<li>
-				<button
-					type="button"
-					class="w-full rounded px-2 py-1 text-left"
-					:class="
-						selected === null ? 'bg-primary/10 font-semibold' : ''
-					"
-					@click="emit('select', null)"
-				>
-					{{ t('locations.all') }}
-				</button>
-			</li>
-			<li
-				v-for="{ location, depth } in rows"
-				:key="location.id"
-				class="flex items-center gap-1"
-				:style="{ paddingLeft: `${depth}rem` }"
-			>
-				<button
-					type="button"
-					class="flex-1 rounded px-2 py-1 text-left"
-					:class="
-						selected === location.id
-							? 'bg-primary/10 font-semibold'
-							: ''
-					"
-					@click="emit('select', location.id)"
-				>
-					{{ location.name }}
-				</button>
-				<Button
-					v-if="location.movable && canBook(role)"
-					size="sm"
-					variant="secondary"
-					:data-testid="`move-${location.id}`"
-					@click="startMove(location)"
-					>{{ t('locations.move') }}</Button
-				>
-				<Button
-					v-if="manager"
-					size="sm"
-					variant="secondary"
-					:data-testid="`edit-${location.id}`"
-					@click="editing = location"
-					>{{ t('locations.edit') }}</Button
-				>
-			</li>
-		</ul>
-		<Button
-			v-if="manager && !editing"
-			variant="secondary"
-			data-testid="new-location"
-			@click="editing = 'new'"
-			>{{ t('locations.new') }}</Button
-		>
-		<LocationForm
-			v-if="editing"
-			:key="editing === 'new' ? 'new' : editing.id"
-			:space-id="spaceId"
-			:locations="locations"
-			:location="editing === 'new' ? null : editing"
-			:parent-id="selected"
-			@done="editing = null"
-		/>
-		<div
-			v-if="moving"
-			class="flex flex-col gap-2 rounded border p-2"
-			role="dialog"
-		>
-			<p class="font-semibold">
-				{{ t('locations.moveTitle', { name: moving.name }) }}
-			</p>
-			<Alert v-if="error" status="danger">{{ error }}</Alert>
-			<NativeSelect
-				v-model="target"
-				data-testid="move-target"
-				:items="[
-					{ value: '', label: t('locations.topLevel') },
-					...targets.map((l) => ({
-						value: l.id,
-						label: locationLabel(l),
-					})),
-				]"
-			/>
-			<div class="flex gap-2">
-				<Button
-					data-testid="move-confirm"
-					:disabled="move.isPending.value"
-					@click="confirmMove"
-					>{{ t('locations.move') }}</Button
-				>
-				<Button variant="secondary" @click="cancelMove">{{
-					t('common.cancel')
-				}}</Button>
-			</div>
+			<Button variant="secondary" @click="cancelMove">{{
+				t('common.cancel')
+			}}</Button>
 		</div>
 	</div>
 </template>
