@@ -61,56 +61,60 @@
 </script>
 
 <template>
-	<div v-if="location" class="flex flex-col gap-4">
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<Breadcrumb :label="t('locations.path')">
-				<!-- BreadcrumbItem as-child drops the href of a RouterLink: custom links. -->
-				<RouterLink
-					v-for="step in steps"
-					:key="step.id"
-					v-slot="{ href, navigate }"
-					:to="step.to"
-					custom
-					><BreadcrumbItem :href="href" @click="navigate">{{
-						step.name
-					}}</BreadcrumbItem></RouterLink
-				>
-				<BreadcrumbItem current>{{ location.name }}</BreadcrumbItem>
-			</Breadcrumb>
-			<div class="flex gap-2">
-				<Button
-					v-if="space.role.value === 'manager'"
-					variant="outline"
-					size="sm"
-					:leading-icon="Pencil"
-					data-testid="edit-location"
-					@click="editing = true"
-					>{{ t('locations.editThis') }}</Button
-				>
-				<!-- as-child renders no icon prop, so the icon sits in the link. -->
-				<Button as-child variant="text" size="sm"
-					><RouterLink
-						:to="{ name: 'space', params: { id: space.id } }"
-						><List class="size-4" aria-hidden="true" />{{
-							t('locations.all')
-						}}</RouterLink
-					></Button
-				>
+	<StockList
+		v-if="location"
+		:space-id="space.id"
+		:location-id="locationId"
+		:role="space.role.value"
+		:expiry="space.modules.value.includes('expiry')"
+		:locations="space.locations.value"
+		@book="space.book"
+	>
+		<div class="flex flex-col gap-4">
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<Breadcrumb :label="t('locations.path')">
+					<!-- BreadcrumbItem as-child drops the href of a RouterLink: custom links. -->
+					<RouterLink
+						v-for="step in steps"
+						:key="step.id"
+						v-slot="{ href, navigate }"
+						:to="step.to"
+						custom
+						><BreadcrumbItem :href="href" @click="navigate">{{
+							step.name
+						}}</BreadcrumbItem></RouterLink
+					>
+					<BreadcrumbItem current>{{ location.name }}</BreadcrumbItem>
+				</Breadcrumb>
+				<div class="flex gap-2">
+					<Button
+						v-if="space.role.value === 'manager'"
+						variant="outline"
+						size="sm"
+						:leading-icon="Pencil"
+						data-testid="edit-location"
+						@click="editing = true"
+						>{{ t('locations.editThis') }}</Button
+					>
+					<!-- as-child renders no icon prop, so the icon sits in the link. -->
+					<Button as-child variant="text" size="sm"
+						><RouterLink
+							:to="{ name: 'space', params: { id: space.id } }"
+							><List class="size-4" aria-hidden="true" />{{
+								t('locations.all')
+							}}</RouterLink
+						></Button
+					>
+				</div>
 			</div>
+			<LocationForm
+				v-if="editing"
+				:space-id="space.id"
+				:locations="data?.locations ?? []"
+				:location="location"
+				:parent-id="null"
+				@done="editing = false"
+			/>
 		</div>
-		<LocationForm
-			v-if="editing"
-			:space-id="space.id"
-			:locations="data?.locations ?? []"
-			:location="location"
-			:parent-id="null"
-			@done="editing = false"
-		/>
-		<StockList
-			:space-id="space.id"
-			:location-id="locationId"
-			:role="space.role.value"
-			@book="space.book"
-		/>
-	</div>
+	</StockList>
 </template>

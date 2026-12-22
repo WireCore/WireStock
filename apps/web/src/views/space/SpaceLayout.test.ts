@@ -141,6 +141,20 @@ async function mountView(path = '/spaces/s1') {
 const tabs = (wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
 	wrapper.findAll('nav[aria-label="Space Kitchen"] a').map((a) => a.text());
 
+// Picks a booking from the row's "⋯" menu.
+async function rowMenu(
+	wrapper: Awaited<ReturnType<typeof mountView>>['wrapper'],
+	label: string
+) {
+	await wrapper.get('[data-testid="more"]').trigger('click');
+	await flushPromises();
+	const item = [...document.querySelectorAll('[role="menuitem"]')].find(
+		(i) => i.textContent?.trim() === label
+	) as HTMLElement;
+	item.click();
+	await flushPromises();
+}
+
 it('a viewer gets four tabs, the badge and only the export', async () => {
 	const { wrapper } = await mountView();
 	expect(wrapper.find('h1').text()).toBe('Kitchen');
@@ -233,7 +247,7 @@ it('switching the booking type on the same row uses a new movement id', async ()
 	await wrapper.find('[data-testid="quantity"]').setValue('1');
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();
-	await wrapper.find('[data-testid="adjust"]').trigger('click');
+	await rowMenu(wrapper, 'Count');
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();
 	expect(calls.books).toHaveLength(2);
@@ -245,7 +259,7 @@ it('"Ist leer" offers the shopping list and opens its tab', async () => {
 	role = 'member';
 	bookFails = false;
 	const { wrapper, router } = await mountView();
-	await wrapper.find('[data-testid="empty"]').trigger('click');
+	await rowMenu(wrapper, 'Mark empty');
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();
 	await wrapper.find('[data-testid="add-emptied"]').trigger('click');
@@ -262,7 +276,7 @@ it('without the shopping module there is no shopping tab or offer', async () => 
 	modules = [];
 	const { wrapper } = await mountView();
 	expect(wrapper.find('[data-testid="tab-shopping"]').exists()).toBe(false);
-	await wrapper.find('[data-testid="empty"]').trigger('click');
+	await rowMenu(wrapper, 'Mark empty');
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();
 	expect(wrapper.find('[data-testid="add-emptied"]').exists()).toBe(false);

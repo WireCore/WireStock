@@ -95,6 +95,7 @@
 		id,
 		name: computed(() => space.value?.name ?? ''),
 		role: tabRole,
+		modules: computed(() => space.value?.modules ?? []),
 		locations,
 		book,
 	});

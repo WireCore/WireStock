@@ -31,9 +31,10 @@ test('shopping list and export', async ({ page }) => {
 	await page.getByTestId('location').selectOption({ label: 'Regal' });
 	await page.getByTestId('quantity').fill('1');
 	await page.getByRole('button', { name: 'Buchen' }).click();
-	const row = page.locator('li', { hasText: 'Milch' });
+	const row = page.locator('tbody tr', { hasText: 'Milch' });
 	await expect(row).toContainText('1 Stück');
-	await row.getByTestId('empty').click();
+	await row.getByTestId('more').click();
+	await page.getByRole('menuitem', { name: 'Als leer markieren' }).click();
 	await page.getByRole('button', { name: 'Buchen' }).click();
 	await page.getByTestId('add-emptied').click();
 
@@ -50,7 +51,7 @@ test('shopping list and export', async ({ page }) => {
 		.click();
 	await expect(page.getByTestId('check-form')).toHaveCount(0);
 	await page.getByRole('link', { name: 'Bestand', exact: true }).click();
-	await expect(page.locator('li', { hasText: 'Milch' })).toContainText(
+	await expect(page.locator('tbody tr', { hasText: 'Milch' })).toContainText(
 		'2 Stück'
 	);
 

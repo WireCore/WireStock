@@ -11,6 +11,8 @@
 		:space-id="space.id"
 		:location-id="null"
 		:role="space.role.value"
+		:expiry="space.modules.value.includes('expiry')"
+		:locations="space.locations.value"
 		@book="space.book"
 	/>
 </template>

@@ -9,9 +9,14 @@ function inDays(days: number): string {
 	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-// A `YYYY-MM-DD` date as the German UI shows it.
+// A `YYYY-MM-DD` date as the German UI shows it (dd.mm.yyyy).
 const german = (iso: string) =>
-	new Intl.DateTimeFormat('de', { timeZone: 'UTC' }).format(new Date(iso));
+	new Intl.DateTimeFormat('de', {
+		day: '2-digit',
+		month: '2-digit',
+		year: 'numeric',
+		timeZone: 'UTC',
+	}).format(new Date(iso));
 
 async function createLocation(
 	page: Page,
@@ -49,7 +54,8 @@ test('household stock flow', async ({ page }) => {
 	await createLocation(page, 'Kühlschrank', 'Küche');
 	await createLocation(page, 'Kühltasche', 'Küche', true);
 
-	// Receive 2 Milch into the fridge, best before in 3 days.
+	// Receive 2 Milch into the fridge, best before in 2 days (inside the
+	// default 3 days of "Läuft bald ab").
 	await page.getByTestId('book-receive').click();
 	await page.getByTestId('mode-name').click();
 	await page.getByTestId('product-name').fill('Milch');
@@ -57,11 +63,15 @@ test('household stock flow', async ({ page }) => {
 		.getByTestId('location')
 		.selectOption({ label: 'Küche / Kühlschrank' });
 	await page.getByTestId('quantity').fill('2');
-	await page.getByTestId('expires-on').fill(inDays(3));
+	await page.getByTestId('expires-on').fill(inDays(2));
 	await page.getByRole('button', { name: 'Buchen' }).click();
-	const row = page.locator('li', { hasText: 'Milch' });
+	const row = page.locator('tbody tr', { hasText: 'Milch' });
 	await expect(row).toContainText('2 Stück');
-	await expect(row).toContainText(`Haltbar bis ${german(inDays(3))}`);
+	await expect(row).toContainText(german(inDays(2)));
+	// The timeline lists the milk.
+	await expect(
+		page.getByRole('region', { name: 'Läuft bald ab' })
+	).toContainText('Milch');
 
 	// Rice without a best-before date, for the expiring filter.
 	await page.getByTestId('book-receive').click();
@@ -72,7 +82,7 @@ test('household stock flow', async ({ page }) => {
 		.selectOption({ label: 'Küche / Kühlschrank' });
 	await page.getByTestId('quantity').fill('5');
 	await page.getByRole('button', { name: 'Buchen' }).click();
-	const rice = page.locator('li', { hasText: 'Reis' });
+	const rice = page.locator('tbody tr', { hasText: 'Reis' });
 	await expect(rice).toContainText('5 Stück');
 
 	// Consume 1.
@@ -83,10 +93,15 @@ test('household stock flow', async ({ page }) => {
 	await expect(row).not.toContainText('2 Stück');
 
 	// The expiring filter keeps the milk and hides the rice.
-	await page.getByTestId('expiring').check();
+	// The checkbox label takes the click (the input is visually hidden).
+	const expiring = page.locator('label', {
+		has: page.getByTestId('expiring'),
+	});
+	await expiring.click();
+	await expect(page.getByTestId('expiring')).toBeChecked();
 	await expect(row).toBeVisible();
 	await expect(rice).toHaveCount(0);
-	await page.getByTestId('expiring').uncheck();
+	await expiring.click();
 	await expect(rice).toBeVisible();
 
 	// History lists both movements.
@@ -100,7 +115,8 @@ test('household stock flow', async ({ page }) => {
 	await page.getByRole('link', { name: 'Bestand', exact: true }).click();
 
 	// Move 1 Milch into the bag.
-	await row.getByTestId('move').click();
+	await row.getByTestId('more').click();
+	await page.getByRole('menuitem', { name: 'Verschieben' }).click();
 	await page
 		.getByTestId('to-location')
 		.selectOption({ label: 'Küche / Kühltasche' });

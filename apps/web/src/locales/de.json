@@ -243,7 +243,7 @@
 	},
 	"stock": {
 		"tab": "Bestand",
-		"search": "Suchen",
+		"search": "Bestand durchsuchen",
 		"expiring": "Läuft bald ab",
 		"sortName": "Name",
 		"sortExpires": "Haltbarkeit",
@@ -275,8 +275,20 @@
 		"quantity": "Menge",
 		"note": "Notiz",
 		"book": "Buchen",
-		"none": "Hier ist nichts auf Lager.",
-		"quantityInvalid": "Bitte eine Zahl mit bis zu 3 Nachkommastellen eingeben (größer als 0)."
+		"none": "Hier ist nichts auf Lager",
+		"quantityInvalid": "Bitte eine Zahl mit bis zu 3 Nachkommastellen eingeben (größer als 0).",
+		"product": "Artikel",
+		"chooseLocation": "Ort wählen",
+		"sortBy": "Sortieren nach",
+		"nextDays": "Nächste {days} Tage",
+		"today": "Heute",
+		"moreBookings": "Weitere Buchungen für {name}",
+		"emptyText": "Lege zuerst Orte an oder lagere gleich etwas ein.",
+		"noMatch": "Nichts gefunden.",
+		"expiryState": {
+			"expired": "abgelaufen",
+			"soon": "läuft bald ab"
+		}
 	},
 	"history": {
 		"tab": "Verlauf",

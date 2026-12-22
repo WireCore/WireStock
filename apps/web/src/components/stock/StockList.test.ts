@@ -1,66 +1,214 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
-import { expect, it, vi } from 'vitest';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { Badge } from '@wirecore/wirelayer-vue';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import StockList from './StockList.vue';
+import type { StockRow } from './types';
 
-const calls = vi.hoisted(() => ({ stock: [] as Record<string, unknown>[] }));
+const row = (
+	id: string,
+	name: string,
+	expiresOn: string | null,
+	quantity = '2'
+): StockRow => ({
+	id,
+	expiresOn,
+	quantity,
+	needsReview: false,
+	updatedAt: '2026-12-17T10:00:00Z',
+	product: { id: `p${id}`, name, baseUnit: 'l', shelfLifeDays: 5 },
+	location: { id: 'l1', name: 'Fridge' },
+});
+
+const api = vi.hoisted(() => ({
+	stock: [] as Record<string, unknown>[],
+	rows: [] as unknown[],
+	expiryDays: 3,
+}));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode, vars: Record<string, unknown>) => {
-		if (operationName(document) === 'Stock') calls.stock.push(vars);
-		return Promise.resolve({
-			stock: [
-				{
-					id: 'i1',
-					product: {
-						id: 'p1',
-						name: 'Milk',
-						baseUnit: 'l',
-						shelfLifeDays: 5,
-					},
-					location: { id: 'l1', name: 'Fridge' },
-					expiresOn: '2026-12-20',
-					quantity: '2',
-					needsReview: false,
-					updatedAt: '2026-12-17T10:00:00Z',
-				},
-			],
-		});
+		if (operationName(document) === 'MySettings')
+			return Promise.resolve({
+				mySettings: { expiryDigest: true, expiryDays: api.expiryDays },
+			});
+		api.stock.push(vars);
+		// The server filters by search; a miss returns nothing.
+		return Promise.resolve({ stock: vars.search ? [] : api.rows });
 	}),
 }));
 
-function mountList(role: string) {
-	return mount(StockList, {
-		props: { spaceId: 's1', locationId: null, role },
-		global: { plugins: [VueQueryPlugin, i18n] },
+beforeEach(() => {
+	vi.useFakeTimers({ toFake: ['Date'] });
+	vi.setSystemTime(new Date('2026-12-22T10:00:00'));
+	api.stock = [];
+	api.expiryDays = 3;
+	api.rows = [row('i1', 'Milk', '2026-12-20')];
+});
+afterEach(() => {
+	vi.useRealTimers();
+	document.body.innerHTML = '';
+});
+
+async function mountList(role: string, expiry = true) {
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: '/spaces/:id', name: 'space', component: {} },
+			{
+				path: '/spaces/:id/locations/:locationId',
+				name: 'space-location',
+				component: {},
+			},
+		],
 	});
+	const wrapper = mount(StockList, {
+		attachTo: document.body,
+		props: {
+			spaceId: 's1',
+			locationId: null,
+			role,
+			expiry,
+			locations: [
+				{
+					id: 'l1',
+					name: 'Fridge',
+					type: 'fridge',
+					movable: false,
+					revision: 1,
+				},
+			],
+		},
+		global: {
+			plugins: [
+				[VueQueryPlugin, { queryClient: new QueryClient() }],
+				i18n,
+				router,
+			],
+		},
+	});
+	await flushPromises();
+	return wrapper;
 }
 
-it('stock list filters expiring within 7 days', async () => {
-	const wrapper = mountList('member');
+const listCalls = () => api.stock.filter((v) => v.expiringWithinDays !== 14);
+
+it('expiring filter uses the expiryDays setting', async () => {
+	api.expiryDays = 5;
+	const wrapper = await mountList('member');
+	expect(listCalls().at(-1)!.expiringWithinDays).toBeUndefined();
+	await wrapper.find('[data-testid="expiring"]').trigger('click');
 	await flushPromises();
-	expect(calls.stock.at(-1)!.expiringWithinDays).toBeUndefined();
-	await wrapper.find('[data-testid="expiring"]').setValue(true);
-	await flushPromises();
-	expect(calls.stock.at(-1)).toMatchObject({ expiringWithinDays: 7 });
+	expect(listCalls().at(-1)).toMatchObject({ expiringWithinDays: 5 });
 });
 
-it('viewer sees no booking buttons', async () => {
-	const wrapper = mountList('viewer');
-	await flushPromises();
-	expect(wrapper.text()).toContain('Milk');
-	expect(wrapper.find('[data-testid="consume"]').exists()).toBe(false);
-	expect(wrapper.find('[data-testid="empty"]').exists()).toBe(false);
-	const member = mountList('member');
-	await flushPromises();
-	expect(member.find('[data-testid="consume"]').exists()).toBe(true);
+it('expiry badges follow expiryDays, including the boundary day', async () => {
+	api.rows = [
+		row('a', 'Salmon', '2026-12-20'),
+		row('b', 'Yoghurt', '2026-12-25'), // 3 days: soon
+		row('c', 'Butter', '2026-12-26'), // 4 days: plain
+		row('d', 'Rice', null),
+	];
+	const wrapper = await mountList('member');
+	const badges = wrapper
+		.findAllComponents(Badge)
+		.map((b) => [b.props('variant'), b.text()]);
+	expect(badges).toEqual([
+		['danger', expect.stringMatching(/^12\/20\/2026\s*\(expired\)$/)],
+		['warn', expect.stringMatching(/^12\/25\/2026\s*\(expiring soon\)$/)],
+	]);
+	expect(wrapper.find('tbody').text()).toContain('12/26/2026');
+	expect(wrapper.find('tbody').text()).not.toContain('2026-12-26');
 });
 
-it('the best-before date is shown in the locale format', async () => {
-	const wrapper = mountList('viewer');
+it('a negative quantity shows the check badge and a typographic minus', async () => {
+	api.rows = [row('a', 'Eggs', null, '-2')];
+	const wrapper = await mountList('member');
+	const cell = wrapper.find('tbody').text();
+	expect(cell).toContain('\u22122 l');
+	expect(cell).toContain('Check count');
+});
+
+it('the timeline shows expired and soon items, default sort is best-before', async () => {
+	api.rows = [row('a', 'Salmon', '2026-12-20')];
+	const wrapper = await mountList('member');
+	expect(api.stock.some((v) => v.expiringWithinDays === 14)).toBe(true);
+	expect(listCalls()[0]).toMatchObject({ sort: 'EXPIRES_ON' });
+	const item = wrapper.find('[data-testid="timeline-item"]');
+	expect(item.text()).toContain('Salmon');
+	expect(item.text()).toContain('expired 2 days ago');
+});
+
+it('viewer sees no booking controls, a member the button and the menu', async () => {
+	const viewer = await mountList('viewer');
+	expect(viewer.text()).toContain('Milk');
+	expect(viewer.find('[data-testid="consume"]').exists()).toBe(false);
+	expect(viewer.find('[data-testid="more"]').exists()).toBe(false);
+	expect(viewer.find('thead').text()).not.toContain('Book');
+	viewer.unmount();
+
+	const member = await mountList('member');
+	expect(member.find('thead').text()).toContain('Book');
+	await member.find('[data-testid="consume"]').trigger('click');
+	expect(member.emitted('book')![0]![0]).toBe('consume');
+	const more = member.find('[data-testid="more"]');
+	expect(more.attributes('aria-label')).toBe('More bookings for Milk');
+	await more.trigger('click');
 	await flushPromises();
-	expect(wrapper.text()).toContain('Best before 12/20/2026');
-	expect(wrapper.text()).not.toContain('2026-12-20');
+	const items = [...document.querySelectorAll('[role="menuitem"]')];
+	expect(items.map((i) => i.textContent?.trim())).toEqual([
+		'Move',
+		'Count',
+		'Mark empty',
+	]);
+	(items[2] as HTMLElement).click();
+	await flushPromises();
+	expect(member.emitted('book')![1]![0]).toBe('empty');
+	expect((member.emitted('book')![1]![1] as StockRow).id).toBe('i1');
+});
+
+it('a space without the expiry module has no expiry column, timeline or filter', async () => {
+	api.rows = [row('a', 'Cable ties', '2026-12-20', '-20')];
+	const wrapper = await mountList('member', false);
+	expect(wrapper.find('thead').text()).not.toContain('Best before');
+	expect(wrapper.find('[data-testid="timeline-item"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid="expiring"]').exists()).toBe(false);
+	expect(api.stock.some((v) => v.expiringWithinDays === 14)).toBe(false);
+	expect(api.stock[0]).toMatchObject({ sort: 'NAME' });
+	const sorts = wrapper.findAll('select').at(-1)!.findAll('option');
+	expect(sorts.map((o) => o.text())).toEqual(['Name', 'Changed']);
+	expect(wrapper.find('tbody').text()).toContain('Check count');
+});
+
+it('an empty space shows the empty state with its actions', async () => {
+	api.rows = [];
+	const member = await mountList('member');
+	expect(member.text()).toContain('Nothing in stock here');
+	expect(member.find('[data-testid="empty-new-location"]').exists()).toBe(
+		false
+	);
+	await member.find('[data-testid="empty-receive"]').trigger('click');
+	expect(member.emitted('book')![0]).toEqual(['receive']);
+	member.unmount();
+
+	const manager = await mountList('manager');
+	await manager.find('[data-testid="empty-new-location"]').trigger('click');
+	expect(manager.find('form').exists()).toBe(true);
+	manager.unmount();
+
+	const viewer = await mountList('viewer');
+	expect(viewer.text()).toContain('Nothing in stock here');
+	expect(viewer.find('button').exists()).toBe(false);
+});
+
+it('a search without hits shows a short message, not the empty state', async () => {
+	const wrapper = await mountList('member');
+	await wrapper.find('[data-testid="search"]').setValue('xyz');
+	await flushPromises();
+	expect(wrapper.text()).toContain('No matches.');
+	expect(wrapper.text()).not.toContain('Nothing in stock here');
+	expect(wrapper.find('[data-testid="search"]').exists()).toBe(true);
 });

@@ -243,7 +243,7 @@
 	},
 	"stock": {
 		"tab": "Stock",
-		"search": "Search",
+		"search": "Search stock",
 		"expiring": "Expiring soon",
 		"sortName": "Name",
 		"sortExpires": "Best-before",
@@ -275,8 +275,20 @@
 		"quantity": "Quantity",
 		"note": "Note",
 		"book": "Book",
-		"none": "Nothing in stock here.",
-		"quantityInvalid": "Enter a number with up to 3 decimals (greater than 0)."
+		"none": "Nothing in stock here",
+		"quantityInvalid": "Enter a number with up to 3 decimals (greater than 0).",
+		"product": "Item",
+		"chooseLocation": "Choose location",
+		"sortBy": "Sort by",
+		"nextDays": "Next {days} days",
+		"today": "Today",
+		"moreBookings": "More bookings for {name}",
+		"emptyText": "Add locations first or put something in stock right away.",
+		"noMatch": "No matches.",
+		"expiryState": {
+			"expired": "expired",
+			"soon": "expiring soon"
+		}
 	},
 	"history": {
 		"tab": "History",

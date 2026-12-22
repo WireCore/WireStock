@@ -8,6 +8,8 @@ export interface SpaceContext {
 	name: ComputedRef<string>;
 	/// The role for controls; a read-only space counts as viewer.
 	role: ComputedRef<string>;
+	/// The space's modules, e.g. 'expiry'.
+	modules: ComputedRef<string[]>;
 	locations: ComputedRef<LocationRow[]>;
 	book: (type: BookingKind, item?: StockRow) => void;
 }
