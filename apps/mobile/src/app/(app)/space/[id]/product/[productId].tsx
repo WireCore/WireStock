@@ -1,18 +1,21 @@
 import {
 	Alert,
 	Button,
-	Card,
 	EmptyState,
+	IconButton,
 	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
 import { newMovementId } from '@wirestock/client';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
+import { ChevronLeft, Plus, ShoppingCart } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookingSheet } from '../../../../../components/booking/BookingSheet';
 import { QueueStatus } from '../../../../../components/booking/QueueStatus';
 import { StockRow } from '../../../../../components/stock/StockRow';
+import { ImageTile } from '../../../../../components/ui/ListRow';
 import { t, useLocale } from '../../../../../i18n';
 import type { BookingKind, Row } from '../../../../../lib/booking';
 import { addItem } from '../../../../../lib/shopping';
@@ -29,6 +32,7 @@ const ROW_ACTIONS = ['consume', 'move', 'empty'] as const;
 /// A product with its stock rows: receive it, or consume, move or empty a row.
 export default function ProductScreen() {
 	useLocale();
+	const top = useSafeAreaInsets().top;
 	const { id, productId } = useLocalSearchParams<{
 		id: string;
 		productId: string;
@@ -36,7 +40,8 @@ export default function ProductScreen() {
 	const product = useProduct(id, productId);
 	const space = useSpace(id).data;
 	const locations = useLocations(id).data ?? [];
-	const expiryDays = useExpiryDays().data ?? 7;
+	const settingsDays = useExpiryDays().data ?? 3;
+	const expiryDays = space?.modules.includes('expiry') ? settingsDays : null;
 	// The unfiltered list of the space screen, shared through the cache.
 	const stock = useStock(id, {
 		locationId: null,
@@ -54,88 +59,132 @@ export default function ProductScreen() {
 	const [shoppingId] = useState(newMovementId);
 	const [sheet, setSheet] = useState<{ kind: BookingKind; row?: Row }>();
 	return (
-		<ScrollView contentContainerClassName="gap-4 p-4">
-			<Stack.Screen options={{ title: info?.name ?? '' }} />
-			<QueueStatus spaceId={id} />
-			{!info && product.isPending && <Spinner />}
-			{!info && product.isError && (
-				<Alert status="danger">{t('product.error')}</Alert>
-			)}
-			{product.data && (
-				<Card
-					title={product.data.name}
-					subtitle={product.data.baseUnit}
-				>
-					<View className="gap-1">
-						<Text>{t('product.codes')}</Text>
-						{product.data.codes.length ? (
-							product.data.codes.map((c) => (
-								<Text key={c}>{c}</Text>
-							))
-						) : (
-							<Text>{t('product.noCodes')}</Text>
-						)}
-					</View>
-				</Card>
-			)}
-			{info && writable && (
-				<Button
-					onPress={() => setSheet({ kind: 'receive' })}
-					accessibilityLabel={`${t('booking.receive')}: ${info.name}`}
-				>
-					{t('booking.receive')}
-				</Button>
-			)}
-			{info && writable && shopping && (
-				<Button
-					variant="outline"
-					disabled={added}
-					onPress={() => {
-						try {
-							addItem(
-								id,
-								{ productId, productName: info.name },
-								shoppingId
-							);
-							setAdded(true);
-						} catch {
-							setFailed(true);
-						}
-					}}
-					accessibilityLabel={`${t('shopping.addProduct')}: ${info.name}`}
-				>
-					{t('shopping.addProduct')}
-				</Button>
-			)}
-			{added && info && (
-				<Alert status="success">
-					{t('shopping.added', { name: info.name })}
-				</Alert>
-			)}
-			{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
-			<Text>{t('product.stock')}</Text>
-			{rows.map((row) => (
-				<StockRow key={row.id} row={row} expiryDays={expiryDays}>
-					{writable && !row.id.startsWith('pending-') && (
-						<View className="mt-3 flex-row flex-wrap gap-2">
-							{ROW_ACTIONS.map((kind) => (
-								<Button
-									key={kind}
-									size="sm"
-									variant="outline"
-									onPress={() => setSheet({ kind, row })}
-									accessibilityLabel={`${t(`booking.${kind}`)}: ${row.product.name}, ${row.location.name}`}
+		<View className="flex-1">
+			<View className="px-4 pb-1" style={{ paddingTop: top + 8 }}>
+				<IconButton
+					icon={ChevronLeft}
+					label={t('product.back')}
+					variant="text"
+					size="lg"
+					className="-ml-3"
+					onPress={() => router.back()}
+				/>
+			</View>
+			<ScrollView contentContainerClassName="gap-5 pb-4 pt-2">
+				<View className="gap-5 px-4">
+					{!info && product.isPending && <Spinner />}
+					{!info && product.isError && (
+						<Alert status="danger">{t('product.error')}</Alert>
+					)}
+					{info && (
+						<View className="flex-row items-center gap-4">
+							<ImageTile imageUrl={info.imageUrl} large />
+							<View className="flex-1 gap-1.5">
+								<Text
+									variant="title"
+									role="heading"
+									className="text-[22px] leading-[26px]"
 								>
-									{t(`booking.${kind}`)}
-								</Button>
-							))}
+									{info.name}
+								</Text>
+								<Text variant="muted">
+									{t('product.unitLine', {
+										unit: info.baseUnit,
+									})}
+								</Text>
+								{product.data?.codes.length ? (
+									<Text className="font-mono text-sm">
+										{product.data.codes.join(', ')}
+									</Text>
+								) : null}
+							</View>
 						</View>
 					)}
-				</StockRow>
-			))}
-			{stock.data && !rows.length && (
-				<EmptyState title={t('product.noStock')} />
-			)}
+					{info && writable && (
+						<View className="flex-row gap-2">
+							<Button
+								size="lg"
+								className="flex-1"
+								leadingIcon={Plus}
+								onPress={() => setSheet({ kind: 'receive' })}
+								accessibilityLabel={`${t('booking.receive')}: ${info.name}`}
+							>
+								{t('booking.receive')}
+							</Button>
+							{shopping && (
+								<Button
+									variant="outline"
+									size="lg"
+									className="flex-1"
+									leadingIcon={ShoppingCart}
+									disabled={added}
+									onPress={() => {
+										try {
+											addItem(
+												id,
+												{
+													productId,
+													productName: info.name,
+												},
+												shoppingId
+											);
+											setAdded(true);
+										} catch {
+											setFailed(true);
+										}
+									}}
+									accessibilityLabel={`${t('shopping.addProduct')}: ${info.name}`}
+								>
+									{t('shopping.title')}
+								</Button>
+							)}
+						</View>
+					)}
+					{added && info && (
+						<Alert status="success">
+							{t('shopping.added', { name: info.name })}
+						</Alert>
+					)}
+					{failed && (
+						<Alert status="danger">{t('errors.generic')}</Alert>
+					)}
+					<QueueStatus spaceId={id} />
+				</View>
+				<View>
+					<Text variant="label" role="heading" className="px-4 pb-1">
+						{t('product.stock')}
+					</Text>
+					{rows.map((row) => (
+						<StockRow
+							key={row.id}
+							row={row}
+							expiryDays={expiryDays}
+							place
+						>
+							{writable && !row.id.startsWith('pending-') && (
+								<View className="flex-row gap-2 px-4 pb-3">
+									{ROW_ACTIONS.map((kind) => (
+										<Button
+											key={kind}
+											variant="outline"
+											className="h-11 flex-1 px-2"
+											onPress={() =>
+												setSheet({ kind, row })
+											}
+											accessibilityLabel={`${t(`booking.${kind}`)}: ${row.product.name}, ${row.location.name}`}
+										>
+											{t(`booking.${kind}`)}
+										</Button>
+									))}
+								</View>
+							)}
+						</StockRow>
+					))}
+					{stock.data && !rows.length && (
+						<EmptyState size="sm" title={t('product.noStock')} />
+					)}
+				</View>
+			</ScrollView>
 			{sheet && info && (
 				<BookingSheet
 					spaceId={id}
@@ -146,6 +195,6 @@ export default function ProductScreen() {
 					onClose={() => setSheet(undefined)}
 				/>
 			)}
-		</ScrollView>
+		</View>
 	);
 }

@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 import { setLocale } from '../i18n';
-import { expiryBadge, locationTree } from './stock';
+import {
+	expiryBadge,
+	locationTree,
+	stockEmptyKind,
+	stockSections,
+} from './stock';
 
 it('builds the location tree from the flat list', () => {
 	const tree = locationTree([
@@ -44,4 +49,47 @@ it('expiryBadge: day boundaries and English', () => {
 		'expired 12/20'
 	);
 	setLocale('de');
+});
+
+it('stockSections: expired and soon first by date, the rest after', () => {
+	const today = '2026-12-22';
+	const rows = [
+		{ id: 'later', expiresOn: '2027-04-30' },
+		{ id: 'none', expiresOn: null },
+		{ id: 'soon', expiresOn: '2026-12-25' },
+		{ id: 'expired', expiresOn: '2026-12-20' },
+		{ id: 'edge', expiresOn: '2026-12-26' },
+	];
+	const sections = stockSections(rows, today, 3);
+	expect(sections.map((s) => [s.key, s.data.map((r) => r.id)])).toEqual([
+		['soon', ['expired', 'soon']],
+		['rest', ['later', 'none', 'edge']],
+	]);
+});
+
+it('stockSections: one section without the module or anything soon', () => {
+	const today = '2026-12-22';
+	const rows = [
+		{ id: 'a', expiresOn: '2026-12-20' },
+		{ id: 'b', expiresOn: null },
+	];
+	expect(stockSections(rows, today, null)).toEqual([
+		{ key: 'all', data: rows },
+	]);
+	expect(stockSections([rows[1]!], today, 3)).toEqual([
+		{ key: 'all', data: [rows[1]] },
+	]);
+	expect(stockSections([rows[0]!], today, 3)).toEqual([
+		{ key: 'soon', data: [rows[0]] },
+	]);
+	expect(stockSections([], today, 3)).toEqual([]);
+});
+
+it('stockEmptyKind tells an empty space from a miss and offline', () => {
+	expect(stockEmptyKind(undefined, false, false)).toBe('offline');
+	expect(stockEmptyKind(undefined, true, false)).toBeNull();
+	expect(stockEmptyKind(undefined, false, true)).toBeNull();
+	expect(stockEmptyKind([{}], true, true)).toBeNull();
+	expect(stockEmptyKind([], true, true)).toBe('noMatch');
+	expect(stockEmptyKind([], false, false)).toBe('empty');
 });

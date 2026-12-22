@@ -62,15 +62,27 @@ export const de = {
 	'stock.expired': 'abgelaufen {date}',
 	'stock.bestBefore': 'MHD {date}',
 	'stock.error': 'Bestand konnte nicht geladen werden.',
+	'stock.soon': 'Läuft bald ab',
+	'stock.rest': 'Weiterer Bestand',
+	'stock.all': 'Bestand',
+	'stock.noMatch': 'Keine Treffer für „{search}“',
+	'stock.empty': 'Noch kein Bestand',
+	'stock.emptyText':
+		'Scanne einen Barcode oder lege einen Artikel mit Namen an.',
 	'net.offline': 'Offline',
 	'net.offlineText':
 		'Kein Netz. Angezeigt wird der Stand der letzten Aktualisierung.',
-	'net.asOf': 'Stand: {time}',
+	'net.asOf': 'Kein Netz. Stand: {time}',
+	'net.today': 'heute',
 	'net.noData': 'Offline und noch nichts geladen.',
+	'net.neverLoaded':
+		'Dieser Bereich wurde noch nie geladen. Sobald du wieder Netz hast, erscheint er hier.',
+	'net.reload': 'Erneut laden',
+	'spaces.readOnlyTitle': 'Nur lesbar',
 	'spaces.readOnlySuspended':
-		'Dieser Bereich ist nur lesbar: Die WireCloud-Organisation ist gesperrt. Lesen und Exportieren geht weiterhin.',
+		'Die WireCloud-Organisation ist gesperrt. Lesen und Exportieren geht weiterhin.',
 	'spaces.readOnlyPrivate':
-		'Dieser Bereich ist nur lesbar: Dein Konto hat keinen privaten Zugang in WireCloud. Lesen und Exportieren geht weiterhin.',
+		'Dein Konto hat keinen privaten Zugang in WireCloud. Lesen und Exportieren geht weiterhin.',
 	'errors.generic': 'Etwas ist schiefgelaufen. Bitte versuche es erneut.',
 	'errors.forbidden': 'Das darfst du nicht.',
 	'errors.suspended':
@@ -108,8 +120,8 @@ export const de = {
 	'product.suggested':
 		'Vorschlag aus WCPD: Name und Code sind vorausgefüllt.',
 	'product.create': 'Anlegen',
-	'product.codes': 'Codes',
-	'product.noCodes': 'Kein Code',
+	'product.unitLine': 'Einheit: {unit}',
+	'product.back': 'Zurück',
 	'product.stock': 'Bestand in diesem Bereich',
 	'product.noStock': 'Kein Bestand',
 	'product.error': 'Artikel konnte nicht geladen werden.',

@@ -44,3 +44,44 @@ export function expiryBadge(
 				text: t('stock.bestBefore', { date }),
 			};
 }
+
+export type StockSection<R> = { key: 'soon' | 'rest' | 'all'; data: R[] };
+
+/// The stock list's sections: expired and soon-expiring rows first ("Läuft
+/// bald ab", by date), then the rest; one section without the expiry module
+/// (`expiryDays` null) or when nothing expires soon. Empty sections are left out.
+export function stockSections<R extends { expiresOn?: string | null }>(
+	rows: R[],
+	today: string,
+	expiryDays: number | null
+): StockSection<R>[] {
+	const soon: R[] = [];
+	const rest: R[] = [];
+	for (const r of rows) {
+		const state =
+			expiryDays === null
+				? null
+				: expiryState(r.expiresOn ?? null, today, expiryDays);
+		(state === 'expired' || state === 'soon' ? soon : rest).push(r);
+	}
+	soon.sort((a, b) => a.expiresOn!.localeCompare(b.expiresOn!));
+	if (!soon.length) return rest.length ? [{ key: 'all', data: rest }] : [];
+	return [
+		{ key: 'soon', data: soon },
+		...(rest.length ? [{ key: 'rest' as const, data: rest }] : []),
+	];
+}
+
+/// Which empty state the stock list shows: never loaded while offline, a
+/// search or place without matches, or a space without any stock; null while
+/// loading or with rows. An uncached filter offline shows none, so the search
+/// stays reachable.
+export function stockEmptyKind(
+	rows: unknown[] | undefined,
+	online: boolean,
+	filtered: boolean
+): 'offline' | 'noMatch' | 'empty' | null {
+	if (!rows) return online || filtered ? null : 'offline';
+	if (rows.length) return null;
+	return filtered ? 'noMatch' : 'empty';
+}

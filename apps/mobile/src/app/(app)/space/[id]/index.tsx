@@ -1,14 +1,23 @@
+import { todayIso } from '@wirestock/client';
 import {
 	Alert,
+	Button,
 	EmptyState,
 	IconButton,
 	SearchField,
 	Spinner,
+	Text,
 } from '@wirecore/wirelayer-native';
 import { router, useLocalSearchParams } from 'expo-router';
-import { Plus } from 'lucide-react-native';
+import {
+	CloudOff,
+	Package,
+	Plus,
+	ScanBarcode,
+	Search,
+} from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { FlatList, RefreshControl, View } from 'react-native';
+import { RefreshControl, SectionList, View } from 'react-native';
 import { QueueStatus } from '../../../../components/booking/QueueStatus';
 import { PlacePicker } from '../../../../components/nav/PlacePicker';
 import { SpaceHeader } from '../../../../components/nav/SpaceHeader';
@@ -20,12 +29,15 @@ import { saveLastSpace } from '../../../../lib/context';
 import { locationPath } from '../../../../lib/nav';
 import { useOnline } from '../../../../lib/network';
 import { canCreate } from '../../../../lib/products';
+import { stockEmptyKind, stockSections } from '../../../../lib/stock';
 import {
 	useExpiryDays,
 	useLocations,
 	useSpace,
 	useStock,
 } from '../../../../lib/spaces';
+
+type StockItem = NonNullable<ReturnType<typeof useStock>['data']>[number];
 
 export default function SpaceScreen() {
 	useLocale();
@@ -38,12 +50,25 @@ export default function SpaceScreen() {
 	const [locationId, setLocationId] = useState<string | null>(null);
 	const [picking, setPicking] = useState(false);
 	const locations = useLocations(id).data;
-	const expiryDays = useExpiryDays().data ?? 7;
+	const settingsDays = useExpiryDays().data ?? 3;
+	// Without the expiry module: one list, no expiry labels.
+	const expiryDays = space?.modules.includes('expiry') ? settingsDays : null;
+	const query = debounced.trim();
 	const stock = useStock(id, {
 		locationId,
-		search: debounced.trim(),
+		search: query,
 		expiringWithinDays: null,
 	});
+	const writable = canCreate(space);
+	const sections = stockSections(
+		stock.data ?? [],
+		todayIso(new Date()),
+		expiryDays
+	);
+	const empty = stockEmptyKind(stock.data, online, !!query || !!locationId);
+
+	const newProduct = () =>
+		router.push({ pathname: '/new-product', params: { spaceId: id } });
 
 	useEffect(() => {
 		if (account) saveLastSpace(account, id);
@@ -63,10 +88,25 @@ export default function SpaceScreen() {
 				}
 				onPress={() => setPicking(true)}
 			/>
-			<FlatList
-				data={stock.data ?? []}
-				keyExtractor={(row) => row.id}
-				renderItem={({ item }) => (
+			<SectionList
+				sections={sections}
+				keyExtractor={(row: StockItem) => row.id}
+				stickySectionHeadersEnabled={false}
+				contentContainerClassName="grow"
+				renderSectionHeader={({
+					section,
+				}: {
+					section: (typeof sections)[number];
+				}) => (
+					<Text
+						variant="label"
+						role="heading"
+						className="px-4 pb-1 pt-4"
+					>
+						{t(`stock.${section.key}`)}
+					</Text>
+				)}
+				renderItem={({ item }: { item: StockItem }) => (
 					<StockRow
 						row={item}
 						expiryDays={expiryDays}
@@ -84,13 +124,16 @@ export default function SpaceScreen() {
 					/>
 				}
 				ListHeaderComponent={
-					<View className="gap-3 p-4">
-						{!online && (
+					<View className="gap-3 px-4 pt-2">
+						{!online && empty !== 'offline' && (
 							<OfflineBanner updatedAt={stock.dataUpdatedAt} />
 						)}
 						<QueueStatus spaceId={id} />
 						{space?.readOnlyReason && (
-							<Alert status="warn">
+							<Alert
+								status="warn"
+								title={t('spaces.readOnlyTitle')}
+							>
 								{t(
 									space.readOnlyReason === 'SUSPENDED'
 										? 'spaces.readOnlySuspended'
@@ -98,46 +141,100 @@ export default function SpaceScreen() {
 								)}
 							</Alert>
 						)}
-						<View className="flex-row items-center gap-2">
-							<View className="flex-1">
-								<SearchField
-									value={search}
-									onValueChange={setSearch}
-									label={t('stock.search')}
-									placeholder={t('stock.search')}
-								/>
+						{empty !== 'offline' && (
+							<View className="flex-row items-center gap-2">
+								<View className="flex-1">
+									<SearchField
+										value={search}
+										onValueChange={setSearch}
+										label={t('stock.search')}
+										placeholder={t('stock.search')}
+									/>
+								</View>
+								{writable && (
+									<IconButton
+										icon={Plus}
+										label={t('product.new')}
+										variant="outline"
+										size="lg"
+										onPress={newProduct}
+									/>
+								)}
 							</View>
-							{canCreate(space) && (
-								<IconButton
-									icon={Plus}
-									label={t('product.new')}
-									variant="outline"
-									size="lg"
-									onPress={() =>
-										router.push({
-											pathname: '/new-product',
-											params: { spaceId: id },
-										})
-									}
-								/>
-							)}
-						</View>
-						{stock.isPending &&
-							(online ? (
-								<Spinner />
-							) : (
-								<Alert status="warn">{t('net.noData')}</Alert>
-							))}
+						)}
+						{stock.isPending && online && <Spinner />}
 						{stock.isError && (
 							<Alert status="danger">{t('stock.error')}</Alert>
 						)}
 					</View>
 				}
 				ListEmptyComponent={
-					stock.data ? (
+					empty === 'offline' ? (
 						<EmptyState
-							title={t('stock.none')}
+							className="flex-1 justify-center"
+							icon={CloudOff}
+							headingLevel={2}
+							title={t('net.offline')}
+							description={t('net.neverLoaded')}
+							actions={
+								<Button
+									variant="outline"
+									size="lg"
+									block
+									onPress={() => void stock.refetch()}
+								>
+									{t('net.reload')}
+								</Button>
+							}
+						/>
+					) : empty === 'noMatch' ? (
+						<EmptyState
+							className="flex-1 justify-center"
+							icon={Search}
+							headingLevel={2}
+							title={
+								query
+									? t('stock.noMatch', { search: query })
+									: t('stock.none')
+							}
 							description={t('stock.noneText')}
+						/>
+					) : empty === 'empty' ? (
+						<EmptyState
+							className="flex-1 justify-center"
+							icon={Package}
+							headingLevel={2}
+							title={t('stock.empty')}
+							description={
+								writable ? t('stock.emptyText') : undefined
+							}
+							actions={
+								writable && (
+									<View className="w-full gap-2">
+										<Button
+											size="lg"
+											block
+											leadingIcon={ScanBarcode}
+											onPress={() =>
+												router.push({
+													pathname: '/scan',
+													params: { spaceId: id },
+												})
+											}
+										>
+											{t('scan.title')}
+										</Button>
+										<Button
+											variant="outline"
+											size="lg"
+											block
+											onPress={newProduct}
+										>
+											{t('product.new')}
+										</Button>
+									</View>
+								)
+							}
 						/>
 					) : undefined
 				}

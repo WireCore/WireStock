@@ -1,7 +1,7 @@
 import { formatQuantity, todayIso } from '@wirestock/client';
 import { Badge, Text } from '@wirecore/wirelayer-native';
+import { MapPin } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { expiryBadge } from '../../lib/stock';
 import { ListRow } from '../ui/ListRow';
@@ -14,53 +14,59 @@ type Row = {
 	location: { name: string };
 };
 
-/// A stock row; `onPress` opens it, `children` are its actions.
+/// A stock row; `onPress` opens it, `children` are its actions. `expiryDays`
+/// null hides the expiry (space without the expiry module); `place` titles it
+/// by its location (on the product screen).
 export function StockRow({
 	row,
 	expiryDays,
+	place,
 	onPress,
 	children,
 }: {
 	row: Row;
-	expiryDays: number;
+	expiryDays: number | null;
+	place?: boolean;
 	onPress?: () => void;
 	children?: ReactNode;
 }) {
 	const locale = useLocale();
-	const badge = expiryBadge(
-		row.expiresOn,
-		todayIso(new Date()),
-		locale,
-		expiryDays
-	);
-	const label = `${row.product.name}, ${row.location.name}`;
+	const badge =
+		expiryDays === null
+			? null
+			: expiryBadge(
+					row.expiresOn,
+					todayIso(new Date()),
+					locale,
+					expiryDays
+				);
 	return (
-		<View>
-			<ListRow
-				title={row.product.name}
-				subtitle={row.location.name}
-				imageUrl={row.product.imageUrl}
-				accessibilityLabel={label}
-				onPress={onPress}
-				trailing={
-					<>
-						<Text className="font-medium tabular-nums">
-							{formatQuantity(
-								Number(row.quantity),
-								row.product.baseUnit,
-								locale
-							)}
-						</Text>
-						{badge && (
-							<Badge variant={badge.variant}>{badge.text}</Badge>
+		<ListRow
+			title={place ? row.location.name : row.product.name}
+			subtitle={place ? undefined : row.location.name}
+			icon={place ? MapPin : undefined}
+			imageUrl={place ? undefined : row.product.imageUrl}
+			accessibilityLabel={`${row.product.name}, ${row.location.name}`}
+			onPress={onPress}
+			trailing={
+				<>
+					<Text className="font-medium tabular-nums">
+						{formatQuantity(
+							Number(row.quantity),
+							row.product.baseUnit,
+							locale
 						)}
-						{row.needsReview && (
-							<Badge variant="warn">{t('stock.review')}</Badge>
-						)}
-					</>
-				}
-			/>
+					</Text>
+					{badge && (
+						<Badge variant={badge.variant}>{badge.text}</Badge>
+					)}
+					{row.needsReview && (
+						<Badge variant="warn">{t('stock.review')}</Badge>
+					)}
+				</>
+			}
+		>
 			{children}
-		</View>
+		</ListRow>
 	);
 }
