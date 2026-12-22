@@ -14,7 +14,7 @@ import { pickLocale, setLocale, t, useLocale } from '../i18n';
 import { setAccount, useSession, loadSession } from '../lib/auth';
 import { serverTooNew, serverUrl } from '../lib/config';
 import { useMe } from '../lib/me';
-import { useOnline } from '../lib/network';
+import { useOnline, useQueueFlush } from '../lib/network';
 import { persistFor, queryClient } from '../lib/queryClient';
 
 // Hermes has no Web Crypto; newMovementId (UUIDv7) needs getRandomValues.
@@ -47,7 +47,8 @@ function Root() {
 	const session = useSession();
 	const locale = useLocale();
 	const me = useMe(Boolean(session?.token)).data;
-	useOnline();
+	const online = useOnline();
+	useQueueFlush(online, session?.account ?? null);
 	const server = serverUrl();
 	const instance = useQuery({
 		queryKey: ['instance', server],

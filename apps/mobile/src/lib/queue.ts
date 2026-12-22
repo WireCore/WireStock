@@ -1,0 +1,214 @@
+import { useSyncExternalStore } from 'react';
+import { gql, GqlError } from './api';
+import { getAccount } from './auth';
+import { serverUrl } from './config';
+import { queryClient } from './queryClient';
+import { bookDocument } from './spaces';
+import { storage } from './storage';
+
+/// The mutations that can wait in the queue, by name.
+const MUTATIONS = { book: bookDocument };
+export type MutationName = keyof typeof MUTATIONS;
+
+export type QueueEntry = {
+	/// The movement id: the server books it once, however often it is sent.
+	id: string;
+	accountId: string;
+	serverUrl: string;
+	spaceId: string;
+	mutation: MutationName;
+	variables: Record<string, unknown>;
+	/// What the lists show, e.g. "Verbrauch · Milch · 1 l".
+	label: string;
+	createdAt: number;
+	attempts: number;
+	lastError?: { code: string; message: string; max?: number };
+};
+
+export type QueueState = { pending: QueueEntry[]; failed: QueueEntry[] };
+
+const KEY = 'wirestock.queue';
+/// Refusals that the same request will get again: the entry waits in „Prüfen“.
+const REJECTED = new Set([
+	'VALIDATION',
+	'NOT_FOUND',
+	'A-FORBIDDEN',
+	'WC-SUS',
+	'WC-LIM',
+	'CONFLICT',
+]);
+/// A booking whose answer does not come is sent again (the server replays it).
+const TIMEOUT_MS = 20_000;
+const BACKOFF_MS = [5_000, 15_000, 60_000, 300_000];
+
+const empty: QueueState = { pending: [], failed: [] };
+let raw: string | null | undefined;
+let state = empty;
+const listeners = new Set<() => void>();
+
+/// The stored queue of every account; the same object while it is unchanged.
+export function queueState(): QueueState {
+	const stored = storage.getItemSync(KEY);
+	if (stored !== raw) {
+		raw = stored;
+		state = stored ? (JSON.parse(stored) as QueueState) : empty;
+	}
+	return state;
+}
+
+function save(change: (current: QueueState) => QueueState) {
+	const next = change(queueState());
+	raw = JSON.stringify(next);
+	storage.setItemSync(KEY, raw);
+	state = next;
+	listeners.forEach((listener) => listener());
+}
+
+const without = (list: QueueEntry[], id: string) =>
+	list.filter((e) => e.id !== id);
+
+/// Queues a request for the signed-in account and server; the same id twice
+/// is the same request.
+export function enqueue(
+	entry: Pick<
+		QueueEntry,
+		'id' | 'spaceId' | 'mutation' | 'variables' | 'label'
+	>
+): void {
+	const accountId = getAccount();
+	const server = serverUrl();
+	if (!accountId || !server) throw new Error('Not signed in');
+	save(({ pending, failed }) =>
+		[...pending, ...failed].some((e) => e.id === entry.id)
+			? { pending, failed }
+			: {
+					pending: [
+						...pending,
+						{
+							...entry,
+							accountId,
+							serverUrl: server,
+							createdAt: Date.now(),
+							attempts: 0,
+						},
+					],
+					failed,
+				}
+	);
+}
+
+/// Sends a refused entry again, with the same id, after the others.
+export function retry(id: string): void {
+	save(({ pending, failed }) => ({
+		pending: [...pending, ...failed.filter((e) => e.id === id)],
+		failed: without(failed, id),
+	}));
+}
+
+/// Drops a refused entry; the stock is loaded again without it.
+export function discard(id: string): void {
+	save(({ pending, failed }) => ({ pending, failed: without(failed, id) }));
+	void queryClient.invalidateQueries({ queryKey: ['stock'] });
+}
+
+/// Only the signed-in account's entries for the current server go out.
+const sendable = (e: QueueEntry) =>
+	e.accountId === getAccount() && e.serverUrl === serverUrl();
+
+let running: Promise<void> | undefined;
+let again = false;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let failures = 0;
+
+/// Sends the queue one entry at a time, in order (the server allows 5 s per
+/// booking). One flush at a time; a call during a flush runs it once more.
+export function flush(): Promise<void> {
+	if (running) {
+		again = true;
+		return running;
+	}
+	running = (async () => {
+		do again = false;
+		while ((await send()) && again);
+	})().finally(() => (running = undefined));
+	return running;
+}
+
+/// False when it stopped: no network (retried later) or a refused token
+/// (sent once that account signs in again).
+async function send(): Promise<boolean> {
+	clearTimeout(timer);
+	let changed = false;
+	try {
+		for (;;) {
+			const entry = queueState().pending.find(sendable);
+			if (!entry) {
+				failures = 0;
+				return true;
+			}
+			const abort = new AbortController();
+			const timeout = setTimeout(() => abort.abort(), TIMEOUT_MS);
+			try {
+				await gql(
+					MUTATIONS[entry.mutation],
+					entry.variables as never,
+					abort.signal
+				);
+				// Booked now or before (a replay): done either way.
+				save(({ pending, failed }) => ({
+					pending: without(pending, entry.id),
+					failed,
+				}));
+				changed = true;
+			} catch (error) {
+				const code = error instanceof GqlError ? error.code : 'NETWORK';
+				const failed: QueueEntry = {
+					...entry,
+					attempts: entry.attempts + 1,
+					lastError: {
+						code,
+						message: error instanceof Error ? error.message : '',
+						max: error instanceof GqlError ? error.max : undefined,
+					},
+				};
+				if (REJECTED.has(code)) {
+					save((s) => ({
+						pending: without(s.pending, entry.id),
+						failed: [...s.failed, failed],
+					}));
+					changed = true;
+					continue;
+				}
+				save((s) => ({
+					pending: s.pending.map((e) =>
+						e.id === entry.id ? failed : e
+					),
+					failed: s.failed,
+				}));
+				// Offline, timeout or a server error: try again later.
+				if (code !== 'A-AUTH') {
+					const delay =
+						BACKOFF_MS[Math.min(failures++, BACKOFF_MS.length - 1)];
+					timer = setTimeout(() => void flush(), delay);
+				}
+				return false;
+			} finally {
+				clearTimeout(timeout);
+			}
+		}
+	} finally {
+		// The server's stock replaces the optimistic one.
+		if (changed)
+			void queryClient.invalidateQueries({ queryKey: ['stock'] });
+	}
+}
+
+function subscribe(listener: () => void) {
+	listeners.add(listener);
+	return () => listeners.delete(listener);
+}
+
+/// The queue for screens.
+export function useQueue(): QueueState {
+	return useSyncExternalStore(subscribe, queueState);
+}

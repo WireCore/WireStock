@@ -24,7 +24,8 @@ export class GqlError extends Error {
 /// token, which sends the app to the connect screen.
 export async function gql<TData, TVars extends Record<string, unknown>>(
 	document: TypedDocumentNode<TData, TVars>,
-	variables?: TVars
+	variables?: TVars,
+	signal?: AbortSignal
 ): Promise<TData> {
 	const token = getToken();
 	const client = new GraphQLClient(`${serverUrl()}/graphql`, {
@@ -32,7 +33,7 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 		headers: token ? { authorization: `Bearer ${token}` } : {},
 	});
 	try {
-		return await client.request<TData>({ document, variables });
+		return await client.request<TData>({ document, variables, signal });
 	} catch (error) {
 		if (!(error instanceof ClientError)) throw error;
 		const first = error.response.errors?.[0];

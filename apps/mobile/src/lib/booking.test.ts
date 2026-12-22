@@ -1,0 +1,94 @@
+import { expect, it } from 'vitest';
+import { applyBooking, bookingInput, type Booking } from './booking';
+
+const milk = { id: 'p1', name: 'Milk', baseUnit: 'l' };
+const fridge = { id: 'l1', name: 'Fridge' };
+const cellar = { id: 'l2', name: 'Cellar' };
+const row = {
+	id: 'r1',
+	expiresOn: '2026-12-30',
+	quantity: '2',
+	needsReview: false,
+	updatedAt: '2026-12-01T00:00:00Z',
+	product: milk,
+	location: fridge,
+};
+const base = { movementId: 'm1', spaceId: 's1', product: milk } as const;
+
+it('receive adds to the row of the same place and date, else a new row', () => {
+	const same: Booking = {
+		...base,
+		type: 'receive',
+		location: fridge,
+		quantity: '1.5',
+		expiresOn: '2026-12-30',
+	};
+	expect(applyBooking([row], same)).toMatchObject([{ quantity: '3.5' }]);
+	const other = applyBooking([row], { ...same, expiresOn: null });
+	expect(other).toHaveLength(2);
+	expect(other[1]).toMatchObject({
+		quantity: '1.5',
+		expiresOn: null,
+		location: fridge,
+	});
+});
+
+it('consume takes from the row and may go negative', () => {
+	const consume: Booking = {
+		...base,
+		type: 'consume',
+		location: fridge,
+		row,
+		quantity: '0.5',
+	};
+	expect(applyBooking([row], consume)).toMatchObject([{ quantity: '1.5' }]);
+	expect(applyBooking([row], { ...consume, quantity: '3' })).toMatchObject([
+		{ quantity: '-1', needsReview: true },
+	]);
+	// Exactly zero: the server lists it no more.
+	expect(applyBooking([row], { ...consume, quantity: '2' })).toEqual([]);
+});
+
+it('empty removes the row, move shifts the quantity', () => {
+	expect(
+		applyBooking([row], { ...base, type: 'empty', location: fridge, row })
+	).toEqual([]);
+	const moved = applyBooking([row], {
+		...base,
+		type: 'move',
+		location: fridge,
+		toLocation: cellar,
+		row,
+		quantity: '1',
+	});
+	expect(moved).toMatchObject([
+		{ id: 'r1', quantity: '1' },
+		{ quantity: '1', location: cellar, expiresOn: '2026-12-30' },
+	]);
+});
+
+it('builds the server input with the row and the time of the booking', () => {
+	expect(
+		bookingInput(
+			{
+				...base,
+				type: 'move',
+				location: fridge,
+				toLocation: cellar,
+				row,
+				quantity: '1',
+			},
+			'2026-12-22T10:00:00.000Z'
+		)
+	).toEqual({
+		movementId: 'm1',
+		spaceId: 's1',
+		type: 'move',
+		productId: 'p1',
+		locationId: 'l1',
+		toLocationId: 'l2',
+		stockItemId: 'r1',
+		quantity: '1',
+		occurredAt: '2026-12-22T10:00:00.000Z',
+	});
+});

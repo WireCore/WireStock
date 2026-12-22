@@ -88,6 +88,16 @@ export const stockDocument = graphql(`
 	}
 `);
 
+export const bookDocument = graphql(`
+	mutation AppBook($input: BookingInput!) {
+		book(input: $input) {
+			movement {
+				id
+			}
+		}
+	}
+`);
+
 export const settingsDocument = graphql(`
 	query AppSettings {
 		mySettings {

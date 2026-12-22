@@ -74,6 +74,10 @@ export function errorKey(error: unknown): TextKey {
 			return 'errors.rate';
 		case 'VALIDATION':
 			return 'errors.validation';
+		case 'NOT_FOUND':
+			return 'errors.notFound';
+		case 'CONFLICT':
+			return 'errors.conflict';
 		default:
 			return 'errors.generic';
 	}

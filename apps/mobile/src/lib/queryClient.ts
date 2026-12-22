@@ -35,6 +35,7 @@ const PERSISTED = new Set([
 	'spaces',
 	'space',
 	'stock',
+	'product',
 	'locations',
 	'shopping',
 	'settings',

@@ -29,6 +29,11 @@ export function getToken(): string | null {
 	return session?.token ?? null;
 }
 
+/// The signed-in account, once `me` confirmed it; null without a token.
+export function getAccount(): string | null {
+	return session?.token ? session.account : null;
+}
+
 export async function setToken(token: string): Promise<void> {
 	await SecureStore.setItemAsync(TOKEN_KEY, token);
 	update({ token, account: null });

@@ -86,7 +86,7 @@ only the settings (other server, sign-out) stay reachable.
 - Sign-out in the settings ends the app's own session on the server
   (`GET /api/v1/sessions` → `DELETE /api/v1/sessions/:id` of the `current`
   one; best effort, also offline) and then forgets the token and the cache.
-- The React Query cache of selected queries (`me`, spaces, stock, shopping
+- The React Query cache of selected queries (`me`, spaces, stock, products, shopping
   list, settings) is kept in the kv-store for 7 days; its buster is the account
   id plus `API_VERSION`, so another account never sees it. The persisted cache
   (including name and e-mail from `me`) lives unencrypted in the app's
@@ -97,6 +97,24 @@ only the settings (other server, sign-out) stay reachable.
   otherwise.
 - Hermes has no Web Crypto: the root layout fills `crypto.getRandomValues`
   from `expo-crypto` for `newMovementId` (`@wirestock/client`).
+
+## Bookings and the offline queue
+
+- Every booking (Zugang, Verbrauch, Umlagern, „Ist leer“) gets a movement id
+  when its sheet opens and goes into a queue in the kv-store
+  (`src/lib/queue.ts`), bound to the account, the server and the space. The
+  cached stock shows it at once; after sending, the stock is loaded again.
+- The queue is sent one entry at a time, in order (the server gives a booking
+  5 s), after every booking, when the network comes back, when the app comes
+  to the foreground and when the account signs in. A request without answer
+  for 20 s, no network or a server error keeps the entry and stops; it is sent
+  again with the same id (the server books it once) after 5 s, 15 s, 60 s,
+  then every 5 min.
+- `VALIDATION`, `NOT_FOUND`, `A-FORBIDDEN`, `WC-SUS`, `WC-LIM` and `CONFLICT`
+  move the entry to „Prüfen“ on the space and product screens: send again
+  (same id) or discard. The entries after it are still sent.
+- A refused token (401) keeps the entries; only the account that queued them
+  sends them, on the same server. Sign-out keeps them too.
 
 ## Hand check on a phone or emulator
 

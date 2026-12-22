@@ -1,6 +1,7 @@
 import { formatQuantity } from '@wirestock/client';
 import { Badge, Card, Text } from '@wirecore/wirelayer-native';
-import { View } from 'react-native';
+import type { ReactNode } from 'react';
+import { Pressable, View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { expiryState } from '../../lib/stock';
 
@@ -16,21 +17,27 @@ type Row = {
 const dateText = (iso: string, locale: string) =>
 	new Intl.DateTimeFormat(locale, { timeZone: 'UTC' }).format(new Date(iso));
 
+/// A stock row; `onPress` opens it, `children` are its actions.
 export function StockRow({
 	row,
 	expiryDays,
+	onPress,
+	children,
 }: {
 	row: Row;
 	expiryDays: number;
+	onPress?: () => void;
+	children?: ReactNode;
 }) {
 	const locale = useLocale();
 	const state = expiryState(row.expiresOn ?? null, new Date(), expiryDays);
 	const date = row.expiresOn ? dateText(row.expiresOn, locale) : '';
-	return (
+	const label = `${row.product.name}, ${row.location.name}`;
+	const card = (
 		<Card
 			title={row.product.name}
 			subtitle={row.location.name}
-			accessibilityLabel={`${row.product.name}, ${row.location.name}`}
+			accessibilityLabel={onPress ? undefined : label}
 		>
 			<View className="flex-row flex-wrap items-center gap-2">
 				<Text>
@@ -54,6 +61,18 @@ export function StockRow({
 					<Badge variant="warn">{t('stock.review')}</Badge>
 				)}
 			</View>
+			{children}
 		</Card>
+	);
+	return onPress ? (
+		<Pressable
+			onPress={onPress}
+			accessibilityRole="button"
+			accessibilityLabel={label}
+		>
+			{card}
+		</Pressable>
+	) : (
+		card
 	);
 }

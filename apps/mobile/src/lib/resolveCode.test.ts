@@ -85,5 +85,7 @@ it('maps API errors to message keys', () => {
 	).toBe('errors.limit');
 	expect(errorKey(new GqlError('RATE_LIMIT', 'x'))).toBe('errors.rate');
 	expect(errorKey(new GqlError('VALIDATION', 'x'))).toBe('errors.validation');
+	expect(errorKey(new GqlError('NOT_FOUND', 'x'))).toBe('errors.notFound');
+	expect(errorKey(new GqlError('CONFLICT', 'x'))).toBe('errors.conflict');
 	expect(errorKey(new Error('x'))).toBe('errors.generic');
 });

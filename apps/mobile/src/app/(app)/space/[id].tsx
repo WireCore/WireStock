@@ -9,6 +9,7 @@ import {
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, View } from 'react-native';
+import { QueueStatus } from '../../../components/booking/QueueStatus';
 import { OfflineBanner } from '../../../components/stock/OfflineBanner';
 import { StockRow } from '../../../components/stock/StockRow';
 import { t, useLocale } from '../../../i18n';
@@ -58,7 +59,15 @@ export default function SpaceScreen() {
 				data={stock.data ?? []}
 				keyExtractor={(row) => row.id}
 				renderItem={({ item }) => (
-					<StockRow row={item} expiryDays={expiryDays} />
+					<StockRow
+						row={item}
+						expiryDays={expiryDays}
+						onPress={() =>
+							router.push(
+								`/space/${id}/product/${item.product.id}`
+							)
+						}
+					/>
 				)}
 				refreshControl={
 					<RefreshControl
@@ -71,6 +80,7 @@ export default function SpaceScreen() {
 						{!online && (
 							<OfflineBanner updatedAt={stock.dataUpdatedAt} />
 						)}
+						<QueueStatus spaceId={id} />
 						{space?.readOnlyReason && (
 							<Alert status="warn">
 								{t(
