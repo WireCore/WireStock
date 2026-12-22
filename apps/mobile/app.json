@@ -51,6 +51,7 @@
 				"expo-camera",
 				{
 					"cameraPermission": "WireStock nutzt die Kamera, um Barcodes von Artikeln zu scannen.",
+					"microphonePermission": false,
 					"recordAudioAndroid": false
 				}
 			],

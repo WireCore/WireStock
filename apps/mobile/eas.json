@@ -7,6 +7,7 @@
 		"development": {
 			"developmentClient": true,
 			"distribution": "internal",
+			"ios": { "simulator": true },
 			"env": {
 				"EXPO_PUBLIC_SERVER_URL": "http://192.168.0.10:8090"
 			}
