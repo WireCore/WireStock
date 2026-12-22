@@ -78,6 +78,31 @@ it('an org invitation link sends a signed-out person to register', async () => {
 	expect(router.currentRoute.value.query).toEqual({ invite: 'inv1' });
 });
 
+it('wirecloud mode sends setup to login, even on an empty instance', async () => {
+	gql.mockRejectedValue(new GqlError('A-AUTH', 'not signed in'));
+	for (const registration of ['first', 'invite']) {
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async () =>
+				Response.json({
+					registration,
+					smtp: false,
+					require2fa: false,
+					locale: 'de',
+					authMode: 'wirecloud',
+					wirecloudUrl: 'https://wirecloud.test',
+				})
+			)
+		);
+		for (const path of ['/setup', '/login']) {
+			setActivePinia(createPinia());
+			const router = createAppRouter(createMemoryHistory());
+			await router.push(path);
+			expect(router.currentRoute.value.name, path).toBe('login');
+		}
+	}
+});
+
 it('wirecloud mode sends register, reset and 2FA setup to login', async () => {
 	vi.stubGlobal(
 		'fetch',

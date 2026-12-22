@@ -99,7 +99,7 @@ const logRequest = (request: FastifyRequest) => ({
 	remoteAddress: request.ip,
 });
 
-const NOT_SPA = /^\/(api|graphi?ql|health|\.well-known|assets)(\/|\?|$)/;
+const NOT_SPA = /^\/(api|graphi?ql|health|\.well-known|assets|wc)(\/|\?|$)/;
 
 /// The built web app. Vite hashes everything under assets/, so those files
 /// never change; index.html must be fetched fresh after an update.

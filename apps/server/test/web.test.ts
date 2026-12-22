@@ -65,8 +65,13 @@ describe('web app from WEB_DIST', () => {
 		expect(res.json()).toEqual({ code: 'NOT_FOUND' });
 	});
 
-	it('keeps JSON 404 for unknown api and graphql paths', async () => {
-		for (const url of ['/api/v1/unknown', '/graphql/x', '/.well-known/x']) {
+	it('keeps JSON 404 for unknown api, graphql and wirecloud paths', async () => {
+		for (const url of [
+			'/api/v1/unknown',
+			'/graphql/x',
+			'/.well-known/x',
+			'/wc/v1/unknown',
+		]) {
 			const res = await app.inject({ url, headers: HTML });
 			expect(res.statusCode).toBe(404);
 			expect(res.json()).toEqual({ code: 'NOT_FOUND' });
