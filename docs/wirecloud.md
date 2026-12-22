@@ -22,7 +22,7 @@ admin API (`/v1/admin/…`):
       `…/wc/v1/events`).
     - roles, from the highest: `owner`, `admin`, `member`.
     - contract version `1`.
-3. **OIDC client** for the instance (type `native`, scopes `openid profile
+3. **OIDC client** for the instance (type `web`; `native` only for `http://localhost` in development; scopes `openid profile
 email`) with the redirect URI `PUBLIC_URL/api/auth/sso/callback/wirecloud`,
    linked to the instance (`oidcClientId`). Only the ID tokens of this client
    carry the contract claim `wc`. The client secret is shown once, when the
