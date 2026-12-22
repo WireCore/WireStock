@@ -6,9 +6,7 @@ tag yet.
 
 ## [Unreleased]
 
-Release 1a: server and web app (plans 1a-1 to 1a-3). Release 1b: WireCloud
-mode and the migration to WireCloud accounts (plan 1b). Release 1c: the
-mobile app (plan 1c).
+Release 1: the server and web app, the WireCloud mode and the mobile app.
 
 ### Added
 
