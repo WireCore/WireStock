@@ -3,10 +3,12 @@ export function formatQuantity(
 	unit: string,
 	locale: string
 ): string {
+	// Rounded first, so a tiny negative shows as "0", not "-0". No
+	// `signDisplay: 'negative'`: Hermes (Android) rejects that option.
+	const rounded = Math.round(quantity * 1000) / 1000;
 	const text = new Intl.NumberFormat(locale, {
 		maximumFractionDigits: 3,
-		signDisplay: 'negative', // no "-0" for tiny negatives
-	}).format(quantity);
+	}).format(rounded === 0 ? 0 : rounded);
 	// Typographic minus (U+2212) instead of the hyphen.
 	return `${text.replace('-', '\u2212')} ${unit}`;
 }
