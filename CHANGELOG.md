@@ -45,8 +45,9 @@ mobile app (plan 1c).
   receive, consume and move, search the stock, check off the shopping list
   (optionally booking the purchase in), best-before reminders on the device,
   and an offline queue that sends bookings when the server is reachable
-  again. Checked on the Android emulator with Expo Go; store builds are
-  prepared (EAS profiles, icons) but never run from the repository. See
+  again. Checked on the Android emulator with Expo Go; iOS is configured but
+  unverified. Store builds are prepared (EAS profiles, icons) but never run
+  from the repository. See
   [`docs/mobile.md`](docs/mobile.md).
 
 ### Changed

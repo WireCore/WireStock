@@ -46,7 +46,8 @@ Residual risks and limits:
   `wirestock://` could receive the code after the user confirmed "App
   verbinden". PKCE stops it from exchanging the code without the verifier, but
   the user would see no connected app. Verified App Links / Universal Links
-  come in Release 1c.
+  are an open item until the app's domain is fixed (see "Links into the
+  app").
 - App sessions expire after 7 days without use (better-auth's default
   session lifetime; each use extends it, at most once a day). The app then has
   to connect again.
@@ -104,6 +105,9 @@ only the settings (other server, sign-out) stay reachable.
   when its sheet opens and goes into a queue in the kv-store
   (`src/lib/queue.ts`), bound to the account, the server and the space. The
   cached stock shows it at once; after sending, the stock is loaded again.
+- Shopping list changes (add an item, check one off, optionally with
+  „Einbuchen“) go through the same queue with a client id; the list shows them
+  at once, and after sending the list and the stock are loaded again.
 - The queue is sent one entry at a time, in order (the server gives a booking
   5 s), after every booking, when the network comes back, when the app comes
   to the foreground and when the account signs in. A request without answer
@@ -118,13 +122,31 @@ only the settings (other server, sign-out) stay reachable.
 - The sheet fixes movement id and booking time when it opens; a second submit
   of the same booking is ignored.
 - A refused token (401) keeps the entries; only the account that queued them
-  sends them, on the same server. Sign-out keeps them too.
+  sends them, on the same server. Sign-out and a server change keep them too,
+  but hide them: online the app sends the queue first, and if entries are
+  still unsent (pending or „Prüfen“) it asks before signing out or changing
+  the server ("N Buchungen noch nicht gesendet").
+- A stored queue that cannot be read counts as empty and is replaced.
+
+## Best-before reminders
+
+- Local notifications on the device, no push: at most one per day at 08:00
+  for the next 7 days, listing what is expired or expires within the
+  account's `expiryDays` of that day.
+- Only spaces with the expiry module where the account is member or manager
+  count.
+- The app asks once after sign-in (with an explanation); the setting
+  "Erinnerungen auf diesem Gerät" switches them on or off. Sign-out cancels
+  them. They are planned again when the app starts or comes to the foreground
+  and after bookings.
+- A reminder also shows while the app is open (notification handler in the
+  root layout).
 
 ## Hand check on a phone or emulator
 
 The server must be reachable from the phone (LAN IP, port 8090 is published;
-set `REACT_NATIVE_PACKAGER_HOSTNAME` as in `docs/spikes/phase0.md`; these
-commands are not verified yet). In
+set `REACT_NATIVE_PACKAGER_HOSTNAME` as in `docs/spikes/phase0.md`; verified
+on the emulator with `localhost`, see below). In
 development the web app runs on Vite (8094) and proxies `/api`, so the app
 points at it:
 
@@ -161,7 +183,8 @@ the commands above (server, Vite and Metro in the dev container).
 | -------------------------------------------------------------------- | ------ |
 | Connect through the web app (PKCE, Chrome tab, back to the app)      | ok     |
 | Spaces: private/company switch, company tab without spaces           | ok     |
-| Space screen: stock list, search, location filter, best-before badge | ok     |
+| Space screen: stock list, best-before badge                          | ok     |
+| Space screen: search, location filter (Task 2 check, not this run)   | ok     |
 | Manual code entry, known code → product → consume                    | ok     |
 | Move to another location                                             | ok     |
 | Unknown code → create form with the code → receive (with MHD)        | ok     |
@@ -204,8 +227,8 @@ and come from `scripts/generate-app-icons.mjs` (plain "WS" mark in the WireLayer
 blue; replace the PNGs by real artwork any time, the script is optional).
 
 The `EXPO_PUBLIC_SERVER_URL` per profile in `eas.json` is a placeholder
-(`wirestock.example.com`, LAN address for development): set your server's
-address before building. `production` and `preview` must be `https://`; the
+(`wirestock.example.com`, LAN address for development): replace it with your
+server's address before a production build. `production` and `preview` must be `https://`; the
 value is baked into the build and is only the default, the settings screen can
 pick another server (see "Server address").
 
@@ -216,7 +239,17 @@ pick another server (see "Server address").
 | `production`  | store build                                      | AAB / IPA       |
 
 The `development` profile needs `npx expo install expo-dev-client` first (not
-installed, so Expo Go keeps working).
+installed, so Expo Go keeps working); on iOS it builds for the simulator.
+
+Before the first store build:
+
+- `autoIncrement` writes the raised `versionCode` / `buildNumber` into
+  `apps/mobile/app.json` (`appVersionSource: local`); commit that change after
+  each production build.
+- An iOS `preview` (ad-hoc) build only installs on registered devices:
+  register them first with `npx eas-cli device:create`.
+- `RECEIVE_BOOT_COMPLETED` in the merged Android manifest comes from
+  `expo-notifications` (scheduled reminders survive a reboot); it is expected.
 
 ### Steps (once)
 
@@ -243,8 +276,9 @@ npx eas-cli submit -p ios --profile production      # App Store Connect
   and profile. After `eas submit`, the build shows up in TestFlight (App Store
   Connect > TestFlight) once processed; add internal testers there.
 - The camera text (German) and the Android permissions are set in `app.json`:
-  `CAMERA`, `POST_NOTIFICATIONS`, `VIBRATE`; no microphone, no location, no
-  photo library.
+  `CAMERA`, `POST_NOTIFICATIONS`, `VIBRATE`; no microphone (`RECORD_AUDIO`
+  blocked, `microphonePermission: false` for iOS), no location, no photo
+  library.
 
 ### Links into the app
 
