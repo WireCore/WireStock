@@ -1,0 +1,543 @@
+import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from 'vitest';
+
+// `env.ts` reads the environment on import.
+vi.hoisted(() => {
+	process.env.AUTH_MODE = 'wirecloud';
+	process.env.WIRECLOUD_ISSUER = 'https://wirecloud.test/api/auth';
+	process.env.WIRECLOUD_CLIENT_ID = 'client-1';
+	process.env.WIRECLOUD_CLIENT_SECRET = 'client-secret-1';
+	process.env.WIRECLOUD_AUDIENCE = 'https://wirestock.test';
+	process.env.WIRECLOUD_TOOL_ISSUER = 'https://wirecloud.test';
+	process.env.WIRECLOUD_JWKS_URL =
+		'https://wirecloud.test/.well-known/jwks.json';
+	process.env.WIRECLOUD_PUBLIC_URL = 'https://wirecloud.test';
+});
+
+import prisma from '../src/database.js';
+import { env } from '../src/lib/env.js';
+import { buildServer } from '../src/server.js';
+import { resetDb } from './helpers/db.js';
+import { PASSWORD } from './helpers/auth.js';
+
+const app = buildServer();
+const ISSUER = 'https://wirecloud.test/api/auth';
+const { privateKey, publicKey } = generateKeyPairSync('ed25519');
+const b64 = (value: unknown) =>
+	Buffer.from(JSON.stringify(value)).toString('base64url');
+
+/// An EdDSA ID token as WireCloud signs it.
+function idToken(claims: Record<string, unknown>): string {
+	const now = Math.floor(Date.now() / 1000);
+	const body = `${b64({ alg: 'EdDSA', typ: 'JWT', kid: 'k1' })}.${b64({
+		iss: ISSUER,
+		aud: 'client-1',
+		iat: now,
+		exp: now + 600,
+		...claims,
+	})}`;
+	return `${body}.${sign(null, Buffer.from(body), privateKey).toString('base64url')}`;
+}
+
+/// What the fake WireCloud answers for the next code: `sub`, `email` and `wc`.
+let person: Record<string, unknown> = {};
+let challenge = '';
+const realFetch = globalThis.fetch;
+
+/// WireCloud's OIDC endpoints; everything else goes to the network.
+async function fakeWireCloud(
+	input: string | URL | Request,
+	init?: RequestInit
+): Promise<Response> {
+	const request = new Request(input, init);
+	const { origin, pathname } = new URL(request.url);
+	if (origin !== 'https://wirecloud.test') return realFetch(input, init);
+	switch (pathname) {
+		case '/api/auth/.well-known/openid-configuration':
+			return Response.json({
+				issuer: ISSUER,
+				authorization_endpoint: `${ISSUER}/oauth2/authorize`,
+				token_endpoint: `${ISSUER}/oauth2/token`,
+				userinfo_endpoint: `${ISSUER}/oauth2/userinfo`,
+				jwks_uri: `${ISSUER}/jwks`,
+				token_endpoint_auth_methods_supported: ['client_secret_basic'],
+				id_token_signing_alg_values_supported: ['EdDSA'],
+				response_types_supported: ['code'],
+				subject_types_supported: ['public'],
+			});
+		case '/api/auth/jwks':
+			return Response.json({
+				keys: [
+					{
+						...publicKey.export({ format: 'jwk' }),
+						kid: 'k1',
+						alg: 'EdDSA',
+						use: 'sig',
+					},
+				],
+			});
+		case '/api/auth/oauth2/token': {
+			const form = new URLSearchParams(await request.text());
+			// Confidential client with PKCE (S256).
+			const verifier = form.get('code_verifier') ?? '';
+			const s256 = createHash('sha256')
+				.update(verifier)
+				.digest('base64url');
+			const basic = Buffer.from('client-1:client-secret-1').toString(
+				'base64'
+			);
+			if (
+				request.headers.get('authorization') !== `Basic ${basic}` ||
+				s256 !== challenge
+			) {
+				return Response.json(
+					{ error: 'invalid_grant' },
+					{ status: 400 }
+				);
+			}
+			return Response.json({
+				access_token: 'at-1',
+				token_type: 'Bearer',
+				expires_in: 600,
+				id_token: idToken(person),
+			});
+		}
+		case '/api/auth/oauth2/userinfo':
+			return Response.json({
+				sub: person.sub,
+				email: person.email,
+				email_verified: person.email_verified,
+				name: person.name,
+				wc: person.wc,
+			});
+		default:
+			return new Response(null, { status: 404 });
+	}
+}
+
+beforeAll(() => {
+	vi.stubGlobal('fetch', vi.fn(fakeWireCloud));
+});
+afterAll(() => {
+	vi.unstubAllGlobals();
+});
+
+const contract = (over: Record<string, unknown> = {}) => ({
+	ver: 1,
+	memberships: [
+		{
+			company: 'c1',
+			name: 'Acme GmbH',
+			tool_role: 'admin',
+			teams: [{ id: 't1', name: 'Support' }],
+		},
+	],
+	private_access: false,
+	acr: 'pwd',
+	amr: ['pwd'],
+	...over,
+});
+
+/// The whole browser round trip: start at WireStock, come back with a code.
+async function signInThroughWireCloud(claims: Record<string, unknown>) {
+	person = {
+		sub: 'acc-1',
+		email: 'olga@example.com',
+		name: 'Olga',
+		...claims,
+	};
+	const start = await app.inject({
+		method: 'POST',
+		url: '/api/auth/sign-in/sso',
+		headers: { origin: env.PUBLIC_URL },
+		payload: { providerId: 'wirecloud', callbackURL: '/' },
+	});
+	expect(start.statusCode).toBe(200);
+	const authorize = new URL(start.json<{ url: string }>().url);
+	expect(authorize.origin + authorize.pathname).toBe(
+		`${ISSUER}/oauth2/authorize`
+	);
+	expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
+	expect(authorize.searchParams.get('scope')).toBe('openid profile email');
+	challenge = authorize.searchParams.get('code_challenge') ?? '';
+	const cookie = start.cookies.map((c) => `${c.name}=${c.value}`).join('; ');
+	const callback = new URL(authorize.searchParams.get('redirect_uri') ?? '');
+	callback.searchParams.set('code', 'code-1');
+	callback.searchParams.set(
+		'state',
+		authorize.searchParams.get('state') ?? ''
+	);
+	const res = await app.inject({
+		method: 'GET',
+		url: callback.pathname + callback.search,
+		headers: { cookie },
+	});
+	const session = res.cookies.find(
+		(c) => c.name === 'wirestock.session_token' && c.value
+	);
+	return { res, location: res.headers.location, session };
+}
+
+const membersOf = (userId: string) =>
+	prisma.member.findMany({
+		where: { userId },
+		select: { role: true, organization: { select: { name: true } } },
+		orderBy: { createdAt: 'asc' },
+	});
+const teamsOf = (userId: string) =>
+	prisma.teamMember
+		.findMany({ where: { userId }, select: { team: true } })
+		.then((rows) => rows.map((r) => r.team.name).sort());
+const orgOfCompany = (company: string) =>
+	prisma.externalRef.findUniqueOrThrow({
+		where: {
+			issuer_kind_externalId: {
+				issuer: ISSUER,
+				kind: 'company',
+				externalId: company,
+			},
+		},
+	});
+
+describe('sign-in through wirecloud', () => {
+	beforeEach(resetDb);
+
+	it('contract creates org, role and teams for the person', async () => {
+		const { res, location, session } = await signInThroughWireCloud({
+			wc: contract({ private_access: true }),
+		});
+		expect(res.statusCode).toBe(302);
+		expect(location).toBe('/');
+		expect(session).toBeDefined();
+
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		expect(user.privateAccess).toBe(true);
+		expect(user.role).toBeNull();
+		expect(await membersOf(user.id)).toEqual([
+			{ role: 'admin', organization: { name: 'Acme GmbH' } },
+		]);
+		expect(await teamsOf(user.id)).toEqual(['Support']);
+		const org = await orgOfCompany('c1');
+		const team = await prisma.team.findFirstOrThrow({
+			where: { organizationId: org.localId },
+		});
+		expect(team.memberCount).toBe(1);
+		expect(
+			await prisma.externalRef.count({
+				where: {
+					issuer: ISSUER,
+					kind: 'team',
+					externalId: 't1',
+					localId: team.id,
+				},
+			})
+		).toBe(1);
+		expect(
+			await prisma.account.count({
+				where: {
+					providerId: 'wirecloud',
+					accountId: 'acc-1',
+					userId: user.id,
+				},
+			})
+		).toBe(1);
+
+		const me = await app.inject({
+			method: 'GET',
+			url: '/api/auth/get-session',
+			headers: { cookie: `${session?.name}=${session?.value}` },
+		});
+		expect(me.json<{ user: { id: string } }>().user.id).toBe(user.id);
+	});
+
+	it('a second sign-in removes a lost membership and team', async () => {
+		const first = await signInThroughWireCloud({
+			wc: contract({
+				memberships: [
+					{
+						company: 'c1',
+						name: 'Acme GmbH',
+						tool_role: 'admin',
+						teams: [
+							{ id: 't1', name: 'Support' },
+							{ id: 't2', name: 'Sales' },
+						],
+					},
+					{
+						company: 'c2',
+						name: 'Beta AG',
+						tool_role: 'owner',
+						teams: [],
+					},
+				],
+			}),
+		});
+		expect(first.session).toBeDefined();
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		// A local organisation is never touched.
+		const local = await prisma.organization.create({
+			data: {
+				id: randomUUID(),
+				name: 'Local',
+				slug: 'local',
+				createdAt: new Date(),
+			},
+		});
+		await prisma.member.create({
+			data: {
+				id: randomUUID(),
+				organizationId: local.id,
+				userId: user.id,
+				role: 'owner',
+				createdAt: new Date(),
+			},
+		});
+		const beta = await orgOfCompany('c2');
+
+		const second = await signInThroughWireCloud({
+			wc: contract({
+				memberships: [
+					{
+						company: 'c1',
+						name: 'Acme Neu',
+						tool_role: 'member',
+						teams: [{ id: 't1', name: 'Support' }],
+					},
+				],
+			}),
+		});
+		expect(second.session).toBeDefined();
+		expect(await prisma.user.count()).toBe(1);
+		expect(await membersOf(user.id)).toEqual([
+			{ role: 'member', organization: { name: 'Acme Neu' } },
+			{ role: 'owner', organization: { name: 'Local' } },
+		]);
+		expect(await teamsOf(user.id)).toEqual(['Support']);
+		// Access is taken, the organisation and its teams stay.
+		expect(
+			await prisma.organization.count({ where: { id: beta.localId } })
+		).toBe(1);
+		expect(await prisma.team.count()).toBe(2);
+
+		// A truncated team list keeps the current teams.
+		await signInThroughWireCloud({
+			wc: contract({
+				teams_truncated: true,
+				memberships: [
+					{
+						company: 'c1',
+						name: 'Acme Neu',
+						tool_role: 'member',
+						teams: [],
+					},
+				],
+			}),
+		});
+		expect(await teamsOf(user.id)).toEqual(['Support']);
+	});
+
+	it('denied contract signs nobody in and leaves no user', async () => {
+		for (const [wc, reason] of [
+			[
+				{
+					ver: 1,
+					memberships: [],
+					private_access: false,
+					error: 'no_grant',
+				},
+				'no_grant',
+			],
+			[
+				{
+					ver: 1,
+					memberships: [],
+					private_access: false,
+					error: 'mfa_required',
+				},
+				'mfa_required',
+			],
+			[contract({ memberships: [], private_access: false }), 'no_grant'],
+			[contract({ ver: 2 }), 'invalid_contract'],
+			[undefined, 'invalid_contract'],
+		] as const) {
+			const { res, location, session } = await signInThroughWireCloud({
+				wc,
+			});
+			expect(res.statusCode).toBe(302);
+			expect(location).toBe(
+				`${env.PUBLIC_URL}/login?sso_error=${reason}`
+			);
+			expect(session).toBeUndefined();
+			expect(await prisma.user.count()).toBe(0);
+			expect(await prisma.session.count()).toBe(0);
+			expect(await prisma.account.count()).toBe(0);
+		}
+
+		// An existing person is kept, only the new session goes.
+		const ok = await signInThroughWireCloud({ wc: contract() });
+		expect(ok.session).toBeDefined();
+		const denied = await signInThroughWireCloud({
+			wc: {
+				ver: 1,
+				memberships: [],
+				private_access: false,
+				error: 'account_suspended',
+			},
+		});
+		expect(denied.location).toBe(
+			`${env.PUBLIC_URL}/login?sso_error=account_suspended`
+		);
+		expect(denied.session).toBeUndefined();
+		expect(await prisma.user.count()).toBe(1);
+		expect(await prisma.session.count()).toBe(1);
+	});
+
+	it('unknown role skips only that company', async () => {
+		const { session } = await signInThroughWireCloud({
+			wc: contract({
+				memberships: [
+					{
+						company: 'c1',
+						name: 'Acme GmbH',
+						tool_role: 'superuser',
+						teams: [],
+					},
+					{
+						company: 'c2',
+						name: 'Beta AG',
+						tool_role: 'member',
+						teams: [],
+					},
+				],
+			}),
+		});
+		expect(session).toBeDefined();
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		expect(await membersOf(user.id)).toEqual([
+			{ role: 'member', organization: { name: 'Beta AG' } },
+		]);
+		expect(await prisma.organization.count()).toBe(1);
+	});
+
+	it('email of a local user is a conflict, not a link', async () => {
+		const local = await prisma.user.create({
+			data: {
+				id: randomUUID(),
+				name: 'Local Olga',
+				email: 'olga@example.com',
+				emailVerified: true,
+				accounts: {
+					create: {
+						id: randomUUID(),
+						providerId: 'credential',
+						accountId: 'x',
+						password: PASSWORD,
+					},
+				},
+			},
+		});
+		const { res, location, session } = await signInThroughWireCloud({
+			email_verified: true,
+			wc: contract(),
+		});
+		expect(res.statusCode).toBe(302);
+		expect(location).toBe(
+			`${env.PUBLIC_URL}/login?sso_error=email_conflict`
+		);
+		expect(session).toBeUndefined();
+		expect(await prisma.user.count()).toBe(1);
+		expect(
+			await prisma.account.count({ where: { providerId: 'wirecloud' } })
+		).toBe(0);
+		expect(await prisma.session.count()).toBe(0);
+		expect(await prisma.member.count({ where: { userId: local.id } })).toBe(
+			0
+		);
+	});
+
+	it('pre-created user is found by sub', async () => {
+		// As the migration creates them (Task 8): user, SSO account, ref.
+		const user = await prisma.user.create({
+			data: {
+				id: randomUUID(),
+				name: 'Migrated',
+				email: 'old-address@example.com',
+				accounts: {
+					create: {
+						id: randomUUID(),
+						providerId: 'wirecloud',
+						accountId: 'acc-9',
+					},
+				},
+			},
+		});
+		const { session } = await signInThroughWireCloud({
+			sub: 'acc-9',
+			email: 'olga@example.com',
+			wc: contract(),
+		});
+		expect(session).toBeDefined();
+		expect(await prisma.user.count()).toBe(1);
+		expect(await membersOf(user.id)).toEqual([
+			{ role: 'admin', organization: { name: 'Acme GmbH' } },
+		]);
+		const sessionRow = await prisma.session.findFirstOrThrow();
+		expect(sessionRow.userId).toBe(user.id);
+	});
+
+	it('local sign-in and sign-up are refused in wirecloud mode', async () => {
+		const refused = { code: 'A-FORBIDDEN', reason: 'WIRECLOUD' };
+		for (const url of [
+			'/api/auth/sign-up/email',
+			'/api/auth/sign-in/email',
+			'/api/auth/request-password-reset',
+			'/api/auth/reset-password',
+			'/api/auth/two-factor/enable',
+			'/api/auth/passkey/generate-authenticate-options',
+			'/api/auth/organization/invite-member',
+			'/api/v1/admin/invites',
+			'/api/v1/admin/users/x/reset-link',
+		]) {
+			const res = await app.inject({
+				method: 'POST',
+				url,
+				headers: { origin: env.PUBLIC_URL },
+				payload: {
+					email: 'olga@example.com',
+					password: PASSWORD,
+					name: 'Olga',
+				},
+			});
+			expect({ url, status: res.statusCode, body: res.json() }).toEqual({
+				url,
+				status: 403,
+				body: refused,
+			});
+		}
+		expect(await prisma.user.count()).toBe(0);
+
+		const instance = await app.inject({
+			method: 'GET',
+			url: '/api/v1/instance',
+		});
+		expect(instance.json()).toMatchObject({
+			authMode: 'wirecloud',
+			wirecloudUrl: 'https://wirecloud.test',
+			require2fa: false,
+		});
+	});
+});

@@ -18,6 +18,10 @@ export enum ErrorCodes {
 	INTERNAL = 'INTERNAL',
 	/// Reserved for the WireCloud limits (release 1b).
 	WIRECLOUD_LIMIT = 'WC-LIM',
+	/// A WireCloud sign-in whose e-mail belongs to another account (refused).
+	WIRECLOUD_EMAIL_CONFLICT = 'WC-EC',
+	/// A company in the WireCloud contract with an unknown role (skipped).
+	WIRECLOUD_UNKNOWN_ROLE = 'WC-UR',
 }
 
 /// An error that reaches the client as `status` and `{ code }`.

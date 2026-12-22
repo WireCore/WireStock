@@ -11,6 +11,7 @@ import {
 } from '../services/InstanceService.js';
 import { publicUrl } from '../services/InviteService.js';
 import { ErrorCodes } from '../utils/ErrorCodes.js';
+import { ssoAttempt, wirecloudSso } from '../wirecloud/provider.js';
 import { env } from './env.js';
 import { logMailError, sendTemplatedMail, toLocale } from './mails.js';
 
@@ -42,6 +43,7 @@ function assertLocale(locale: unknown): void {
 	}
 }
 const origin = new URL(env.PUBLIC_URL);
+const wirecloud = env.AUTH_MODE === 'wirecloud';
 
 export const auth = betterAuth({
 	secret: env.BETTER_AUTH_SECRET,
@@ -66,8 +68,15 @@ export const auth = betterAuth({
 			deviceLabel: { type: 'string', required: false, input: false },
 		},
 	},
-	// Explicit: better-auth skips its origin check under NODE_ENV=test.
-	advanced: { disableOriginCheck: false },
+	// Explicit: better-auth skips its origin check under NODE_ENV=test. The
+	// prefix keeps the cookie apart from WireCloud's on the same host.
+	advanced: { disableOriginCheck: false, cookiePrefix: 'wirestock' },
+	// The SSO plugin fetches discovery, token and keys only from WireCloud.
+	trustedOrigins: wirecloud
+		? [new URL(env.WIRECLOUD_ISSUER ?? '').origin]
+		: [],
+	// Never link a WireCloud account to another account by its e-mail.
+	account: { accountLinking: { disableImplicitLinking: wirecloud } },
 	databaseHooks: {
 		user: {
 			update: {
@@ -78,8 +87,22 @@ export const auth = betterAuth({
 			},
 			create: {
 				// Fail-closed guard: only the address `inRegistration` decided
-				// on gets an account; nothing else may create one.
+				// on gets an account (in `wirecloud` mode only the SSO
+				// callback); nothing else may create one.
 				before: (user) => {
+					if (wirecloud) {
+						if (!ssoAttempt.getStore()) {
+							throw new APIError('FORBIDDEN', {
+								code: ErrorCodes.REGISTRATION_CLOSED,
+								message: ErrorCodes.REGISTRATION_CLOSED,
+							});
+						}
+						// An OIDC `locale` claim may come along: only de or en.
+						const locale = (user as { locale?: unknown }).locale;
+						return Promise.resolve({
+							data: { ...user, locale: toLocale(locale) },
+						});
+					}
 					const scope = registrationScope.getStore();
 					if (
 						!scope?.decision ||
@@ -102,12 +125,26 @@ export const auth = betterAuth({
 					});
 				},
 				// Still inside `inRegistration`: a failure here undoes the sign-up.
-				after: async (user) => grantInvitation(user.id),
+				after: async (user) => {
+					const attempt = ssoAttempt.getStore();
+					if (attempt) attempt.userId = user.id;
+					await grantInvitation(user.id);
+				},
+			},
+		},
+		session: {
+			create: {
+				// A denied WireCloud sign-in removes exactly this session.
+				after: (session) => {
+					const attempt = ssoAttempt.getStore();
+					if (attempt) attempt.sessionId = session.id;
+					return Promise.resolve();
+				},
 			},
 		},
 	},
 	emailAndPassword: {
-		enabled: true,
+		enabled: !wirecloud,
 		// Without SMTP nobody can confirm an address (D40).
 		requireEmailVerification: smtp,
 		revokeSessionsOnPasswordReset: true,
@@ -210,6 +247,7 @@ export const auth = betterAuth({
 				).catch(logMailError);
 			},
 		}),
+		...(wirecloud ? [wirecloudSso()] : []),
 	],
 });
 

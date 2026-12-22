@@ -1,5 +1,5 @@
 import 'dotenv/config';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 function required(name: string): string {
@@ -30,6 +30,23 @@ if (webDist && !existsSync(join(webDist, 'index.html'))) {
 const registration = process.env.REGISTRATION ?? 'invite';
 if (registration !== 'invite' && registration !== 'open') {
 	throw new Error('REGISTRATION must be invite or open');
+}
+
+const authMode = process.env.AUTH_MODE ?? 'local';
+if (authMode !== 'local' && authMode !== 'wirecloud') {
+	throw new Error('AUTH_MODE must be local or wirecloud');
+}
+const wirecloud = authMode === 'wirecloud';
+/// Required in `wirecloud` mode, absent otherwise.
+const forWireCloud = (name: string) => (wirecloud ? required(name) : undefined);
+
+/// `<name>`, or the content of the file `<name>_FILE` (Docker secrets).
+function fromFile(name: string): string | undefined {
+	if (!wirecloud) return undefined;
+	const file = optional(`${name}_FILE`);
+	// eslint-disable-next-line security/detect-non-literal-fs-filename -- path from the operator
+	if (file) return readFileSync(file, 'utf8').trim();
+	return forWireCloud(name);
 }
 
 /// Fastify's `trustProxy`: off by default, `true`, a hop count or a CSV of
@@ -68,4 +85,23 @@ export const env = {
 	WEB_DIST: webDist,
 	/// `off` switches the hourly best-before digest off.
 	REMINDERS: process.env.REMINDERS !== 'off',
+	/// `wirecloud`: people sign in through WireCloud (OIDC), companies and teams
+	/// come from its contract; `local`: own accounts.
+	AUTH_MODE: authMode,
+	/// The OIDC issuer, e.g. `https://wirecloud.example/api/auth`.
+	WIRECLOUD_ISSUER: forWireCloud('WIRECLOUD_ISSUER')?.replace(/\/+$/, ''),
+	WIRECLOUD_CLIENT_ID: forWireCloud('WIRECLOUD_CLIENT_ID'),
+	WIRECLOUD_CLIENT_SECRET: fromFile('WIRECLOUD_CLIENT_SECRET'),
+	/// This tool instance's audience in WireCloud's admin tokens.
+	WIRECLOUD_AUDIENCE: forWireCloud('WIRECLOUD_AUDIENCE'),
+	/// The `iss` of WireCloud's admin tokens and their keys.
+	WIRECLOUD_TOOL_ISSUER: forWireCloud('WIRECLOUD_TOOL_ISSUER'),
+	WIRECLOUD_JWKS_URL: forWireCloud('WIRECLOUD_JWKS_URL'),
+	/// Where people manage companies and teams (links in the web app).
+	WIRECLOUD_PUBLIC_URL: wirecloud
+		? optional('WIRECLOUD_PUBLIC_URL')
+		: undefined,
+	/// Evaluate the plans of the contract; `0` for an own instance without plans.
+	WIRECLOUD_PLAN_LIMITS:
+		wirecloud && process.env.WIRECLOUD_PLAN_LIMITS !== '0',
 };

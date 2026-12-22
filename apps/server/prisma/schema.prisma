@@ -44,6 +44,8 @@ model User {
   twoFactorEnabled Boolean       @default(false)
   /// The language of this account's mails: `de` or `en`.
   locale           String        @default("de") @db.VarChar(8)
+  /// WireCloud mode: the contract grants private use (personal spaces).
+  privateAccess    Boolean       @default(false)
   sessions         Session[]
   accounts         Account[]
   twoFactor        TwoFactor?
@@ -521,4 +523,39 @@ model MigrationRef {
   createdAt DateTime @default(now())
 
   @@id([source, kind, sourceId])
+}
+
+/// WireCloud ids of users, organisations and teams (`VERTRAG.md` 8.2).
+/// `kind`: `user`, `company` or `team`. Organisations without a row are local.
+model ExternalRef {
+  id         String @id @default(uuid())
+  issuer     String @db.VarChar(255)
+  kind       String @db.VarChar(16)
+  externalId String @db.VarChar(191)
+  localId    String @db.VarChar(191)
+
+  @@unique([issuer, kind, externalId])
+  @@unique([issuer, kind, localId])
+}
+
+/// The plan of an owner from the WireCloud contract (`u:` + user id for
+/// private use, `o:` + organisation id); only with plan limits on.
+model PlanLimit {
+  ownerKey  String   @id @db.VarChar(64)
+  planKey   String   @db.VarChar(191)
+  limits    Json
+  updatedAt DateTime @updatedAt
+}
+
+/// Table of `@better-auth/sso`. WireCloud itself is configured from the
+/// environment (`defaultSSO`); no row is ever written (`providersLimit: 0`).
+model SsoProvider {
+  id             String  @id
+  issuer         String  @db.Text
+  oidcConfig     String? @db.Text
+  samlConfig     String? @db.Text
+  userId         String?
+  providerId     String  @unique @db.VarChar(191)
+  organizationId String? @db.Text
+  domain         String  @db.Text
 }

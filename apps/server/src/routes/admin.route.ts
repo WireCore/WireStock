@@ -3,6 +3,7 @@ import { fromNodeHeaders } from 'better-auth/node';
 import prisma from '../database.js';
 import { assertInstanceAdmin } from '../graphql/policies/instance.policy.js';
 import { createResetLink, sessionOf } from '../lib/auth.js';
+import { env } from '../lib/env.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
 import { createInvite } from '../services/InviteService.js';
 import {
@@ -11,6 +12,13 @@ import {
 	setRequired,
 } from '../services/TwoFactorPolicyService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+
+/// Invitations and passwords are WireCloud's in `wirecloud` mode.
+function refuseInWireCloudMode(): void {
+	if (env.AUTH_MODE === 'wirecloud') {
+		throw new HttpError(403, ErrorCodes.FORBIDDEN, 'WIRECLOUD');
+	}
+}
 
 /// The signed-in instance admin, or 401 A-AUTH / 403 A-FORBIDDEN.
 async function requireAdmin(request: FastifyRequest) {
@@ -55,6 +63,7 @@ export function registerAdminRoutes(app: FastifyInstance): void {
 			},
 		},
 		async (request, reply) => {
+			refuseInWireCloudMode();
 			const admin = await requireAdmin(request);
 			await assertRateLimit(request, 'invite', admin.id);
 			const { link } = await createInvite(admin.id, request.body?.email);
@@ -65,6 +74,7 @@ export function registerAdminRoutes(app: FastifyInstance): void {
 	app.post<{ Params: { id: string } }>(
 		'/api/v1/admin/users/:id/reset-link',
 		async (request) => {
+			refuseInWireCloudMode();
 			await requireAdmin(request);
 			const user = await prisma.user.findUnique({
 				where: { id: request.params.id },

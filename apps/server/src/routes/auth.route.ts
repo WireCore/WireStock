@@ -3,9 +3,37 @@ import { auth, sessionOf } from '../lib/auth.js';
 import { env } from '../lib/env.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
 import { inRegistration } from '../services/InstanceService.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { loginWithError, ssoAttempt } from '../wirecloud/provider.js';
 
 const PER_ADDRESS =
 	/^\/api\/auth\/(sign-in|sign-up|request-password-reset|reset-password)\b/;
+
+/// Own accounts, passwords, second factors and invitations: in `wirecloud`
+/// mode WireCloud does all of it.
+const LOCAL_ONLY =
+	/^\/api\/auth\/(sign-in\/email|sign-up\/|request-password-reset|reset-password|two-factor\/|passkey\/|organization\/invite-member)/;
+const SSO_CALLBACK = /^\/api\/auth\/sso\/callback\b/;
+
+/// The plugin's error redirects of the SSO callback go to the web login as
+/// `sso_error`; an existing account with the same e-mail is `email_conflict`.
+function ssoErrorRedirect(
+	response: Response,
+	log: (code: string) => void
+): void {
+	const location = response.headers.get('location');
+	const error =
+		location &&
+		URL.parse(location, env.PUBLIC_URL)?.searchParams.get('error');
+	if (!error) return;
+	// better-auth: the e-mail exists and implicit linking is off.
+	const conflict = error === 'account not linked';
+	if (conflict) log(ErrorCodes.WIRECLOUD_EMAIL_CONFLICT);
+	response.headers.set(
+		'location',
+		loginWithError(conflict ? 'email_conflict' : error)
+	);
+}
 
 /// better-auth answers everything under /api/auth itself; this passes the
 /// request through and wraps the sign-up in the registration transaction.
@@ -24,6 +52,9 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 			// better-auth's rate limit and sessions key on this header: the
 			// address Fastify resolved (`TRUST_PROXY`), never one the client sent.
 			headers.set('x-forwarded-for', request.ip);
+			if (env.AUTH_MODE === 'wirecloud' && LOCAL_ONLY.test(path)) {
+				throw new HttpError(403, ErrorCodes.FORBIDDEN, 'WIRECLOUD');
+			}
 			if (request.method === 'POST' && PER_ADDRESS.test(path)) {
 				await assertRateLimit(request, 'auth');
 			}
@@ -36,12 +67,22 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 				headers,
 				body: request.body ? JSON.stringify(request.body) : undefined,
 			});
-			const response =
-				request.method === 'POST' && path === '/api/auth/sign-up/email'
-					? await inRegistration(request.body, () =>
-							auth.handler(req)
-						)
-					: await auth.handler(req);
+			let response: Response;
+			if (
+				request.method === 'POST' &&
+				path === '/api/auth/sign-up/email'
+			) {
+				response = await inRegistration(request.body, () =>
+					auth.handler(req)
+				);
+			} else if (SSO_CALLBACK.test(path)) {
+				response = await ssoAttempt.run({}, () => auth.handler(req));
+				ssoErrorRedirect(response, (code) =>
+					request.log.warn({ code }, 'wirecloud sign-in refused')
+				);
+			} else {
+				response = await auth.handler(req);
+			}
 
 			reply.status(response.status);
 			response.headers.forEach((value, key) => {

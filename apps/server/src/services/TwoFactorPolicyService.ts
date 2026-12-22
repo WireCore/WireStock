@@ -1,10 +1,13 @@
 import prisma from '../database.js';
+import { env } from '../lib/env.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
 const SETTING = 'require2fa';
 
-/// Whether the instance admin demands a second factor from every account.
+/// Whether the instance admin demands a second factor from every account. In
+/// `wirecloud` mode WireCloud asks for it (`mfa_required`), never WireStock.
 export async function isRequired(): Promise<boolean> {
+	if (env.AUTH_MODE === 'wirecloud') return false;
 	const row = await prisma.instanceSetting.findUnique({
 		where: { key: SETTING },
 	});

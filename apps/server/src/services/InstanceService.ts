@@ -33,6 +33,10 @@ export async function describe() {
 		smtp: Boolean(env.SMTP_HOST),
 		require2fa: await isRequired(),
 		locale: 'de',
+		...(env.AUTH_MODE === 'wirecloud' && {
+			authMode: env.AUTH_MODE,
+			wirecloudUrl: env.WIRECLOUD_PUBLIC_URL ?? null,
+		}),
 	};
 }
 
