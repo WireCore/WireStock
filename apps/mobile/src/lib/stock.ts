@@ -5,9 +5,9 @@ export function expiryState(
 	days: number
 ): 'expired' | 'soon' | 'ok' | 'none' {
 	if (!expiresOn) return 'none';
-	// A calendar date compared as UTC days, so it never shifts.
+	// Calendar dates as UTC days; "today" is the device's local date.
 	const day = Date.parse(expiresOn.slice(0, 10));
-	const today = Date.parse(now.toISOString().slice(0, 10));
+	const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
 	if (day < today) return 'expired';
 	return day - today <= days * 86_400_000 ? 'soon' : 'ok';
 }

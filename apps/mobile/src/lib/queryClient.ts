@@ -40,6 +40,13 @@ const PERSISTED = new Set([
 	'settings',
 ]);
 
+/// Whether a query is kept on the device: allow-listed, and no stock search
+/// (key part 3 is the search text) so the store does not grow with every word.
+export function shouldPersist(queryKey: readonly unknown[]): boolean {
+	if (!PERSISTED.has(String(queryKey[0]))) return false;
+	return !(queryKey[0] === 'stock' && queryKey[3]);
+}
+
 /// Another account or API version discards the persisted cache.
 export function cacheBuster(accountId: string, apiVersion = API_VERSION) {
 	return `${accountId}:${apiVersion}`;
@@ -62,7 +69,7 @@ export async function persistFor(accountId: string | null): Promise<void> {
 		dehydrateOptions: {
 			shouldDehydrateQuery: (query) =>
 				query.state.status === 'success' &&
-				PERSISTED.has(String(query.queryKey[0])),
+				shouldPersist(query.queryKey),
 		},
 	};
 	await persistQueryClientRestore(options);

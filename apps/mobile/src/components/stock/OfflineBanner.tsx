@@ -1,10 +1,11 @@
 import { Alert } from '@wirecore/wirelayer-native';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 
 /// Shown while offline, with the time the shown data was loaded.
 export function OfflineBanner({ updatedAt }: { updatedAt?: number }) {
+	const locale = useLocale();
 	const time = updatedAt
-		? new Intl.DateTimeFormat(undefined, {
+		? new Intl.DateTimeFormat(locale, {
 				dateStyle: 'short',
 				timeStyle: 'short',
 			}).format(updatedAt)

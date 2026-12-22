@@ -69,6 +69,15 @@ export default function SpaceScreen() {
 						{!online && (
 							<OfflineBanner updatedAt={stock.dataUpdatedAt} />
 						)}
+						{space?.readOnlyReason && (
+							<Alert status="warn">
+								{t(
+									space.readOnlyReason === 'SUSPENDED'
+										? 'spaces.readOnlySuspended'
+										: 'spaces.readOnlyPrivate'
+								)}
+							</Alert>
+						)}
 						<SearchField
 							value={search}
 							onValueChange={setSearch}
@@ -84,7 +93,12 @@ export default function SpaceScreen() {
 							clearable
 							clearLabel={t('stock.clearLocation')}
 						/>
-						{stock.isPending && online && <Spinner />}
+						{stock.isPending &&
+							(online ? (
+								<Spinner />
+							) : (
+								<Alert status="warn">{t('net.noData')}</Alert>
+							))}
 						{stock.isError && (
 							<Alert status="danger">{t('stock.error')}</Alert>
 						)}

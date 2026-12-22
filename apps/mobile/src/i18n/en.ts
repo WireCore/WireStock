@@ -45,4 +45,8 @@ export const en: Record<keyof typeof de, string> = {
 	'net.offlineText': 'No network. Showing the data of the last refresh.',
 	'net.asOf': 'As of: {time}',
 	'net.noData': 'Offline and nothing loaded yet.',
+	'spaces.readOnlySuspended':
+		'This space is read-only: the WireCloud organisation is suspended. You can still read and export.',
+	'spaces.readOnlyPrivate':
+		'This space is read-only: your account has no private access in WireCloud. You can still read and export.',
 };

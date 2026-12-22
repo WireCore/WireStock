@@ -1,7 +1,7 @@
 import { formatQuantity } from '@wirestock/client';
 import { Badge, Card, Text } from '@wirecore/wirelayer-native';
 import { View } from 'react-native';
-import { t } from '../../i18n';
+import { t, useLocale } from '../../i18n';
 import { expiryState } from '../../lib/stock';
 
 type Row = {
@@ -13,10 +13,8 @@ type Row = {
 };
 
 // A calendar date: UTC, so it never shifts a day.
-const dateText = (iso: string) =>
-	new Intl.DateTimeFormat(undefined, { timeZone: 'UTC' }).format(
-		new Date(iso)
-	);
+const dateText = (iso: string, locale: string) =>
+	new Intl.DateTimeFormat(locale, { timeZone: 'UTC' }).format(new Date(iso));
 
 export function StockRow({
 	row,
@@ -25,8 +23,9 @@ export function StockRow({
 	row: Row;
 	expiryDays: number;
 }) {
+	const locale = useLocale();
 	const state = expiryState(row.expiresOn ?? null, new Date(), expiryDays);
-	const date = row.expiresOn ? dateText(row.expiresOn) : '';
+	const date = row.expiresOn ? dateText(row.expiresOn, locale) : '';
 	return (
 		<Card
 			title={row.product.name}
@@ -38,7 +37,7 @@ export function StockRow({
 					{formatQuantity(
 						Number(row.quantity),
 						row.product.baseUnit,
-						'de'
+						locale
 					)}
 				</Text>
 				{state === 'expired' && (

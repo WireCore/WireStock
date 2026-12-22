@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { expiryState, locationTree } from './stock';
 
 const today = new Date('2026-12-22T10:00:00Z');
@@ -20,4 +20,16 @@ it('builds the location tree from the flat list', () => {
 	]);
 	expect(tree.map((n) => n.label)).toEqual(['Cellar', 'Kitchen', 'Orphan']);
 	expect(tree[1]?.children?.map((n) => n.id)).toEqual(['c']);
+});
+
+it('the day boundary is the local one, not UTC', () => {
+	vi.stubEnv('TZ', 'Pacific/Auckland');
+	try {
+		// 12:00 UTC is already the 22nd (01:00) in Auckland.
+		const now = new Date('2026-12-21T12:00:00Z');
+		expect(expiryState('2026-12-21', now, 0)).toBe('expired');
+		expect(expiryState('2026-12-22', now, 0)).toBe('soon');
+	} finally {
+		vi.unstubAllEnvs();
+	}
 });

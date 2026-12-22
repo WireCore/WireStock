@@ -45,4 +45,8 @@ export const de = {
 		'Kein Netz. Angezeigt wird der Stand der letzten Aktualisierung.',
 	'net.asOf': 'Stand: {time}',
 	'net.noData': 'Offline und noch nichts geladen.',
+	'spaces.readOnlySuspended':
+		'Dieser Bereich ist nur lesbar: Die WireCloud-Organisation ist gesperrt. Lesen und Exportieren geht weiterhin.',
+	'spaces.readOnlyPrivate':
+		'Dieser Bereich ist nur lesbar: Dein Konto hat keinen privaten Zugang in WireCloud. Lesen und Exportieren geht weiterhin.',
 } as const;
