@@ -2,15 +2,13 @@ import {
 	fonts,
 	LocaleProvider,
 	setAppearance,
-	Text,
 } from '@wirecore/wirelayer-native';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { getRandomValues } from 'expo-crypto';
 import { useFonts } from 'expo-font';
 import { getLocales } from 'expo-localization';
-import { Stack } from 'expo-router';
+import { router, Stack, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
 import '../../global.css';
 import { pickLocale, setLocale, t, useLocale } from '../i18n';
 import { setAccount, useSession, loadSession } from '../lib/auth';
@@ -71,29 +69,26 @@ function Root() {
 		if (me && me.id !== session?.account) setAccount(me.id);
 	}, [me, session?.account]);
 
+	// A newer server: only the update notice and the settings (other server,
+	// sign out) stay reachable.
+	const tooNew = serverTooNew(instance.data?.apiVersion);
+	const pathname = usePathname();
+	useEffect(() => {
+		if (tooNew && pathname !== '/update' && pathname !== '/settings')
+			router.replace('/update');
+	}, [tooNew, pathname]);
+
 	return (
 		<LocaleProvider locale={locale}>
-			{serverTooNew(instance.data?.apiVersion) ? (
-				<View className="flex-1 justify-center gap-2 p-6">
-					<Text variant="title">{t('update.title')}</Text>
-					<Text>{t('update.text')}</Text>
-				</View>
-			) : (
-				<Stack>
-					<Stack.Screen
-						name="(app)"
-						options={{ headerShown: false }}
-					/>
-					<Stack.Screen
-						name="connect"
-						options={{ headerShown: false }}
-					/>
-					<Stack.Screen
-						name="settings"
-						options={{ title: t('settings.title') }}
-					/>
-				</Stack>
-			)}
+			<Stack>
+				<Stack.Screen name="(app)" options={{ headerShown: false }} />
+				<Stack.Screen name="connect" options={{ headerShown: false }} />
+				<Stack.Screen name="update" options={{ headerShown: false }} />
+				<Stack.Screen
+					name="settings"
+					options={{ title: t('settings.title') }}
+				/>
+			</Stack>
 		</LocaleProvider>
 	);
 }

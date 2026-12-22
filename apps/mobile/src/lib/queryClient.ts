@@ -15,9 +15,18 @@ export const queryClient = new QueryClient({
 	defaultOptions: { queries: { gcTime: MAX_AGE } },
 });
 
+/// The buster being saved; null while signed out.
+let saving: string | null = null;
+
 const persister = createAsyncStoragePersister({
 	storage,
 	key: 'wirestock.cache',
+	// A throttled write scheduled before sign-out or an account switch is
+	// dropped: its buster is no longer the one being saved.
+	serialize: (client) => {
+		if (client.buster !== saving) throw new Error('stale cache write');
+		return JSON.stringify(client);
+	},
 });
 
 /// First query-key parts kept on the device.
@@ -35,6 +44,7 @@ let unsubscribe: (() => void) | undefined;
 export async function persistFor(accountId: string | null): Promise<void> {
 	unsubscribe?.();
 	unsubscribe = undefined;
+	saving = accountId && cacheBuster(accountId);
 	if (!accountId) return;
 	const options: PersistQueryClientOptions = {
 		queryClient,

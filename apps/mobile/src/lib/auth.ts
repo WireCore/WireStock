@@ -5,6 +5,8 @@ import { clearCache } from './queryClient';
 import { ACCOUNT_KEY, storage } from './storage';
 
 const TOKEN_KEY = 'wirestock.token';
+/// How long sign-out waits for the server before signing out locally.
+const REVOKE_TIMEOUT_MS = 5000;
 
 type Session = { token: string | null; account: string | null };
 
@@ -18,10 +20,9 @@ function update(next: Session) {
 }
 
 export async function loadSession(): Promise<void> {
-	update({
-		token: await SecureStore.getItemAsync(TOKEN_KEY),
-		account: storage.getItemSync(ACCOUNT_KEY),
-	});
+	// An unreadable keystore counts as signed out.
+	const token = await SecureStore.getItemAsync(TOKEN_KEY).catch(() => null);
+	update({ token, account: storage.getItemSync(ACCOUNT_KEY) });
 }
 
 export function getToken(): string | null {
@@ -53,10 +54,14 @@ export async function signOut(): Promise<void> {
 	const token = getToken();
 	const server = serverUrl();
 	if (token && server) {
+		// No AbortSignal.timeout in Hermes.
+		const abort = new AbortController();
+		const timer = setTimeout(() => abort.abort(), REVOKE_TIMEOUT_MS);
 		try {
 			const init: RequestInit = {
 				credentials: 'omit',
 				headers: { authorization: `Bearer ${token}` },
+				signal: abort.signal,
 			};
 			const res = await fetch(`${server}/api/v1/sessions`, init);
 			const rows = res.ok
@@ -70,7 +75,9 @@ export async function signOut(): Promise<void> {
 				});
 			}
 		} catch {
-			// Offline: the session expires on the server.
+			// Offline or no answer: the session expires on the server.
+		} finally {
+			clearTimeout(timer);
 		}
 	}
 	await clearSession();

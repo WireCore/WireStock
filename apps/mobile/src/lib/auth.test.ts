@@ -1,3 +1,4 @@
+import * as SecureStore from 'expo-secure-store';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getToken, loadSession, setToken, signOut } from './auth';
 import { setServerUrl } from './config';
@@ -32,5 +33,37 @@ it('sign-out works offline', async () => {
 		throw new TypeError('Network request failed');
 	});
 	await signOut();
+	expect(getToken()).toBeNull();
+});
+
+it('sign-out gives up on a server that does not answer', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+	try {
+		setServerUrl('https://stock.example.com');
+		await setToken('t1');
+		// Never answers; only the abort ends it, as with a real fetch.
+		vi.stubGlobal(
+			'fetch',
+			(_url: string, init?: RequestInit) =>
+				new Promise((_resolve, reject) =>
+					init?.signal?.addEventListener('abort', () =>
+						reject(new Error('aborted'))
+					)
+				)
+		);
+		const done = signOut();
+		await vi.advanceTimersByTimeAsync(5000);
+		await done;
+		expect(getToken()).toBeNull();
+	} finally {
+		vi.useRealTimers();
+	}
+});
+
+it('a failing secure store reads as signed out', async () => {
+	vi.spyOn(SecureStore, 'getItemAsync').mockRejectedValueOnce(
+		new Error('keystore')
+	);
+	await loadSession();
 	expect(getToken()).toBeNull();
 });

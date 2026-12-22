@@ -1,6 +1,11 @@
 import { expect, it } from 'vitest';
 import { API_VERSION } from './config';
-import { cacheBuster, persistFor, queryClient } from './queryClient';
+import {
+	cacheBuster,
+	clearCache,
+	persistFor,
+	queryClient,
+} from './queryClient';
 import { storage } from './storage';
 
 it('cache buster changes with the account', () => {
@@ -39,4 +44,15 @@ it('another account does not get the persisted cache', async () => {
 	await persistFor('a');
 	expect(queryClient.getQueryData(['spaces'])).toEqual(['s1']);
 	await persistFor(null);
+});
+
+it('a throttled write pending at sign-out leaves nothing stored', async () => {
+	await persistFor('a');
+	queryClient.setQueryData(['me'], { id: 'a' });
+	await new Promise((done) => setTimeout(done, 20));
+	// Inside the 1 s throttle window: this write waits.
+	queryClient.setQueryData(['me'], { id: 'a', name: 'A' });
+	await clearCache();
+	await new Promise((done) => setTimeout(done, 1200));
+	expect(await storage.getItem('wirestock.cache')).toBeNull();
 });

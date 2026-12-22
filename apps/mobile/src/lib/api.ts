@@ -36,6 +36,7 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 	} catch (error) {
 		if (!(error instanceof ClientError)) throw error;
 		const first = error.response.errors?.[0];
+		// Not error.message: graphql-request puts the variables into it.
 		const ext = first?.extensions ?? {};
 		let code = typeof ext.code === 'string' ? ext.code : 'INTERNAL';
 		if (error.response.status === 401) code = 'A-AUTH';
@@ -44,7 +45,8 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 			await clearSession();
 		throw new GqlError(
 			code,
-			first?.message ?? error.message,
+			first?.message ??
+				`GraphQL request failed (${error.response.status})`,
 			ext.current,
 			typeof ext.reason === 'string' ? ext.reason : undefined,
 			typeof ext.limit === 'string' ? ext.limit : undefined,

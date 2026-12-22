@@ -67,11 +67,13 @@ kv-store), else `EXPO_PUBLIC_SERVER_URL` of the build; without either the
 connect screen asks for one. The settings accept `https://` addresses;
 `http://` only for `localhost` and private IPv4 addresses (127/8, 10/8,
 172.16/12, 192.168/16) in development builds. Changing the server signs the
-app out at the old one.
+app out at the old one. `EXPO_PUBLIC_SERVER_URL` is not validated: a release
+build must set an `https://` address.
 
 `GET /api/v1/instance` carries `apiVersion` (now 1). The app knows the highest
 version it speaks (`API_VERSION` in `apps/mobile/src/lib/config.ts`) and shows
-"Bitte aktualisiere die App" when the server answers a higher one.
+"Bitte aktualisiere die App" when the server answers a higher one; from there
+only the settings (other server, sign-out) stay reachable.
 
 ## Signed in
 
@@ -86,7 +88,11 @@ version it speaks (`API_VERSION` in `apps/mobile/src/lib/config.ts`) and shows
   one; best effort, also offline) and then forgets the token and the cache.
 - The React Query cache of selected queries (`me`, spaces, stock, shopping
   list, settings) is kept in the kv-store for 7 days; its buster is the account
-  id plus `API_VERSION`, so another account never sees it.
+  id plus `API_VERSION`, so another account never sees it. The persisted cache
+  (including name and e-mail from `me`) lives unencrypted in the app's
+  kv-store for up to 7 days; sign-out removes it, and a write still pending
+  from the throttle is dropped.
+- Sign-out waits at most 5 s for the server, then signs out locally anyway.
 - The language follows the account (`me.locale`), else the device; German
   otherwise.
 - Hermes has no Web Crypto: the root layout fills `crypto.getRandomValues`

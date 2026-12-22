@@ -67,4 +67,13 @@ describe('gql', () => {
 		});
 		expect(getToken()).toBe('t1');
 	});
+
+	it('an error without GraphQL errors gets a generic message', async () => {
+		await setToken('t1');
+		respond(502, 'bad gateway');
+		await expect(gql(meDoc)).rejects.toMatchObject({
+			code: 'INTERNAL',
+			message: 'GraphQL request failed (502)',
+		});
+	});
 });
