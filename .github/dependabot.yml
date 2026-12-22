@@ -16,6 +16,10 @@ updates:
           - dependency-name: 'react'
           - dependency-name: 'react-native'
           - dependency-name: 'react-native-*'
+          # typescript-eslint does not accept TypeScript 7 yet. Lift this once
+          # it does.
+          - dependency-name: typescript
+            update-types: [version-update:semver-major]
     - package-ecosystem: docker
       directory: /.docker/prod
       schedule:
