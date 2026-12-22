@@ -12,6 +12,7 @@ export const lookupCodeDocument = graphql(`
 				baseUnit
 				codes
 				shelfLifeDays
+				imageUrl
 			}
 			suggestion {
 				name
@@ -31,6 +32,7 @@ export const productDocument = graphql(`
 			baseUnit
 			codes
 			shelfLifeDays
+			imageUrl
 		}
 	}
 `);
@@ -43,6 +45,7 @@ export const createProductDocument = graphql(`
 			baseUnit
 			codes
 			shelfLifeDays
+			imageUrl
 		}
 	}
 `);

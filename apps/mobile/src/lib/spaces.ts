@@ -80,6 +80,7 @@ export const stockDocument = graphql(`
 				id
 				name
 				baseUnit
+				imageUrl
 			}
 			location {
 				id

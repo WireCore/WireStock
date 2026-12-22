@@ -1,3 +1,8 @@
 @import 'tailwindcss';
 @import 'uniwind';
 @import '@wirecore/wirelayer-native/styles.css';
+
+/* Scan action only (like --wc-accent on the web); Task 13 uses it. */
+:root {
+	--color-accent: #ff6b3d;
+}
