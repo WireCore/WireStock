@@ -1,27 +1,24 @@
 import {
 	Alert,
 	Badge,
-	Card,
 	EmptyState,
-	IconButton,
-	SegmentedControl,
 	Spinner,
+	Text,
 } from '@wirecore/wirelayer-native';
-import { router, Stack } from 'expo-router';
-import { Settings } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { router } from 'expo-router';
+import { ChevronRight, House } from 'lucide-react-native';
+import { useEffect, useRef } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
+import { useResolveClassNames } from 'uniwind';
+import { ContextSwitch, useChoice } from '../../components/nav/ContextSwitch';
+import { SpaceHeader } from '../../components/nav/SpaceHeader';
 import { OfflineBanner } from '../../components/stock/OfflineBanner';
+import { ListRow } from '../../components/ui/ListRow';
 import { t, useLocale } from '../../i18n';
 import { useSession } from '../../lib/auth';
-import {
-	groupSpaces,
-	loadContext,
-	loadLastSpace,
-	saveContext,
-	type Choice,
-} from '../../lib/context';
+import { groupSpaces, loadLastSpace } from '../../lib/context';
 import { useMe } from '../../lib/me';
+import { spaceFlags } from '../../lib/nav';
 import { useOnline } from '../../lib/network';
 import { useSpaces } from '../../lib/spaces';
 
@@ -32,18 +29,10 @@ export default function Home() {
 	useLocale();
 	const online = useOnline();
 	const account = useSession()?.account ?? null;
-	const me = useMe().data;
-	const orgs = me?.organizations.map((m) => m.organization) ?? [];
-	const [chosen, setChosen] = useState<Choice>();
-	const choice =
-		chosen ??
-		(account
-			? loadContext(
-					account,
-					orgs.map((o) => o.id)
-				)
-			: { kind: 'personal' });
-	const spaces = useSpaces(choice);
+	const meId = useMe().data?.id;
+	const context = useChoice();
+	const spaces = useSpaces(context.choice);
+	const muted = useResolveClassNames('text-muted').color as string;
 
 	const opened = useRef(false);
 	useEffect(() => {
@@ -59,79 +48,82 @@ export default function Home() {
 		router.push(`/space/${last}`);
 	}, [account, spaces.data]);
 
-	function choose(value: string) {
-		const next: Choice =
-			value === 'personal'
-				? { kind: 'personal' }
-				: { kind: 'organization', id: value };
-		setChosen(next);
-		if (account) saveContext(account, next);
-	}
-
 	return (
-		<ScrollView
-			contentContainerClassName="gap-4 p-4"
-			refreshControl={
-				<RefreshControl
-					refreshing={spaces.isRefetching}
-					onRefresh={() => void spaces.refetch()}
-				/>
-			}
-		>
-			<Stack.Screen
-				options={{
-					title: t('home.title'),
-					headerRight: () => (
-						<IconButton
-							icon={Settings}
-							label={t('settings.open')}
-							variant="text"
-							onPress={() => router.push('/settings')}
-						/>
-					),
-				}}
-			/>
-			{!online && <OfflineBanner updatedAt={spaces.dataUpdatedAt} />}
-			{orgs.length > 0 && (
-				<SegmentedControl
-					label={t('spaces.context')}
-					value={choice.kind === 'personal' ? 'personal' : choice.id}
-					onValueChange={choose}
-					items={[
-						{ value: 'personal', label: t('home.private') },
-						...orgs.map((o) => ({ value: o.id, label: o.name })),
-					]}
-				/>
-			)}
-			{spaces.isPending && online && <Spinner />}
-			{spaces.isError && (
-				<Alert status="danger">{t('spaces.error')}</Alert>
-			)}
-			{spaces.data?.length === 0 && (
-				<EmptyState
-					title={t('spaces.none')}
-					description={t('spaces.noneText')}
-				/>
-			)}
-			{groupSpaces(spaces.data ?? []).map((group) => (
-				<View key={group.owner} className="gap-2">
-					{group.spaces.map((space) => (
-						<Card
-							key={space.id}
-							title={space.name}
-							subtitle={group.owner}
-							accessibilityLabel={space.name}
-							onPress={() => router.push(`/space/${space.id}`)}
-						>
-							{space.readOnlyReason && (
-								<Badge variant="outline">
-									{t('spaces.readOnly')}
-								</Badge>
-							)}
-						</Card>
-					))}
-				</View>
-			))}
-		</ScrollView>
+		<View className="flex-1">
+			<SpaceHeader title={t('home.title')} />
+			<ScrollView
+				contentContainerClassName="grow gap-6 px-4 pt-2 pb-4"
+				refreshControl={
+					<RefreshControl
+						refreshing={spaces.isRefetching}
+						onRefresh={() => void spaces.refetch()}
+					/>
+				}
+			>
+				{!online && <OfflineBanner updatedAt={spaces.dataUpdatedAt} />}
+				<ContextSwitch {...context} />
+				{spaces.isPending && online && <Spinner />}
+				{spaces.isError && (
+					<Alert status="danger">{t('spaces.error')}</Alert>
+				)}
+				{spaces.data?.length === 0 && (
+					<EmptyState
+						icon={House}
+						title={t('spaces.none')}
+						description={t('spaces.noneText')}
+						headingLevel={2}
+						className="flex-1 justify-center"
+					/>
+				)}
+				{groupSpaces(spaces.data ?? []).map((group) => (
+					<View key={group.owner} className="gap-1">
+						<Text variant="label" role="heading">
+							{group.owner}
+						</Text>
+						<View className="-mx-4">
+							{group.spaces.map((space) => {
+								const { shared, readOnly } = spaceFlags(
+									space,
+									meId
+								);
+								return (
+									<ListRow
+										key={space.id}
+										icon={House}
+										title={space.name}
+										subtitle={
+											shared
+												? t('spaces.shared')
+												: t(`spaces.mode.${space.mode}`)
+										}
+										accessibilityLabel={
+											readOnly
+												? `${space.name}, ${t('spaces.readOnly')}`
+												: space.name
+										}
+										trailing={
+											<View className="flex-row items-center gap-2">
+												{readOnly && (
+													<Badge variant="outline">
+														{t('spaces.readOnly')}
+													</Badge>
+												)}
+												<ChevronRight
+													size={18}
+													color={muted}
+												/>
+											</View>
+										}
+										onPress={() =>
+											router.push(`/space/${space.id}`)
+										}
+									/>
+								);
+							})}
+						</View>
+					</View>
+				))}
+			</ScrollView>
+		</View>
 	);
 }

@@ -1,5 +1,5 @@
 import { Text } from '@wirecore/wirelayer-native';
-import { Package } from 'lucide-react-native';
+import { Package, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Image, Pressable, View } from 'react-native';
 import { getToken } from '../../lib/auth';
@@ -10,6 +10,7 @@ import { serverUrl } from '../../lib/config';
 export function ListRow({
 	title,
 	subtitle,
+	icon: Icon = Package,
 	imageUrl,
 	trailing,
 	onPress,
@@ -17,6 +18,8 @@ export function ListRow({
 }: {
 	title: string;
 	subtitle?: string;
+	/// The tile without an image.
+	icon?: LucideIcon;
 	/// Relative to the server; the files route needs the bearer token.
 	imageUrl?: string | null;
 	trailing?: ReactNode;
@@ -42,7 +45,7 @@ export function ListRow({
 						accessibilityIgnoresInvertColors
 					/>
 				) : (
-					<Package size={20} className="text-muted" />
+					<Icon size={20} className="text-muted" />
 				)}
 			</View>
 			<View className="flex-1">

@@ -1,29 +1,31 @@
 import {
 	Alert,
-	Button,
 	EmptyState,
+	IconButton,
 	SearchField,
 	Spinner,
-	TreeSelect,
 } from '@wirecore/wirelayer-native';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { Plus } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
 import { FlatList, RefreshControl, View } from 'react-native';
-import { QueueStatus } from '../../../components/booking/QueueStatus';
-import { OfflineBanner } from '../../../components/stock/OfflineBanner';
-import { StockRow } from '../../../components/stock/StockRow';
-import { t, useLocale } from '../../../i18n';
-import { useSession } from '../../../lib/auth';
-import { saveLastSpace } from '../../../lib/context';
-import { useOnline } from '../../../lib/network';
-import { canCreate } from '../../../lib/products';
+import { QueueStatus } from '../../../../components/booking/QueueStatus';
+import { PlacePicker } from '../../../../components/nav/PlacePicker';
+import { SpaceHeader } from '../../../../components/nav/SpaceHeader';
+import { OfflineBanner } from '../../../../components/stock/OfflineBanner';
+import { StockRow } from '../../../../components/stock/StockRow';
+import { t, useLocale } from '../../../../i18n';
+import { useSession } from '../../../../lib/auth';
+import { saveLastSpace } from '../../../../lib/context';
+import { locationPath } from '../../../../lib/nav';
+import { useOnline } from '../../../../lib/network';
+import { canCreate } from '../../../../lib/products';
 import {
 	useExpiryDays,
 	useLocations,
 	useSpace,
 	useStock,
-} from '../../../lib/spaces';
-import { locationTree } from '../../../lib/stock';
+} from '../../../../lib/spaces';
 
 export default function SpaceScreen() {
 	useLocale();
@@ -34,6 +36,7 @@ export default function SpaceScreen() {
 	const [search, setSearch] = useState('');
 	const [debounced, setDebounced] = useState('');
 	const [locationId, setLocationId] = useState<string | null>(null);
+	const [picking, setPicking] = useState(false);
 	const locations = useLocations(id).data;
 	const expiryDays = useExpiryDays().data ?? 7;
 	const stock = useStock(id, {
@@ -41,7 +44,6 @@ export default function SpaceScreen() {
 		search: debounced.trim(),
 		expiringWithinDays: null,
 	});
-	const tree = useMemo(() => locationTree(locations ?? []), [locations]);
 
 	useEffect(() => {
 		if (account) saveLastSpace(account, id);
@@ -53,7 +55,14 @@ export default function SpaceScreen() {
 
 	return (
 		<View className="flex-1">
-			<Stack.Screen options={{ title: space?.name ?? t('home.title') }} />
+			<SpaceHeader
+				title={space?.name ?? t('home.title')}
+				subtitle={
+					locationPath(locations ?? [], locationId) ??
+					t('nav.allPlaces')
+				}
+				onPress={() => setPicking(true)}
+			/>
 			<FlatList
 				data={stock.data ?? []}
 				keyExtractor={(row) => row.id}
@@ -89,63 +98,30 @@ export default function SpaceScreen() {
 								)}
 							</Alert>
 						)}
-						<View className="flex-row gap-3">
+						<View className="flex-row items-center gap-2">
 							<View className="flex-1">
-								<Button
+								<SearchField
+									value={search}
+									onValueChange={setSearch}
+									label={t('stock.search')}
+									placeholder={t('stock.search')}
+								/>
+							</View>
+							{canCreate(space) && (
+								<IconButton
+									icon={Plus}
+									label={t('product.new')}
+									variant="outline"
+									size="lg"
 									onPress={() =>
 										router.push({
-											pathname: '/scan',
+											pathname: '/new-product',
 											params: { spaceId: id },
 										})
 									}
-									accessibilityLabel={t('scan.open')}
-								>
-									{t('scan.open')}
-								</Button>
-							</View>
-							{canCreate(space) && (
-								<View className="flex-1">
-									<Button
-										variant="outline"
-										onPress={() =>
-											router.push({
-												pathname: '/new-product',
-												params: { spaceId: id },
-											})
-										}
-										accessibilityLabel={t('product.new')}
-									>
-										{t('product.new')}
-									</Button>
-								</View>
+								/>
 							)}
 						</View>
-						{space?.modules.includes('shopping') && (
-							<Button
-								variant="outline"
-								onPress={() =>
-									router.push(`/space/${id}/shopping`)
-								}
-								accessibilityLabel={t('shopping.open')}
-							>
-								{t('shopping.title')}
-							</Button>
-						)}
-						<SearchField
-							value={search}
-							onValueChange={setSearch}
-							label={t('stock.search')}
-							placeholder={t('stock.search')}
-						/>
-						<TreeSelect
-							items={tree}
-							value={locationId}
-							onValueChange={setLocationId}
-							placeholder={t('stock.location')}
-							aria-label={t('stock.locationLabel')}
-							clearable
-							clearLabel={t('stock.clearLocation')}
-						/>
 						{stock.isPending &&
 							(online ? (
 								<Spinner />
@@ -166,6 +142,17 @@ export default function SpaceScreen() {
 					) : undefined
 				}
 			/>
+			{picking && (
+				<PlacePicker
+					spaceId={id}
+					locationId={locationId}
+					onLocation={(next) => {
+						setLocationId(next);
+						setPicking(false);
+					}}
+					onClose={() => setPicking(false)}
+				/>
+			)}
 		</View>
 	);
 }

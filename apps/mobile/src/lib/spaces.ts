@@ -192,9 +192,10 @@ export const expiryDaysQuery = {
 
 export const useExpiryDays = () => useQuery(expiryDaysQuery);
 
-export const useShopping = (spaceId: string) =>
+export const useShopping = (spaceId: string, enabled = true) =>
 	useQuery({
 		queryKey: shoppingKey(spaceId),
 		queryFn: async () =>
 			(await gql(shoppingDocument, { spaceId })).shoppingList,
+		enabled,
 	});

@@ -10,10 +10,11 @@ import {
 	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { QueueStatus } from '../../../../components/booking/QueueStatus';
+import { SpaceHeader } from '../../../../components/nav/SpaceHeader';
 import { CheckSheet } from '../../../../components/shopping/CheckSheet';
 import { t, useLocale } from '../../../../i18n';
 import { useOnline } from '../../../../lib/network';
@@ -64,102 +65,106 @@ export default function ShoppingScreen() {
 	}
 
 	return (
-		<ScrollView contentContainerClassName="gap-3 p-4">
-			<Stack.Screen options={{ title: t('shopping.title') }} />
-			<QueueStatus spaceId={id} />
-			{writable && (
-				<View className="gap-3">
-					<Field
-						label={t('shopping.name')}
-						error={
-							touched && !name.trim()
-								? t('shopping.nameMissing')
-								: undefined
-						}
-					>
-						<Input value={name} onChangeText={setName} />
-					</Field>
-					<Field
-						label={t('shopping.quantity')}
-						error={
-							touched && quantityBad
-								? t('shopping.quantityInvalid')
-								: undefined
-						}
-					>
-						<Input
-							value={quantity}
-							onChangeText={setQuantity}
-							keyboardType="decimal-pad"
-						/>
-					</Field>
-					<Button
-						onPress={add}
-						accessibilityLabel={t('shopping.add')}
-					>
-						{t('shopping.add')}
-					</Button>
-					{failed && (
-						<Alert status="danger">{t('errors.generic')}</Alert>
-					)}
-				</View>
-			)}
-			{list.isPending &&
-				(online ? (
-					<Spinner />
-				) : (
-					<Alert status="warn">{t('net.noData')}</Alert>
-				))}
-			{list.isError && !list.data && (
-				<Alert status="danger">{t('shopping.error')}</Alert>
-			)}
-			{list.data && !open.length && (
-				<EmptyState
-					title={t('shopping.none')}
-					description={t('shopping.noneText')}
-				/>
-			)}
-			{open.map((row) => (
-				<Card key={row.id} title={line(row, locale)}>
-					{writable && (
-						<Button
-							size="sm"
-							variant="outline"
-							onPress={() => setChecking(row)}
-							accessibilityLabel={`${t('shopping.checkOff')}: ${row.name}`}
+		<View className="flex-1">
+			<SpaceHeader title={t('shopping.title')} />
+			<ScrollView contentContainerClassName="gap-3 p-4">
+				<QueueStatus spaceId={id} />
+				{writable && (
+					<View className="gap-3">
+						<Field
+							label={t('shopping.name')}
+							error={
+								touched && !name.trim()
+									? t('shopping.nameMissing')
+									: undefined
+							}
 						>
-							{t('shopping.checkOff')}
+							<Input value={name} onChangeText={setName} />
+						</Field>
+						<Field
+							label={t('shopping.quantity')}
+							error={
+								touched && quantityBad
+									? t('shopping.quantityInvalid')
+									: undefined
+							}
+						>
+							<Input
+								value={quantity}
+								onChangeText={setQuantity}
+								keyboardType="decimal-pad"
+							/>
+						</Field>
+						<Button
+							onPress={add}
+							accessibilityLabel={t('shopping.add')}
+						>
+							{t('shopping.add')}
 						</Button>
-					)}
-				</Card>
-			))}
-			{done.length > 0 && (
-				<>
-					<Button
-						variant="outline"
-						onPress={() => setShowDone(!showDone)}
-						aria-expanded={showDone}
-						accessibilityLabel={t('shopping.checked', {
-							count: String(done.length),
-						})}
-					>
-						{t('shopping.checked', { count: String(done.length) })}
-					</Button>
-					<Collapse open={showDone}>
-						{done.map((row) => (
-							<Text key={row.id}>{line(row, locale)}</Text>
-						))}
-					</Collapse>
-				</>
-			)}
-			{checking && (
-				<CheckSheet
-					spaceId={id}
-					row={checking}
-					locations={locations}
-					onClose={() => setChecking(undefined)}
-				/>
-			)}
-		</ScrollView>
+						{failed && (
+							<Alert status="danger">{t('errors.generic')}</Alert>
+						)}
+					</View>
+				)}
+				{list.isPending &&
+					(online ? (
+						<Spinner />
+					) : (
+						<Alert status="warn">{t('net.noData')}</Alert>
+					))}
+				{list.isError && !list.data && (
+					<Alert status="danger">{t('shopping.error')}</Alert>
+				)}
+				{list.data && !open.length && (
+					<EmptyState
+						title={t('shopping.none')}
+						description={t('shopping.noneText')}
+					/>
+				)}
+				{open.map((row) => (
+					<Card key={row.id} title={line(row, locale)}>
+						{writable && (
+							<Button
+								size="sm"
+								variant="outline"
+								onPress={() => setChecking(row)}
+								accessibilityLabel={`${t('shopping.checkOff')}: ${row.name}`}
+							>
+								{t('shopping.checkOff')}
+							</Button>
+						)}
+					</Card>
+				))}
+				{done.length > 0 && (
+					<>
+						<Button
+							variant="outline"
+							onPress={() => setShowDone(!showDone)}
+							aria-expanded={showDone}
+							accessibilityLabel={t('shopping.checked', {
+								count: String(done.length),
+							})}
+						>
+							{t('shopping.checked', {
+								count: String(done.length),
+							})}
+						</Button>
+						<Collapse open={showDone}>
+							{done.map((row) => (
+								<Text key={row.id}>{line(row, locale)}</Text>
+							))}
+						</Collapse>
+					</>
+				)}
+				{checking && (
+					<CheckSheet
+						spaceId={id}
+						row={checking}
+						locations={locations}
+						onClose={() => setChecking(undefined)}
+					/>
+				)}
+			</ScrollView>
+		</View>
 	);
 }
