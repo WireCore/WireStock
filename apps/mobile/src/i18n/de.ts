@@ -64,7 +64,6 @@ export const de = {
 	'stock.error': 'Bestand konnte nicht geladen werden.',
 	'stock.soon': 'Läuft bald ab',
 	'stock.rest': 'Weiterer Bestand',
-	'stock.all': 'Bestand',
 	'stock.noMatch': 'Keine Treffer für „{search}“',
 	'stock.empty': 'Noch kein Bestand',
 	'stock.emptyText':
@@ -78,6 +77,7 @@ export const de = {
 	'net.neverLoaded':
 		'Dieser Bereich wurde noch nie geladen. Sobald du wieder Netz hast, erscheint er hier.',
 	'net.reload': 'Erneut laden',
+	'net.noCache': 'Offline – für diese Suche ist nichts gespeichert.',
 	'spaces.readOnlyTitle': 'Nur lesbar',
 	'spaces.readOnlySuspended':
 		'Die WireCloud-Organisation ist gesperrt. Lesen und Exportieren geht weiterhin.',

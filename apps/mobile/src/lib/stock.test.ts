@@ -88,7 +88,7 @@ it('stockSections: one section without the module or anything soon', () => {
 it('stockEmptyKind tells an empty space from a miss and offline', () => {
 	expect(stockEmptyKind(undefined, false, false)).toBe('offline');
 	expect(stockEmptyKind(undefined, true, false)).toBeNull();
-	expect(stockEmptyKind(undefined, false, true)).toBeNull();
+	expect(stockEmptyKind(undefined, false, true)).toBe('offlineMiss');
 	expect(stockEmptyKind([{}], true, true)).toBeNull();
 	expect(stockEmptyKind([], true, true)).toBe('noMatch');
 	expect(stockEmptyKind([], false, false)).toBe('empty');

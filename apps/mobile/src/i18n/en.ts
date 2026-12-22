@@ -65,7 +65,6 @@ export const en: Record<keyof typeof de, string> = {
 	'stock.error': 'Stock could not be loaded.',
 	'stock.soon': 'Expiring soon',
 	'stock.rest': 'Other stock',
-	'stock.all': 'Stock',
 	'stock.noMatch': 'No results for “{search}”',
 	'stock.empty': 'No stock yet',
 	'stock.emptyText': 'Scan a barcode or create a product by name.',
@@ -77,6 +76,7 @@ export const en: Record<keyof typeof de, string> = {
 	'net.neverLoaded':
 		'This space has never been loaded. It appears here once you are back online.',
 	'net.reload': 'Reload',
+	'net.noCache': 'Offline – nothing is saved for this search.',
 	'spaces.readOnlyTitle': 'Read only',
 	'spaces.readOnlySuspended':
 		'The WireCloud organisation is suspended. You can still read and export.',

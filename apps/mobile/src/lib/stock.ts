@@ -74,14 +74,14 @@ export function stockSections<R extends { expiresOn?: string | null }>(
 
 /// Which empty state the stock list shows: never loaded while offline, a
 /// search or place without matches, or a space without any stock; null while
-/// loading or with rows. An uncached filter offline shows none, so the search
-/// stays reachable.
+/// loading or with rows. Offline, a search or place never loaded is
+/// `offlineMiss` (the search stays reachable).
 export function stockEmptyKind(
 	rows: unknown[] | undefined,
 	online: boolean,
 	filtered: boolean
-): 'offline' | 'noMatch' | 'empty' | null {
-	if (!rows) return online || filtered ? null : 'offline';
+): 'offline' | 'offlineMiss' | 'noMatch' | 'empty' | null {
+	if (!rows) return online ? null : filtered ? 'offlineMiss' : 'offline';
 	if (rows.length) return null;
 	return filtered ? 'noMatch' : 'empty';
 }

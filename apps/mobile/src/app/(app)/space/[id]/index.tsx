@@ -51,8 +51,10 @@ export default function SpaceScreen() {
 	const [picking, setPicking] = useState(false);
 	const locations = useLocations(id).data;
 	const settingsDays = useExpiryDays().data ?? 3;
-	// Without the expiry module: one list, no expiry labels.
-	const expiryDays = space?.modules.includes('expiry') ? settingsDays : null;
+	// Without the expiry module: one list, no expiry labels; while the space
+	// loads the split stays on, so the list does not jump.
+	const expiryDays =
+		space && !space.modules.includes('expiry') ? null : settingsDays;
 	const query = debounced.trim();
 	const stock = useStock(id, {
 		locationId,
@@ -97,15 +99,18 @@ export default function SpaceScreen() {
 					section,
 				}: {
 					section: (typeof sections)[number];
-				}) => (
-					<Text
-						variant="label"
-						role="heading"
-						className="px-4 pb-1 pt-4"
-					>
-						{t(`stock.${section.key}`)}
-					</Text>
-				)}
+				}) =>
+					// The single list (no split) has no header.
+					section.key === 'all' ? null : (
+						<Text
+							variant="label"
+							role="heading"
+							className="px-4 pb-1 pt-4"
+						>
+							{t(`stock.${section.key}`)}
+						</Text>
+					)
+				}
 				renderItem={({ item }: { item: StockItem }) => (
 					<StockRow
 						row={item}
@@ -124,7 +129,7 @@ export default function SpaceScreen() {
 					/>
 				}
 				ListHeaderComponent={
-					<View className="gap-3 px-4 pt-2">
+					<View className="gap-3 px-4 py-2">
 						{!online && empty !== 'offline' && (
 							<OfflineBanner updatedAt={stock.dataUpdatedAt} />
 						)}
@@ -186,6 +191,13 @@ export default function SpaceScreen() {
 									{t('net.reload')}
 								</Button>
 							}
+						/>
+					) : empty === 'offlineMiss' ? (
+						<EmptyState
+							className="flex-1 justify-center"
+							icon={CloudOff}
+							headingLevel={2}
+							title={t('net.noCache')}
 						/>
 					) : empty === 'noMatch' ? (
 						<EmptyState

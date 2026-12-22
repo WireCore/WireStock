@@ -41,7 +41,8 @@ export default function ProductScreen() {
 	const space = useSpace(id).data;
 	const locations = useLocations(id).data ?? [];
 	const settingsDays = useExpiryDays().data ?? 3;
-	const expiryDays = space?.modules.includes('expiry') ? settingsDays : null;
+	const expiryDays =
+		space && !space.modules.includes('expiry') ? null : settingsDays;
 	// The unfiltered list of the space screen, shared through the cache.
 	const stock = useStock(id, {
 		locationId: null,

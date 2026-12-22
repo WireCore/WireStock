@@ -40,23 +40,32 @@ export function StockRow({
 					locale,
 					expiryDays
 				);
+	const quantity = formatQuantity(
+		Number(row.quantity),
+		row.product.baseUnit,
+		locale
+	);
+	// The label replaces the row's texts for screen readers, so it carries all.
+	const label = [
+		row.product.name,
+		row.location.name,
+		quantity,
+		badge?.text,
+		row.needsReview ? t('stock.review') : undefined,
+	]
+		.filter(Boolean)
+		.join(', ');
 	return (
 		<ListRow
 			title={place ? row.location.name : row.product.name}
 			subtitle={place ? undefined : row.location.name}
 			icon={place ? MapPin : undefined}
 			imageUrl={place ? undefined : row.product.imageUrl}
-			accessibilityLabel={`${row.product.name}, ${row.location.name}`}
+			accessibilityLabel={label}
 			onPress={onPress}
 			trailing={
 				<>
-					<Text className="font-medium tabular-nums">
-						{formatQuantity(
-							Number(row.quantity),
-							row.product.baseUnit,
-							locale
-						)}
-					</Text>
+					<Text className="font-medium tabular-nums">{quantity}</Text>
 					{badge && (
 						<Badge variant={badge.variant}>{badge.text}</Badge>
 					)}
