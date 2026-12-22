@@ -10,13 +10,21 @@ import {
 	assertSpaceRole,
 	spaceRole,
 } from '../policies/space.policy.js';
-import { assertMayCreatePersonal } from '../../wirecloud/writable.js';
+import {
+	assertMayCreatePersonal,
+	assertNotSuspended,
+} from '../../wirecloud/writable.js';
 
 /// The service's validation errors carry their code to the client.
 const run = <T>(work: Promise<T>) =>
 	work.catch((error: unknown) => {
 		if (error instanceof HttpError)
-			throw gqlError(error.code, error.message, error.reason);
+			throw gqlError(
+				error.code,
+				error.message,
+				error.reason,
+				error.extra
+			);
 		throw error;
 	});
 
@@ -99,10 +107,14 @@ export const spaceResolvers = {
 			const user = await requireUser(ctx);
 			if (input.organizationId) {
 				await assertOrgAdmin(ctx, input.organizationId);
+				await assertNotSuspended(
+					ctx.prisma,
+					`o:${input.organizationId}`
+				);
 			} else {
 				await assertMayCreatePersonal(ctx.prisma, user.id);
 			}
-			return run(SpaceService.createSpace(user.id, input));
+			return run(SpaceService.createSpace(user.id, input, true));
 		},
 		updateSpace: async (
 			_: unknown,
@@ -135,7 +147,7 @@ export const spaceResolvers = {
 			const user = await requireUser(ctx);
 			await assertSpaceRole(ctx, spaceId, 'manager');
 			await run(assertRateLimit(ctx.request, 'invite', user.id));
-			return run(SpaceService.shareSpace(user.id, spaceId, input));
+			return run(SpaceService.shareSpace(user.id, spaceId, input, true));
 		},
 		updateSpaceGrant: async (
 			_: unknown,

@@ -8,26 +8,51 @@ import { ErrorCodes } from '../utils/ErrorCodes.js';
 export const suspended = (reason: string) =>
 	gqlError(ErrorCodes.WIRECLOUD_SUSPENDED, undefined, reason);
 
+/// An owner WireCloud suspended (organisation or private access) is read-only.
+export async function assertNotSuspended(
+	db: Pick<PrismaClient, 'suspension'> | Prisma.TransactionClient,
+	ownerKey: string
+): Promise<void> {
+	if (env.AUTH_MODE !== 'wirecloud') return;
+	if (await db.suspension.findUnique({ where: { ownerKey } })) {
+		throw suspended('SUSPENDED');
+	}
+}
+
 /// The one guard of every write into a space (called by the space policies):
-/// in `wirecloud` mode a personal space whose owner has no private access is
-/// read-only. Reads and the CSV export never call it; a no-op in local mode.
+/// in `wirecloud` mode a personal space whose owner has no private access, and
+/// every space of a suspended owner, is read-only. Reads and the CSV export
+/// never call it; a no-op in local mode (the migration and the WireCloud
+/// events write through services and never come here).
 export async function assertOwnerWritable(
-	db: Pick<PrismaClient, 'space'> | Prisma.TransactionClient,
+	db: Pick<PrismaClient, 'space' | 'suspension'> | Prisma.TransactionClient,
 	spaceId: string
 ): Promise<void> {
 	if (env.AUTH_MODE !== 'wirecloud') return;
 	const space = await db.space.findUnique({
 		where: { id: spaceId },
-		select: { ownerUser: { select: { privateAccess: true } } },
+		select: {
+			ownerUserId: true,
+			organizationId: true,
+			ownerUser: { select: { privateAccess: true } },
+		},
 	});
 	if (space?.ownerUser && !space.ownerUser.privateAccess) {
 		throw suspended('PRIVATE_ACCESS');
+	}
+	if (space) {
+		await assertNotSuspended(
+			db,
+			space.organizationId
+				? `o:${space.organizationId}`
+				: `u:${space.ownerUserId}`
+		);
 	}
 }
 
 /// A personal space needs private access in `wirecloud` mode.
 export async function assertMayCreatePersonal(
-	db: Pick<PrismaClient, 'user'>,
+	db: Pick<PrismaClient, 'user' | 'suspension'>,
 	userId: string
 ): Promise<void> {
 	if (env.AUTH_MODE !== 'wirecloud') return;
@@ -38,4 +63,5 @@ export async function assertMayCreatePersonal(
 	if (!user?.privateAccess) {
 		throw gqlError(ErrorCodes.FORBIDDEN, undefined, 'PRIVATE_ACCESS');
 	}
+	await assertNotSuspended(db, `u:${userId}`);
 }

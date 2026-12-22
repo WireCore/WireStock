@@ -8,6 +8,7 @@ import { roleOf, roleSelect } from '../graphql/policies/space.policy.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { env } from '../lib/env.js';
 import { createSpaceInvite } from './InviteService.js';
+import { withinLimit } from './LimitService.js';
 
 /// The modules a new space starts with (BAUPLAN 6.1).
 export const DEFAULT_MODULES: Record<SpaceMode, string[]> = {
@@ -120,18 +121,28 @@ function checkName(name: string): string {
 /// an owner/admin there), otherwise the user.
 export async function createSpace(
 	userId: string,
-	input: { name: string; mode: SpaceMode; organizationId?: string | null }
+	input: { name: string; mode: SpaceMode; organizationId?: string | null },
+	/// Checks the WireCloud plan limit (the migration does not).
+	limited = false
 ) {
-	const space = await prisma.space.create({
-		data: {
-			name: checkName(input.name),
-			mode: input.mode,
-			modules: DEFAULT_MODULES[input.mode],
-			...(input.organizationId
-				? { organizationId: input.organizationId }
-				: { ownerUserId: userId }),
-		},
-	});
+	const data = {
+		name: checkName(input.name),
+		mode: input.mode,
+		modules: DEFAULT_MODULES[input.mode],
+		...(input.organizationId
+			? { organizationId: input.organizationId }
+			: { ownerUserId: userId }),
+	};
+	const create = (db: Prisma.TransactionClient) => db.space.create({ data });
+	const space = limited
+		? await withinLimit(
+				input.organizationId
+					? `o:${input.organizationId}`
+					: `u:${userId}`,
+				{ key: 'spaces' },
+				create
+			)
+		: await create(prisma);
 	return (await getSpace(userId, space.id)) as SpaceView;
 }
 
@@ -203,6 +214,14 @@ export const listInvites = (spaceId: string) =>
 		orderBy: { expiresAt: 'asc' },
 	});
 
+const ownerKey = (space: {
+	organizationId: string | null;
+	ownerUserId: string | null;
+}) =>
+	space.organizationId
+		? `o:${space.organizationId}`
+		: `u:${space.ownerUserId}`;
+
 /// An e-mail with an account gets a grant (an existing one changes its role),
 /// an unknown one an invitation; a team of the space's own organization a
 /// grant. The owner of a private space never gets a grant. An org space is
@@ -211,7 +230,9 @@ export const listInvites = (spaceId: string) =>
 export async function shareSpace(
 	actorId: string,
 	spaceId: string,
-	input: { email?: string | null; teamId?: string | null; role: SpaceRole }
+	input: { email?: string | null; teamId?: string | null; role: SpaceRole },
+	/// Checks the WireCloud plan limit (the migration does not).
+	limited = false
 ) {
 	const { role } = input;
 	if (!input.email === !input.teamId) {
@@ -238,12 +259,20 @@ export async function shareSpace(
 			invalid("team must belong to the space's organization");
 		}
 		const teamId = input.teamId;
-		const grant = await prisma.spaceGrant.upsert({
-			where: { spaceId_teamId: { spaceId, teamId } },
-			create: { spaceId, teamId, role },
-			update: { role },
-			include: grantInclude,
-		});
+		const upsert = (db: Prisma.TransactionClient) =>
+			db.spaceGrant.upsert({
+				where: { spaceId_teamId: { spaceId, teamId } },
+				create: { spaceId, teamId, role },
+				update: { role },
+				include: grantInclude,
+			});
+		const grant = limited
+			? await withinLimit(
+					ownerKey(space),
+					{ key: 'members', teamId },
+					upsert
+				)
+			: await upsert(prisma);
 		return { grant, invite: null };
 	}
 	const email = (input.email ?? '').trim().toLowerCase();
@@ -277,12 +306,17 @@ export async function shareSpace(
 		};
 	}
 	if (user.id === space.ownerUserId) invalid('owner is always manager');
-	const grant = await prisma.spaceGrant.upsert({
-		where: { spaceId_userId: { spaceId, userId: user.id } },
-		create: { spaceId, userId: user.id, role },
-		update: { role },
-		include: grantInclude,
-	});
+	const userId = user.id;
+	const upsert = (db: Prisma.TransactionClient) =>
+		db.spaceGrant.upsert({
+			where: { spaceId_userId: { spaceId, userId } },
+			create: { spaceId, userId, role },
+			update: { role },
+			include: grantInclude,
+		});
+	const grant = limited
+		? await withinLimit(ownerKey(space), { key: 'members', userId }, upsert)
+		: await upsert(prisma);
 	return { grant, invite: null };
 }
 

@@ -7,10 +7,11 @@ import type { Context, User } from './context.js';
 export function gqlError(
 	code: ErrorCodes,
 	message?: string,
-	reason?: string
+	reason?: string,
+	extra?: Record<string, unknown>
 ): GraphQLError {
 	return new GraphQLError(message ?? code, {
-		extensions: { code, ...(reason && { reason }) },
+		extensions: { code, ...(reason && { reason }), ...extra },
 	});
 }
 
@@ -25,7 +26,12 @@ export function conflictError(current: unknown): GraphQLError {
 export const withHttpErrors = <T>(work: Promise<T>) =>
 	work.catch((error: unknown) => {
 		if (error instanceof HttpError)
-			throw gqlError(error.code, error.message, error.reason);
+			throw gqlError(
+				error.code,
+				error.message,
+				error.reason,
+				error.extra
+			);
 		throw error;
 	});
 

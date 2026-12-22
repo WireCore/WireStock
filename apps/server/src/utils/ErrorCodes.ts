@@ -18,7 +18,7 @@ export enum ErrorCodes {
 	INTERNAL = 'INTERNAL',
 	/// A write into something WireCloud suspended (read-only); `reason` says what.
 	WIRECLOUD_SUSPENDED = 'WC-SUS',
-	/// Reserved for the WireCloud limits (release 1b).
+	/// A create above a WireCloud plan limit; `limit` and `max` say which.
 	WIRECLOUD_LIMIT = 'WC-LIM',
 	/// A WireCloud sign-in whose e-mail belongs to another account (refused).
 	WIRECLOUD_EMAIL_CONFLICT = 'WC-EC',
@@ -32,7 +32,9 @@ export class HttpError extends Error {
 		readonly status: number,
 		readonly code: ErrorCodes,
 		/// A stable detail inside the code, e.g. HAS_STOCK.
-		readonly reason?: string
+		readonly reason?: string,
+		/// More stable fields of the answer, e.g. `limit` and `max` of WC-LIM.
+		readonly extra?: Record<string, unknown>
 	) {
 		super(code);
 	}

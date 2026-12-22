@@ -2,8 +2,10 @@ import { createHash, randomUUID } from 'node:crypto';
 import { fileTypeFromBuffer } from 'file-type';
 import sharp from 'sharp';
 import prisma from '../database.js';
+import type { Prisma } from '../generated/prisma/client.js';
 import { putObject } from '../lib/storage.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { withinLimit } from './LimitService.js';
 import type { OwnerKey } from './ProductService.js';
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
@@ -65,7 +67,9 @@ export async function checkImage(data: Buffer) {
 export async function createFile(
 	ownerKey: OwnerKey,
 	createdById: string,
-	data: Buffer
+	data: Buffer,
+	/// Checks the WireCloud storage limit (the migration does not).
+	limited = false
 ) {
 	const type = await checkImage(data);
 	// sharp drops metadata unless asked to keep it. The pixel limit keeps a
@@ -95,20 +99,30 @@ export async function createFile(
 	const id = randomUUID();
 	const key = `files/${id}`;
 	const thumbKey = `files/${id}.thumb.webp`;
-	await putObject(key, original, type.mime);
-	await putObject(thumbKey, thumb, 'image/webp');
-	return prisma.file.create({
-		data: {
-			id,
-			ownerKey,
-			key,
-			thumbKey,
-			mime: type.mime,
-			size: original.length,
-			sha256: createHash('sha256').update(original).digest('hex'),
-			createdById,
-		},
-	});
+	const store = async (db: Prisma.TransactionClient) => {
+		await putObject(key, original, type.mime);
+		await putObject(thumbKey, thumb, 'image/webp');
+		return db.file.create({
+			data: {
+				id,
+				ownerKey,
+				key,
+				thumbKey,
+				mime: type.mime,
+				size: original.length,
+				sha256: createHash('sha256').update(original).digest('hex'),
+				createdById,
+			},
+		});
+	};
+	// The limit is checked under the catalog lock before anything is stored.
+	return limited
+		? withinLimit(
+				ownerKey,
+				{ key: 'storage_mb', bytes: original.length },
+				store
+			)
+		: store(prisma);
 }
 
 export const findFile = (id: string) =>

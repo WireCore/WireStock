@@ -234,6 +234,8 @@ export const auth = betterAuth({
 				beforeUpdateMemberRole: refuseInWireCloud,
 				beforeCreateInvitation: refuseInWireCloud,
 				beforeAcceptInvitation: refuseInWireCloud,
+				beforeCancelInvitation: refuseInWireCloud,
+				beforeRejectInvitation: refuseInWireCloud,
 				beforeCreateTeam: refuseInWireCloud,
 				beforeUpdateTeam: refuseInWireCloud,
 				beforeDeleteTeam: refuseInWireCloud,

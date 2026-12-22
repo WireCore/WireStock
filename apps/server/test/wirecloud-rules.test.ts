@@ -256,7 +256,7 @@ describe('a personal space of a person without private access', () => {
 		const { olga, spaceId } = await suspendedSpace();
 		const read = await gql(
 			olga,
-			`query ($s: ID!) { space(id: $s) { id } products(spaceId: $s, take: 10, skip: 0) { id } spaceGrants(spaceId: $s) { id } spaceInvites(spaceId: $s) { id } }`,
+			`query ($s: ID!) { space(id: $s) { id } products(spaceId: $s, take: 10, skip: 0) { id } spaceGrants(spaceId: $s) { id } spaceInvites(spaceId: $s) { id } lookupCode(spaceId: $s, code: "123") { existsInCatalog } }`,
 			{ s: spaceId }
 		);
 		expect(read.errors).toBeUndefined();
@@ -417,6 +417,17 @@ describe('organisations are read-only', () => {
 		const member = await prisma.member.findFirstOrThrow({
 			where: { userId: max.id },
 		});
+		const invitation = await prisma.invitation.create({
+			data: {
+				id: randomUUID(),
+				organizationId: 'acme',
+				email: 'a@example.com',
+				role: 'member',
+				status: 'pending',
+				expiresAt: new Date(Date.now() + 86_400_000),
+				inviterId: olga.id,
+			},
+		});
 		const calls: [Person, string, Record<string, unknown>][] = [
 			[olga, 'create', { name: 'New', slug: 'new' }],
 			[olga, 'update', { organizationId: 'acme', data: { name: 'X' } }],
@@ -440,6 +451,7 @@ describe('organisations are read-only', () => {
 				'remove-member',
 				{ organizationId: 'acme', memberIdOrEmail: member.id },
 			],
+			[olga, 'cancel-invitation', { invitationId: invitation.id }],
 			[max, 'leave', { organizationId: 'acme' }],
 			[olga, 'create-team', { organizationId: 'acme', name: 'New' }],
 			[
@@ -459,6 +471,7 @@ describe('organisations are read-only', () => {
 		expect(await prisma.organization.count()).toBe(1);
 		expect(await prisma.member.count()).toBe(2);
 		expect(await prisma.team.count()).toBe(2);
+		expect(await prisma.invitation.count()).toBe(1);
 	});
 
 	it('the delete hook never reaches the catalog', async () => {
@@ -477,7 +490,7 @@ describe('organisations are read-only', () => {
 	});
 
 	it('local mode: the plugin works as before', async () => {
-		const { olga } = await acme();
+		const { olga, max } = await acme();
 		(env as { AUTH_MODE: string }).AUTH_MODE = 'local';
 		const res = await plugin(olga, 'create', { name: 'New', slug: 'new' });
 		expect(res.statusCode).toBe(200);
@@ -486,5 +499,7 @@ describe('organisations are read-only', () => {
 			name: 'New',
 		});
 		expect(team.statusCode).toBe(200);
+		const leave = await plugin(max, 'leave', { organizationId: 'acme' });
+		expect(leave.statusCode, leave.body).toBe(200);
 	});
 });

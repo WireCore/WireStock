@@ -3,6 +3,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
 import { imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { assertWithinLimit } from './LimitService.js';
 
 function invalid(message: string, reason?: string): never {
 	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION, reason), {
@@ -361,10 +362,10 @@ export async function findOrCreateByName(
 		orderBy: { createdAt: 'asc' },
 	});
 	const lower = clean.toLowerCase();
-	return (
-		candidates.find((p) => p.name.toLowerCase() === lower) ??
-		createProduct(ownerKey, { name: clean }, db)
-	);
+	const found = candidates.find((p) => p.name.toLowerCase() === lower);
+	if (found) return found;
+	await assertWithinLimit(db, ownerKey, { key: 'products' });
+	return createProduct(ownerKey, { name: clean }, db);
 }
 
 /// Locks the catalog owner's row until the transaction ends: product creation

@@ -17,6 +17,7 @@ const STATUS: Partial<Record<string, number>> = {
 	[ErrorCodes.FORBIDDEN]: 403,
 	[ErrorCodes.NOT_FOUND]: 404,
 	[ErrorCodes.WIRECLOUD_SUSPENDED]: 409,
+	[ErrorCodes.WIRECLOUD_LIMIT]: 409,
 };
 
 /// The policies throw GraphQL errors; REST answers them as `{ code }`.
@@ -25,9 +26,18 @@ export async function asHttp<T>(work: Promise<T>): Promise<T> {
 		return await work;
 	} catch (error) {
 		if (error instanceof GraphQLError) {
-			const code = error.extensions.code as ErrorCodes;
+			const { code, reason, ...extra } = error.extensions as {
+				code: ErrorCodes;
+				reason?: string;
+				limit?: string;
+				max?: number;
+			};
 			// eslint-disable-next-line security/detect-object-injection -- code from our own enum
-			throw new HttpError(STATUS[code] ?? 400, code);
+			const status = STATUS[code] ?? 400;
+			throw new HttpError(status, code, reason, {
+				...(extra.limit && { limit: extra.limit }),
+				...(extra.max != null && { max: extra.max }),
+			});
 		}
 		throw error;
 	}
@@ -64,7 +74,7 @@ export function registerFileRoutes(app: FastifyInstance): void {
 			}
 			// Over the limit this throws a 413, answered as VALIDATION.
 			const data = await part.toBuffer();
-			const file = await createFile(ownerKey, user.id, data);
+			const file = await createFile(ownerKey, user.id, data, true);
 			return { id: file.id };
 		}
 	);

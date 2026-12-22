@@ -44,6 +44,7 @@ export function buildServer(
 			return reply.status(error.status).send({
 				code: error.code,
 				...(error.reason && { reason: error.reason }),
+				...error.extra,
 			});
 		}
 		const status = (error as { statusCode?: number }).statusCode ?? 500;

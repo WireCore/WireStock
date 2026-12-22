@@ -7,6 +7,7 @@ import {
 	type StockItem,
 } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { assertWithinLimit } from './LimitService.js';
 import * as LocationService from './LocationService.js';
 import {
 	createProduct,
@@ -220,6 +221,7 @@ async function productOf(tx: Tx, input: BookingInput) {
 		});
 		if (product) return product;
 		if (!input.productName) invalid('Unknown code');
+		await assertWithinLimit(tx, ownerKey, { key: 'products' });
 		return createProduct(
 			ownerKey,
 			{ name: input.productName, codes: [code] },

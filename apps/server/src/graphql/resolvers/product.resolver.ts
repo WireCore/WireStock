@@ -1,4 +1,5 @@
 import { imageUrl } from '../../services/FileService.js';
+import { withinLimit } from '../../services/LimitService.js';
 import * as ProductService from '../../services/ProductService.js';
 import { ownerOfSpace } from '../../services/ProductService.js';
 import type {
@@ -79,7 +80,9 @@ export const productResolvers = {
 			await requireUser(ctx);
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'member');
 			return withHttpErrors(
-				ProductService.createProduct(ownerKey, input)
+				withinLimit(ownerKey, { key: 'products' }, (db) =>
+					ProductService.createProduct(ownerKey, input, db)
+				)
 			);
 		},
 		updateProduct: async (
