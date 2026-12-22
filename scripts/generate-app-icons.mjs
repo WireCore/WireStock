@@ -1,37 +1,51 @@
-// Draws the plain "WS" mark into apps/mobile/assets (run in the dev container:
-// node scripts/generate-app-icons.mjs). Brand blue is the WireLayer primary.
+// Renders the app icons in apps/mobile/assets from the logo in
+// assets/wirestock.svg (run in the dev container:
+// node scripts/generate-app-icons.mjs).
+import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
 
-const out = new URL('../apps/mobile/assets/', import.meta.url).pathname;
-const BLUE = '#1D5BBF';
+const root = new URL('../', import.meta.url).pathname;
+const out = `${root}apps/mobile/assets/`;
+const logo = readFileSync(`${root}assets/wirestock.svg`, 'utf8');
+// The dark fill of the logo's hexagon; also the adaptive icon's background in app.json.
+const DARK = '#0B0E14';
 
-// A plain polyline "W" + "S" built from strokes, so no font is needed.
-const mark = (stroke, size, scale) => {
-	const s = scale;
-	const w = `M${-0.46 * s} ${-0.26 * s} L${-0.36 * s} ${0.26 * s} L${-0.24 * s} ${-0.08 * s} L${-0.12 * s} ${0.26 * s} L${-0.02 * s} ${-0.26 * s}`;
-	const sx = (x) => x * s;
-	const sy = (y) => y * s;
-	const sPath = `M${sx(0.46)} ${sy(-0.2)} C${sx(0.3)} ${sy(-0.32)} ${sx(0.14)} ${sy(-0.2)} ${sx(0.16)} ${sy(-0.1)} C${sx(0.18)} ${sy(0.02)} ${sx(0.46)} ${sy(0.0)} ${sx(0.46)} ${sy(0.14)} C${sx(0.46)} ${sy(0.3)} ${sx(0.26)} ${sy(0.34)} ${sx(0.12)} ${sy(0.22)}`;
-	return `<g transform="translate(${size / 2} ${size / 2})" fill="none" stroke="${stroke}" stroke-width="${0.075 * s}" stroke-linecap="round" stroke-linejoin="round"><path d="${w}"/><path d="${sPath}"/></g>`;
-};
-const svg = (size, body) =>
-	Buffer.from(
-		`<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${body}</svg>`
-	);
-const png = (name, buf) =>
-	sharp(buf)
-		.png()
-		.toFile(out + name);
+// The logo at `size` px, centred on a transparent square of `canvas` px.
+const centred = async (svg, canvas, size) =>
+	sharp({
+		create: {
+			width: canvas,
+			height: canvas,
+			channels: 4,
+			background: { r: 0, g: 0, b: 0, alpha: 0 },
+		},
+	}).composite([
+		{
+			input: await sharp(Buffer.from(svg))
+				.resize(size, size)
+				.png()
+				.toBuffer(),
+			gravity: 'centre',
+		},
+	]);
 
-await png(
-	'icon.png',
-	svg(
-		1024,
-		`<rect width="1024" height="1024" fill="${BLUE}"/>${mark('#fff', 1024, 640)}`
-	)
-);
-// Adaptive foreground: mark inside the central 66% safe zone, background colour set in app.json.
-await png('adaptive-icon.png', svg(1024, mark('#fff', 1024, 560)));
-await png('splash-icon.png', svg(1024, mark(BLUE, 1024, 800)));
-// Android notification icon: white on transparent.
-await png('notification-icon.png', svg(96, mark('#fff', 96, 72)));
+// iOS wants an opaque square: the logo on its own dark colour.
+await (
+	await centred(logo, 1024, 1024)
+)
+	.flatten({ background: DARK })
+	.png()
+	.toFile(`${out}icon.png`);
+// Android adaptive foreground: inside the central 66 % safe zone.
+await (await centred(logo, 1024, 640)).png().toFile(`${out}adaptive-icon.png`);
+await (await centred(logo, 1024, 1024)).png().toFile(`${out}splash-icon.png`);
+// Android notification icon: only the orange lines, white on transparent.
+const lines = logo
+	.replace(/<polygon[^>]*fill="#0B0E14"[^>]*><\/polygon>/, '')
+	.replace(' filter="url(#g)"', '')
+	.replace('stroke="#FF6B3D"', 'stroke="#FFFFFF"');
+await (
+	await centred(lines, 96, 96)
+)
+	.png()
+	.toFile(`${out}notification-icon.png`);

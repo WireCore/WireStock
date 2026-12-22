@@ -223,8 +223,8 @@ accounts. App id `net.wirecore.wirestock` (Android `package`, iOS
 `bundleIdentifier`), version `0.1.0` (`apps/mobile/app.json`), `versionCode` 1
 and `buildNumber` "1" (EAS raises them per production build,
 `autoIncrement` in `apps/mobile/eas.json`). Icons live in `apps/mobile/assets/`
-and come from `scripts/generate-app-icons.mjs` (plain "WS" mark in the WireLayer
-blue; replace the PNGs by real artwork any time, the script is optional).
+and are rendered by `scripts/generate-app-icons.mjs` from the logo in
+`assets/wirestock.svg`; run it again after the logo changes.
 
 The `EXPO_PUBLIC_SERVER_URL` per profile in `eas.json` is the server the app
 starts with: `https://wirestock.wirecore.net` for `production` and `preview`
