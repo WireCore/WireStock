@@ -154,11 +154,21 @@ async function organizationFor(
 		return org.id;
 	}
 	if (ref) await tx.externalRef.delete({ where: { id: ref.id } });
+	return createOrganization(tx, membership.company, membership.name);
+}
+
+/// The organisation of a company that has none yet, with its ref; the
+/// migration (Task 8) creates them the same way.
+export async function createOrganization(
+	tx: Tx,
+	company: string,
+	name: string
+): Promise<string> {
 	const created = await tx.organization.create({
 		data: {
 			id: randomUUID(),
-			name: membership.name,
-			slug: slugFor(membership.name),
+			name,
+			slug: slugFor(name),
 			createdAt: new Date(),
 		},
 	});
@@ -166,7 +176,7 @@ async function organizationFor(
 		data: {
 			issuer: issuer(),
 			kind: 'company',
-			externalId: membership.company,
+			externalId: company,
 			localId: created.id,
 		},
 	});
