@@ -3,6 +3,7 @@ import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { ErrorCodes } from '../utils/ErrorCodes.js';
+import { removeAccess, removeTeamMembers } from './access.js';
 
 /// The contract claim `wc` of WireCloud's ID token (`VERTRAG.md` 6.2, 10.4):
 /// the person's companies with role and teams, private use and plans. Every
@@ -112,6 +113,9 @@ const refOf = (tx: Tx, kind: Kind, externalId: string) =>
 		},
 	});
 
+/// The `issuer` key of every `ExternalRef`: the OIDC issuer
+/// (`WIRECLOUD_ISSUER`), never the tool-token issuer. Events (Task 5) and the
+/// migration (Task 8) must use the same key.
 const issuer = () => env.WIRECLOUD_ISSUER ?? '';
 
 /// better-auth's key of a team membership (organization plugin).
@@ -217,43 +221,21 @@ const managed = async (tx: Tx, kind: Kind, localIds: string[]) =>
 		})
 	).map((ref) => ref.localId);
 
-/// The person's teams: adds the `wanted` ones, removes this issuer's teams the
-/// token no longer lists (none if it is truncated) and every team of a lost
-/// organisation.
+/// The person's teams: adds the `wanted` ones and removes this issuer's
+/// teams the token no longer lists (none if it is truncated).
 async function setTeamMembers(
 	tx: Tx,
 	userId: string,
 	wanted: string[],
-	truncated: boolean,
-	lostOrganizations: string[]
+	truncated: boolean
 ): Promise<void> {
 	const current = (
 		await tx.teamMember.findMany({
 			where: { userId },
-			select: {
-				teamId: true,
-				team: { select: { organizationId: true } },
-			},
+			select: { teamId: true },
 		})
-	).map((row) => ({
-		id: row.teamId,
-		organizationId: row.team.organizationId,
-	}));
-	const currentIds = current.map((team) => team.id);
-	const add = wanted.filter((id) => !currentIds.includes(id));
-	const stale = truncated
-		? []
-		: (await managed(tx, 'team', currentIds)).filter(
-				(id) => !wanted.includes(id)
-			);
-	const remove = current
-		.filter(
-			(team) =>
-				stale.includes(team.id) ||
-				lostOrganizations.includes(team.organizationId)
-		)
-		.map((team) => team.id);
-	for (const teamId of add) {
+	).map((row) => row.teamId);
+	for (const teamId of wanted.filter((id) => !current.includes(id))) {
 		await tx.teamMember.create({
 			data: {
 				id: randomUUID(),
@@ -263,20 +245,18 @@ async function setTeamMembers(
 				createdAt: new Date(),
 			},
 		});
-	}
-	await tx.teamMember.deleteMany({
-		where: { userId, teamId: { in: remove } },
-	});
-	for (const id of [...add, ...remove]) {
 		await tx.team.update({
-			where: { id },
+			where: { id: teamId },
 			data: {
-				memberCount: await tx.teamMember.count({
-					where: { teamId: id },
-				}),
+				memberCount: await tx.teamMember.count({ where: { teamId } }),
 			},
 		});
 	}
+	if (truncated) return;
+	const stale = (await managed(tx, 'team', current)).filter(
+		(id) => !wanted.includes(id)
+	);
+	await removeTeamMembers(tx, userId, stale);
 }
 
 async function setPlan(tx: Tx, ownerKey: string, plan: Plan | undefined) {
@@ -344,10 +324,8 @@ async function apply(
 	const lost = (await managed(tx, 'company', current)).filter(
 		(id) => !organizationIds.includes(id)
 	);
-	await tx.member.deleteMany({
-		where: { userId: user.id, organizationId: { in: lost } },
-	});
-	await setTeamMembers(tx, user.id, teamIds, contract.teamsTruncated, lost);
+	await removeAccess(tx, user.id, lost);
+	await setTeamMembers(tx, user.id, teamIds, contract.teamsTruncated);
 
 	await tx.user.update({
 		where: { id: user.id },
@@ -357,6 +335,13 @@ async function apply(
 		await setPlan(tx, `u:${user.id}`, contract.privatePlan);
 	}
 }
+
+/// No access at all: applied when WireCloud denies a known person.
+export const NO_ACCESS: Contract = {
+	memberships: [],
+	privateAccess: false,
+	teamsTruncated: false,
+};
 
 /// Applies the contract to the person in one transaction. Two first sign-ins
 /// of the same company at once: the second fails on the unique ref and finds

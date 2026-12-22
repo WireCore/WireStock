@@ -5,6 +5,7 @@ import { buildServer } from '../src/server.js';
 import { inImageSlot } from '../src/services/FileService.js';
 import { resetDb } from './helpers/db.js';
 import { PASSWORD } from './helpers/auth.js';
+import { rawPost } from './helpers/http.js';
 import { signUpAndSignIn } from './helpers/session.js';
 
 const app = buildServer();
@@ -203,6 +204,25 @@ describe('hardening for production', () => {
 			});
 		for (let i = 0; i < 10; i++) await attempt();
 		expect((await attempt()).statusCode).toBe(429);
+	});
+
+	it('a sign-in path with dot segments cannot skip the rate limit', async () => {
+		env.RATE_LIMITS = true;
+		const server = extraServer();
+		for (const url of [
+			'/api/auth/x/../sign-in/email',
+			'/api/auth/x/%2e%2e/sign-in/email',
+			'/api/auth/./sign-in/email',
+		]) {
+			// Refused before better-auth: no unlimited password guesses.
+			const status = await rawPost(
+				server,
+				url,
+				{ origin: env.PUBLIC_URL },
+				{ email: 'nobody@x.com', password: 'wrong password' }
+			);
+			expect({ url, status }).toEqual({ url, status: 404 });
+		}
 	});
 
 	it('lookupCode is rate limited per user', async () => {

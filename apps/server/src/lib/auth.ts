@@ -45,6 +45,12 @@ function assertLocale(locale: unknown): void {
 const origin = new URL(env.PUBLIC_URL);
 const wirecloud = env.AUTH_MODE === 'wirecloud';
 
+/// `wirecloud` mode: the account row keeps no ID token.
+const withoutIdToken = <T extends { idToken?: string | null }>(account: T) =>
+	Promise.resolve({
+		data: wirecloud ? { ...account, idToken: null } : account,
+	});
+
 export const auth = betterAuth({
 	secret: env.BETTER_AUTH_SECRET,
 	baseURL: env.PUBLIC_URL,
@@ -75,9 +81,18 @@ export const auth = betterAuth({
 	trustedOrigins: wirecloud
 		? [new URL(env.WIRECLOUD_ISSUER ?? '').origin]
 		: [],
-	// Never link a WireCloud account to another account by its e-mail.
-	account: { accountLinking: { disableImplicitLinking: wirecloud } },
+	account: {
+		// Never link a WireCloud account to another account by its e-mail.
+		accountLinking: { disableImplicitLinking: wirecloud },
+		encryptOAuthTokens: wirecloud,
+	},
 	databaseHooks: {
+		// The ID token (with the contract and the e-mail) is read in the
+		// callback and never kept; better-auth stores it unencrypted.
+		account: {
+			create: { before: (account) => withoutIdToken(account) },
+			update: { before: (account) => withoutIdToken(account) },
+		},
 		user: {
 			update: {
 				before: (data) => {
@@ -132,16 +147,6 @@ export const auth = betterAuth({
 				},
 			},
 		},
-		session: {
-			create: {
-				// A denied WireCloud sign-in removes exactly this session.
-				after: (session) => {
-					const attempt = ssoAttempt.getStore();
-					if (attempt) attempt.sessionId = session.id;
-					return Promise.resolve();
-				},
-			},
-		},
 	},
 	emailAndPassword: {
 		enabled: !wirecloud,
@@ -187,11 +192,6 @@ export const auth = betterAuth({
 		// Only the signed token from `set-auth-token` is accepted.
 		bearer({ requireSignature: true }),
 		twoFactor({ issuer: 'WireStock' }),
-		passkey({
-			rpID: origin.hostname,
-			rpName: 'WireStock',
-			origin: origin.origin,
-		}),
 		organization({
 			teams: { enabled: true },
 			organizationHooks: {
@@ -247,7 +247,16 @@ export const auth = betterAuth({
 				).catch(logMailError);
 			},
 		}),
-		...(wirecloud ? [wirecloudSso()] : []),
+		// Passkeys are a local sign-in: in `wirecloud` mode WireCloud signs in.
+		...(wirecloud
+			? [wirecloudSso()]
+			: [
+					passkey({
+						rpID: origin.hostname,
+						rpName: 'WireStock',
+						origin: origin.origin,
+					}),
+				]),
 	],
 });
 

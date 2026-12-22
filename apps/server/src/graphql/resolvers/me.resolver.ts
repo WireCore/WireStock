@@ -1,3 +1,4 @@
+import { env } from '../../lib/env.js';
 import { toLocale } from '../../lib/mails.js';
 import { requireUser } from '../errors.js';
 import type { Context } from '../context.js';
@@ -9,8 +10,9 @@ export const meResolvers = {
 		me: async (_: unknown, __: unknown, ctx: Context) => requireUser(ctx),
 	},
 	Me: {
+		// `wirecloud` mode has no instance admin (`admin.route.ts`).
 		isInstanceAdmin: (user: { role?: string | null }) =>
-			user.role === 'admin',
+			env.AUTH_MODE !== 'wirecloud' && user.role === 'admin',
 		twoFactorEnabled: (user: { twoFactorEnabled?: boolean | null }) =>
 			user.twoFactorEnabled === true,
 		locale: (user: { locale?: unknown }) => toLocale(user.locale),

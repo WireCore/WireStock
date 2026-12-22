@@ -1,4 +1,10 @@
-import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import {
+	createHash,
+	generateKeyPairSync,
+	type KeyObject,
+	randomUUID,
+	sign,
+} from 'node:crypto';
 import {
 	afterAll,
 	beforeAll,
@@ -27,12 +33,21 @@ import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
 import { PASSWORD } from './helpers/auth.js';
+import { rawPost } from './helpers/http.js';
 
 const app = buildServer();
 const ISSUER = 'https://wirecloud.test/api/auth';
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const b64 = (value: unknown) =>
 	Buffer.from(JSON.stringify(value)).toString('base64url');
+
+/// Changes to the next ID token: other claims, another key; `userinfo`
+/// overrides what the userinfo endpoint says.
+let forge: {
+	claims?: Record<string, unknown>;
+	key?: KeyObject;
+	userinfo?: Record<string, unknown>;
+} = {};
 
 /// An EdDSA ID token as WireCloud signs it.
 function idToken(claims: Record<string, unknown>): string {
@@ -43,8 +58,9 @@ function idToken(claims: Record<string, unknown>): string {
 		iat: now,
 		exp: now + 600,
 		...claims,
+		...forge.claims,
 	})}`;
-	return `${body}.${sign(null, Buffer.from(body), privateKey).toString('base64url')}`;
+	return `${body}.${sign(null, Buffer.from(body), forge.key ?? privateKey).toString('base64url')}`;
 }
 
 /// What the fake WireCloud answers for the next code: `sub`, `email` and `wc`.
@@ -117,6 +133,7 @@ async function fakeWireCloud(
 				email_verified: person.email_verified,
 				name: person.name,
 				wc: person.wc,
+				...forge.userinfo,
 			});
 		default:
 			return new Response(null, { status: 404 });
@@ -126,8 +143,9 @@ async function fakeWireCloud(
 beforeAll(() => {
 	vi.stubGlobal('fetch', vi.fn(fakeWireCloud));
 });
-afterAll(() => {
+afterAll(async () => {
 	vi.unstubAllGlobals();
+	await app.close();
 });
 
 const contract = (over: Record<string, unknown> = {}) => ({
@@ -208,7 +226,10 @@ const orgOfCompany = (company: string) =>
 	});
 
 describe('sign-in through wirecloud', () => {
-	beforeEach(resetDb);
+	beforeEach(async () => {
+		forge = {};
+		await resetDb();
+	});
 
 	it('contract creates org, role and teams for the person', async () => {
 		const { res, location, session } = await signInThroughWireCloud({
@@ -305,6 +326,16 @@ describe('sign-in through wirecloud', () => {
 			},
 		});
 		const beta = await orgOfCompany('c2');
+		// A direct grant in a space of the organisation that goes.
+		const betaSpace = await prisma.space.create({
+			data: {
+				organizationId: beta.localId,
+				name: 'Beta store',
+				mode: 'business',
+				modules: [],
+				grants: { create: { userId: user.id, role: 'member' } },
+			},
+		});
 
 		const second = await signInThroughWireCloud({
 			wc: contract({
@@ -330,6 +361,10 @@ describe('sign-in through wirecloud', () => {
 			await prisma.organization.count({ where: { id: beta.localId } })
 		).toBe(1);
 		expect(await prisma.team.count()).toBe(2);
+		expect(await prisma.spaceGrant.count()).toBe(0);
+		expect(await prisma.space.count({ where: { id: betaSpace.id } })).toBe(
+			1
+		);
 
 		// A truncated team list keeps the current teams.
 		await signInThroughWireCloud({
@@ -384,10 +419,36 @@ describe('sign-in through wirecloud', () => {
 			expect(await prisma.session.count()).toBe(0);
 			expect(await prisma.account.count()).toBe(0);
 		}
+	});
 
-		// An existing person is kept, only the new session goes.
-		const ok = await signInThroughWireCloud({ wc: contract() });
+	it('denial of an existing person removes access and ends every session, data kept', async () => {
+		const ok = await signInThroughWireCloud({
+			wc: contract({ private_access: true }),
+		});
 		expect(ok.session).toBeDefined();
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		const acme = await orgOfCompany('c1');
+		await prisma.space.create({
+			data: {
+				organizationId: acme.localId,
+				name: 'Acme store',
+				mode: 'business',
+				modules: [],
+			},
+		});
+		// An app session of the same person.
+		await prisma.session.create({
+			data: {
+				id: randomUUID(),
+				token: randomUUID(),
+				userId: user.id,
+				clientKind: 'mobile',
+				expiresAt: new Date(Date.now() + 86_400_000),
+			},
+		});
+
 		const denied = await signInThroughWireCloud({
 			wc: {
 				ver: 1,
@@ -400,8 +461,139 @@ describe('sign-in through wirecloud', () => {
 			`${env.PUBLIC_URL}/login?sso_error=account_suspended`
 		);
 		expect(denied.session).toBeUndefined();
+		expect(await prisma.session.count()).toBe(0);
+		expect(await membersOf(user.id)).toEqual([]);
+		expect(await teamsOf(user.id)).toEqual([]);
+		const after = await prisma.user.findUniqueOrThrow({
+			where: { id: user.id },
+		});
+		expect(after.privateAccess).toBe(false);
+		// Data stays.
+		expect(await prisma.organization.count()).toBe(1);
+		expect(await prisma.team.count()).toBe(1);
+		expect(await prisma.space.count()).toBe(1);
+	});
+
+	it('a forged, foreign or expired ID token is refused', async () => {
+		const now = Math.floor(Date.now() / 1000);
+		for (const bad of [
+			{ key: generateKeyPairSync('ed25519').privateKey },
+			{ claims: { aud: 'other-client' } },
+			{ claims: { iss: 'https://evil.test/api/auth' } },
+			{ claims: { iat: now - 1200, exp: now - 600 } },
+		]) {
+			forge = bad;
+			const { location, session } = await signInThroughWireCloud({
+				wc: contract(),
+			});
+			expect(location).toBe(
+				`${env.PUBLIC_URL}/login?sso_error=invalid_provider`
+			);
+			expect(session).toBeUndefined();
+			expect(await prisma.user.count()).toBe(0);
+			expect(await prisma.session.count()).toBe(0);
+		}
+	});
+
+	it('userinfo granting more than the ID token: the ID token wins', async () => {
+		forge = {
+			userinfo: {
+				wc: contract({
+					private_access: true,
+					memberships: [
+						{
+							company: 'c1',
+							name: 'Acme GmbH',
+							tool_role: 'owner',
+							teams: [],
+						},
+						{
+							company: 'c9',
+							name: 'Extra',
+							tool_role: 'owner',
+							teams: [],
+						},
+					],
+				}),
+			},
+		};
+		const { session } = await signInThroughWireCloud({ wc: contract() });
+		expect(session).toBeDefined();
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		expect(user.privateAccess).toBe(false);
+		expect(await membersOf(user.id)).toEqual([
+			{ role: 'admin', organization: { name: 'Acme GmbH' } },
+		]);
+		// OAuth tokens are not kept in plain text.
+		const account = await prisma.account.findFirstOrThrow({
+			where: { providerId: 'wirecloud' },
+		});
+		expect(account.idToken).toBeNull();
+		expect(account.accessToken).not.toBe('at-1');
+	});
+
+	it('unverified local user with the e-mail in another case is a conflict', async () => {
+		await prisma.user.create({
+			data: {
+				id: randomUUID(),
+				name: 'Local Olga',
+				email: 'Olga@Example.COM',
+				emailVerified: false,
+			},
+		});
+		const { location, session } = await signInThroughWireCloud({
+			email_verified: true,
+			wc: contract(),
+		});
+		expect(location).toBe(
+			`${env.PUBLIC_URL}/login?sso_error=email_conflict`
+		);
+		expect(session).toBeUndefined();
 		expect(await prisma.user.count()).toBe(1);
-		expect(await prisma.session.count()).toBe(1);
+	});
+
+	it('in wirecloud mode there is no instance admin', async () => {
+		const { session } = await signInThroughWireCloud({ wc: contract() });
+		const cookie = `${session?.name}=${session?.value}`;
+		await prisma.user.updateMany({ data: { role: 'admin' } });
+		const users = await app.inject({
+			method: 'GET',
+			url: '/api/v1/admin/users',
+			headers: { cookie },
+		});
+		expect(users.statusCode).toBe(403);
+		expect(users.json()).toEqual({
+			code: 'A-FORBIDDEN',
+			reason: 'WIRECLOUD',
+		});
+		const me = await app.inject({
+			method: 'POST',
+			url: '/graphql',
+			headers: { cookie, origin: env.PUBLIC_URL },
+			payload: { query: '{ me { isInstanceAdmin } }' },
+		});
+		expect(me.json()).toEqual({ data: { me: { isInstanceAdmin: false } } });
+	});
+
+	it('dot segments and encoded slashes cannot reach refused routes', async () => {
+		for (const url of [
+			'/api/auth/x/../passkey/generate-authenticate-options',
+			'/api/auth/x/%2e%2e/passkey/generate-authenticate-options',
+			'/api/auth/./passkey/generate-authenticate-options',
+			'/api/auth/x/../organization/invite-member',
+			'/api/auth/x/%2E%2E/request-password-reset',
+			'/api/auth/passkey%2Fgenerate-authenticate-options',
+		]) {
+			const status = await rawPost(
+				app,
+				url,
+				{ origin: env.PUBLIC_URL },
+				{ email: 'olga@example.com' }
+			);
+			expect({ url, status }).toEqual({ url, status: 404 });
+		}
 	});
 
 	it('unknown role skips only that company', async () => {

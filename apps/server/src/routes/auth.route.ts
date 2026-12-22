@@ -15,6 +15,18 @@ const LOCAL_ONLY =
 	/^\/api\/auth\/(sign-in\/email|sign-up\/|request-password-reset|reset-password|two-factor\/|passkey\/|organization\/invite-member)/;
 const SSO_CALLBACK = /^\/api\/auth\/sso\/callback\b/;
 
+/// The decoded path of `url`, or null when it differs from the routed one
+/// (dot segments, `%2e%2e`, backslashes) or hides a slash (`%2F`, `%5C`).
+function canonicalPath(url: URL, routed: string): string | null {
+	if (/%2f|%5c/i.test(url.pathname)) return null;
+	try {
+		const path = decodeURIComponent(url.pathname);
+		return path === `/api/auth/${routed}` ? path : null;
+	} catch {
+		return null;
+	}
+}
+
 /// The plugin's error redirects of the SSO callback go to the web login as
 /// `sso_error`; an existing account with the same e-mail is `email_conflict`.
 function ssoErrorRedirect(
@@ -43,8 +55,11 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 		url: '/api/auth/*',
 		async handler(request, reply) {
 			const url = new URL(request.url, env.PUBLIC_URL);
-			// The routed path, decoded: `sign%2Din` must not skip the checks.
-			const path = `/api/auth/${request.params['*']}`;
+			// better-auth sees `url.pathname`, where `..` and `./` are resolved:
+			// only a canonical path passes, so every check below sees what
+			// better-auth sees (decoded: `sign%2Din` must not skip them).
+			const path = canonicalPath(url, request.params['*']);
+			if (!path) throw new HttpError(404, ErrorCodes.NOT_FOUND);
 			const headers = new Headers();
 			for (const [key, value] of Object.entries(request.headers)) {
 				if (value) headers.append(key, value.toString());

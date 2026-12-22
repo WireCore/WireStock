@@ -4,15 +4,12 @@ import { APIError } from 'better-auth/api';
 import prisma from '../database.js';
 import { env } from '../lib/env.js';
 import { publicUrl } from '../services/InviteService.js';
-import { applyContract, parseContract } from './contract.js';
+import { applyContract, NO_ACCESS, parseContract } from './contract.js';
 
-/// The SSO callback in progress (`auth.route.ts`): the account and the session
-/// better-auth created in it. Only here may an account be created in
+/// The SSO callback in progress (`auth.route.ts`): the account better-auth
+/// created in it. Only here may an account be created in
 /// `wirecloud` mode.
-export const ssoAttempt = new AsyncLocalStorage<{
-	userId?: string;
-	sessionId?: string;
-}>();
+export const ssoAttempt = new AsyncLocalStorage<{ userId?: string }>();
 
 /// The web login with the reason a WireCloud sign-in failed.
 export const loginWithError = (reason: string) =>
@@ -33,15 +30,23 @@ function payloadOf(token: string | undefined): Record<string, unknown> {
 	}
 }
 
-/// No access: the session of this attempt goes, and so does an account
-/// created in it; then back to the login with the reason.
-async function deny(userId: string, reason: string): Promise<never> {
-	const attempt = ssoAttempt.getStore() ?? {};
-	await prisma.session.deleteMany({
-		where: attempt.sessionId ? { id: attempt.sessionId } : { userId },
-	});
-	if (attempt.userId === userId) {
+/// No access (`VERTRAG.md` 10.4): a person known before loses this issuer's
+/// memberships, teams and private access (never data); every session of
+/// theirs ends, app sessions included. An account created in this attempt
+/// goes again. Then back to the login with the reason.
+async function deny(
+	userId: string,
+	sub: unknown,
+	reason: string
+): Promise<never> {
+	const created = ssoAttempt.getStore()?.userId === userId;
+	if (created) {
 		await prisma.user.delete({ where: { id: userId } });
+	} else {
+		if (typeof sub === 'string') {
+			await applyContract({ id: userId, sub }, NO_ACCESS);
+		}
+		await prisma.session.deleteMany({ where: { userId } });
 	}
 	throw new APIError('FOUND', undefined, {
 		Location: loginWithError(reason),
@@ -50,16 +55,20 @@ async function deny(userId: string, reason: string): Promise<never> {
 
 /// `provisionUser` of the plugin, on every sign-in: reads `wc` from the ID
 /// token, which the plugin verified in this request (signature, `iss`,
-/// `aud`). Without an ID token there is no contract and no access.
+/// `aud`). Without an ID token there is no contract and no access; the
+/// `wc` of userinfo is never read.
 async function provision(data: {
 	user: { id: string };
 	token?: { idToken?: string };
 }): Promise<void> {
 	const claims = payloadOf(data.token?.idToken);
 	const contract = parseContract(claims.wc);
-	if ('denied' in contract) return deny(data.user.id, contract.denied);
-	if (typeof claims.sub !== 'string')
-		return deny(data.user.id, 'invalid_contract');
+	if ('denied' in contract) {
+		return deny(data.user.id, claims.sub, contract.denied);
+	}
+	if (typeof claims.sub !== 'string') {
+		return deny(data.user.id, undefined, 'invalid_contract');
+	}
 	await applyContract({ id: data.user.id, sub: claims.sub }, contract);
 }
 
