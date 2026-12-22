@@ -65,7 +65,7 @@ the current session has no sign-out button there.
 For now the app uses `EXPO_PUBLIC_SERVER_URL` (the server choice comes in
 Release 1c); without it the connect screen shows an error.
 
-## Hand check on a phone (pending user)
+## Hand check on a phone or emulator
 
 The server must be reachable from the phone (LAN IP, port 8090 is published;
 set `REACT_NATIVE_PACKAGER_HOSTNAME` as in `docs/spikes/phase0.md`; these
@@ -81,4 +81,16 @@ docker compose exec -e REACT_NATIVE_PACKAGER_HOSTNAME=<PC LAN IP> -e EXPO_PUBLIC
 
 Open the app in Expo Go, tap "Verbinden" twice, sign in in the browser if
 asked, tap "App verbinden". Expected: back in the app, "Verbunden"; the device
-appears in the web settings under "Verbundene Geräte". Result: _pending_.
+appears in the web settings under "Verbundene Geräte".
+
+Android emulator on the Windows host (WSL): use `localhost` instead of the LAN
+IP and forward the ports with the Windows `adb.exe`:
+`adb.exe reverse tcp:8094 tcp:8094` and the same for 8095 and 8090. Expo Go
+for SDK 58 is the `androidClientUrl` of `https://api.expo.dev/v2/versions/latest`.
+
+Result 2026-12-22 (emulator, Android 16, Expo Go 58.0.7): connected; Chrome
+returns to the app on its own, the device is listed as a mobile session. Expo
+Go 58 reports a bare execution environment, so `Linking.createURL` gave
+`wirestock://connect` there; `connect.tsx` now builds the `exp://` URL itself
+when `isRunningInExpoGo()`. A real phone and an installed build
+(`wirestock://`) are still unchecked.

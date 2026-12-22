@@ -1,4 +1,6 @@
 import { Button, Card, Text } from '@wirecore/wirelayer-native';
+import { isRunningInExpoGo } from 'expo';
+import Constants from 'expo-constants';
 import { getRandomBytes } from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import * as SecureStore from 'expo-secure-store';
@@ -23,8 +25,11 @@ async function connect(): Promise<string> {
 	const state = Array.from(getRandomBytes(16), (b) =>
 		b.toString(16).padStart(2, '0')
 	).join('');
-	// wirestock://connect in a build, exp://…/--/connect in Expo Go.
-	const redirect = Linking.createURL('connect');
+	// wirestock://connect in a build, exp://…/--/connect in Expo Go. Expo Go 58
+	// reports a bare environment, so createURL would give wirestock:// there.
+	const redirect = isRunningInExpoGo()
+		? `exp://${Constants.expoConfig?.hostUri}/--/connect`
+		: Linking.createURL('connect');
 	const query = Object.entries({ challenge, state, redirect })
 		.map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
 		.join('&');
