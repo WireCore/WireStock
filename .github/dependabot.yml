@@ -14,11 +14,16 @@ updates:
           - dependency-name: 'expo-*'
           - dependency-name: '@expo/*'
           - dependency-name: 'react'
+          - dependency-name: 'react-dom'
           - dependency-name: 'react-native'
           - dependency-name: 'react-native-*'
           # typescript-eslint does not accept TypeScript 7 yet. Lift this once
           # it does.
           - dependency-name: typescript
+            update-types: [version-update:semver-major]
+          # graphql-request (web and app) accepts graphql up to 16. Lift this
+          # once it accepts 17.
+          - dependency-name: graphql
             update-types: [version-update:semver-major]
     - package-ecosystem: docker
       directory: /.docker/prod
