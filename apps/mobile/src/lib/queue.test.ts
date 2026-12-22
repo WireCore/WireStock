@@ -143,9 +143,14 @@ it('a server error five times moves to failed, the rest goes out', async () => {
 	]);
 	expect(booked).toEqual(['m2']);
 
+	// A retry gets five attempts again.
+	retry('m1');
+	await flush();
+	expect(queueState().pending.map((e) => e.id)).toEqual(['m1']);
+
 	// Retry keeps the same movement id.
 	broken.clear();
-	retry('m1');
+	await flush();
 	await flush();
 	expect(booked).toEqual(['m2', 'm1']);
 });

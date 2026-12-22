@@ -104,7 +104,13 @@ export function enqueue(
 /// Sends a refused entry again, with the same id, after the others.
 export function retry(id: string): void {
 	save(({ pending, failed }) => ({
-		pending: [...pending, ...failed.filter((e) => e.id === id)],
+		pending: [
+			...pending,
+			// Five server errors again before it comes back here.
+			...failed
+				.filter((e) => e.id === id)
+				.map((e) => ({ ...e, serverErrors: 0 })),
+		],
 		failed: without(failed, id),
 	}));
 }
