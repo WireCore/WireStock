@@ -1,10 +1,10 @@
 # Changelog
 
 All notable changes to WireStock. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). There is no version
-tag yet.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
+[Semantic Versioning](https://semver.org).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-22
 
 Release 1: the server and web app, the WireCloud mode and the mobile app.
 
