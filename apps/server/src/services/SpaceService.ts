@@ -10,7 +10,7 @@ import { env } from '../lib/env.js';
 import { createSpaceInvite } from './InviteService.js';
 import { withinLimit } from './LimitService.js';
 
-/// The modules a new space starts with (BAUPLAN 6.1).
+/// The modules a new space starts with.
 export const DEFAULT_MODULES: Record<SpaceMode, string[]> = {
 	household: ['expiry', 'shopping'],
 	business: ['shopping', 'minStock', 'units', 'inventory'],

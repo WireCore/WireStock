@@ -145,7 +145,7 @@ only the settings (other server, sign-out) stay reachable.
 ## Hand check on a phone or emulator
 
 The server must be reachable from the phone (LAN IP, port 8090 is published;
-set `REACT_NATIVE_PACKAGER_HOSTNAME` as in `docs/spikes/phase0.md`; verified
+start Metro with `REACT_NATIVE_PACKAGER_HOSTNAME=<PC LAN IP>` and `--lan`; verified
 on the emulator with `localhost`, see below). In
 development the web app runs on Vite (8094) and proxies `/api`, so the app
 points at it:

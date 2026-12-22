@@ -20,7 +20,7 @@
 		updateSpaceMutation,
 	} from '../lib/spaces';
 
-	// BAUPLAN 6.1; the modules beyond release 1 cannot be switched yet.
+	// The modules beyond release 1 cannot be switched yet.
 	const MODULES = [
 		['expiry', true],
 		['shopping', true],

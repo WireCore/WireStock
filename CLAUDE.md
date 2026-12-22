@@ -100,7 +100,8 @@ repository is private); never push images or log in to registries by hand.
 - Install `@wirecore/wirelayer-*@latest`, never copy versions from other projects.
 - Commits: short lowercase English sentences, signed off (`git commit -s`).
 - Gaps in WireLayer go into `WIRELAYER-LUECKEN.md` (local, not committed).
-- Code, identifiers and docs are English; `BAUPLAN.md` stays German.
+- Code, identifiers and docs are English; the local `BAUPLAN.md` (not in git)
+  stays German.
 
 ## Low RAM (WSL)
 

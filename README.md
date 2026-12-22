@@ -25,5 +25,3 @@ docker compose exec wirestock_dev sh -c 'cd /workspace && npm install'
 
 Docker image `wirecore/wirestock` with `docker-compose.prod.yml` (WireStock,
 MariaDB, Garage): see [docs/self-hosting.md](docs/self-hosting.md).
-
-The plan is in `BAUPLAN.md` (German).

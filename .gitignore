@@ -14,3 +14,9 @@ WIRELAYER-LUECKEN.md
 apps/server/src/generated/
 apps/web/test-results/
 apps/web/playwright-report/
+
+# Internal planning and work notes, kept local only
+BAUPLAN.md
+docs/superpowers/
+docs/spikes/
+docs/notes/
