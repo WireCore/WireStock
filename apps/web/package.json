@@ -14,23 +14,23 @@
 		"typecheck": "vue-tsc --noEmit"
 	},
 	"devDependencies": {
-		"@playwright/test": "^1.66.0",
+		"@playwright/test": "^1.66.1",
 		"@tailwindcss/vite": "^4.3.5",
 		"@types/qrcode": "^1.5.6",
-		"@vitejs/plugin-vue": "^6.1.1",
+		"@vitejs/plugin-vue": "^6.1.2",
 		"@vue/test-utils": "^2.6.0",
 		"jsdom": "^31.3.0",
 		"tailwindcss": "^4.3.5",
 		"vite": "^8.4.4",
 		"vitest": "^5.1.2",
-		"vue-tsc": "^3.4.2"
+		"vue-tsc": "^3.4.3"
 	},
 	"dependencies": {
-		"@better-auth/passkey": "~1.7.30",
-		"@better-auth/sso": "~1.7.30",
+		"@better-auth/passkey": "~1.7.31",
+		"@better-auth/sso": "~1.7.31",
 		"@graphql-typed-document-node/core": "^3.3.0",
-		"@lucide/vue": "^1.93.0",
-		"@tanstack/vue-query": "^5.108.7",
+		"@lucide/vue": "^1.94.0",
+		"@tanstack/vue-query": "^5.108.9",
 		"@wirecore/wirelayer-recipes": "^0.19.0",
 		"@wirecore/wirelayer-vue": "^0.21.2",
 		"@wirestock/api-types": "^0.0.0",
@@ -40,9 +40,9 @@
 		"graphql-request": "^7.4.0",
 		"pinia": "^4.1.1",
 		"qrcode": "^1.5.4",
-		"vue": "^3.5.47",
+		"vue": "^3.5.48",
 		"vue-i18n": "^11.5.2",
-		"vue-router": "^5.7.2",
+		"vue-router": "^5.7.6",
 		"zxing-wasm": "^3.1.9"
 	}
 }

@@ -38,7 +38,7 @@
 		"expo-web-browser": "~58.1.0",
 		"graphql": "^16.15.0",
 		"graphql-request": "^7.4.0",
-		"lucide-react-native": "^1.93.0",
+		"lucide-react-native": "^1.94.0",
 		"react": "19.3.0",
 		"react-dom": "19.3.0",
 		"react-native": "0.88.2",
