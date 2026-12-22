@@ -1,4 +1,4 @@
-import { parseQuantity } from '@wirestock/client';
+import { formatQuantity, parseQuantity } from '@wirestock/client';
 import {
 	Alert,
 	Button,
@@ -16,6 +16,7 @@ import { ScrollView, View } from 'react-native';
 import { QueueStatus } from '../../../../components/booking/QueueStatus';
 import { CheckSheet } from '../../../../components/shopping/CheckSheet';
 import { t, useLocale } from '../../../../i18n';
+import { useOnline } from '../../../../lib/network';
 import { canCreate } from '../../../../lib/products';
 import {
 	addItem,
@@ -24,15 +25,16 @@ import {
 } from '../../../../lib/shopping';
 import { useLocations, useShopping, useSpace } from '../../../../lib/spaces';
 
-const line = (r: ShoppingRow) =>
+const line = (r: ShoppingRow, locale: string) =>
 	r.quantity
-		? `${r.name} (${r.quantity}${r.product ? ` ${r.product.baseUnit}` : ''})`
+		? `${r.name} (${formatQuantity(Number(r.quantity), r.product?.baseUnit ?? '', locale).trimEnd()})`
 		: r.name;
 
 /// The open items of the space's shopping list; the checked ones collapse.
 export default function ShoppingScreen() {
-	useLocale();
+	const locale = useLocale();
 	const { id } = useLocalSearchParams<{ id: string }>();
+	const online = useOnline();
 	const space = useSpace(id).data;
 	const list = useShopping(id);
 	const locations = useLocations(id).data ?? [];
@@ -40,6 +42,7 @@ export default function ShoppingScreen() {
 	const [name, setName] = useState('');
 	const [quantity, setQuantity] = useState('');
 	const [touched, setTouched] = useState(false);
+	const [failed, setFailed] = useState(false);
 	const [checking, setChecking] = useState<ShoppingRow>();
 	const [showDone, setShowDone] = useState(false);
 	const { open, done } = splitItems(list.data ?? []);
@@ -49,7 +52,12 @@ export default function ShoppingScreen() {
 	function add() {
 		setTouched(true);
 		if (!name.trim() || quantityBad) return;
-		addItem(id, { name: name.trim(), ...(q && { quantity: q }) });
+		try {
+			addItem(id, { name: name.trim(), ...(q && { quantity: q }) });
+		} catch {
+			return setFailed(true);
+		}
+		setFailed(false);
 		setName('');
 		setQuantity('');
 		setTouched(false);
@@ -91,9 +99,17 @@ export default function ShoppingScreen() {
 					>
 						{t('shopping.add')}
 					</Button>
+					{failed && (
+						<Alert status="danger">{t('errors.generic')}</Alert>
+					)}
 				</View>
 			)}
-			{list.isPending && <Spinner />}
+			{list.isPending &&
+				(online ? (
+					<Spinner />
+				) : (
+					<Alert status="warn">{t('net.noData')}</Alert>
+				))}
 			{list.isError && !list.data && (
 				<Alert status="danger">{t('shopping.error')}</Alert>
 			)}
@@ -104,7 +120,7 @@ export default function ShoppingScreen() {
 				/>
 			)}
 			{open.map((row) => (
-				<Card key={row.id} title={line(row)}>
+				<Card key={row.id} title={line(row, locale)}>
 					{writable && (
 						<Button
 							size="sm"
@@ -131,7 +147,7 @@ export default function ShoppingScreen() {
 					</Button>
 					<Collapse open={showDone}>
 						{done.map((row) => (
-							<Text key={row.id}>{line(row)}</Text>
+							<Text key={row.id}>{line(row, locale)}</Text>
 						))}
 					</Collapse>
 				</>

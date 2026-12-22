@@ -48,7 +48,8 @@ const update = (
 	);
 
 /// Queues a new item (free text, or a product of the catalog), shows it at
-/// once and sends it; returns its client id.
+/// once and sends it; returns its client id. The same `id` again (a double
+/// tap) is queued and shown once.
 export function addItem(
 	spaceId: string,
 	item: {
@@ -56,10 +57,10 @@ export function addItem(
 		productId?: string;
 		productName?: string;
 		quantity?: string;
-	}
+	},
+	id = newMovementId()
 ): string {
-	const id = newMovementId();
-	enqueue({
+	const added = enqueue({
 		id,
 		spaceId,
 		mutation: 'addShopping',
@@ -77,6 +78,7 @@ export function addItem(
 			.filter(Boolean)
 			.join(' · '),
 	});
+	if (!added) return id;
 	update(spaceId, (rows) => [
 		...rows,
 		{

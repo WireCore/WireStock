@@ -1,5 +1,6 @@
 import { parseQuantity, newMovementId } from '@wirestock/client';
 import {
+	Alert,
 	Button,
 	DatePicker,
 	Drawer,
@@ -35,22 +36,27 @@ export function CheckSheet({
 	const [locationId, setLocationId] = useState<string | null>(null);
 	const [expiresOn, setExpiresOn] = useState<string | null>(null);
 	const [touched, setTouched] = useState(false);
+	const [failed, setFailed] = useState(false);
 	const tree = useMemo(() => locationTree(locations), [locations]);
 	const q = parseQuantity(quantity);
 	const quantityBad = q === null || Number(q) <= 0;
 
 	function submit() {
-		if (receive) {
-			setTouched(true);
-			if (quantityBad || !locationId) return;
-			checkItem(spaceId, row, {
-				movementId,
-				locationId,
-				quantity: q,
-				...(expiresOn && { expiresOn }),
-			});
-		} else checkItem(spaceId, row);
-		onClose();
+		try {
+			if (receive) {
+				setTouched(true);
+				if (quantityBad || !locationId) return;
+				checkItem(spaceId, row, {
+					movementId,
+					locationId,
+					quantity: q,
+					...(expiresOn && { expiresOn }),
+				});
+			} else checkItem(spaceId, row);
+			onClose();
+		} catch {
+			setFailed(true);
+		}
 	}
 
 	return (
@@ -124,6 +130,7 @@ export function CheckSheet({
 						</Field>
 					</>
 				)}
+				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			</View>
 		</Drawer>
 	);

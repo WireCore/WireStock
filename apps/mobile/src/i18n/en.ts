@@ -130,7 +130,7 @@ export const en: Record<keyof typeof de, string> = {
 	'shopping.amount': 'Quantity',
 	'shopping.quantity': 'Quantity (optional)',
 	'shopping.add': 'Add',
-	'shopping.addFromRow': 'Add to shopping list',
+	'shopping.addProduct': 'Add to shopping list',
 	'shopping.added': 'On the shopping list: {name}',
 	'shopping.none': 'Nothing to buy',
 	'shopping.noneText': 'Add what is missing.',

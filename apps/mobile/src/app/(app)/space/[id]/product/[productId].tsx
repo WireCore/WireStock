@@ -6,6 +6,7 @@ import {
 	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
+import { newMovementId } from '@wirestock/client';
 import { Stack, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
@@ -48,6 +49,9 @@ export default function ProductScreen() {
 	const writable = canCreate(space);
 	const shopping = space?.modules.includes('shopping');
 	const [added, setAdded] = useState(false);
+	const [failed, setFailed] = useState(false);
+	// One shopping item per opening: a double tap adds it once.
+	const [shoppingId] = useState(newMovementId);
 	const [sheet, setSheet] = useState<{ kind: BookingKind; row?: Row }>();
 	return (
 		<ScrollView contentContainerClassName="gap-4 p-4">
@@ -82,11 +86,33 @@ export default function ProductScreen() {
 					{t('booking.receive')}
 				</Button>
 			)}
+			{info && writable && shopping && (
+				<Button
+					variant="outline"
+					disabled={added}
+					onPress={() => {
+						try {
+							addItem(
+								id,
+								{ productId, productName: info.name },
+								shoppingId
+							);
+							setAdded(true);
+						} catch {
+							setFailed(true);
+						}
+					}}
+					accessibilityLabel={`${t('shopping.addProduct')}: ${info.name}`}
+				>
+					{t('shopping.addProduct')}
+				</Button>
+			)}
 			{added && info && (
 				<Alert status="success">
 					{t('shopping.added', { name: info.name })}
 				</Alert>
 			)}
+			{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			<Text>{t('product.stock')}</Text>
 			{rows.map((row) => (
 				<StockRow key={row.id} row={row} expiryDays={expiryDays}>
@@ -103,22 +129,6 @@ export default function ProductScreen() {
 									{t(`booking.${kind}`)}
 								</Button>
 							))}
-							{shopping && (
-								<Button
-									size="sm"
-									variant="outline"
-									onPress={() => {
-										addItem(id, {
-											productId: row.product.id,
-											productName: row.product.name,
-										});
-										setAdded(true);
-									}}
-									accessibilityLabel={`${t('shopping.addFromRow')}: ${row.product.name}, ${row.location.name}`}
-								>
-									{t('shopping.addFromRow')}
-								</Button>
-							)}
 						</View>
 					)}
 				</StockRow>

@@ -13,6 +13,8 @@ import {
 
 type Sent = { query: string; variables: { input: Record<string, unknown> } };
 let sent: Sent[];
+/// The server refuses every request with this code.
+let refuse: string | undefined;
 
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -20,18 +22,30 @@ beforeEach(async () => {
 	await setToken('token');
 	setAccount('a');
 	sent = [];
+	refuse = undefined;
 	queryClient.clear();
 	vi.stubGlobal(
 		'fetch',
 		vi.fn<typeof globalThis.fetch>(async (_url, init) => {
 			sent.push(JSON.parse(init!.body as string) as Sent);
 			return new Response(
-				JSON.stringify({
-					data: {
-						addShoppingItem: { id: 'x' },
-						checkShoppingItem: { id: 'x' },
-					},
-				}),
+				JSON.stringify(
+					refuse
+						? {
+								errors: [
+									{
+										message: 'no',
+										extensions: { code: refuse },
+									},
+								],
+							}
+						: {
+								data: {
+									addShoppingItem: { id: 'x' },
+									checkShoppingItem: { id: 'x' },
+								},
+							}
+				),
 				{ status: 200, headers: { 'content-type': 'application/json' } }
 			);
 		})
@@ -107,4 +121,39 @@ it('checking off without receive queues a plain check', async () => {
 	checkItem('s1', row('i1'));
 	await vi.waitFor(() => expect(sent).toHaveLength(1));
 	expect(sent[0]!.variables.input).toEqual({ id: 'i1' });
+});
+
+it('adding twice with the same id queues and shows it once', () => {
+	queryClient.setQueryData(shoppingKey('s1'), []);
+	const item = { productId: 'p1', productName: 'Milch' };
+	expect(addItem('s1', item, 'c1')).toBe('c1');
+	addItem('s1', item, 'c1');
+	expect(queueState().pending).toHaveLength(1);
+	expect(
+		queryClient.getQueryData<ShoppingRow[]>(shoppingKey('s1'))
+	).toHaveLength(1);
+});
+
+it('a refused shopping change waits in „Prüfen“', async () => {
+	refuse = 'VALIDATION';
+	addItem('s1', { name: 'Milch' });
+	checkItem('s1', row('i1'));
+	await vi.waitFor(() => expect(queueState().failed).toHaveLength(2));
+	expect(queueState().pending).toEqual([]);
+	expect(queueState().failed).toMatchObject([
+		{ mutation: 'addShopping', lastError: { code: 'VALIDATION' } },
+		{ mutation: 'checkShopping', lastError: { code: 'VALIDATION' } },
+	]);
+});
+
+it('a check-off with receive reloads the stock and the list', async () => {
+	const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+	checkItem('s1', row('i1'), {
+		movementId: 'mv1',
+		locationId: 'l1',
+		quantity: '1',
+	});
+	await vi.waitFor(() => expect(queueState().pending).toEqual([]));
+	expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stock'] });
+	expect(invalidate).toHaveBeenCalledWith({ queryKey: ['shopping'] });
 });

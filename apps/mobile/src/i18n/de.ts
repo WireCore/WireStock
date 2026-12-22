@@ -133,7 +133,7 @@ export const de = {
 	'shopping.amount': 'Menge',
 	'shopping.quantity': 'Menge (optional)',
 	'shopping.add': 'Hinzufügen',
-	'shopping.addFromRow': 'Auf die Einkaufsliste',
+	'shopping.addProduct': 'Auf die Einkaufsliste',
 	'shopping.added': 'Auf der Einkaufsliste: {name}',
 	'shopping.none': 'Nichts zu kaufen',
 	'shopping.noneText': 'Trage ein, was fehlt.',
