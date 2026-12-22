@@ -9,7 +9,7 @@ import { removeAccess, removeTeamMembers } from './access.js';
 /// the person's companies with role and teams, private use and plans. Every
 /// sign-in reconciles this one person (`VERTRAG.md` 8.2).
 
-const ROLES = ['owner', 'admin', 'member'] as const;
+export const ROLES = ['owner', 'admin', 'member'] as const;
 type Role = (typeof ROLES)[number];
 type Plan = { key: string; limits: Prisma.InputJsonObject };
 type Team = { id: string; name: string };
@@ -38,7 +38,7 @@ const text = (value: unknown, max: number) =>
 const isObject = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null && !Array.isArray(value);
 
-function planOf(value: unknown): Plan | undefined {
+export function planOf(value: unknown): Plan | undefined {
 	if (!isObject(value)) return undefined;
 	const key = text(value.key, 191);
 	if (!key) return undefined;
@@ -106,7 +106,7 @@ export function parseContract(wc: unknown): Contract | { denied: string } {
 type Tx = Prisma.TransactionClient;
 type Kind = 'user' | 'company' | 'team';
 
-const refOf = (tx: Tx, kind: Kind, externalId: string) =>
+export const refOf = (tx: Tx, kind: Kind, externalId: string) =>
 	tx.externalRef.findUnique({
 		where: {
 			issuer_kind_externalId: { issuer: issuer(), kind, externalId },
@@ -116,7 +116,7 @@ const refOf = (tx: Tx, kind: Kind, externalId: string) =>
 /// The `issuer` key of every `ExternalRef`: the OIDC issuer
 /// (`WIRECLOUD_ISSUER`), never the tool-token issuer. Events (Task 5) and the
 /// migration (Task 8) must use the same key.
-const issuer = () => env.WIRECLOUD_ISSUER ?? '';
+export const issuer = () => env.WIRECLOUD_ISSUER ?? '';
 
 /// better-auth's key of a team membership (organization plugin).
 const membershipKey = (teamId: string, userId: string) =>
@@ -174,7 +174,7 @@ async function organizationFor(
 }
 
 /// The team of `organizationId`, created or renamed as the token says.
-async function teamFor(
+export async function teamFor(
 	tx: Tx,
 	organizationId: string,
 	team: Team
@@ -213,13 +213,32 @@ async function teamFor(
 }
 
 /// Ids of the rows of `kind` among `localIds` that this issuer manages.
-const managed = async (tx: Tx, kind: Kind, localIds: string[]) =>
+export const managed = async (tx: Tx, kind: Kind, localIds: string[]) =>
 	(
 		await tx.externalRef.findMany({
 			where: { issuer: issuer(), kind, localId: { in: localIds } },
 			select: { localId: true },
 		})
 	).map((ref) => ref.localId);
+
+/// Adds the person to the team and recounts it.
+export async function addTeamMember(tx: Tx, teamId: string, userId: string) {
+	await tx.teamMember.create({
+		data: {
+			id: randomUUID(),
+			teamId,
+			userId,
+			membershipKey: membershipKey(teamId, userId),
+			createdAt: new Date(),
+		},
+	});
+	await tx.team.update({
+		where: { id: teamId },
+		data: {
+			memberCount: await tx.teamMember.count({ where: { teamId } }),
+		},
+	});
+}
 
 /// The person's teams: adds the `wanted` ones and removes this issuer's
 /// teams the token no longer lists (none if it is truncated).
@@ -236,21 +255,7 @@ async function setTeamMembers(
 		})
 	).map((row) => row.teamId);
 	for (const teamId of wanted.filter((id) => !current.includes(id))) {
-		await tx.teamMember.create({
-			data: {
-				id: randomUUID(),
-				teamId,
-				userId,
-				membershipKey: membershipKey(teamId, userId),
-				createdAt: new Date(),
-			},
-		});
-		await tx.team.update({
-			where: { id: teamId },
-			data: {
-				memberCount: await tx.teamMember.count({ where: { teamId } }),
-			},
-		});
+		await addTeamMember(tx, teamId, userId);
 	}
 	if (truncated) return;
 	const stale = (await managed(tx, 'team', current)).filter(
@@ -259,7 +264,11 @@ async function setTeamMembers(
 	await removeTeamMembers(tx, userId, stale);
 }
 
-async function setPlan(tx: Tx, ownerKey: string, plan: Plan | undefined) {
+export async function setPlan(
+	tx: Tx,
+	ownerKey: string,
+	plan: Plan | undefined
+) {
 	if (!plan) {
 		await tx.planLimit.deleteMany({ where: { ownerKey } });
 		return;

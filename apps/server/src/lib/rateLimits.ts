@@ -13,6 +13,8 @@ const LIMITS = {
 	export: { max: 20, timeWindow: '1 minute' },
 	lookup: { max: 60, timeWindow: '1 minute' },
 	inviteLookup: { max: 20, timeWindow: '1 minute' },
+	/// WireCloud's event delivery: batches with retries, generous.
+	events: { max: 300, timeWindow: '1 minute' },
 };
 type LimitName = keyof typeof LIMITS;
 type Limiter = ReturnType<FastifyInstance['createRateLimit']>;

@@ -14,6 +14,7 @@ import { registerInstanceRoutes } from './routes/instance.route.js';
 import { registerInviteRoutes } from './routes/invites.route.js';
 import { registerMobileRoutes } from './routes/mobile.route.js';
 import { registerSessionRoutes } from './routes/sessions.route.js';
+import { registerWireCloudRoutes } from './routes/wirecloud.route.js';
 import { ErrorCodes, HttpError } from './utils/ErrorCodes.js';
 
 export function buildServer(
@@ -82,6 +83,7 @@ export function buildServer(
 	registerExportRoutes(app);
 	registerMobileRoutes(app);
 	registerSessionRoutes(app);
+	registerWireCloudRoutes(app);
 	registerGraphql(app);
 	return app;
 }

@@ -547,6 +547,29 @@ model PlanLimit {
   updatedAt DateTime @updatedAt
 }
 
+/// Applied WireCloud events (`POST /wc/v1/events`, `VERTRAG.md` 7): a seen
+/// `eventId` is skipped, so is a `sequence` not above the last one of the same
+/// scope (`company:<id>`, `account:<id>` or `snapshot`).
+model ContractEvent {
+  id        String   @id @default(uuid())
+  issuer    String   @db.VarChar(255)
+  eventId   String   @db.VarChar(191)
+  scopeKey  String   @db.VarChar(200)
+  sequence  BigInt
+  type      String   @db.VarChar(48)
+  appliedAt DateTime @default(now())
+
+  @@unique([issuer, eventId])
+  @@index([issuer, scopeKey, sequence])
+}
+
+/// An owner WireCloud suspended (`org.suspended`): `o:` + organisation id or
+/// `u:` + user id (private access). No row: active.
+model Suspension {
+  ownerKey String   @id @db.VarChar(64)
+  since    DateTime @default(now())
+}
+
 /// Table of `@better-auth/sso`. WireCloud itself is configured from the
 /// environment (`defaultSSO`); no row is ever written (`providersLimit: 0`).
 model SsoProvider {
