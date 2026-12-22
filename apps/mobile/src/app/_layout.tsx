@@ -7,6 +7,7 @@ import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { getRandomValues } from 'expo-crypto';
 import { useFonts } from 'expo-font';
 import { getLocales } from 'expo-localization';
+import * as Notifications from 'expo-notifications';
 import { router, Stack, usePathname } from 'expo-router';
 import { useEffect, useState } from 'react';
 import '../../global.css';
@@ -20,6 +21,16 @@ import { useReminders } from '../lib/remindersSync';
 
 // Hermes has no Web Crypto; newMovementId (UUIDv7) needs getRandomValues.
 globalThis.crypto ??= { getRandomValues } as unknown as Crypto;
+
+// A reminder also shows while the app is open.
+Notifications.setNotificationHandler({
+	handleNotification: async () => ({
+		shouldShowBanner: true,
+		shouldShowList: true,
+		shouldPlaySound: false,
+		shouldSetBadge: false,
+	}),
+});
 
 export default function RootLayout() {
 	// The fonts ship with the package; render once they are loaded.
