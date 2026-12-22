@@ -41,6 +41,7 @@ services:
             # WIRECLOUD_TOOL_ISSUER: ${WIRECLOUD_TOOL_ISSUER}
             # WIRECLOUD_JWKS_URL: ${WIRECLOUD_JWKS_URL}
             # WIRECLOUD_PUBLIC_URL: ${WIRECLOUD_PUBLIC_URL:-}
+            # WIRECLOUD_PLAN_LIMITS: ${WIRECLOUD_PLAN_LIMITS:-1}
 
     mariadb:
         image: mariadb:11.8

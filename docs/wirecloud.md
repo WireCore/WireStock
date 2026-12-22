@@ -52,8 +52,9 @@ email`) with the redirect URI `PUBLIC_URL/api/auth/sso/callback/wirecloud`,
 | `WIRECLOUD_PLAN_LIMITS`                                       | `0` ignores the plan limits (an own instance without plans); on by default.                                                     |
 | `TRUST_PROXY`                                                 | As in local mode; behind a proxy the events' rate limit (300 per minute and address) needs the real address.                    |
 
-All `WIRECLOUD_*` values except the last two are required in WireCloud mode;
-the server does not start without them. In local mode they are ignored.
+All `WIRECLOUD_*` values except `WIRECLOUD_PUBLIC_URL` and
+`WIRECLOUD_PLAN_LIMITS` are required in WireCloud mode; the server does not
+start without them. In local mode they are ignored.
 `docker-compose.prod.yml` and `.env.example` list them commented out.
 
 ## What WireStock takes from WireCloud
@@ -113,13 +114,20 @@ keys are ignored. At the limit a write answers `409 WC-LIM` with
 
 - A suspended company (`org.suspended`, or a subscription that ended) is
   read-only: reading and the CSV export work, every write answers
-  `409 WC-SUS` with reason `SUSPENDED`. `org.resumed` lifts it.
+  `409 WC-SUS` with reason `SUSPENDED`. `org.resumed` lifts it, and so does a
+  sign-in or a `membership.snapshot` that lists the company again (a lost
+  `org.resumed`). WireCloud leaves a suspended company out of the ID token;
+  its members keep their membership and grants at sign-in.
 - **Personal spaces need private access** in WireCloud. A person without it
   (an account that only has access through a company) cannot create a
   personal space: the web hides the button, the server answers
   `403 A-FORBIDDEN` with reason `PRIVATE_ACCESS`. Personal spaces that exist
   already stay readable and exportable but are read-only (`409 WC-SUS`,
   reason `PRIVATE_ACCESS`) until private access returns.
+- A person who has **only** private access (no company) cannot sign in at all
+  once it ends: WireCloud refuses the sign-in (`no_grant`). Read-only access
+  and the export then last only while a current session lives, so such a
+  person should export their personal spaces before private access ends.
 
 ## Troubleshooting
 
@@ -136,6 +144,12 @@ text for these reasons and a generic one for anything else:
 | `unknown_audience`      | WireCloud does not know the instance, or it is disabled.                                                                                                                                                                             |
 | `email_conflict`        | A local account with the same e-mail exists and is not linked to this WireCloud account (logged as `WC-EC`). Accounts are never merged by e-mail; map the person in the migration (`docs/migration.md`) or rename the local account. |
 | `invalid_contract`      | The ID token's `wc` claim is missing or not contract version 1.                                                                                                                                                                      |
+
+`mfa_required`, `unknown_audience` and `invalid_contract` refuse only this
+sign-in; memberships and other sessions stay. `no_grant`,
+`subscription_required`, `app_not_available` and `account_suspended` take a
+known person's WireCloud memberships and private access (never data) and end
+all their sessions.
 
 - Events do not arrive: WireCloud's outbox (`/v1/admin/outbox`) shows the last
   error per instance. `401 invalid_token` means audience, tool issuer or JWKS
