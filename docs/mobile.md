@@ -226,11 +226,12 @@ and `buildNumber` "1" (EAS raises them per production build,
 and come from `scripts/generate-app-icons.mjs` (plain "WS" mark in the WireLayer
 blue; replace the PNGs by real artwork any time, the script is optional).
 
-The `EXPO_PUBLIC_SERVER_URL` per profile in `eas.json` is a placeholder
-(`wirestock.example.com`, LAN address for development): replace it with your
-server's address before a production build. `production` and `preview` must be `https://`; the
-value is baked into the build and is only the default, the settings screen can
-pick another server (see "Server address").
+The `EXPO_PUBLIC_SERVER_URL` per profile in `eas.json` is the server the app
+starts with: `https://wirestock.wirecore.net` for `production` and `preview`
+(must be `https://`), a LAN address for `development`. A fork builds against
+its own server by changing it. The value is baked into the build and is only
+the default, the settings screen can pick another server (see "Server
+address").
 
 | Profile       | Use                                              | Output          |
 | ------------- | ------------------------------------------------ | --------------- |

@@ -16,13 +16,13 @@
 			"distribution": "internal",
 			"android": { "buildType": "apk" },
 			"env": {
-				"EXPO_PUBLIC_SERVER_URL": "https://wirestock.example.com"
+				"EXPO_PUBLIC_SERVER_URL": "https://wirestock.wirecore.net"
 			}
 		},
 		"production": {
 			"autoIncrement": true,
 			"env": {
-				"EXPO_PUBLIC_SERVER_URL": "https://wirestock.example.com"
+				"EXPO_PUBLIC_SERVER_URL": "https://wirestock.wirecore.net"
 			}
 		}
 	},
