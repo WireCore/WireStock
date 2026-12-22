@@ -54,24 +54,64 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 					},
 					{
 						path: 'spaces/:id',
-						name: 'space',
-						component: () => import('./views/SpaceView.vue'),
-					},
-					{
-						path: 'spaces/:id/catalog',
-						name: 'catalog',
-						component: () => import('./views/CatalogView.vue'),
-					},
-					{
-						path: 'spaces/:id/settings',
-						name: 'space-settings',
 						component: () =>
-							import('./views/SpaceSettingsView.vue'),
-					},
-					{
-						path: 'spaces/:id/members',
-						name: 'space-members',
-						component: () => import('./views/SpaceMembersView.vue'),
+							import('./views/space/SpaceLayout.vue'),
+						children: [
+							{
+								path: '',
+								name: 'space',
+								component: () =>
+									import('./views/space/StockTab.vue'),
+								// Links before the location page used `?location=`.
+								beforeEnter: (to) =>
+									typeof to.query.location === 'string'
+										? {
+												name: 'space-location',
+												params: {
+													id: to.params.id,
+													locationId:
+														to.query.location,
+												},
+											}
+										: true,
+							},
+							{
+								path: 'shopping',
+								name: 'space-shopping',
+								component: () =>
+									import('./views/space/ShoppingTab.vue'),
+							},
+							{
+								path: 'history',
+								name: 'space-history',
+								component: () =>
+									import('./views/space/HistoryTab.vue'),
+							},
+							{
+								path: 'catalog',
+								name: 'catalog',
+								component: () =>
+									import('./views/CatalogView.vue'),
+							},
+							{
+								path: 'members',
+								name: 'space-members',
+								component: () =>
+									import('./views/SpaceMembersView.vue'),
+							},
+							{
+								path: 'settings',
+								name: 'space-settings',
+								component: () =>
+									import('./views/SpaceSettingsView.vue'),
+							},
+							{
+								path: 'locations/:locationId',
+								name: 'space-location',
+								component: () =>
+									import('./views/space/LocationView.vue'),
+							},
+						],
 					},
 					{
 						path: 'settings',

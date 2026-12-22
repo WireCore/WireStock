@@ -125,3 +125,32 @@ it('wirecloud mode sends register, reset and 2FA setup to login', async () => {
 		expect(router.currentRoute.value.name, path).toBe('login');
 	}
 });
+
+it('space tabs and the location page are child routes', async () => {
+	instance('invite');
+	gql.mockResolvedValue({ me: { id: 'u1', isInstanceAdmin: false } });
+	const router = createAppRouter(createMemoryHistory());
+	const names = {
+		'/spaces/s1': 'space',
+		'/spaces/s1/shopping': 'space-shopping',
+		'/spaces/s1/history': 'space-history',
+		'/spaces/s1/catalog': 'catalog',
+		'/spaces/s1/members': 'space-members',
+		'/spaces/s1/settings': 'space-settings',
+		'/spaces/s1/locations/l1': 'space-location',
+	};
+	for (const [path, name] of Object.entries(names)) {
+		await router.push(path);
+		expect(router.currentRoute.value.name, path).toBe(name);
+		expect(router.currentRoute.value.params.id).toBe('s1');
+	}
+	expect(router.currentRoute.value.params.locationId).toBe('l1');
+});
+
+it('the old location link redirects to the location page', async () => {
+	instance('invite');
+	gql.mockResolvedValue({ me: { id: 'u1', isInstanceAdmin: false } });
+	const router = createAppRouter(createMemoryHistory());
+	await router.push('/spaces/s1?location=l1');
+	expect(router.currentRoute.value.fullPath).toBe('/spaces/s1/locations/l1');
+});

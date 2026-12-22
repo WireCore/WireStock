@@ -61,9 +61,8 @@ it('location tree links nested locations and moves a container', async () => {
 		'Garage',
 	]);
 	expect(links[1]!.props('to')).toEqual({
-		name: 'space',
-		params: { id: 's' },
-		query: { location: 's1' },
+		name: 'space-location',
+		params: { id: 's', locationId: 's1' },
 	});
 	expect(links[1]!.attributes('aria-current')).toBe('page');
 	expect(links[0]!.attributes('aria-current')).toBeUndefined();

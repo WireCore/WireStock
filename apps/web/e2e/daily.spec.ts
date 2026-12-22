@@ -49,7 +49,7 @@ test('shopping list and export', async ({ page }) => {
 		})
 		.click();
 	await expect(page.getByTestId('check-form')).toHaveCount(0);
-	await page.getByRole('button', { name: 'Bestand' }).click();
+	await page.getByRole('link', { name: 'Bestand', exact: true }).click();
 	await expect(page.locator('li', { hasText: 'Milch' })).toContainText(
 		'2 Stück'
 	);

@@ -83,6 +83,11 @@ async function mountNav(path: string) {
 		routes: [
 			{ path: '/', name: 'home', component: {} },
 			{ path: '/spaces/:id', name: 'space', component: {} },
+			{
+				path: '/spaces/:id/locations/:locationId',
+				name: 'space-location',
+				component: {},
+			},
 			{ path: '/orgs', name: 'orgs', component: {} },
 			{ path: '/settings', name: 'settings', component: {} },
 			{ path: '/admin', name: 'admin', component: {} },
@@ -107,6 +112,8 @@ beforeEach(() => {
 it('lists the spaces of the chosen context', async () => {
 	const { wrapper } = await mountNav('/');
 	expect(wrapper.text()).toContain('Spaces');
+	// Not the name of the navbar landmark around it ("Spaces and locations").
+	expect(wrapper.get('nav').attributes('aria-label')).toBe('Spaces');
 	expect(linkTexts(wrapper)).toEqual([
 		'Home',
 		'Cabin',
@@ -127,7 +134,7 @@ it('lists the spaces of the chosen context', async () => {
 });
 
 it('the current space expands into its location tree', async () => {
-	const { wrapper } = await mountNav('/spaces/s1?location=f');
+	const { wrapper } = await mountNav('/spaces/s1/locations/f');
 	expect(linkTexts(wrapper).slice(0, 5)).toEqual([
 		'Home',
 		'Kitchen',
@@ -140,7 +147,7 @@ it('the current space expands into its location tree', async () => {
 	expect(
 		wrapper.get('a[href="/spaces/s2"]').attributes('aria-expanded')
 	).toBe('false');
-	const fridge = wrapper.get('a[href="/spaces/s1?location=f"]');
+	const fridge = wrapper.get('a[href="/spaces/s1/locations/f"]');
 	expect(fridge.attributes('aria-current')).toBe('page');
 	expect(home.attributes('aria-current')).toBeUndefined();
 	expect(wrapper.text()).not.toContain('Attic');

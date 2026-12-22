@@ -119,7 +119,7 @@
 </script>
 
 <template>
-	<section class="flex max-w-xl flex-col gap-4 p-6">
+	<section class="flex max-w-xl flex-col gap-4">
 		<Alert v-if="loadError || (data && !space)" status="danger">{{
 			t('errors.NOT_FOUND')
 		}}</Alert>
@@ -131,9 +131,9 @@
 			class="flex flex-col gap-4"
 			@submit.prevent="save.mutate()"
 		>
-			<h1 class="text-2xl font-semibold">
+			<h2 class="text-lg font-semibold">
 				{{ t('spaces.settingsOf', { name: space.name }) }}
-			</h1>
+			</h2>
 			<Alert v-if="error" status="danger">{{ error }}</Alert>
 			<Alert v-if="saved" status="success">{{ t('spaces.saved') }}</Alert>
 			<Field :label="t('spaces.name')"

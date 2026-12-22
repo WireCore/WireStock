@@ -5,6 +5,8 @@
 :root {
 	/* Scan action only, same in light and dark (data-mode); the WireLayer accent stays the theme one. */
 	--wc-accent: #ff6b3d;
+	/* White on the orange is 2.8:1; dark text reaches 7:1 (WCAG AA). */
+	--wc-on-accent: #0a0a0a;
 }
 
 @layer components {

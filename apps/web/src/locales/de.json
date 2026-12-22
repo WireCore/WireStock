@@ -159,7 +159,10 @@
 		"invites": "Offene Einladungen",
 		"noInvites": "Keine offenen Einladungen.",
 		"revoke": "Entziehen",
-		"open": "Öffnen"
+		"open": "Öffnen",
+		"export": "Export",
+		"scan": "Scannen",
+		"readOnly": "Nur lesen"
 	},
 	"modules": {
 		"expiry": "MHD und Erinnerungen",
@@ -233,7 +236,9 @@
 		"conflict": "Jemand hat diesen Ort geändert. Das Formular zeigt jetzt die aktuellen Werte ({name}); prüfen und erneut speichern.",
 		"places": "Orte",
 		"moveWith": "{name} samt Inhalt verschieben",
-		"editNamed": "{name} bearbeiten"
+		"editNamed": "{name} bearbeiten",
+		"path": "Pfad",
+		"editThis": "Ort bearbeiten"
 	},
 	"stock": {
 		"tab": "Bestand",
@@ -368,8 +373,8 @@
 		"manage": "In WireCloud verwalten",
 		"managedHint": "Organisationen, Mitglieder und Teams werden in WireCloud verwaltet.",
 		"noPrivate": "Persönliche Bereiche brauchen privaten Zugang in WireCloud.",
-		"readOnlySuspended": "Dieser Bereich ist nur lesbar: Die WireCloud-Organisation ist gesperrt. Lesen und Exportieren geht weiterhin.",
-		"readOnlyPrivate": "Dieser Bereich ist nur lesbar: Dein Konto hat keinen privaten Zugang in WireCloud. Lesen und Exportieren geht weiterhin.",
+		"readOnlySuspended": "Die WireCloud-Organisation ist gesperrt. Lesen und Exportieren geht weiterhin.",
+		"readOnlyPrivate": "Dein Konto hat keinen privaten Zugang in WireCloud. Lesen und Exportieren geht weiterhin.",
 		"ssoErrors": {
 			"no_grant": "Dein WireCloud-Konto hat keinen Zugriff auf WireStock.",
 			"subscription_required": "WireStock braucht ein aktives Abonnement in WireCloud.",
@@ -380,6 +385,7 @@
 			"email_conflict": "Hier gibt es schon ein Konto mit dieser E-Mail-Adresse, das nicht mit WireCloud verknüpft ist.",
 			"invalid_contract": "WireCloud hat Daten gesendet, die WireStock nicht lesen kann.",
 			"generic": "Die Anmeldung über WireCloud ist fehlgeschlagen. Bitte versuche es erneut."
-		}
+		},
+		"readOnlyTitle": "Dieser Bereich ist nur lesbar"
 	}
 }

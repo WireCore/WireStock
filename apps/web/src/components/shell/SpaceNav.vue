@@ -60,7 +60,9 @@
 			: list;
 	});
 	const selected = computed(() =>
-		typeof route.query.location === 'string' ? route.query.location : null
+		typeof route.params.locationId === 'string'
+			? route.params.locationId
+			: null
 	);
 
 	const footer = computed(() => [
@@ -74,7 +76,7 @@
 
 <template>
 	<div class="flex flex-1 flex-col gap-3">
-		<nav :aria-label="t('app.navigation')" class="flex flex-col">
+		<nav :aria-label="t('spaces.title')" class="flex flex-col">
 			<span class="ws-label px-2.5 py-2">{{ t('spaces.title') }}</span>
 			<ul :class="nav.list()">
 				<li v-for="space in spaces" :key="space.id">

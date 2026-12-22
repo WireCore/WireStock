@@ -159,7 +159,10 @@
 		"invites": "Open invitations",
 		"noInvites": "No open invitations.",
 		"revoke": "Revoke",
-		"open": "Open"
+		"open": "Open",
+		"export": "Export",
+		"scan": "Scan",
+		"readOnly": "Read only"
 	},
 	"modules": {
 		"expiry": "Expiry dates and reminders",
@@ -233,7 +236,9 @@
 		"conflict": "Someone else changed this location. The form now shows the current values ({name}); check them and save again.",
 		"places": "Locations",
 		"moveWith": "Move {name} with its contents",
-		"editNamed": "Edit {name}"
+		"editNamed": "Edit {name}",
+		"path": "Path",
+		"editThis": "Edit location"
 	},
 	"stock": {
 		"tab": "Stock",
@@ -368,8 +373,8 @@
 		"manage": "Manage in WireCloud",
 		"managedHint": "Organisations, members and teams are managed in WireCloud.",
 		"noPrivate": "Personal spaces need private access in WireCloud.",
-		"readOnlySuspended": "This space is read-only: the WireCloud organisation is suspended. You can still read and export.",
-		"readOnlyPrivate": "This space is read-only: your account has no private access in WireCloud. You can still read and export.",
+		"readOnlySuspended": "The WireCloud organisation is suspended. You can still read and export.",
+		"readOnlyPrivate": "Your account has no private access in WireCloud. You can still read and export.",
 		"ssoErrors": {
 			"no_grant": "Your WireCloud account has no access to WireStock.",
 			"subscription_required": "WireStock needs an active subscription in WireCloud.",
@@ -380,6 +385,7 @@
 			"email_conflict": "An account with this e-mail address already exists here and is not linked to WireCloud.",
 			"invalid_contract": "WireCloud sent data WireStock cannot read.",
 			"generic": "The WireCloud sign-in failed. Please try again."
-		}
+		},
+		"readOnlyTitle": "This space is read-only"
 	}
 }

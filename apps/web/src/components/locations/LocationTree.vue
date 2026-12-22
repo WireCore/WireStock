@@ -114,9 +114,8 @@
 		>
 			<RouterLink
 				:to="{
-					name: 'space',
-					params: { id: spaceId },
-					query: { location: location.id },
+					name: 'space-location',
+					params: { id: spaceId, locationId: location.id },
 				}"
 				:aria-current="selected === location.id ? 'page' : undefined"
 				:class="nav.link({ class: 'h-8 min-w-0 flex-1' })"

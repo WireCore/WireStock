@@ -1,0 +1,15 @@
+import type { ComputedRef, InjectionKey } from 'vue';
+import type { BookingKind, StockRow } from '../../components/stock/types';
+import type { LocationRow } from '../../lib/stock';
+
+/// What SpaceLayout hands its tabs: the space, its places and the booking dialog.
+export interface SpaceContext {
+	id: string;
+	name: ComputedRef<string>;
+	/// The role for controls; a read-only space counts as viewer.
+	role: ComputedRef<string>;
+	locations: ComputedRef<LocationRow[]>;
+	book: (type: BookingKind, item?: StockRow) => void;
+}
+
+export const spaceKey: InjectionKey<SpaceContext> = Symbol('space');

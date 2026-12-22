@@ -1,0 +1,254 @@
+<script setup lang="ts">
+	import { computed, provide, ref } from 'vue';
+	import { useI18n } from 'vue-i18n';
+	import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
+	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+	import { Download, PackagePlus, ScanBarcode } from '@lucide/vue';
+	import {
+		Alert,
+		Badge,
+		Button,
+		Menu,
+		PageHeader,
+	} from '@wirecore/wirelayer-vue';
+	import { tabs as tabsRecipe } from '@wirecore/wirelayer-recipes';
+	import { newMovementId } from '@wirestock/client';
+	import BookingDialog from '../../components/stock/BookingDialog.vue';
+	import type { BookingKind, StockRow } from '../../components/stock/types';
+	import { errorText } from '../../lib/errorText';
+	import { gql } from '../../lib/graphql';
+	import { addShoppingItemMutation } from '../../lib/shopping';
+	import { spaceQuery } from '../../lib/spaces';
+	import { canBook, locationsQuery } from '../../lib/stock';
+	import { useSessionStore } from '../../stores/session';
+	import { spaceKey } from './context';
+
+	const { t } = useI18n();
+	const route = useRoute();
+	const router = useRouter();
+	const session = useSessionStore();
+	const id = String(route.params.id);
+	const queryClient = useQueryClient();
+	// WireLayer Tabs triggers are buttons; the space tabs are links in its look.
+	const tabsUi = tabsRecipe();
+
+	const { data, error } = useQuery({
+		queryKey: ['space', id],
+		queryFn: () => gql(spaceQuery, { id }),
+	});
+	const { data: locationData } = useQuery({
+		queryKey: ['locations', id],
+		queryFn: () => gql(locationsQuery, { spaceId: id }),
+	});
+	const space = computed(() => data.value?.space);
+	const role = computed(() => space.value?.myRole ?? 'viewer');
+	const locations = computed(() => locationData.value?.locations ?? []);
+	const shopping = computed(
+		() => space.value?.modules.includes('shopping') ?? false
+	);
+	const writable = computed(
+		() => canBook(role.value) && !space.value?.readOnlyReason
+	);
+	// The tabs show no booking or edit controls in a read-only space.
+	const tabRole = computed(() =>
+		space.value?.readOnlyReason ? 'viewer' : role.value
+	);
+
+	const tabs = computed(() => [
+		{ name: 'space', label: t('stock.tab') },
+		...(shopping.value
+			? [{ name: 'space-shopping', label: t('shopping.tab') }]
+			: []),
+		{ name: 'space-history', label: t('history.tab') },
+		{ name: 'catalog', label: t('catalog.title') },
+		...(role.value === 'manager'
+			? [
+					{ name: 'space-members', label: t('spaces.members') },
+					{ name: 'space-settings', label: t('spaces.settings') },
+				]
+			: []),
+	]);
+	// A location page belongs to the stock tab.
+	const currentTab = computed(() =>
+		route.name === 'space-location' ? 'space' : route.name
+	);
+	const exports = computed(() =>
+		(['stock', 'movements', 'products'] as const).map((kind) => ({
+			value: kind,
+			label: t(`export.${kind}`),
+			href: `/api/v1/spaces/${id}/export/${kind}.csv`,
+		}))
+	);
+
+	const booking = ref<{
+		type: BookingKind;
+		item?: StockRow;
+		mode?: 'search' | 'code';
+	} | null>(null);
+	function book(type: BookingKind, item?: StockRow) {
+		booking.value = { type, item };
+	}
+	function receive(mode: 'search' | 'code') {
+		booking.value = { type: 'receive', mode };
+	}
+	provide(spaceKey, {
+		id,
+		name: computed(() => space.value?.name ?? ''),
+		role: tabRole,
+		locations,
+		book,
+	});
+
+	// After "empty" succeeded: one tap puts the product on the shopping list.
+	const emptied = ref<StockRow['product'] | null>(null);
+	const offerError = ref('');
+	function done() {
+		const b = booking.value;
+		emptied.value =
+			shopping.value && b?.type === 'empty' && b.item
+				? b.item.product
+				: null;
+		offerError.value = '';
+		booking.value = null;
+	}
+	const addEmptied = useMutation({
+		mutationFn: () =>
+			gql(addShoppingItemMutation, {
+				input: {
+					id: newMovementId(),
+					spaceId: id,
+					productId: emptied.value!.id,
+				},
+			}),
+		onSuccess: async () => {
+			emptied.value = null;
+			await queryClient.invalidateQueries({ queryKey: ['shopping', id] });
+			await router.push({ name: 'space-shopping', params: { id } });
+		},
+		onError: (e) => (offerError.value = errorText(e)),
+	});
+</script>
+
+<template>
+	<Alert v-if="error || (data && !space)" status="danger">{{
+		t('errors.NOT_FOUND')
+	}}</Alert>
+	<div v-else-if="space" class="flex flex-col gap-4">
+		<PageHeader
+			:title="space.name"
+			:status="t(`spaces.${space.mode}`)"
+			status-variant="outline"
+		>
+			<!-- PageHeader has one status badge; the second goes below the title. -->
+			<template v-if="space.readOnlyReason || role === 'viewer'" #meta>
+				<Badge v-if="space.readOnlyReason" variant="warn">{{
+					t('spaces.readOnly')
+				}}</Badge>
+				<Badge v-else variant="outline">{{ t('roles.viewer') }}</Badge>
+			</template>
+			<template #actions>
+				<Menu :items="exports" placement="bottom-end">
+					<Button
+						variant="outline"
+						:leading-icon="Download"
+						data-testid="export"
+						>{{ t('spaces.export') }}</Button
+					>
+				</Menu>
+				<template v-if="writable">
+					<Button
+						:leading-icon="PackagePlus"
+						data-testid="book-receive"
+						@click="receive('search')"
+						>{{ t('stock.title.receive') }}</Button
+					>
+					<Button
+						:leading-icon="ScanBarcode"
+						:classes="{
+							base: 'bg-accent text-on-accent hover:bg-accent hover:opacity-90',
+						}"
+						data-testid="book-scan"
+						@click="receive('code')"
+						>{{ t('spaces.scan') }}</Button
+					>
+				</template>
+			</template>
+			<template #tabs>
+				<nav :aria-label="space.name" :class="tabsUi.list()">
+					<RouterLink
+						v-for="tab in tabs"
+						:key="tab.name"
+						:to="{ name: tab.name, params: { id } }"
+						:class="tabsUi.trigger()"
+						:data-selected="currentTab === tab.name || undefined"
+						:aria-current="
+							currentTab === tab.name ? 'page' : undefined
+						"
+						:data-testid="
+							tab.name === 'space-shopping'
+								? 'tab-shopping'
+								: undefined
+						"
+						>{{ tab.label }}</RouterLink
+					>
+				</nav>
+			</template>
+		</PageHeader>
+		<Alert
+			v-if="space.readOnlyReason"
+			status="warn"
+			:title="t('wirecloud.readOnlyTitle')"
+		>
+			{{
+				t(
+					space.readOnlyReason === 'SUSPENDED'
+						? 'wirecloud.readOnlySuspended'
+						: 'wirecloud.readOnlyPrivate'
+				)
+			}}
+			<template v-if="session.instance?.wirecloudUrl" #actions>
+				<Button as-child variant="outline" size="sm"
+					><a :href="session.instance.wirecloudUrl">{{
+						t('wirecloud.manage')
+					}}</a></Button
+				>
+			</template>
+		</Alert>
+		<BookingDialog
+			v-if="booking"
+			:key="`${booking.type}:${booking.mode}:${booking.item?.id ?? 'new'}`"
+			:space-id="id"
+			:type="booking.type"
+			:item="booking.item"
+			:initial-mode="booking.mode"
+			:location-id="
+				typeof route.params.locationId === 'string'
+					? route.params.locationId
+					: null
+			"
+			:locations="locations"
+			@done="done"
+			@cancel="booking = null"
+		/>
+		<Alert v-if="offerError" status="danger">{{ offerError }}</Alert>
+		<div
+			v-if="emptied"
+			class="flex flex-wrap items-center gap-2 rounded border p-3"
+		>
+			<span>{{ emptied.name }}</span>
+			<Button
+				data-testid="add-emptied"
+				:disabled="addEmptied.isPending.value"
+				@click="addEmptied.mutate()"
+				>{{ t('shopping.addEmptied') }}</Button
+			>
+			<Button variant="secondary" @click="emptied = null">{{
+				t('common.cancel')
+			}}</Button>
+		</div>
+		<!-- A new tab page per path: tabs read their route params once. -->
+		<RouterView v-slot="{ Component, route: r }">
+			<component :is="Component" :key="r.path" />
+		</RouterView>
+	</div>
+</template>

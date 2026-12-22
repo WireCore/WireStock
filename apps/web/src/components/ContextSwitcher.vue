@@ -62,8 +62,11 @@
 			v-for="item in items"
 			:key="item.value"
 			:value="item.value"
-			:label="item.label"
-		/>
+			:title="item.label"
+			><span class="block max-w-36 truncate">{{
+				item.label
+			}}</span></SegmentedControlItem
+		>
 	</SegmentedControl>
 	<div v-else class="w-56">
 		<NativeSelect

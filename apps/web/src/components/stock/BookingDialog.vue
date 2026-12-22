@@ -30,6 +30,8 @@
 		item?: StockRow;
 		/// Preselected location of a receive.
 		locationId?: string | null;
+		/// How a receive starts: product search (default) or by code.
+		initialMode?: 'search' | 'code';
 	}>();
 	const emit = defineEmits<{ done: []; cancel: [] }>();
 	const { t } = useI18n();
@@ -39,7 +41,7 @@
 	// or a retry books once.
 	const movementId = newMovementId();
 
-	const mode = ref<'search' | 'code' | 'name'>('search');
+	const mode = ref<'search' | 'code' | 'name'>(props.initialMode ?? 'search');
 	const search = ref('');
 	const productId = ref('');
 	const code = ref('');

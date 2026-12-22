@@ -1,0 +1,116 @@
+<script setup lang="ts">
+	import { computed, inject, ref, watch } from 'vue';
+	import { useI18n } from 'vue-i18n';
+	import { RouterLink, useRoute, useRouter } from 'vue-router';
+	import { useQuery } from '@tanstack/vue-query';
+	import { List, Pencil } from '@lucide/vue';
+	import {
+		Breadcrumb,
+		BreadcrumbItem,
+		Button,
+	} from '@wirecore/wirelayer-vue';
+	import LocationForm from '../../components/locations/LocationForm.vue';
+	import StockList from '../../components/stock/StockList.vue';
+	import { gql } from '../../lib/graphql';
+	import { locationsQuery } from '../../lib/stock';
+	import { spaceKey } from './context';
+
+	const { t } = useI18n();
+	const route = useRoute();
+	const router = useRouter();
+	const space = inject(spaceKey)!;
+	const locationId = String(route.params.locationId);
+	const editing = ref(false);
+
+	// Own query (shared cache) to tell "still loading" from "gone".
+	const { data } = useQuery({
+		queryKey: ['locations', space.id],
+		queryFn: () => gql(locationsQuery, { spaceId: space.id }),
+	});
+	const location = computed(() =>
+		data.value?.locations.find((l) => l.id === locationId)
+	);
+	// The space, then the places above this one.
+	const steps = computed(() => [
+		{
+			id: space.id,
+			name: space.name.value,
+			to: { name: 'space', params: { id: space.id } },
+		},
+		...(location.value?.path ?? []).map((p) => ({
+			id: p.id,
+			name: p.name,
+			to: {
+				name: 'space-location',
+				params: { id: space.id, locationId: p.id },
+			},
+		})),
+	]);
+	// Deleted or an old link: back to the whole stock.
+	watch(
+		() => data.value && !location.value,
+		(gone) => {
+			if (gone)
+				void router.replace({
+					name: 'space',
+					params: { id: space.id },
+				});
+		},
+		{ immediate: true }
+	);
+</script>
+
+<template>
+	<div v-if="location" class="flex flex-col gap-4">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<Breadcrumb :label="t('locations.path')">
+				<!-- BreadcrumbItem as-child drops the href of a RouterLink: custom links. -->
+				<RouterLink
+					v-for="step in steps"
+					:key="step.id"
+					v-slot="{ href, navigate }"
+					:to="step.to"
+					custom
+					><BreadcrumbItem :href="href" @click="navigate">{{
+						step.name
+					}}</BreadcrumbItem></RouterLink
+				>
+				<BreadcrumbItem current>{{ location.name }}</BreadcrumbItem>
+			</Breadcrumb>
+			<div class="flex gap-2">
+				<Button
+					v-if="space.role.value === 'manager'"
+					variant="outline"
+					size="sm"
+					:leading-icon="Pencil"
+					data-testid="edit-location"
+					@click="editing = true"
+					>{{ t('locations.editThis') }}</Button
+				>
+				<!-- as-child renders no icon prop, so the icon sits in the link. -->
+				<Button as-child variant="text" size="sm"
+					><RouterLink
+						:to="{ name: 'space', params: { id: space.id } }"
+						><List class="size-4" aria-hidden="true" />{{
+							t('locations.all')
+						}}</RouterLink
+					></Button
+				>
+			</div>
+		</div>
+		<LocationForm
+			v-if="editing"
+			:space-id="space.id"
+			:locations="data?.locations ?? []"
+			:location="location"
+			:parent-id="null"
+			@done="editing = false"
+		/>
+		<StockList
+			:space-id="space.id"
+			:location-id="locationId"
+			:role="space.role.value"
+			@book="space.book"
+		/>
+	</div>
+</template>

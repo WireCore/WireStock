@@ -44,6 +44,15 @@ it('up to three entries are a segmented control', async () => {
 	expect(labels).toEqual(['Personal', 'Acme', 'Globex']);
 });
 
+it('long organisation names are cut, the full name stays in the title', async () => {
+	const long = 'Wirecore Gesellschaft für sehr lange Namen mbH';
+	const wrapper = await mountSwitcher([long]);
+	const item = wrapper.findAll('label')[1]!;
+	expect(item.attributes('title')).toBe(long);
+	expect(item.get('.truncate').classes()).toContain('max-w-36');
+	expect(item.text()).toBe(long);
+});
+
 it('switching updates the context store', async () => {
 	const wrapper = await mountSwitcher(['Acme', 'Globex']);
 	await wrapper.find('input[value="org:o2"]').trigger('click');

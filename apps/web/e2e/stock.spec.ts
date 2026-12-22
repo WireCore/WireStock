@@ -90,14 +90,14 @@ test('household stock flow', async ({ page }) => {
 	await expect(rice).toBeVisible();
 
 	// History lists both movements.
-	await page.getByRole('button', { name: 'Verlauf' }).click();
+	await page.getByRole('link', { name: 'Verlauf', exact: true }).click();
 	await expect(
 		page.locator('li', { hasText: 'Eingelagert · Milch · 2 Stück' })
 	).toBeVisible();
 	await expect(
 		page.locator('li', { hasText: 'Verbraucht · Milch · 1 Stück' })
 	).toBeVisible();
-	await page.getByRole('button', { name: 'Bestand' }).click();
+	await page.getByRole('link', { name: 'Bestand', exact: true }).click();
 
 	// Move 1 Milch into the bag.
 	await row.getByTestId('move').click();
@@ -123,6 +123,19 @@ test('household stock flow', async ({ page }) => {
 	await expect(row).toContainText('Kühltasche');
 	await expect(row).toContainText('1 Stück');
 	await expect(row).not.toContainText('2 Stück');
-	await page.getByRole('button', { name: 'Verlauf' }).click();
+	await page.getByRole('link', { name: 'Verlauf', exact: true }).click();
 	await expect(page.getByText('Behälter verschoben')).toBeVisible();
+
+	// The location page: path, only the stock below this place.
+	await page.getByRole('link', { name: 'Kühlschrank', exact: true }).click();
+	await expect(page).toHaveURL(/\/locations\//);
+	const path = page.getByRole('navigation', { name: 'Pfad' });
+	await expect(path.getByRole('link', { name: space })).toBeVisible();
+	await expect(path.getByRole('link', { name: 'Küche' })).toBeVisible();
+	await expect(rice).toBeVisible();
+	// The bag is no longer below the kitchen.
+	const inBag = row.filter({ hasText: 'Kühltasche' });
+	await expect(inBag).toHaveCount(0);
+	await page.getByRole('link', { name: 'Alle Orte' }).click();
+	await expect(inBag).toBeVisible();
 });

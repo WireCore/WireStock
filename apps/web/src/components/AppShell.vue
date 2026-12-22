@@ -21,6 +21,7 @@
 	<AppShell
 		v-model:navbar-open="navbarOpen"
 		:navbar-label="t('app.navigation')"
+		:classes="{ main: 'pt-7 pb-10' }"
 	>
 		<template #header>
 			<RouterLink
@@ -40,9 +41,12 @@
 		<template #navbar>
 			<SpaceNav />
 		</template>
-		<!-- A new page per path: views read their route params once. -->
+		<!-- A new page per path (per space for its tabs): views read their route params once. -->
 		<RouterView v-slot="{ Component, route: r }">
-			<component :is="Component" :key="r.path" />
+			<component
+				:is="Component"
+				:key="r.path.startsWith('/spaces/') ? r.params.id : r.path"
+			/>
 		</RouterView>
 	</AppShell>
 </template>

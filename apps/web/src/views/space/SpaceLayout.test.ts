@@ -1,0 +1,312 @@
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { VueQueryPlugin } from '@tanstack/vue-query';
+import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '../../i18n';
+import { operationName } from '../../lib/testGql';
+import { useSessionStore } from '../../stores/session';
+import LocationView from './LocationView.vue';
+import SpaceLayout from './SpaceLayout.vue';
+import StockTab from './StockTab.vue';
+
+const calls = vi.hoisted(() => ({
+	books: [] as Record<string, unknown>[],
+	adds: [] as Record<string, unknown>[],
+	stock: [] as Record<string, unknown>[],
+}));
+let bookFails = true;
+let role = 'viewer';
+let modules = ['shopping'];
+let readOnlyReason: string | null = null;
+vi.mock('../../lib/graphql', () => ({
+	gql: vi.fn(
+		(document: TypedDocumentNode, vars?: Record<string, unknown>) => {
+			const name = operationName(document);
+			if (name === 'Space')
+				return Promise.resolve({
+					space: {
+						id: 's1',
+						name: 'Kitchen',
+						mode: 'household',
+						myRole: role,
+						modules,
+						readOnlyReason,
+					},
+				});
+			if (name === 'Locations')
+				return Promise.resolve({
+					locations: [
+						{ id: 'k', name: 'Pantry', parent: null, path: [] },
+						{
+							id: 'f',
+							name: 'Fridge',
+							parent: { id: 'k' },
+							path: [{ id: 'k', name: 'Pantry' }],
+						},
+					],
+				});
+			if (name === 'Me') return Promise.resolve({ me: { id: 'u1' } });
+			if (name === 'Book') {
+				calls.books.push(vars!.input as Record<string, unknown>);
+				return bookFails
+					? Promise.reject(
+							Object.assign(new Error('x'), { code: 'INTERNAL' })
+						)
+					: Promise.resolve({ book: { movement: { id: 'm' } } });
+			}
+			if (name === 'AddShoppingItem') {
+				calls.adds.push(vars!.input as Record<string, unknown>);
+				return Promise.resolve({ addShoppingItem: { id: 'x' } });
+			}
+			if (name === 'Products') return Promise.resolve({ products: [] });
+			calls.stock.push(vars ?? {});
+			return Promise.resolve({
+				stock: [
+					{
+						id: 'i1',
+						product: { id: 'p1', name: 'Milk', baseUnit: 'l' },
+						location: { id: 'f', name: 'Fridge' },
+						expiresOn: null,
+						quantity: '2',
+						needsReview: false,
+						updatedAt: '2026-12-17T10:00:00Z',
+					},
+				],
+			});
+		}
+	),
+}));
+
+beforeEach(() => {
+	role = 'viewer';
+	modules = ['shopping'];
+	readOnlyReason = null;
+	bookFails = true;
+	calls.stock.length = 0;
+});
+
+const stub = { template: '<i />' };
+async function mountView(path = '/spaces/s1') {
+	const pinia = createPinia();
+	setActivePinia(pinia);
+	useSessionStore().instance = {
+		registration: 'invite',
+		smtp: false,
+		require2fa: false,
+		locale: 'en',
+		authMode: 'wirecloud',
+		wirecloudUrl: 'https://wirecloud.test',
+	};
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{
+				path: '/spaces/:id',
+				component: SpaceLayout,
+				children: [
+					{ path: '', name: 'space', component: StockTab },
+					{
+						path: 'shopping',
+						name: 'space-shopping',
+						component: stub,
+					},
+					{ path: 'history', name: 'space-history', component: stub },
+					{ path: 'catalog', name: 'catalog', component: stub },
+					{ path: 'members', name: 'space-members', component: stub },
+					{
+						path: 'settings',
+						name: 'space-settings',
+						component: stub,
+					},
+					{
+						path: 'locations/:locationId',
+						name: 'space-location',
+						component: LocationView,
+					},
+				],
+			},
+		],
+	});
+	await router.push(path);
+	const wrapper = mount(RouterView, {
+		attachTo: document.body,
+		global: { plugins: [pinia, router, VueQueryPlugin, i18n] },
+	});
+	await flushPromises();
+	return { wrapper, router };
+}
+
+const tabs = (wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
+	wrapper.findAll('nav[aria-label="Kitchen"] a').map((a) => a.text());
+
+it('a viewer gets four tabs, the badge and only the export', async () => {
+	const { wrapper } = await mountView();
+	expect(wrapper.find('h1').text()).toBe('Kitchen');
+	expect(wrapper.text()).toContain('Household');
+	expect(wrapper.text()).toContain('Viewer');
+	expect(tabs(wrapper)).toEqual([
+		'Stock',
+		'Shopping list',
+		'History',
+		'Catalog',
+	]);
+	expect(
+		wrapper.get('nav[aria-label="Kitchen"] a').attributes('aria-current')
+	).toBe('page');
+	expect(wrapper.find('[data-testid="book-receive"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid="book-scan"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid="export"]').exists()).toBe(true);
+	wrapper.unmount();
+});
+
+it('managers also get members and settings; members book', async () => {
+	role = 'member';
+	let { wrapper } = await mountView();
+	expect(tabs(wrapper)).toHaveLength(4);
+	expect(wrapper.text()).not.toContain('Viewer');
+	expect(wrapper.find('[data-testid="book-receive"]').exists()).toBe(true);
+	expect(wrapper.find('[data-testid="book-scan"]').exists()).toBe(true);
+	wrapper.unmount();
+	role = 'manager';
+	({ wrapper } = await mountView());
+	expect(tabs(wrapper)).toEqual([
+		'Stock',
+		'Shopping list',
+		'History',
+		'Catalog',
+		'Members',
+		'Settings',
+	]);
+	wrapper.unmount();
+});
+
+it('the export menu links the three CSV files', async () => {
+	const { wrapper } = await mountView();
+	await wrapper.get('[data-testid="export"]').trigger('click');
+	await flushPromises();
+	const links = [...document.querySelectorAll('[role="menuitem"]')].map(
+		(a) => [a.textContent?.trim(), a.getAttribute('href')]
+	);
+	expect(links).toEqual([
+		['Stock (CSV)', '/api/v1/spaces/s1/export/stock.csv'],
+		['Movements (CSV)', '/api/v1/spaces/s1/export/movements.csv'],
+		['Products (CSV)', '/api/v1/spaces/s1/export/products.csv'],
+	]);
+	wrapper.unmount();
+});
+
+it('a read-only space: badge, alert with the WireCloud link, no booking', async () => {
+	role = 'manager';
+	readOnlyReason = 'SUSPENDED';
+	const { wrapper } = await mountView();
+	expect(wrapper.text()).toContain('Read only');
+	expect(wrapper.text()).toContain('This space is read-only');
+	expect(wrapper.text()).toContain('organisation is suspended');
+	expect(wrapper.find('a[href="https://wirecloud.test"]').text()).toBe(
+		'Manage in WireCloud'
+	);
+	expect(wrapper.find('[data-testid="book-receive"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid="book-scan"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid="consume"]').exists()).toBe(false);
+	wrapper.unmount();
+});
+
+it('scan opens the receive form in code mode, receive in search mode', async () => {
+	role = 'member';
+	const { wrapper } = await mountView();
+	await wrapper.get('[data-testid="book-scan"]').trigger('click');
+	expect(wrapper.find('[data-testid="code"]').exists()).toBe(true);
+	await wrapper.get('[data-testid="book-receive"]').trigger('click');
+	expect(wrapper.find('[data-testid="product-search"]').exists()).toBe(true);
+	wrapper.unmount();
+});
+
+it('switching the booking type on the same row uses a new movement id', async () => {
+	role = 'member';
+	calls.books.length = 0;
+	const { wrapper } = await mountView();
+	await wrapper.find('[data-testid="consume"]').trigger('click');
+	await wrapper.find('[data-testid="quantity"]').setValue('1');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	await wrapper.find('[data-testid="adjust"]').trigger('click');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.books).toHaveLength(2);
+	expect(calls.books[0]!.movementId).not.toBe(calls.books[1]!.movementId);
+	wrapper.unmount();
+});
+
+it('"Ist leer" offers the shopping list and opens its tab', async () => {
+	role = 'member';
+	bookFails = false;
+	const { wrapper, router } = await mountView();
+	await wrapper.find('[data-testid="empty"]').trigger('click');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	await wrapper.find('[data-testid="add-emptied"]').trigger('click');
+	await flushPromises();
+	expect(calls.adds.at(-1)).toMatchObject({ spaceId: 's1', productId: 'p1' });
+	expect(wrapper.find('[data-testid="add-emptied"]').exists()).toBe(false);
+	expect(router.currentRoute.value.name).toBe('space-shopping');
+	wrapper.unmount();
+});
+
+it('without the shopping module there is no shopping tab or offer', async () => {
+	role = 'member';
+	bookFails = false;
+	modules = [];
+	const { wrapper } = await mountView();
+	expect(wrapper.find('[data-testid="tab-shopping"]').exists()).toBe(false);
+	await wrapper.find('[data-testid="empty"]').trigger('click');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(wrapper.find('[data-testid="add-emptied"]').exists()).toBe(false);
+	wrapper.unmount();
+});
+
+it('the location page: path, stock of the location, edit for managers', async () => {
+	role = 'member';
+	let { wrapper } = await mountView('/spaces/s1/locations/f');
+	const crumbs = wrapper.get('nav[aria-label="Path"]');
+	expect(crumbs.findAll('li').map((li) => li.text())).toEqual([
+		'Kitchen',
+		'Pantry',
+		'Fridge',
+	]);
+	expect(crumbs.find('[aria-current="page"]').text()).toBe('Fridge');
+	expect(crumbs.findAll('a').map((a) => a.attributes('href'))).toEqual([
+		'/spaces/s1',
+		'/spaces/s1/locations/k',
+	]);
+	// The stock tab stays the current tab.
+	expect(
+		wrapper.get('nav[aria-label="Kitchen"] a').attributes('aria-current')
+	).toBe('page');
+	expect(calls.stock.at(-1)).toMatchObject({ locationId: 'f' });
+	expect(wrapper.find('[data-testid="edit-location"]').exists()).toBe(false);
+	// A receive starts at this location.
+	await wrapper.get('[data-testid="book-receive"]').trigger('click');
+	expect(
+		(wrapper.get('[data-testid="location"]').element as HTMLSelectElement)
+			.value
+	).toBe('f');
+	wrapper.unmount();
+
+	role = 'manager';
+	({ wrapper } = await mountView('/spaces/s1/locations/f'));
+	await wrapper.get('[data-testid="edit-location"]').trigger('click');
+	expect((wrapper.get('form input').element as HTMLInputElement).value).toBe(
+		'Fridge'
+	);
+	wrapper.unmount();
+});
+
+it('an unknown location goes back to the whole stock', async () => {
+	const { router, wrapper } = await mountView('/spaces/s1/locations/gone');
+	await flushPromises();
+	expect(router.currentRoute.value.name).toBe('space');
+	wrapper.unmount();
+});

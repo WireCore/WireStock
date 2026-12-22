@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router';
 import { expect, it, vi } from 'vitest';
 import { i18n } from '../../i18n';
 import { authClient } from '../../lib/authClient';
+import { queryClient } from '../../lib/queryClient';
 import { useContextStore } from '../../stores/context';
 import AccountMenu from './AccountMenu.vue';
 
@@ -47,11 +48,14 @@ it('the avatar menu offers settings and signs out', async () => {
 		'Sign out',
 	]);
 
+	queryClient.setQueryData(['me'], { me: { id: 'u1' } });
 	(items[1] as HTMLElement).click();
 	await flushPromises();
 	expect(authClient.signOut).toHaveBeenCalled();
 	// resetUserState: the chosen context is dropped.
 	expect(context.current).toEqual({ kind: 'personal' });
+	// resetUserState: the next user never sees this user's cached data.
+	expect(queryClient.getQueryData(['me'])).toBeUndefined();
 	expect(router.currentRoute.value.name).toBe('login');
 	wrapper.unmount();
 });

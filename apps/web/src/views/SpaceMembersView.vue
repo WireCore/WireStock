@@ -136,14 +136,14 @@
 </script>
 
 <template>
-	<section class="flex max-w-3xl flex-col gap-6 p-6">
+	<section class="flex max-w-3xl flex-col gap-6">
 		<Alert v-if="spaceError || (space && !space.space)" status="danger">{{
 			t('errors.NOT_FOUND')
 		}}</Alert>
 		<template v-else-if="space?.space">
-			<h1 class="text-2xl font-semibold">
+			<h2 class="text-lg font-semibold">
 				{{ t('spaces.membersOf', { name: space.space.name }) }}
-			</h1>
+			</h2>
 			<Alert v-if="!manager" status="info">{{
 				t('spaces.managersOnly')
 			}}</Alert>

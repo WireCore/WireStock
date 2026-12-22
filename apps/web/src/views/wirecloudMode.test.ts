@@ -3,7 +3,7 @@ import { createPinia, setActivePinia } from 'pinia';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import type { Component } from 'vue';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
 import { operationName } from '../lib/testGql';
@@ -11,8 +11,8 @@ import { useSessionStore } from '../stores/session';
 import LoginView from './LoginView.vue';
 import OrgsView from './OrgsView.vue';
 import OrgView from './OrgView.vue';
-import SpaceView from './SpaceView.vue';
 import SpacesView from './SpacesView.vue';
+import SpaceLayout from './space/SpaceLayout.vue';
 
 const sso = vi.hoisted(() => vi.fn(() => Promise.resolve({ data: {} })));
 const done = (data: unknown) => Promise.resolve({ data, error: null });
@@ -112,22 +112,26 @@ async function mountView(view: Component, path: string, wirecloud = true) {
 			{ path: '/login', name: 'login', component: view },
 			{ path: '/orgs', name: 'orgs', component: view },
 			{ path: '/orgs/:id', name: 'org', component: view },
-			{ path: '/spaces/:id', name: 'space', component: view },
-			{ path: '/spaces/:id/catalog', name: 'catalog', component: stub },
 			{
-				path: '/spaces/:id/settings',
-				name: 'space-settings',
-				component: stub,
-			},
-			{
-				path: '/spaces/:id/members',
-				name: 'space-members',
-				component: stub,
+				path: '/spaces/:id',
+				component: view,
+				children: [
+					{ path: '', name: 'space', component: stub },
+					{ path: 'history', name: 'space-history', component: stub },
+					{ path: 'catalog', name: 'catalog', component: stub },
+					{ path: 'members', name: 'space-members', component: stub },
+					{
+						path: 'settings',
+						name: 'space-settings',
+						component: stub,
+					},
+				],
 			},
 		],
 	});
 	await router.push(path);
-	const wrapper = mount(view, {
+	// The space layout renders its tab in a nested RouterView: mount it from the top one.
+	const wrapper = mount(view === SpaceLayout ? RouterView : view, {
 		global: { plugins: [pinia, router, VueQueryPlugin, i18n] },
 	});
 	await flushPromises();
@@ -205,11 +209,11 @@ describe('spaces', () => {
 
 	it('a read-only space shows a banner and no booking button', async () => {
 		readOnlyReason = 'SUSPENDED';
-		const w = await mountView(SpaceView, '/spaces/s1');
+		const w = await mountView(SpaceLayout, '/spaces/s1');
 		expect(w.text()).toContain('organisation is suspended');
 		expect(w.find('[data-testid="book-receive"]').exists()).toBe(false);
 		readOnlyReason = 'PRIVATE_ACCESS';
-		const p = await mountView(SpaceView, '/spaces/s1');
+		const p = await mountView(SpaceLayout, '/spaces/s1');
 		expect(p.text()).toContain('no private access');
 	});
 });
