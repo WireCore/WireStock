@@ -7,7 +7,8 @@ tag yet.
 ## [Unreleased]
 
 Release 1a: server and web app (plans 1a-1 to 1a-3). Release 1b: WireCloud
-mode and the migration to WireCloud accounts (plan 1b).
+mode and the migration to WireCloud accounts (plan 1b). Release 1c: the
+mobile app (plan 1c).
 
 ### Added
 
@@ -39,6 +40,14 @@ mode and the migration to WireCloud accounts (plan 1b).
   accounts and companies.
 - A local WireCloud for development and a browser test of the WireCloud mode,
   see [`docs/wirecloud-dev.md`](docs/wirecloud-dev.md).
+- Mobile app (Expo, Android and iOS, German and English): connect through
+  the web app, choose a space, scan or type a code, find or create a product,
+  receive, consume and move, search the stock, check off the shopping list
+  (optionally booking the purchase in), best-before reminders on the device,
+  and an offline queue that sends bookings when the server is reachable
+  again. Checked on the Android emulator with Expo Go; store builds are
+  prepared (EAS profiles, icons) but never run from the repository. See
+  [`docs/mobile.md`](docs/mobile.md).
 
 ### Changed
 

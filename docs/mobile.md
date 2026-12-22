@@ -151,6 +151,48 @@ Go 58 reports a bare execution environment, so `Linking.createURL` gave
 when `isRunningInExpoGo()`. A real phone and an installed build
 (`wirestock://`) are still unchecked.
 
+## Feature check (emulator run-through)
+
+Run 2026-12-22 on the Android emulator (Pixel 9 Pro, Android 16, Expo Go
+58.0.7) against the local server (local mode) and the migrated dev data, with
+the commands above (server, Vite and Metro in the dev container).
+
+| Feature                                                              | Result |
+| -------------------------------------------------------------------- | ------ |
+| Connect through the web app (PKCE, Chrome tab, back to the app)      | ok     |
+| Spaces: private/company switch, company tab without spaces           | ok     |
+| Space screen: stock list, search, location filter, best-before badge | ok     |
+| Manual code entry, known code → product → consume                    | ok     |
+| Move to another location                                             | ok     |
+| Unknown code → create form with the code → receive (with MHD)        | ok     |
+| Offline booking (airplane mode, server unreachable) → queue banner   | ok     |
+| Queue flush after the network and the server are back                | ok     |
+| Shopping list: add from stock, check off with „Einbuchen“            | ok     |
+| Reminders: switch on, `wirestock-expiry-*` notifications scheduled   | ok     |
+| Reminders cancelled on sign-out (no alarms left in `dumpsys alarm`)  | ok     |
+| Restart of the app keeps the session and the data                    | ok     |
+| Device revoked under „Verbundene Geräte“ → connect screen            | ok     |
+| UI language: account (German) after sign-in, device (English) before | ok     |
+| Dates in the sheets are `dd.mm.yyyy`, Monday-first calendar          | ok     |
+
+Not checked in this run:
+
+- A real phone, a real barcode through the camera (only the manual entry),
+  iOS, and any store or EAS build (`wirestock://`, App Links).
+- The connect through WireCloud mode (the local WireCloud stack was not
+  started; web and server cover that sign-in).
+- The read-only banner for a space without private access, the offline text
+  of a screen that was never loaded, and the "update the app" screen.
+- A notification actually firing at 08:00.
+
+Seen on the way:
+
+- Pressing Back at the root of the app leaves Expo Go and shows the old
+  Chrome tab of the connect ("Verbunden. Kehre zur App zurück."); closing it
+  returns to Expo Go. Harmless, an Expo Go and custom-tab effect.
+- The `planned:` line in the reminder settings is a development-only debug
+  line (English, `__DEV__`); it does not show in a release build.
+
 ## Store builds (EAS)
 
 Prepared, never run from this repository: the builds need your Expo and store
