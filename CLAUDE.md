@@ -60,6 +60,19 @@ docker compose --profile e2e stop wirestock_e2e_db && docker rm wirestock_e2e_db
 The `@playwright/test` version must match `PLAYWRIGHT_VERSION` in
 `.docker/e2e/Dockerfile`.
 
+## Local WireCloud
+
+For the WireCloud mode, WireCloud runs from `../WireCloud` (read-only, never
+edit it) on 8200 (API), 5173 (login) and 8202 (its maildev); guide in
+`docs/wirecloud-dev.md`. `up` checks RAM and recreates `wirestock_dev`;
+`register` writes `tmp/wirecloud-dev.env` (client secret, gitignored). Never
+next to vitest, e2e, a Docker build or `expo export`; `down` when done:
+
+```bash
+sh scripts/wirecloud-dev.sh up && sh scripts/wirecloud-dev.sh register
+sh scripts/wirecloud-dev.sh down
+```
+
 ## Production image
 
 `.docker/prod/Dockerfile` builds the server with the web app (`WEB_DIST`);
