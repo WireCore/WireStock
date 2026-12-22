@@ -148,6 +148,7 @@
 			<button
 				type="button"
 				:class="nav.link({ class: 'h-8' })"
+				style="--depth: 0"
 				data-testid="new-location"
 				@click="editing = 'new'"
 			>
