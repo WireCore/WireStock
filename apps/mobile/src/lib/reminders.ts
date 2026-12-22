@@ -2,8 +2,11 @@ import * as Notifications from 'expo-notifications';
 import { storage } from './storage';
 
 const HOUR = 8;
-const DAYS = 7;
+export const DAYS = 7;
 const NAMES = 3;
+const NAME_MAX = 40;
+/// Roles that count, as in the server's digest mail (not viewers).
+const ROLES = ['member', 'manager'];
 /// Marks our notifications; foreign ones are never touched.
 const PREFIX = 'wirestock-expiry-';
 const CHANNEL = 'expiry';
@@ -153,4 +156,31 @@ export async function scheduleReminders(
 				channelId: CHANNEL,
 			},
 		});
+}
+
+/// How many days ahead stock must be fetched: the last planned day looks
+/// `expiryDays` beyond itself.
+export const stockWindow = (expiryDays: number) => expiryDays + DAYS - 1;
+
+/// Spaces with the expiry module where the role is member or manager.
+export const reminderSpaces = <S extends { modules: string[]; myRole: string }>(
+	spaces: S[]
+): S[] =>
+	spaces.filter(
+		(s) => s.modules.includes('expiry') && ROLES.includes(s.myRole)
+	);
+
+/// Whether a plan is made at all; otherwise all of ours are cancelled.
+export const canPlan = (
+	signedIn: boolean,
+	enabled: boolean,
+	granted: boolean
+) => signedIn && enabled && granted;
+
+/// The notification body: names bounded to 40 characters, "…" when more rows.
+export function reminderBody(count: number, names: string[]): string {
+	const short = names.map((n) =>
+		n.length > NAME_MAX ? `${n.slice(0, NAME_MAX - 1)}…` : n
+	);
+	return short.join(', ') + (count > names.length ? ' …' : '');
 }

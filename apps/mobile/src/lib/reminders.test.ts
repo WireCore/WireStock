@@ -2,6 +2,11 @@ import * as Notifications from 'expo-notifications';
 import { beforeEach, expect, it } from 'vitest';
 import {
 	cancelReminders,
+	canPlan,
+	DAYS,
+	reminderBody,
+	reminderSpaces,
+	stockWindow,
 	planReminders,
 	reminderGranted,
 	remindersEnabled,
@@ -173,3 +178,41 @@ it('is on by default until switched off', () => {
 });
 
 beforeEach(() => setPermission('undetermined'));
+
+it('fetches far enough for the last planned day', () => {
+	// Day 7 (index 6) looks expiryDays ahead of itself.
+	expect(stockWindow(3)).toBe(3 + DAYS - 1);
+	const plan = planReminders(
+		[space([item('Late', '2026-12-31')])],
+		{ expiryDays: 3 },
+		now,
+		berlin
+	);
+	// 31st is 3 days after the 28th, the last planned day.
+	expect(plan.map((p) => p.day)).toEqual(['2026-12-28']);
+	expect(stockWindow(3)).toBeGreaterThanOrEqual(9);
+});
+
+it('keeps only spaces with the expiry module where the role counts', () => {
+	const rows = [
+		{ id: 'a', modules: ['expiry'], myRole: 'member' },
+		{ id: 'b', modules: ['expiry'], myRole: 'manager' },
+		{ id: 'c', modules: ['expiry'], myRole: 'viewer' },
+		{ id: 'd', modules: ['shopping'], myRole: 'manager' },
+	];
+	expect(reminderSpaces(rows).map((s) => s.id)).toEqual(['a', 'b']);
+});
+
+it('plans only signed in, switched on and allowed', () => {
+	expect(canPlan(true, true, true)).toBe(true);
+	expect(canPlan(false, true, true)).toBe(false);
+	expect(canPlan(true, false, true)).toBe(false);
+	expect(canPlan(true, true, false)).toBe(false);
+});
+
+it('bounds long names in the body', () => {
+	const long = 'x'.repeat(100);
+	expect(reminderBody(2, [long, 'Milk'])).toBe(`${'x'.repeat(39)}…, Milk`);
+	expect(reminderBody(5, ['Milk'])).toBe('Milk …');
+	expect(reminderBody(1, ['Milk'])).toBe('Milk');
+});

@@ -7,13 +7,17 @@ import { queryClient } from './queryClient';
 import { meQuery } from './me';
 import {
 	cancelReminders,
+	canPlan,
 	planReminders,
 	reminderAsked,
+	reminderBody,
 	reminderGranted,
+	reminderSpaces,
 	remindersEnabled,
 	requestReminderPermission,
 	scheduleReminders,
 	setRemindersEnabled,
+	stockWindow,
 	type ReminderSpace,
 } from './reminders';
 import { expiryDaysQuery, spacesQuery, stockQuery } from './spaces';
@@ -21,8 +25,6 @@ import { expiryDaysQuery, spacesQuery, stockQuery } from './spaces';
 /// Stock is fetched at most once an hour per space, and again when a booking
 /// invalidated it; in between the plan comes from the (persisted) cache.
 const STALE = 3_600_000;
-/// Roles that count, as in the server's digest mail (not viewers).
-const ROLES = ['member', 'manager'];
 
 /// Plans from the spaces of the account (own, shared and every organisation)
 /// that have the expiry module, using `stock(expiringWithinDays)` so only the
@@ -44,14 +46,12 @@ async function load(): Promise<{ days: number; spaces: ReminderSpace[] }> {
 		),
 	]);
 	const spaces: ReminderSpace[] = [];
-	for (const space of lists.flat()) {
-		if (!space.modules.includes('expiry') || !ROLES.includes(space.myRole))
-			continue;
+	for (const space of reminderSpaces(lists.flat())) {
 		const stock = await queryClient.fetchQuery({
 			...stockQuery(space.id, {
 				locationId: null,
 				search: '',
-				expiringWithinDays: days,
+				expiringWithinDays: stockWindow(days),
 			}),
 			...fresh,
 		});
@@ -79,7 +79,13 @@ export function syncReminders(): Promise<void> {
 
 async function run(): Promise<void> {
 	try {
-		if (!getToken() || !remindersEnabled() || !(await reminderGranted()))
+		if (
+			!canPlan(
+				Boolean(getToken()),
+				remindersEnabled(),
+				await reminderGranted()
+			)
+		)
 			return await cancelReminders();
 		const { days, spaces } = await load();
 		if (!getToken()) return await cancelReminders();
@@ -88,7 +94,7 @@ async function run(): Promise<void> {
 			planReminders(spaces, { expiryDays: days }, new Date(), zone),
 			(count, names) => ({
 				title: t('reminders.title', { count: String(count) }),
-				body: names.join(', ') + (count > names.length ? ' …' : ''),
+				body: reminderBody(count, names),
 			})
 		);
 	} catch {
