@@ -16,6 +16,6 @@
 	"devDependencies": {
 		"@graphql-codegen/cli": "^8.0.0",
 		"@graphql-codegen/client-preset": "^7.0.1",
-		"graphql": "^16.15.0"
+		"graphql": "^17.1.0"
 	}
 }

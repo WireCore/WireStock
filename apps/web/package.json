@@ -36,7 +36,7 @@
 		"@wirestock/api-types": "^0.0.0",
 		"@wirestock/client": "*",
 		"better-auth": "~1.7.30",
-		"graphql": "^16.15.0",
+		"graphql": "^17.1.0",
 		"graphql-request": "^7.4.0",
 		"pinia": "^4.1.1",
 		"qrcode": "^1.5.4",
