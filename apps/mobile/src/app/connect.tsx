@@ -1,26 +1,27 @@
-import { Button, Card, Text } from '@wirecore/wirelayer-native';
+import {
+	Alert,
+	Button,
+	Card,
+	IconButton,
+	Text,
+} from '@wirecore/wirelayer-native';
 import { isRunningInExpoGo } from 'expo';
 import Constants from 'expo-constants';
 import { getRandomBytes } from 'expo-crypto';
 import * as Linking from 'expo-linking';
-import * as SecureStore from 'expo-secure-store';
+import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
+import { Settings } from 'lucide-react-native';
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
+import { t, useLocale } from '../i18n';
+import { setToken } from '../lib/auth';
+import { serverUrl } from '../lib/config';
 import { createPkcePair } from '../lib/pkce';
 
-// shortcut: one server from the build environment, the server choice comes in Release 1c.
-const server = (
-	process.env.EXPO_PUBLIC_SERVER_URL as string | undefined
-)?.replace(/\/+$/, '');
-
-/// Where the app keeps its bearer token.
-const TOKEN_KEY = 'wirestock.token';
-
 /// Signs the app in through the web app (`/connect-mobile`, PKCE S256) and
-/// stores the session token; the result to show.
-async function connect(): Promise<string> {
-	if (!server) return 'EXPO_PUBLIC_SERVER_URL fehlt';
+/// stores the session token; an error text, or null when connected.
+async function connect(server: string): Promise<string | null> {
 	const { verifier, challenge } = await createPkcePair();
 	const state = Array.from(getRandomBytes(16), (b) =>
 		b.toString(16).padStart(2, '0')
@@ -37,11 +38,11 @@ async function connect(): Promise<string> {
 		`${server}/connect-mobile?${query}`,
 		redirect
 	);
-	if (result.type !== 'success') return 'Abgebrochen';
+	if (result.type !== 'success') return t('connect.cancelled');
 	const { code, state: returned } =
 		Linking.parse(result.url).queryParams ?? {};
 	if (returned !== state || typeof code !== 'string' || !code) {
-		return 'Ungültige Antwort';
+		return t('connect.invalid');
 	}
 	const res = await fetch(`${server}/api/v1/mobile/token`, {
 		method: 'POST',
@@ -53,9 +54,11 @@ async function connect(): Promise<string> {
 		token?: string;
 		code?: string;
 	};
-	if (!res.ok || !body.token) return `Fehler: ${body.code ?? res.status}`;
-	await SecureStore.setItemAsync(TOKEN_KEY, body.token);
-	return 'Verbunden';
+	if (!res.ok || !body.token) {
+		return t('connect.failed', { code: body.code ?? String(res.status) });
+	}
+	await setToken(body.token);
+	return null;
 }
 
 /// The name in the web app's list of connected devices.
@@ -66,18 +69,49 @@ function deviceLabel(): string {
 }
 
 export default function Connect() {
-	const [result, setResult] = useState('');
+	useLocale();
+	const server = serverUrl();
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	async function onConnect() {
+		if (!server) return;
+		setBusy(true);
+		setError(null);
+		const failed = await connect(server).catch((e: unknown) => String(e));
+		setBusy(false);
+		if (failed) setError(failed);
+		else router.replace('/');
+	}
+
 	return (
-		<View className="flex-1 justify-center p-4">
-			<Card title="Verbinden">
-				<Button
-					onPress={() =>
-						connect().then(setResult, (e) => setResult(String(e)))
-					}
-				>
-					Verbinden
-				</Button>
-				<Text>{result}</Text>
+		<View className="flex-1 justify-center gap-4 p-6">
+			<View className="absolute top-12 right-4">
+				<IconButton
+					icon={Settings}
+					label={t('settings.open')}
+					variant="text"
+					onPress={() => router.push('/settings')}
+				/>
+			</View>
+			<Card title={t('connect.title')}>
+				<View className="gap-4">
+					<Text>{t('connect.text')}</Text>
+					<Text variant="muted">
+						{server
+							? t('connect.server', { server })
+							: t('connect.noServer')}
+					</Text>
+					{error && <Alert status="danger">{error}</Alert>}
+					<Button
+						onPress={onConnect}
+						loading={busy}
+						disabled={!server}
+						block
+					>
+						{t('connect.button')}
+					</Button>
+				</View>
 			</Card>
 		</View>
 	);

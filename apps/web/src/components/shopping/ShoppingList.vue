@@ -1,7 +1,7 @@
 <script setup lang="ts">
 	import { computed, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { parseQuantity } from '@wirestock/client';
+	import { newMovementId, parseQuantity } from '@wirestock/client';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		Alert,
@@ -12,7 +12,6 @@
 	} from '@wirecore/wirelayer-vue';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
-	import { newMovementId } from '../../lib/movementId';
 	import {
 		addShoppingItemMutation,
 		checkShoppingItemMutation,

@@ -12,7 +12,7 @@
 	import type { BookingKind, StockRow } from '../components/stock/types';
 	import { errorText } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
-	import { newMovementId } from '../lib/movementId';
+	import { newMovementId } from '@wirestock/client';
 	import { addShoppingItemMutation } from '../lib/shopping';
 	import { meDocument } from '../lib/me';
 	import { spaceQuery } from '../lib/spaces';

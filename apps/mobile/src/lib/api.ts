@@ -1,0 +1,54 @@
+import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
+import { ClientError, GraphQLClient } from 'graphql-request';
+import { clearSession, getToken } from './auth';
+import { serverUrl } from './config';
+
+/// An error of the GraphQL API with its stable `extensions.code`.
+export class GqlError extends Error {
+	constructor(
+		readonly code: string,
+		message: string,
+		/// `extensions.current` of a CONFLICT: the object as it is now.
+		readonly current?: unknown,
+		/// `extensions.reason`: a stable detail inside the code, e.g. HAS_STOCK.
+		readonly reason?: string,
+		/// `extensions.limit` and `extensions.max` of a WC-LIM.
+		readonly limit?: string,
+		readonly max?: number
+	) {
+		super(message);
+	}
+}
+
+/// Typed request with the app's bearer token. A 401 or `A-AUTH` forgets the
+/// token, which sends the app to the connect screen.
+export async function gql<TData, TVars extends Record<string, unknown>>(
+	document: TypedDocumentNode<TData, TVars>,
+	variables?: TVars
+): Promise<TData> {
+	const token = getToken();
+	const client = new GraphQLClient(`${serverUrl()}/graphql`, {
+		credentials: 'omit',
+		headers: token ? { authorization: `Bearer ${token}` } : {},
+	});
+	try {
+		return await client.request<TData>({ document, variables });
+	} catch (error) {
+		if (!(error instanceof ClientError)) throw error;
+		const first = error.response.errors?.[0];
+		const ext = first?.extensions ?? {};
+		let code = typeof ext.code === 'string' ? ext.code : 'INTERNAL';
+		if (error.response.status === 401) code = 'A-AUTH';
+		// Only the token that was refused: a newer connect stays.
+		if (code === 'A-AUTH' && token && getToken() === token)
+			await clearSession();
+		throw new GqlError(
+			code,
+			first?.message ?? error.message,
+			ext.current,
+			typeof ext.reason === 'string' ? ext.reason : undefined,
+			typeof ext.limit === 'string' ? ext.limit : undefined,
+			typeof ext.max === 'number' ? ext.max : undefined
+		);
+	}
+}

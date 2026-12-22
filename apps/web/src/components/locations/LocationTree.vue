@@ -5,7 +5,7 @@
 	import { Alert, Button, NativeSelect } from '@wirecore/wirelayer-vue';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
-	import { newMovementId } from '../../lib/movementId';
+	import { newMovementId } from '@wirestock/client';
 	import {
 		canBook,
 		locationLabel,

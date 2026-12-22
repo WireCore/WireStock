@@ -14,6 +14,7 @@ import type { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-
  * Learn more about it here: https://the-guild.dev/graphql/codegen/plugins/presets/preset-client#reducing-bundle-size
  */
 type Documents = {
+    "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t}\n\t}\n": typeof types.AppMeDocument,
     "\n\tquery Catalog($spaceId: ID!, $search: String) {\n\t\tproducts(spaceId: $spaceId, search: $search) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.CatalogDocument,
     "\n\tquery LookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n": typeof types.LookupCodeDocument,
     "\n\tmutation UpdateProduct(\n\t\t$spaceId: ID!\n\t\t$id: ID!\n\t\t$input: UpdateProductInput!\n\t) {\n\t\tupdateProduct(spaceId: $spaceId, id: $id, input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.UpdateProductDocument,
@@ -54,6 +55,7 @@ type Documents = {
     "\n\tquery MovementUsers($spaceId: ID!) {\n\t\tmovementUsers(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t}\n\t}\n": typeof types.MovementUsersDocument,
 };
 const documents: Documents = {
+    "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t}\n\t}\n": types.AppMeDocument,
     "\n\tquery Catalog($spaceId: ID!, $search: String) {\n\t\tproducts(spaceId: $spaceId, search: $search) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": types.CatalogDocument,
     "\n\tquery LookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n": types.LookupCodeDocument,
     "\n\tmutation UpdateProduct(\n\t\t$spaceId: ID!\n\t\t$id: ID!\n\t\t$input: UpdateProductInput!\n\t) {\n\t\tupdateProduct(spaceId: $spaceId, id: $id, input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": types.UpdateProductDocument,
@@ -108,6 +110,10 @@ const documents: Documents = {
  */
 export function graphql(source: string): unknown;
 
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

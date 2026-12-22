@@ -946,6 +946,7 @@ describe('sign-in through wirecloud', () => {
 			authMode: 'wirecloud',
 			wirecloudUrl: 'https://wirecloud.test',
 			require2fa: false,
+			apiVersion: 1,
 		});
 	});
 });

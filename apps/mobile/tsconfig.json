@@ -5,5 +5,5 @@
 		"noUncheckedIndexedAccess": true,
 		"types": ["uniwind/types"]
 	},
-	"include": ["src", "uniwind-types.d.ts"]
+	"include": ["src", "uniwind-types.d.ts", "vitest.config.ts"]
 }

@@ -62,8 +62,35 @@ the current session has no sign-out button there.
 
 ## Server address
 
-For now the app uses `EXPO_PUBLIC_SERVER_URL` (the server choice comes in
-Release 1c); without it the connect screen shows an error.
+The app uses the server chosen in its settings (kept in the `expo-sqlite`
+kv-store), else `EXPO_PUBLIC_SERVER_URL` of the build; without either the
+connect screen asks for one. The settings accept `https://` addresses;
+`http://` only for `localhost` and private IPv4 addresses (127/8, 10/8,
+172.16/12, 192.168/16) in development builds. Changing the server signs the
+app out at the old one.
+
+`GET /api/v1/instance` carries `apiVersion` (now 1). The app knows the highest
+version it speaks (`API_VERSION` in `apps/mobile/src/lib/config.ts`) and shows
+"Bitte aktualisiere die App" when the server answers a higher one.
+
+## Signed in
+
+- Every request sends `Authorization: Bearer <token>` and
+  `credentials: 'omit'` (the server's origin guard only exempts bearer
+  requests without a session cookie). The token stays in `expo-secure-store`;
+  it is never logged, cached or persisted elsewhere.
+- A 401 or `A-AUTH` (e.g. the device was signed out under "Verbundene Geräte")
+  forgets the token and the cached data; the app shows the connect screen.
+- Sign-out in the settings ends the app's own session on the server
+  (`GET /api/v1/sessions` → `DELETE /api/v1/sessions/:id` of the `current`
+  one; best effort, also offline) and then forgets the token and the cache.
+- The React Query cache of selected queries (`me`, spaces, stock, shopping
+  list, settings) is kept in the kv-store for 7 days; its buster is the account
+  id plus `API_VERSION`, so another account never sees it.
+- The language follows the account (`me.locale`), else the device; German
+  otherwise.
+- Hermes has no Web Crypto: the root layout fills `crypto.getRandomValues`
+  from `expo-crypto` for `newMovementId` (`@wirestock/client`).
 
 ## Hand check on a phone or emulator
 
@@ -79,9 +106,10 @@ docker compose exec wirestock_dev sh -c 'cd /workspace && npm run dev -w @wirest
 docker compose exec -e REACT_NATIVE_PACKAGER_HOSTNAME=<PC LAN IP> -e EXPO_PUBLIC_SERVER_URL=http://<PC LAN IP>:8094 wirestock_dev sh -c 'cd /workspace && npm run start -w @wirestock/mobile -- --lan'
 ```
 
-Open the app in Expo Go, tap "Verbinden" twice, sign in in the browser if
-asked, tap "App verbinden". Expected: back in the app, "Verbunden"; the device
-appears in the web settings under "Verbundene Geräte".
+Open the app in Expo Go, tap "Verbinden", sign in in the browser if asked,
+tap "App verbinden". Expected: back in the app on "Bereiche"; the device
+appears in the web settings under "Verbundene Geräte". The settings (gear
+icon) show the account; "Abmelden" returns to the connect screen.
 
 Android emulator on the Windows host (WSL): use `localhost` instead of the LAN
 IP and forward the ports with the Windows `adb.exe`:

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 	import { computed, nextTick, onMounted, ref, useId, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { parseQuantity } from '@wirestock/client';
+	import { newMovementId, parseQuantity } from '@wirestock/client';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		Alert,
@@ -14,7 +14,6 @@
 	import { lookupCodeQuery } from '../../lib/catalog';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
-	import { newMovementId } from '../../lib/movementId';
 	import {
 		bookMutation,
 		locationLabel,
