@@ -22,6 +22,16 @@ export const en: Record<keyof typeof de, string> = {
 	'settings.saved': 'Saved.',
 	'settings.account': 'Account',
 	'settings.signOut': 'Sign out',
+	'reminders.title': '{count} items with a best-before date',
+	'reminders.askTitle': 'Reminders',
+	'reminders.askText':
+		'WireStock can remind you at 8 am on this device about items whose best-before date is running out. The app needs permission for notifications.',
+	'reminders.allow': 'Allow',
+	'reminders.later': 'Not now',
+	'settings.reminders': 'Reminders on this device',
+	'settings.remindersText': 'At 8 am when items are about to expire.',
+	'settings.remindersDenied':
+		'Notifications are switched off for the app. Allow them in the system settings.',
 	'update.title': 'Please update the app',
 	'update.text':
 		'This server is newer than the app. Install the latest version of WireStock.',

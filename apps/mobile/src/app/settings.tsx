@@ -4,15 +4,25 @@ import {
 	Card,
 	Field,
 	Input,
+	Switch,
 	Text,
 } from '@wirecore/wirelayer-native';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import * as Notifications from 'expo-notifications';
+import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { t, useLocale } from '../i18n';
 import { getToken, signOut, useSession } from '../lib/auth';
 import { serverUrl, setServerUrl, validateServerUrl } from '../lib/config';
 import { useMe } from '../lib/me';
+import {
+	cancelReminders,
+	reminderGranted,
+	remindersEnabled,
+	requestReminderPermission,
+	setRemindersEnabled,
+} from '../lib/reminders';
+import { syncReminders } from '../lib/remindersSync';
 
 export default function Settings() {
 	useLocale();
@@ -22,6 +32,51 @@ export default function Settings() {
 	const [error, setError] = useState<string>();
 	const [saved, setSaved] = useState(false);
 	const [busy, setBusy] = useState(false);
+	const [reminders, setReminders] = useState(false);
+	const [denied, setDenied] = useState(false);
+	const [planned, setPlanned] = useState<string>();
+
+	// On means switched on and allowed by the system.
+	useEffect(() => {
+		void reminderGranted().then((ok) =>
+			setReminders(ok && remindersEnabled())
+		);
+	}, []);
+
+	// Dev only: what is scheduled on this device.
+	useEffect(() => {
+		if (!__DEV__) return;
+		void Notifications.getAllScheduledNotificationsAsync().then((all) =>
+			setPlanned(
+				all
+					.map((n) => n.identifier)
+					.filter((id) => id.startsWith('wirestock-expiry-'))
+					.sort()
+					.join(' ')
+			)
+		);
+	}, [reminders]);
+
+	async function onReminders(on: boolean) {
+		setDenied(false);
+		if (on && !(await reminderGranted())) {
+			if (!(await requestReminderPermission())) {
+				setDenied(true);
+				return;
+			}
+		}
+		setRemindersEnabled(on);
+		setReminders(on);
+		await (on ? syncReminders() : cancelReminders());
+		if (__DEV__)
+			setPlanned(
+				(await Notifications.getAllScheduledNotificationsAsync())
+					.map((n) => n.identifier)
+					.filter((id) => id.startsWith('wirestock-expiry-'))
+					.sort()
+					.join(' ')
+			);
+	}
 
 	async function save() {
 		const next = validateServerUrl(url, __DEV__);
@@ -70,6 +125,29 @@ export default function Settings() {
 					</Button>
 				</View>
 			</Card>
+			{signedIn && (
+				<Card title={t('settings.reminders')}>
+					<View className="gap-3">
+						<Switch
+							checked={reminders}
+							onCheckedChange={(on) => void onReminders(on)}
+							description={t('settings.remindersText')}
+						>
+							{t('settings.reminders')}
+						</Switch>
+						{denied && (
+							<Alert status="warn">
+								{t('settings.remindersDenied')}
+							</Alert>
+						)}
+						{__DEV__ && (
+							<Text variant="muted">
+								planned: {planned || '-'}
+							</Text>
+						)}
+					</View>
+				</Card>
+			)}
 			{signedIn && (
 				<Card title={t('settings.account')}>
 					<View className="gap-3">

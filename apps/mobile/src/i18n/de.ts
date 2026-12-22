@@ -20,6 +20,16 @@ export const de = {
 	'settings.saved': 'Gespeichert.',
 	'settings.account': 'Konto',
 	'settings.signOut': 'Abmelden',
+	'reminders.title': '{count} Artikel mit Mindesthaltbarkeit',
+	'reminders.askTitle': 'Erinnerungen',
+	'reminders.askText':
+		'WireStock kann dich morgens um 8 Uhr auf diesem Gerät an Artikel erinnern, deren Mindesthaltbarkeit abläuft. Dafür braucht die App die Erlaubnis für Benachrichtigungen.',
+	'reminders.allow': 'Erlauben',
+	'reminders.later': 'Nicht jetzt',
+	'settings.reminders': 'Erinnerungen auf diesem Gerät',
+	'settings.remindersText': 'Morgens um 8 Uhr, wenn Artikel bald ablaufen.',
+	'settings.remindersDenied':
+		'Benachrichtigungen sind für die App ausgeschaltet. Erlaube sie in den Systemeinstellungen.',
 	'update.title': 'Bitte aktualisiere die App',
 	'update.text':
 		'Dieser Server ist neuer als die App. Installiere die neueste Version von WireStock.',

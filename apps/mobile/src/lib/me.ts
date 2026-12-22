@@ -19,11 +19,12 @@ export const meDocument = graphql(`
 	}
 `);
 
+export const meQuery = {
+	queryKey: ['me'],
+	queryFn: async () => (await gql(meDocument)).me,
+};
+
 /// The signed-in account (name, language); only with a token.
 export function useMe(enabled = true) {
-	return useQuery({
-		queryKey: ['me'],
-		queryFn: async () => (await gql(meDocument)).me,
-		enabled,
-	});
+	return useQuery({ ...meQuery, enabled });
 }

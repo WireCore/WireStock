@@ -142,17 +142,18 @@ export const settingsDocument = graphql(`
 	}
 `);
 
-export const useSpaces = (choice: Choice) =>
-	useQuery({
-		queryKey: spacesKey(choice),
-		queryFn: async () =>
-			(
-				await gql(spacesDocument, {
-					organizationId:
-						choice.kind === 'organization' ? choice.id : undefined,
-				})
-			).spaces,
-	});
+export const spacesQuery = (choice: Choice) => ({
+	queryKey: spacesKey(choice),
+	queryFn: async () =>
+		(
+			await gql(spacesDocument, {
+				organizationId:
+					choice.kind === 'organization' ? choice.id : undefined,
+			})
+		).spaces,
+});
+
+export const useSpaces = (choice: Choice) => useQuery(spacesQuery(choice));
 
 export const useSpace = (id: string) =>
 	useQuery({
@@ -167,26 +168,28 @@ export const useLocations = (spaceId: string) =>
 			(await gql(locationsDocument, { spaceId })).locations,
 	});
 
-export const useStock = (spaceId: string, filter: StockFilter) =>
-	useQuery({
-		queryKey: stockKey(spaceId, filter),
-		queryFn: async () =>
-			(
-				await gql(stockDocument, {
-					spaceId,
-					locationId: filter.locationId,
-					search: filter.search || undefined,
-					expiringWithinDays: filter.expiringWithinDays,
-				})
-			).stock,
-	});
+export const stockQuery = (spaceId: string, filter: StockFilter) => ({
+	queryKey: stockKey(spaceId, filter),
+	queryFn: async () =>
+		(
+			await gql(stockDocument, {
+				spaceId,
+				locationId: filter.locationId,
+				search: filter.search || undefined,
+				expiringWithinDays: filter.expiringWithinDays,
+			})
+		).stock,
+});
 
-export const useExpiryDays = () =>
-	useQuery({
-		queryKey: ['settings', 'expiry'],
-		queryFn: async () =>
-			(await gql(settingsDocument)).mySettings.expiryDays,
-	});
+export const useStock = (spaceId: string, filter: StockFilter) =>
+	useQuery(stockQuery(spaceId, filter));
+
+export const expiryDaysQuery = {
+	queryKey: ['settings', 'expiry'],
+	queryFn: async () => (await gql(settingsDocument)).mySettings.expiryDays,
+};
+
+export const useExpiryDays = () => useQuery(expiryDaysQuery);
 
 export const useShopping = (spaceId: string) =>
 	useQuery({

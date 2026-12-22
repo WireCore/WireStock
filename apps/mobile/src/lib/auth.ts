@@ -2,6 +2,7 @@ import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { serverUrl } from './config';
 import { clearCache } from './queryClient';
+import { cancelReminders } from './reminders';
 import { ACCOUNT_KEY, storage } from './storage';
 
 const TOKEN_KEY = 'wirestock.token';
@@ -51,6 +52,8 @@ export async function clearSession(): Promise<void> {
 	storage.removeItemSync(ACCOUNT_KEY);
 	update({ token: null, account: null });
 	await clearCache();
+	// Best effort: a notification must not block signing out.
+	await cancelReminders().catch(() => undefined);
 }
 
 /// Ends the app session on the server (best effort, also offline) and on

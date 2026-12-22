@@ -29,7 +29,43 @@ vi.mock('expo-sqlite/kv-store', () => ({
 	},
 }));
 
+// In-memory stand-in for expo-notifications (local scheduling only).
+const scheduled = new Map<string, unknown>();
+let permission = 'undetermined';
+
+vi.mock('expo-notifications', () => ({
+	PermissionStatus: { GRANTED: 'granted' },
+	SchedulableTriggerInputTypes: { DATE: 'date' },
+	AndroidImportance: { DEFAULT: 3 },
+	setNotificationChannelAsync: async () => null,
+	getPermissionsAsync: async () => ({ status: permission }),
+	requestPermissionsAsync: async () => ({
+		status: permission === 'denied' ? 'denied' : 'granted',
+	}),
+	getAllScheduledNotificationsAsync: async () =>
+		[...scheduled].map(([identifier, request]) => ({
+			...(request as object),
+			identifier,
+		})),
+	scheduleNotificationAsync: async (request: { identifier: string }) => {
+		scheduled.set(request.identifier, request);
+		return request.identifier;
+	},
+	cancelScheduledNotificationAsync: async (id: string) => {
+		scheduled.delete(id);
+	},
+}));
+
+/// Test hook: the permission the fake system reports.
+(
+	globalThis as { setNotificationPermission?: (s: string) => void }
+).setNotificationPermission = (status) => {
+	permission = status;
+};
+
 beforeEach(() => {
 	secure.clear();
 	kv.clear();
+	scheduled.clear();
+	permission = 'undetermined';
 });

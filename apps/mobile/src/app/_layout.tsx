@@ -16,6 +16,7 @@ import { serverTooNew, serverUrl } from '../lib/config';
 import { useMe } from '../lib/me';
 import { useOnline, useQueueFlush } from '../lib/network';
 import { persistFor, queryClient } from '../lib/queryClient';
+import { useReminders } from '../lib/remindersSync';
 
 // Hermes has no Web Crypto; newMovementId (UUIDv7) needs getRandomValues.
 globalThis.crypto ??= { getRandomValues } as unknown as Crypto;
@@ -49,6 +50,7 @@ function Root() {
 	const me = useMe(Boolean(session?.token)).data;
 	const online = useOnline();
 	useQueueFlush(online, session?.account ?? null);
+	useReminders(session?.account ?? null);
 	const server = serverUrl();
 	const instance = useQuery({
 		queryKey: ['instance', server],
