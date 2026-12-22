@@ -32,6 +32,15 @@ services:
             SMTP_PASSWORD: ${SMTP_PASSWORD:-}
             SMTP_FROM: ${SMTP_FROM:-}
             WCPD_URL: ${WCPD_URL:-}
+            # Sign-in through WireCloud (docs/wirecloud.md); local by default.
+            # AUTH_MODE: ${AUTH_MODE:-local}
+            # WIRECLOUD_ISSUER: ${WIRECLOUD_ISSUER}
+            # WIRECLOUD_CLIENT_ID: ${WIRECLOUD_CLIENT_ID}
+            # WIRECLOUD_CLIENT_SECRET: ${WIRECLOUD_CLIENT_SECRET}
+            # WIRECLOUD_AUDIENCE: ${WIRECLOUD_AUDIENCE}
+            # WIRECLOUD_TOOL_ISSUER: ${WIRECLOUD_TOOL_ISSUER}
+            # WIRECLOUD_JWKS_URL: ${WIRECLOUD_JWKS_URL}
+            # WIRECLOUD_PUBLIC_URL: ${WIRECLOUD_PUBLIC_URL:-}
 
     mariadb:
         image: mariadb:11.8

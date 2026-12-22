@@ -101,6 +101,15 @@ addresses/CIDRs (table in [security-notes.md](security-notes.md)). Only set it
 when nothing but the proxy can reach the port, or clients can forge
 `X-Forwarded-For`.
 
+### Sign-in: local or WireCloud
+
+`AUTH_MODE=local` is the default: WireStock keeps its own accounts, as
+described above. `AUTH_MODE=wirecloud` lets people sign in through WireCloud
+and takes companies, roles and plans from there; it is meant for the instances
+WireCore hosts and needs an instance registered in WireCloud. The
+`WIRECLOUD_*` settings are commented out in `.env.example` and
+`docker-compose.prod.yml`; see [wirecloud.md](wirecloud.md).
+
 ### Never in production
 
 `ALLOW_EXPO_REDIRECT=1` lets the connect page send sign-in codes to Expo Go

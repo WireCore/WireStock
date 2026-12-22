@@ -1,4 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
 
 // Starts the server and Vite against the e2e database (DATABASE_URL comes from
 // Compose). The database is emptied first so every run starts with /setup.
@@ -10,6 +12,11 @@ const env = {
 	// The origin the browser uses, so invite links work.
 	PUBLIC_URL: 'http://localhost:8094',
 	SMTP_HOST: '',
+	// WireCloud mode (playwright.wirecloud.config.ts): the second instance's
+	// values from `scripts/wirecloud-e2e.sh`, which also holds the OIDC secret.
+	...(process.env.E2E_WIRECLOUD === '1'
+		? parseEnv(readFileSync(`${root}tmp/wirecloud-e2e.env`, 'utf8'))
+		: {}),
 };
 
 // The reset wipes the database: never one but the e2e database.
@@ -34,6 +41,15 @@ const children = [
 		env,
 		stdio: 'inherit',
 	}),
+	// WireCloud under the browser's addresses (localhost:8200 and :5173).
+	...(process.env.E2E_WIRECLOUD === '1'
+		? [
+				spawn('node', ['scripts/dev-forward.mjs'], {
+					cwd: root,
+					stdio: 'inherit',
+				}),
+			]
+		: []),
 ];
 const stop = (signal) => children.forEach((c) => c.kill(signal));
 for (const signal of ['SIGINT', 'SIGTERM'])

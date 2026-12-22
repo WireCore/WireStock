@@ -73,6 +73,9 @@ sh scripts/wirecloud-dev.sh up && sh scripts/wirecloud-dev.sh register
 sh scripts/wirecloud-dev.sh down
 ```
 
+The one exception is the WireCloud browser test, which needs it (nothing else
+heavy next to it): `sh scripts/wirecloud-e2e.sh`, then `down`.
+
 ## Production image
 
 `.docker/prod/Dockerfile` builds the server with the web app (`WEB_DIST`);

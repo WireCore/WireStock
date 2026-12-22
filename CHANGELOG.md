@@ -6,7 +6,8 @@ tag yet.
 
 ## [Unreleased]
 
-Release 1a: server and web app (plans 1a-1 to 1a-3).
+Release 1a: server and web app (plans 1a-1 to 1a-3). Release 1b: WireCloud
+mode and the migration to WireCloud accounts (plan 1b).
 
 ### Added
 
@@ -28,6 +29,27 @@ Release 1a: server and web app (plans 1a-1 to 1a-3).
   [`docs/self-hosting.md`](docs/self-hosting.md).
 - Migration script for Myventory data, see
   [`docs/migration.md`](docs/migration.md).
+- WireCloud mode (`AUTH_MODE=wirecloud`, default stays `local`): sign-in
+  through WireCloud (OIDC), companies, teams and roles from its contract,
+  WireCloud's events (`/wc/v1/events`) and the tool descriptor, plan limits
+  (`WC-LIM`), read-only suspended companies and personal spaces without
+  private access (`WC-SUS`), and the matching sign-in and read-only states in
+  the web app. See [`docs/wirecloud.md`](docs/wirecloud.md).
+- The migration maps Myventory accounts and organisations to WireCloud
+  accounts and companies.
+- A local WireCloud for development and a browser test of the WireCloud mode,
+  see [`docs/wirecloud-dev.md`](docs/wirecloud-dev.md).
+
+### Changed
+
+- Session cookies are named `wirestock.*` instead of `better-auth.*`, so they
+  do not clash with WireCloud's cookies on the same host. **Updating signs
+  existing web sessions out once**; everyone signs in again. Connected apps
+  (bearer tokens) are not affected.
+
+### Fixed
+
+- A failing password-reset mail no longer writes the recipient to the log.
 
 ### Notes
 
