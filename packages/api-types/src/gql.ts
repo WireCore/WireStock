@@ -15,6 +15,9 @@ import type { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-
  */
 type Documents = {
     "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t\torganizations {\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppMeDocument,
+    "\n\tquery AppLookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tcodes\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppLookupCodeDocument,
+    "\n\tquery AppProduct($spaceId: ID!, $id: ID!) {\n\t\tproduct(spaceId: $spaceId, id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\tcodes\n\t\t\tshelfLifeDays\n\t\t}\n\t}\n": typeof types.AppProductDocument,
+    "\n\tmutation AppCreateProduct($spaceId: ID!, $input: CreateProductInput!) {\n\t\tcreateProduct(spaceId: $spaceId, input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\tcodes\n\t\t\tshelfLifeDays\n\t\t}\n\t}\n": typeof types.AppCreateProductDocument,
     "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppSpacesDocument,
     "\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppSpaceDocument,
     "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppLocationsDocument,
@@ -61,6 +64,9 @@ type Documents = {
 };
 const documents: Documents = {
     "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t\torganizations {\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": types.AppMeDocument,
+    "\n\tquery AppLookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tcodes\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n": types.AppLookupCodeDocument,
+    "\n\tquery AppProduct($spaceId: ID!, $id: ID!) {\n\t\tproduct(spaceId: $spaceId, id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\tcodes\n\t\t\tshelfLifeDays\n\t\t}\n\t}\n": types.AppProductDocument,
+    "\n\tmutation AppCreateProduct($spaceId: ID!, $input: CreateProductInput!) {\n\t\tcreateProduct(spaceId: $spaceId, input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\tcodes\n\t\t\tshelfLifeDays\n\t\t}\n\t}\n": types.AppCreateProductDocument,
     "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.AppSpacesDocument,
     "\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.AppSpaceDocument,
     "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": types.AppLocationsDocument,
@@ -124,6 +130,18 @@ export function graphql(source: string): unknown;
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t\torganizations {\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t\torganizations {\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery AppLookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tcodes\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppLookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tcodes\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery AppProduct($spaceId: ID!, $id: ID!) {\n\t\tproduct(spaceId: $spaceId, id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\tcodes\n\t\t\tshelfLifeDays\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppProduct($spaceId: ID!, $id: ID!) {\n\t\tproduct(spaceId: $spaceId, id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\tcodes\n\t\t\tshelfLifeDays\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation AppCreateProduct($spaceId: ID!, $input: CreateProductInput!) {\n\t\tcreateProduct(spaceId: $spaceId, input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\tcodes\n\t\t\tshelfLifeDays\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation AppCreateProduct($spaceId: ID!, $input: CreateProductInput!) {\n\t\tcreateProduct(spaceId: $spaceId, input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\tcodes\n\t\t\tshelfLifeDays\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

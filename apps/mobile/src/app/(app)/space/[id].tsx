@@ -1,11 +1,12 @@
 import {
 	Alert,
+	Button,
 	EmptyState,
 	SearchField,
 	Spinner,
 	TreeSelect,
 } from '@wirecore/wirelayer-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo, useState } from 'react';
 import { FlatList, RefreshControl, View } from 'react-native';
 import { OfflineBanner } from '../../../components/stock/OfflineBanner';
@@ -14,6 +15,7 @@ import { t, useLocale } from '../../../i18n';
 import { useSession } from '../../../lib/auth';
 import { saveLastSpace } from '../../../lib/context';
 import { useOnline } from '../../../lib/network';
+import { canCreate } from '../../../lib/products';
 import {
 	useExpiryDays,
 	useLocations,
@@ -78,6 +80,37 @@ export default function SpaceScreen() {
 								)}
 							</Alert>
 						)}
+						<View className="flex-row gap-3">
+							<View className="flex-1">
+								<Button
+									onPress={() =>
+										router.push({
+											pathname: '/scan',
+											params: { spaceId: id },
+										})
+									}
+									accessibilityLabel={t('scan.open')}
+								>
+									{t('scan.open')}
+								</Button>
+							</View>
+							{canCreate(space) && (
+								<View className="flex-1">
+									<Button
+										variant="outline"
+										onPress={() =>
+											router.push({
+												pathname: '/new-product',
+												params: { spaceId: id },
+											})
+										}
+										accessibilityLabel={t('product.new')}
+									>
+										{t('product.new')}
+									</Button>
+								</View>
+							)}
+						</View>
 						<SearchField
 							value={search}
 							onValueChange={setSearch}

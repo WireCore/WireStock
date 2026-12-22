@@ -49,4 +49,44 @@ export const en: Record<keyof typeof de, string> = {
 		'This space is read-only: the WireCloud organisation is suspended. You can still read and export.',
 	'spaces.readOnlyPrivate':
 		'This space is read-only: your account has no private access in WireCloud. You can still read and export.',
+	'errors.generic': 'Something went wrong. Please try again.',
+	'errors.forbidden': 'You are not allowed to do that.',
+	'errors.suspended':
+		'Read-only because the WireCloud plan or organisation is suspended.',
+	'errors.limit': 'Your WireCloud plan limit is reached (at most {max}).',
+	'errors.rate': 'Too many attempts. Please wait a moment and try again.',
+	'errors.validation': 'Please check your input.',
+	'scan.title': 'Scan code',
+	'scan.open': 'Scan code',
+	'scan.permission':
+		'WireStock needs the camera to read barcodes and QR codes. The image stays on the device. You can also type the code.',
+	'scan.allow': 'Allow camera',
+	'scan.denied':
+		'Camera access is denied. Allow it in the device settings or type the code.',
+	'scan.settings': 'Open settings',
+	'scan.hint': 'Point the camera at a barcode.',
+	'scan.manual': 'Enter code',
+	'scan.manualLabel': 'Code',
+	'scan.manualHelp': 'Barcode, GTIN or your own code',
+	'scan.lookup': 'Look up',
+	'scan.looking': 'Looking up …',
+	'scan.offline':
+		'Offline: codes cannot be looked up. Pick the product from the stock.',
+	'scan.hidden':
+		'This code belongs to a product you cannot see. It will not be created again.',
+	'scan.readOnlyUnknown':
+		'This code is not created yet, and this space is read-only.',
+	'scan.noAccess': 'You may not create products in this space.',
+	'product.new': 'Create product',
+	'product.newTitle': 'New product',
+	'product.name': 'Name',
+	'product.unit': 'Unit',
+	'product.code': 'Code (optional)',
+	'product.suggested': 'Suggestion from WCPD: name and code are prefilled.',
+	'product.create': 'Create',
+	'product.codes': 'Codes',
+	'product.noCodes': 'No code',
+	'product.stock': 'Stock in this space',
+	'product.noStock': 'No stock',
+	'product.error': 'The product could not be loaded.',
 };

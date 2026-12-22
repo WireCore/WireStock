@@ -49,4 +49,47 @@ export const de = {
 		'Dieser Bereich ist nur lesbar: Die WireCloud-Organisation ist gesperrt. Lesen und Exportieren geht weiterhin.',
 	'spaces.readOnlyPrivate':
 		'Dieser Bereich ist nur lesbar: Dein Konto hat keinen privaten Zugang in WireCloud. Lesen und Exportieren geht weiterhin.',
+	'errors.generic': 'Etwas ist schiefgelaufen. Bitte versuche es erneut.',
+	'errors.forbidden': 'Das darfst du nicht.',
+	'errors.suspended':
+		'Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.',
+	'errors.limit':
+		'Das Limit deines WireCloud-Tarifs ist erreicht (höchstens {max}).',
+	'errors.rate':
+		'Zu viele Versuche. Bitte warte kurz und versuche es erneut.',
+	'errors.validation': 'Bitte prüfe deine Eingabe.',
+	'scan.title': 'Code scannen',
+	'scan.open': 'Code scannen',
+	'scan.permission':
+		'WireStock braucht die Kamera, um Barcodes und QR-Codes zu lesen. Das Bild bleibt auf dem Gerät. Du kannst den Code auch eintippen.',
+	'scan.allow': 'Kamera erlauben',
+	'scan.denied':
+		'Der Kamerazugriff ist abgelehnt. Erlaube ihn in den Einstellungen des Geräts oder tippe den Code ein.',
+	'scan.settings': 'Einstellungen öffnen',
+	'scan.hint': 'Halte die Kamera auf einen Barcode.',
+	'scan.manual': 'Code eingeben',
+	'scan.manualLabel': 'Code',
+	'scan.manualHelp': 'Barcode, GTIN oder eigener Code',
+	'scan.lookup': 'Suchen',
+	'scan.looking': 'Suche …',
+	'scan.offline':
+		'Offline: Codes können nicht nachgeschlagen werden. Wähle den Artikel im Bestand aus.',
+	'scan.hidden':
+		'Dieser Code gehört zu einem Artikel, den du nicht sehen kannst. Er wird nicht neu angelegt.',
+	'scan.readOnlyUnknown':
+		'Dieser Code ist noch nicht angelegt, und dieser Bereich ist nur lesbar.',
+	'scan.noAccess': 'In diesem Bereich darfst du keine Artikel anlegen.',
+	'product.new': 'Artikel anlegen',
+	'product.newTitle': 'Neuer Artikel',
+	'product.name': 'Name',
+	'product.unit': 'Einheit',
+	'product.code': 'Code (optional)',
+	'product.suggested':
+		'Vorschlag aus WCPD: Name und Code sind vorausgefüllt.',
+	'product.create': 'Anlegen',
+	'product.codes': 'Codes',
+	'product.noCodes': 'Kein Code',
+	'product.stock': 'Bestand in diesem Bereich',
+	'product.noStock': 'Kein Bestand',
+	'product.error': 'Artikel konnte nicht geladen werden.',
 } as const;

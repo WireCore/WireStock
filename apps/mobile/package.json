@@ -22,6 +22,7 @@
 		"@wirestock/api-types": "^0.0.0",
 		"@wirestock/client": "*",
 		"expo": "^58.1.4",
+		"expo-camera": "~58.0.15",
 		"expo-constants": "~58.0.16",
 		"expo-crypto": "~58.0.9",
 		"expo-font": "~58.0.12",

@@ -1,0 +1,83 @@
+import { GqlError, gql } from './api';
+import { lookupCodeDocument } from './products';
+import { t, type TextKey } from '../i18n';
+
+type Lookup = (spaceId: string, code: string) => ReturnType<typeof lookupCode>;
+
+const lookupCode = (spaceId: string, code: string) =>
+	gql(lookupCodeDocument, { spaceId, code });
+
+export type Resolved =
+	| {
+			kind: 'product';
+			product: { id: string; name: string; baseUnit: string };
+	  }
+	| {
+			kind: 'suggestion';
+			wcpd: {
+				name: string;
+				manufacturer?: string | null;
+				gtin: string;
+				wcpdProductId: string;
+			};
+	  }
+	| { kind: 'unknown' }
+	/// The code belongs to a product the caller cannot see: do not create it.
+	| { kind: 'hidden' }
+	/// No network: codes cannot be looked up, only typed or picked.
+	| { kind: 'offline' };
+
+/// What a code is: a product of the catalog, a WCPD suggestion or unknown.
+/// API errors (rate limit, read-only, forbidden) are thrown.
+export async function resolveCode(
+	spaceId: string,
+	code: string,
+	online: boolean,
+	lookup: Lookup = lookupCode
+): Promise<Resolved> {
+	if (!online) return { kind: 'offline' };
+	try {
+		const { lookupCode: hit } = await lookup(spaceId, code.trim());
+		if (hit.product) return { kind: 'product', product: hit.product };
+		if (hit.existsInCatalog) return { kind: 'hidden' };
+		if (hit.suggestion) return { kind: 'suggestion', wcpd: hit.suggestion };
+		return { kind: 'unknown' };
+	} catch (error) {
+		// Not an answer of the API: the request never got through.
+		if (error instanceof GqlError) throw error;
+		return { kind: 'offline' };
+	}
+}
+
+/// `accept(code, now)` is false for the same code seen again within `windowMs`,
+/// so a code held in front of the camera counts once.
+export function codeGuard(windowMs = 2000) {
+	let last: { code: string; at: number } | undefined;
+	return (code: string, now = Date.now()): boolean => {
+		if (last && last.code === code && now - last.at < windowMs)
+			return false;
+		last = { code, at: now };
+		return true;
+	};
+}
+
+/// The message key of an API error.
+export function errorKey(error: unknown): TextKey {
+	switch ((error as { code?: string })?.code) {
+		case 'A-FORBIDDEN':
+			return 'errors.forbidden';
+		case 'WC-SUS':
+			return 'errors.suspended';
+		case 'WC-LIM':
+			return 'errors.limit';
+		case 'RATE_LIMIT':
+			return 'errors.rate';
+		case 'VALIDATION':
+			return 'errors.validation';
+		default:
+			return 'errors.generic';
+	}
+}
+
+export const errorText = (error: unknown) =>
+	t(errorKey(error), { max: String((error as GqlError)?.max ?? '') });
