@@ -1,6 +1,6 @@
 import { Text } from '@wirecore/wirelayer-native';
 import { Package } from 'lucide-react-native';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Image, Pressable, View } from 'react-native';
 import { getToken } from '../../lib/auth';
 import { serverUrl } from '../../lib/config';
@@ -24,18 +24,21 @@ export function ListRow({
 	accessibilityLabel?: string;
 }) {
 	const token = getToken();
+	const server = serverUrl();
+	const [failed, setFailed] = useState(false);
 	const row = (
 		<View className="h-16 flex-row items-center gap-3 border-b border-line px-4">
 			<View className="size-10 items-center justify-center overflow-hidden rounded-lg bg-bg-2">
-				{imageUrl ? (
+				{imageUrl && server && !failed ? (
 					<Image
 						source={{
-							uri: `${serverUrl()}${imageUrl}`,
+							uri: `${server}${imageUrl}`,
 							headers: token
 								? { authorization: `Bearer ${token}` }
 								: undefined,
 						}}
 						className="size-10"
+						onError={() => setFailed(true)}
 						accessibilityIgnoresInvertColors
 					/>
 				) : (

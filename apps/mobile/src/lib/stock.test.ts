@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { setLocale } from '../i18n';
 import { expiryBadge, locationTree } from './stock';
 
 it('builds the location tree from the flat list', () => {
@@ -27,4 +28,20 @@ it('expiryBadge: short date, colour by state, none without a date', () => {
 		text: 'MHD 30.04.27',
 	});
 	expect(expiryBadge(null, today, 'de', 3)).toBeNull();
+});
+
+it('expiryBadge: day boundaries and English', () => {
+	const today = '2026-12-22';
+	expect(expiryBadge('2026-12-22', today, 'de', 3)?.variant).toBe('warn');
+	expect(expiryBadge('2026-12-25', today, 'de', 3)?.variant).toBe('warn');
+	expect(expiryBadge('2026-12-26', today, 'de', 3)?.variant).toBe('outline');
+	expect(expiryBadge('2026-12-21', today, 'de', 3)?.variant).toBe('danger');
+	setLocale('en');
+	expect(expiryBadge('2026-12-23', today, 'en', 3)?.text).toBe(
+		'Best before 12/23'
+	);
+	expect(expiryBadge('2026-12-20', today, 'en', 3)?.text).toBe(
+		'expired 12/20'
+	);
+	setLocale('de');
 });

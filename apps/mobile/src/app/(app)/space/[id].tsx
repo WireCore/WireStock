@@ -55,7 +55,6 @@ export default function SpaceScreen() {
 		<View className="flex-1">
 			<Stack.Screen options={{ title: space?.name ?? t('home.title') }} />
 			<FlatList
-				contentContainerClassName="gap-3 p-4"
 				data={stock.data ?? []}
 				keyExtractor={(row) => row.id}
 				renderItem={({ item }) => (
@@ -76,7 +75,7 @@ export default function SpaceScreen() {
 					/>
 				}
 				ListHeaderComponent={
-					<View className="gap-3">
+					<View className="gap-3 p-4">
 						{!online && (
 							<OfflineBanner updatedAt={stock.dataUpdatedAt} />
 						)}
