@@ -1,7 +1,7 @@
 import type { de } from './de';
 
 export const en: Record<keyof typeof de, string> = {
-	'connect.title': 'Connect WireStock',
+	'connect.title': 'Know what is there and where it is.',
 	'connect.text':
 		'Sign in to your WireStock in the browser to connect this app.',
 	'connect.server': 'Server: {server}',
@@ -9,13 +9,16 @@ export const en: Record<keyof typeof de, string> = {
 	'connect.button': 'Connect',
 	'connect.cancelled': 'Cancelled.',
 	'connect.invalid': 'Invalid answer from the server.',
-	'connect.failed': 'Connecting failed ({code}).',
+	'connect.failed': 'The server refused the sign-in ({code}).',
+	'connect.failedTitle': 'Connecting failed',
+	'connect.unreachable':
+		'The server did not answer. Check the address in the settings.',
 	'home.title': 'Spaces',
 	'settings.title': 'Settings',
 	'settings.open': 'Open settings',
 	'settings.server': 'Server',
-	'settings.serverHelp':
-		'Address of your WireStock, e.g. https://stock.example.com. Changing it signs you out.',
+	'settings.address': 'Address',
+	'settings.serverHelp': 'Changing it signs you out.',
 	'settings.serverInvalid':
 		'Please enter an https:// address (http:// only for local addresses in development builds).',
 	'settings.save': 'Save',
@@ -28,10 +31,11 @@ export const en: Record<keyof typeof de, string> = {
 		'WireStock can remind you at 8 am on this device about items whose best-before date is running out. The app needs permission for notifications.',
 	'reminders.allow': 'Allow',
 	'reminders.later': 'Not now',
-	'settings.reminders': 'Reminders on this device',
+	'settings.reminders': 'Remind me on this device',
 	'settings.remindersText': 'At 8 am when items are about to expire.',
-	'settings.remindersDenied':
-		'Notifications are switched off for the app. Allow them in the system settings.',
+	'settings.remindersTitle': 'Reminders',
+	'settings.remindersDeniedTitle': 'Notifications are off',
+	'settings.remindersDenied': 'Allow them in the system settings.',
 	'settings.unsentText':
 		'They stay on this device and are only sent when you sign in to this server with this account again.',
 	'settings.unsentCancel': 'Cancel',
@@ -91,30 +95,36 @@ export const en: Record<keyof typeof de, string> = {
 	'errors.validation': 'Please check your input.',
 	'scan.title': 'Scan code',
 	'scan.permission':
-		'WireStock needs the camera to read barcodes and QR codes. The image stays on the device. You can also type the code.',
+		'WireStock needs the camera to read barcodes and QR codes. The picture stays on the device.',
 	'scan.allow': 'Allow camera',
-	'scan.denied':
-		'Camera access is denied. Allow it in the device settings or type the code.',
+	'scan.denied': 'Allow it in the device settings or type the code.',
+	'scan.deniedTitle': 'Camera access denied',
 	'scan.settings': 'Open settings',
 	'scan.hint': 'Point the camera at a barcode.',
 	'scan.manual': 'Enter code',
-	'scan.manualLabel': 'Code',
 	'scan.manualHelp': 'Barcode, GTIN or your own code',
 	'scan.lookup': 'Look up',
 	'scan.looking': 'Looking up …',
 	'scan.offline':
-		'Offline: codes cannot be looked up. Pick the product from the stock.',
+		'Codes cannot be looked up. Pick the product from the stock.',
+	'scan.toStock': 'Go to stock',
 	'scan.hidden':
 		'This code belongs to a product you cannot see. It will not be created again.',
+	'scan.hiddenTitle': 'Product not visible',
 	'scan.readOnlyUnknown':
 		'This code is not created yet, and this space is read-only.',
+	'scan.unknownTitle': 'Unknown code',
 	'scan.noAccess': 'You may not create products in this space.',
 	'product.new': 'Create product',
 	'product.newTitle': 'New product',
 	'product.name': 'Name',
+	'product.namePlaceholder': 'What is the product called?',
 	'product.unit': 'Unit',
-	'product.code': 'Code (optional)',
-	'product.suggested': 'Suggestion from WCPD: name and code are prefilled.',
+	'product.code': 'Code',
+	'product.codeNew':
+		'Not in the product database yet. The code then belongs to this product.',
+	'product.suggested': 'Name and code are prefilled.',
+	'product.suggestedTitle': 'Suggestion from the product database',
 	'product.create': 'Create',
 	'product.unitLine': 'Unit: {unit}',
 	'product.back': 'Back',

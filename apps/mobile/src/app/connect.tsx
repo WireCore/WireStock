@@ -1,10 +1,4 @@
-import {
-	Alert,
-	Button,
-	Card,
-	IconButton,
-	Text,
-} from '@wirecore/wirelayer-native';
+import { Alert, Button, IconButton, Text } from '@wirecore/wirelayer-native';
 import { isRunningInExpoGo } from 'expo';
 import Constants from 'expo-constants';
 import { getRandomBytes } from 'expo-crypto';
@@ -14,6 +8,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { Settings } from 'lucide-react-native';
 import { useState } from 'react';
 import { Platform, View } from 'react-native';
+import { Logo } from '../components/ui/Logo';
 import { t, useLocale } from '../i18n';
 import { setToken } from '../lib/auth';
 import { serverUrl } from '../lib/config';
@@ -78,41 +73,58 @@ export default function Connect() {
 		if (!server) return;
 		setBusy(true);
 		setError(null);
-		const failed = await connect(server).catch((e: unknown) => String(e));
+		// A thrown fetch: the server was not reached.
+		const failed = await connect(server).catch(() =>
+			t('connect.unreachable')
+		);
 		setBusy(false);
 		if (failed) setError(failed);
 		else router.replace('/');
 	}
 
 	return (
-		<View className="flex-1 justify-center gap-4 p-6">
-			<View className="absolute top-12 right-4">
+		<View className="flex-1 justify-end gap-5 px-6 pb-9">
+			<View className="flex-1 items-center justify-center">
+				<Logo size={error ? 132 : 176} />
+			</View>
+			{error && (
+				<Alert status="danger" title={t('connect.failedTitle')}>
+					{error}
+				</Alert>
+			)}
+			<Text
+				role="heading"
+				className="font-sans-semibold text-[32px] leading-9 tracking-[-1.4px]"
+			>
+				{t('connect.title')}
+			</Text>
+			<Text variant="muted" className="text-base leading-6">
+				{t('connect.text')}
+			</Text>
+			<Button
+				size="lg"
+				onPress={onConnect}
+				loading={busy}
+				disabled={!server}
+				block
+			>
+				{t('connect.button')}
+			</Button>
+			<Text variant="muted" className="text-center text-[13px]">
+				{server
+					? t('connect.server', { server })
+					: t('connect.noServer')}
+			</Text>
+			{/* Last, so it stays above the content. */}
+			<View className="absolute top-12 right-2">
 				<IconButton
 					icon={Settings}
 					label={t('settings.open')}
 					variant="text"
+					size="lg"
 					onPress={() => router.push('/settings')}
 				/>
 			</View>
-			<Card title={t('connect.title')}>
-				<View className="gap-4">
-					<Text>{t('connect.text')}</Text>
-					<Text variant="muted">
-						{server
-							? t('connect.server', { server })
-							: t('connect.noServer')}
-					</Text>
-					{error && <Alert status="danger">{error}</Alert>}
-					<Button
-						onPress={onConnect}
-						loading={busy}
-						disabled={!server}
-						block
-					>
-						{t('connect.button')}
-					</Button>
-				</View>
-			</Card>
 		</View>
 	);
 }

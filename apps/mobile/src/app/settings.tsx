@@ -1,5 +1,6 @@
 import {
 	Alert,
+	Avatar,
 	Button,
 	Card,
 	Field,
@@ -10,6 +11,7 @@ import {
 import { onlineManager } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
+import { LogOut } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Alert as Dialog, ScrollView, View } from 'react-native';
 import { t, useLocale } from '../i18n';
@@ -132,10 +134,10 @@ export default function Settings() {
 
 	return (
 		<ScrollView contentContainerClassName="gap-4 p-4">
-			<Card title={t('settings.server')}>
+			<Card title={t('settings.server')} headingLevel={2}>
 				<View className="gap-3">
 					<Field
-						label={t('settings.server')}
+						label={t('settings.address')}
 						helperText={t('settings.serverHelp')}
 						error={error}
 					>
@@ -145,20 +147,34 @@ export default function Settings() {
 							autoCapitalize="none"
 							autoCorrect={false}
 							keyboardType="url"
+							size="lg"
 							mono
 						/>
 					</Field>
 					{saved && (
 						<Alert status="success">{t('settings.saved')}</Alert>
 					)}
-					<Button onPress={save} loading={busy}>
+					<Button
+						variant="outline"
+						className="min-h-11 self-start"
+						onPress={save}
+						loading={busy}
+					>
 						{t('settings.save')}
 					</Button>
 				</View>
 			</Card>
 			{signedIn && (
-				<Card title={t('settings.reminders')}>
+				<Card title={t('settings.remindersTitle')} headingLevel={2}>
 					<View className="gap-3">
+						{denied && (
+							<Alert
+								status="warn"
+								title={t('settings.remindersDeniedTitle')}
+							>
+								{t('settings.remindersDenied')}
+							</Alert>
+						)}
 						<Switch
 							checked={reminders}
 							onCheckedChange={(on) => void onReminders(on)}
@@ -166,11 +182,6 @@ export default function Settings() {
 						>
 							{t('settings.reminders')}
 						</Switch>
-						{denied && (
-							<Alert status="warn">
-								{t('settings.remindersDenied')}
-							</Alert>
-						)}
 						{__DEV__ && (
 							<Text variant="muted">
 								planned: {planned || '-'}
@@ -180,12 +191,26 @@ export default function Settings() {
 				</Card>
 			)}
 			{signedIn && (
-				<Card title={t('settings.account')}>
+				<Card title={t('settings.account')} headingLevel={2}>
 					<View className="gap-3">
-						<Text>{me?.name}</Text>
-						<Text variant="muted">{me?.email}</Text>
+						<View className="flex-row items-center gap-3">
+							<Avatar name={me?.name} size="lg" variant="solid" />
+							<View className="min-w-0 flex-1">
+								<Text
+									className="font-sans-semibold"
+									numberOfLines={1}
+								>
+									{me?.name}
+								</Text>
+								<Text variant="muted" numberOfLines={1}>
+									{me?.email}
+								</Text>
+							</View>
+						</View>
 						<Button
 							variant="outline"
+							leadingIcon={LogOut}
+							className="min-h-11 self-start"
 							onPress={onSignOut}
 							loading={busy}
 						>

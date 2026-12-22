@@ -1,5 +1,5 @@
 export const de = {
-	'connect.title': 'WireStock verbinden',
+	'connect.title': 'Wissen, was da ist und wo es liegt.',
 	'connect.text':
 		'Melde dich im Browser bei deinem WireStock an, um diese App zu verbinden.',
 	'connect.server': 'Server: {server}',
@@ -7,13 +7,16 @@ export const de = {
 	'connect.button': 'Verbinden',
 	'connect.cancelled': 'Abgebrochen.',
 	'connect.invalid': 'Ungültige Antwort vom Server.',
-	'connect.failed': 'Verbinden fehlgeschlagen ({code}).',
+	'connect.failed': 'Der Server hat die Anmeldung abgelehnt ({code}).',
+	'connect.failedTitle': 'Verbinden fehlgeschlagen',
+	'connect.unreachable':
+		'Der Server hat nicht geantwortet. Prüfe die Adresse in den Einstellungen.',
 	'home.title': 'Bereiche',
 	'settings.title': 'Einstellungen',
 	'settings.open': 'Einstellungen öffnen',
 	'settings.server': 'Server',
-	'settings.serverHelp':
-		'Adresse deines WireStock, z. B. https://lager.example.com. Ein Wechsel meldet dich ab.',
+	'settings.address': 'Adresse',
+	'settings.serverHelp': 'Ein Wechsel meldet dich ab.',
 	'settings.serverInvalid':
 		'Bitte eine https://-Adresse eingeben (http:// nur für lokale Adressen in Entwicklungsversionen).',
 	'settings.save': 'Speichern',
@@ -26,10 +29,11 @@ export const de = {
 		'WireStock kann dich morgens um 8 Uhr auf diesem Gerät an Artikel erinnern, deren Mindesthaltbarkeit abläuft. Dafür braucht die App die Erlaubnis für Benachrichtigungen.',
 	'reminders.allow': 'Erlauben',
 	'reminders.later': 'Nicht jetzt',
-	'settings.reminders': 'Erinnerungen auf diesem Gerät',
+	'settings.reminders': 'Auf diesem Gerät erinnern',
 	'settings.remindersText': 'Morgens um 8 Uhr, wenn Artikel bald ablaufen.',
-	'settings.remindersDenied':
-		'Benachrichtigungen sind für die App ausgeschaltet. Erlaube sie in den Systemeinstellungen.',
+	'settings.remindersTitle': 'Erinnerungen',
+	'settings.remindersDeniedTitle': 'Benachrichtigungen sind ausgeschaltet',
+	'settings.remindersDenied': 'Erlaube sie in den Systemeinstellungen.',
 	'settings.unsentText':
 		'Sie bleiben auf diesem Gerät und werden erst gesendet, wenn du dich mit diesem Konto wieder an diesem Server anmeldest.',
 	'settings.unsentCancel': 'Abbrechen',
@@ -94,31 +98,37 @@ export const de = {
 	'errors.validation': 'Bitte prüfe deine Eingabe.',
 	'scan.title': 'Code scannen',
 	'scan.permission':
-		'WireStock braucht die Kamera, um Barcodes und QR-Codes zu lesen. Das Bild bleibt auf dem Gerät. Du kannst den Code auch eintippen.',
+		'WireStock braucht die Kamera, um Barcodes und QR-Codes zu lesen. Das Bild bleibt auf dem Gerät.',
 	'scan.allow': 'Kamera erlauben',
 	'scan.denied':
-		'Der Kamerazugriff ist abgelehnt. Erlaube ihn in den Einstellungen des Geräts oder tippe den Code ein.',
+		'Erlaube ihn in den Einstellungen des Geräts oder tippe den Code ein.',
+	'scan.deniedTitle': 'Kamerazugriff abgelehnt',
 	'scan.settings': 'Einstellungen öffnen',
 	'scan.hint': 'Halte die Kamera auf einen Barcode.',
 	'scan.manual': 'Code eingeben',
-	'scan.manualLabel': 'Code',
 	'scan.manualHelp': 'Barcode, GTIN oder eigener Code',
 	'scan.lookup': 'Suchen',
 	'scan.looking': 'Suche …',
 	'scan.offline':
-		'Offline: Codes können nicht nachgeschlagen werden. Wähle den Artikel im Bestand aus.',
+		'Codes können nicht nachgeschlagen werden. Wähle den Artikel im Bestand aus.',
+	'scan.toStock': 'Zum Bestand',
 	'scan.hidden':
 		'Dieser Code gehört zu einem Artikel, den du nicht sehen kannst. Er wird nicht neu angelegt.',
+	'scan.hiddenTitle': 'Artikel nicht sichtbar',
 	'scan.readOnlyUnknown':
 		'Dieser Code ist noch nicht angelegt, und dieser Bereich ist nur lesbar.',
+	'scan.unknownTitle': 'Unbekannter Code',
 	'scan.noAccess': 'In diesem Bereich darfst du keine Artikel anlegen.',
 	'product.new': 'Artikel anlegen',
 	'product.newTitle': 'Neuer Artikel',
 	'product.name': 'Name',
+	'product.namePlaceholder': 'Wie heißt der Artikel?',
 	'product.unit': 'Einheit',
-	'product.code': 'Code (optional)',
-	'product.suggested':
-		'Vorschlag aus WCPD: Name und Code sind vorausgefüllt.',
+	'product.code': 'Code',
+	'product.codeNew':
+		'Noch nicht in der Produktdatenbank. Der Code gehört danach zu diesem Artikel.',
+	'product.suggested': 'Name und Code sind vorausgefüllt.',
+	'product.suggestedTitle': 'Vorschlag aus der Produktdatenbank',
 	'product.create': 'Anlegen',
 	'product.unitLine': 'Einheit: {unit}',
 	'product.back': 'Zurück',

@@ -16,7 +16,8 @@ import { useShopping, useSpace } from '../../lib/spaces';
 // Local instead of WireLayer BottomNavigation: it has no accent centre item
 // (see WIRELAYER-LUECKEN.md).
 /// The bar under a space's screens: Bestand · Scannen (accent) · Einkauf with
-/// the count of open lines.
+/// the count of open lines. Items sit at the bottom so the labels share one
+/// line although the scan pill is taller.
 export function BottomBar({ spaceId }: { spaceId: string }) {
 	useLocale();
 	const bottom = useSafeAreaInsets().bottom;
@@ -43,7 +44,7 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 				count ? t('nav.shoppingOpen', { count }) : label
 			}
 			onPress={onPress}
-			className="min-h-14 flex-1 items-center justify-center gap-1 py-1.5"
+			className="min-h-14 flex-1 items-center justify-end gap-1 py-1.5"
 		>
 			<View
 				className={`h-8 w-14 items-center justify-center rounded-full ${current ? 'bg-line' : ''}`}
@@ -87,7 +88,7 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 				onPress={() =>
 					router.push({ pathname: '/scan', params: { spaceId } })
 				}
-				className="min-h-14 flex-1 items-center justify-center gap-1 py-1.5"
+				className="min-h-14 flex-1 items-center justify-end gap-1 py-1.5"
 			>
 				<View className="h-10 w-[72px] items-center justify-center rounded-full bg-accent">
 					<ScanBarcode size={22} color={onAccent} />

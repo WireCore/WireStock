@@ -17,7 +17,8 @@ export type ProductDraft = {
 	code: string;
 };
 
-/// Name (prefilled from the WCPD suggestion), unit and optional code.
+/// Name (prefilled from the WCPD suggestion), unit and optional code; a
+/// scanned code without a suggestion says it is new to the product database.
 export function ProductForm({
 	initial,
 	suggested,
@@ -38,12 +39,22 @@ export function ProductForm({
 	const clean = name.trim();
 	return (
 		<View className="gap-4">
-			{suggested && <Alert status="info">{t('product.suggested')}</Alert>}
+			{suggested && (
+				<Alert status="info" title={t('product.suggestedTitle')}>
+					{t('product.suggested')}
+				</Alert>
+			)}
 			<Field
 				label={t('product.name')}
 				error={touched && !clean ? t('errors.validation') : undefined}
 			>
-				<Input value={name} onChangeText={setName} maxLength={255} />
+				<Input
+					value={name}
+					onChangeText={setName}
+					placeholder={t('product.namePlaceholder')}
+					maxLength={255}
+					size="lg"
+				/>
 			</Field>
 			<Field label={t('product.unit')}>
 				<Select
@@ -51,20 +62,32 @@ export function ProductForm({
 					value={baseUnit}
 					onValueChange={(v) => v && setBaseUnit(v)}
 					title={t('product.unit')}
+					size="lg"
 				/>
 			</Field>
-			<Field label={t('product.code')}>
+			<Field
+				label={t('product.code')}
+				optional
+				helperText={
+					!suggested && initial.code
+						? t('product.codeNew')
+						: undefined
+				}
+			>
 				<Input
 					value={code}
 					onChangeText={setCode}
 					autoCapitalize="none"
 					autoCorrect={false}
 					maxLength={64}
+					size="lg"
 					mono
 				/>
 			</Field>
 			{error != null && <Alert status="danger">{errorText(error)}</Alert>}
 			<Button
+				size="lg"
+				block
 				loading={busy}
 				onPress={() => {
 					setTouched(true);

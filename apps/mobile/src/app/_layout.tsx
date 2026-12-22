@@ -2,14 +2,23 @@ import {
 	fonts,
 	LocaleProvider,
 	setAppearance,
+	useColorScheme,
 } from '@wirecore/wirelayer-native';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { getRandomValues } from 'expo-crypto';
 import { useFonts } from 'expo-font';
 import { getLocales } from 'expo-localization';
 import * as Notifications from 'expo-notifications';
-import { router, Stack, usePathname } from 'expo-router';
+import {
+	DarkTheme,
+	DefaultTheme,
+	router,
+	Stack,
+	ThemeProvider,
+	usePathname,
+} from 'expo-router';
 import { useEffect, useState } from 'react';
+import { useResolveClassNames } from 'uniwind';
 import '../../global.css';
 import { pickLocale, setLocale, t, useLocale } from '../i18n';
 import { setAccount, useSession, loadSession } from '../lib/auth';
@@ -59,6 +68,7 @@ function Root() {
 	const session = useSession();
 	const locale = useLocale();
 	const me = useMe(Boolean(session?.token)).data;
+	const theme = useNavTheme();
 	const online = useOnline();
 	useQueueFlush(online, session?.account ?? null);
 	useReminders(session?.account ?? null);
@@ -96,15 +106,46 @@ function Root() {
 
 	return (
 		<LocaleProvider locale={locale}>
-			<Stack>
-				<Stack.Screen name="(app)" options={{ headerShown: false }} />
-				<Stack.Screen name="connect" options={{ headerShown: false }} />
-				<Stack.Screen name="update" options={{ headerShown: false }} />
-				<Stack.Screen
-					name="settings"
-					options={{ title: t('settings.title') }}
-				/>
-			</Stack>
+			<ThemeProvider value={theme}>
+				<Stack>
+					<Stack.Screen
+						name="(app)"
+						options={{ headerShown: false }}
+					/>
+					<Stack.Screen
+						name="connect"
+						options={{ headerShown: false }}
+					/>
+					<Stack.Screen
+						name="update"
+						options={{ headerShown: false }}
+					/>
+					<Stack.Screen
+						name="settings"
+						options={{ title: t('settings.title') }}
+					/>
+				</Stack>
+			</ThemeProvider>
 		</LocaleProvider>
 	);
+}
+
+/// The navigation's screen and header colours from the WireLayer tokens;
+/// otherwise every screen keeps React Navigation's light background.
+function useNavTheme() {
+	const base = useColorScheme() === 'dark' ? DarkTheme : DefaultTheme;
+	const background = useResolveClassNames('bg-bg').backgroundColor as string;
+	const text = useResolveClassNames('text-fg').color as string;
+	const border = useResolveClassNames('border-line').borderColor as string;
+	return {
+		...base,
+		colors: {
+			...base.colors,
+			primary: text,
+			background,
+			card: background,
+			text,
+			border,
+		},
+	};
 }
