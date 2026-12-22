@@ -2,6 +2,7 @@ import {
 	createHash,
 	generateKeyPairSync,
 	type KeyObject,
+	randomBytes,
 	randomUUID,
 	sign,
 } from 'node:crypto';
@@ -454,6 +455,15 @@ describe('sign-in through wirecloud', () => {
 				expiresAt: new Date(Date.now() + 86_400_000),
 			},
 		});
+		// A pending app connect code goes with the sessions.
+		await prisma.mobileConnectCode.create({
+			data: {
+				codeHash: randomBytes(32),
+				challenge: 'c'.repeat(43),
+				userId: user.id,
+				expiresAt: new Date(Date.now() + 60_000),
+			},
+		});
 
 		const denied = await signInThroughWireCloud({
 			wc: {
@@ -468,6 +478,7 @@ describe('sign-in through wirecloud', () => {
 		);
 		expect(denied.session).toBeUndefined();
 		expect(await prisma.session.count()).toBe(0);
+		expect(await prisma.mobileConnectCode.count()).toBe(0);
 		expect(await membersOf(user.id)).toEqual([]);
 		expect(await teamsOf(user.id)).toEqual([]);
 		const after = await prisma.user.findUniqueOrThrow({
@@ -480,7 +491,7 @@ describe('sign-in through wirecloud', () => {
 		expect(await prisma.space.count()).toBe(1);
 	});
 
-	it("mfa_required denial keeps an existing person's memberships and sessions", async () => {
+	it("mfa_required and temporary denials keep an existing person's access and sessions", async () => {
 		const ok = await signInThroughWireCloud({
 			wc: contract({ private_access: true }),
 		});
@@ -497,30 +508,186 @@ describe('sign-in through wirecloud', () => {
 				expiresAt: new Date(Date.now() + 86_400_000),
 			},
 		});
-
-		// Someone with the password but without the second factor.
-		const denied = await signInThroughWireCloud({
-			wc: {
-				ver: 1,
-				memberships: [],
-				private_access: false,
-				error: 'mfa_required',
+		const acme = await orgOfCompany('c1');
+		await prisma.space.create({
+			data: {
+				organizationId: acme.localId,
+				name: 'Acme store',
+				mode: 'business',
+				modules: [],
+				grants: { create: { userId: user.id, role: 'member' } },
 			},
 		});
-		expect(denied.location).toBe(
-			`${env.PUBLIC_URL}/login?sso_error=mfa_required`
-		);
-		expect(denied.session).toBeUndefined();
-		// Only this attempt's session went; the web and app sessions stay.
-		expect(await prisma.session.count()).toBe(2);
+
+		// Someone with the password but without the second factor; an
+		// instance WireCloud does not serve right now (maintenance); a token
+		// this version cannot read.
+		for (const [wc, reason] of [
+			[
+				{
+					ver: 1,
+					memberships: [],
+					private_access: false,
+					error: 'mfa_required',
+				},
+				'mfa_required',
+			],
+			[
+				{
+					ver: 1,
+					memberships: [],
+					private_access: false,
+					error: 'unknown_audience',
+				},
+				'unknown_audience',
+			],
+			[contract({ ver: 2 }), 'invalid_contract'],
+		] as const) {
+			const denied = await signInThroughWireCloud({ wc });
+			expect(denied.location).toBe(
+				`${env.PUBLIC_URL}/login?sso_error=${reason}`
+			);
+			expect(denied.session).toBeUndefined();
+			// Only this attempt's session went; the web and app sessions stay.
+			expect(await prisma.session.count(), reason).toBe(2);
+			expect(await membersOf(user.id), reason).toEqual([
+				{ role: 'admin', organization: { name: 'Acme GmbH' } },
+			]);
+			expect(await teamsOf(user.id), reason).toEqual(['Support']);
+			expect(await prisma.spaceGrant.count(), reason).toBe(1);
+			const after = await prisma.user.findUniqueOrThrow({
+				where: { id: user.id },
+			});
+			expect(after.privateAccess, reason).toBe(true);
+		}
+	});
+
+	it('a sign-in lifts the suspension of what the token grants again', async () => {
+		await signInThroughWireCloud({
+			wc: contract({ private_access: true }),
+		});
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		const acme = await orgOfCompany('c1');
+		// `org.resumed` got lost; the token shows the access again.
+		await prisma.suspension.createMany({
+			data: [
+				{ ownerKey: `o:${acme.localId}` },
+				{ ownerKey: `u:${user.id}` },
+				{ ownerKey: 'o:other' },
+			],
+		});
+		await signInThroughWireCloud({
+			wc: contract({ private_access: true }),
+		});
+		expect(
+			(await prisma.suspension.findMany()).map((s) => s.ownerKey)
+		).toEqual(['o:other']);
+
+		// Without private access the private suspension stays.
+		await prisma.suspension.create({ data: { ownerKey: `u:${user.id}` } });
+		await signInThroughWireCloud({ wc: contract() });
+		expect(
+			await prisma.suspension.count({
+				where: { ownerKey: `u:${user.id}` },
+			})
+		).toBe(1);
+	});
+
+	it('a suspended company the token leaves out keeps its members and grants', async () => {
+		const both = contract({
+			memberships: [
+				{
+					company: 'c1',
+					name: 'Acme GmbH',
+					tool_role: 'admin',
+					teams: [],
+				},
+				{
+					company: 'c2',
+					name: 'Beta AG',
+					tool_role: 'member',
+					teams: [],
+				},
+			],
+		});
+		await signInThroughWireCloud({ wc: both });
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		const beta = await orgOfCompany('c2');
+		await prisma.space.create({
+			data: {
+				organizationId: beta.localId,
+				name: 'Beta store',
+				mode: 'business',
+				modules: [],
+				grants: { create: { userId: user.id, role: 'member' } },
+			},
+		});
+		// Beta no longer books the instance: WireCloud leaves it out.
+		await prisma.suspension.create({
+			data: { ownerKey: `o:${beta.localId}` },
+		});
+		const { session } = await signInThroughWireCloud({ wc: contract() });
+		expect(session).toBeDefined();
 		expect(await membersOf(user.id)).toEqual([
 			{ role: 'admin', organization: { name: 'Acme GmbH' } },
+			{ role: 'member', organization: { name: 'Beta AG' } },
 		]);
-		expect(await teamsOf(user.id)).toEqual(['Support']);
-		const after = await prisma.user.findUniqueOrThrow({
-			where: { id: user.id },
+		expect(
+			await prisma.spaceGrant.count({ where: { userId: user.id } })
+		).toBe(1);
+	});
+
+	it('a stale user ref is pointed at the person who signs in', async () => {
+		await prisma.externalRef.create({
+			data: {
+				issuer: ISSUER,
+				kind: 'user',
+				externalId: 'acc-1',
+				localId: randomUUID(),
+			},
 		});
-		expect(after.privateAccess).toBe(true);
+		const { session } = await signInThroughWireCloud({ wc: contract() });
+		expect(session).toBeDefined();
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		const ref = await prisma.externalRef.findUniqueOrThrow({
+			where: {
+				issuer_kind_externalId: {
+					issuer: ISSUER,
+					kind: 'user',
+					externalId: 'acc-1',
+				},
+			},
+		});
+		expect(ref.localId).toBe(user.id);
+	});
+
+	it('a team listed twice joins once', async () => {
+		const { session } = await signInThroughWireCloud({
+			wc: contract({
+				memberships: [
+					{
+						company: 'c1',
+						name: 'Acme GmbH',
+						tool_role: 'admin',
+						teams: [
+							{ id: 't1', name: 'Support' },
+							{ id: 't1', name: 'Support' },
+						],
+					},
+				],
+			}),
+		});
+		expect(session).toBeDefined();
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		expect(await teamsOf(user.id)).toEqual(['Support']);
 	});
 
 	it('a forged, foreign or expired ID token is refused', async () => {

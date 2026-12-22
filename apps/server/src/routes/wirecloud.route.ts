@@ -4,11 +4,7 @@ import { assertRateLimit } from '../lib/rateLimits.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { verifyAdminToken } from '../wirecloud/adminToken.js';
 import { ROLES } from '../wirecloud/contract.js';
-import {
-	applyEvents,
-	type ContractEventInput,
-	EVENT_TYPES,
-} from '../wirecloud/events.js';
+import { applyEvents, EVENT_TYPES } from '../wirecloud/events.js';
 
 /// Off in `local` mode (404); read per request like the other mode checks.
 function assertWireCloud(): void {
@@ -41,7 +37,7 @@ export function registerWireCloudRoutes(app: FastifyInstance): void {
 		};
 	});
 
-	app.post<{ Body: { events: ContractEventInput[] } }>(
+	app.post<{ Body: { events: Record<string, unknown>[] } }>(
 		'/wc/v1/events',
 		{
 			// The token is checked before the body is read; a snapshot of a
@@ -60,8 +56,8 @@ export function registerWireCloudRoutes(app: FastifyInstance): void {
 				}
 			},
 			schema: {
-				// Only what every event needs; the fields of each type are
-				// checked per event, so a malformed one is rejected, not the batch.
+				// Only the batch; every event is checked on its own, so a
+				// malformed one is rejected, not the batch.
 				body: {
 					type: 'object',
 					required: ['events'],
@@ -70,19 +66,7 @@ export function registerWireCloudRoutes(app: FastifyInstance): void {
 							type: 'array',
 							minItems: 1,
 							maxItems: 100,
-							items: {
-								type: 'object',
-								required: ['id', 'type', 'sequence'],
-								properties: {
-									id: {
-										type: 'string',
-										minLength: 1,
-										maxLength: 191,
-									},
-									type: { type: 'string', maxLength: 191 },
-									sequence: { type: 'integer', minimum: 0 },
-								},
-							},
+							items: { type: 'object' },
 						},
 					},
 				},

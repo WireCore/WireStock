@@ -5,6 +5,7 @@ import prisma from '../database.js';
 import { env } from '../lib/env.js';
 import { publicUrl } from '../services/InviteService.js';
 import { applyContract, NO_ACCESS, parseContract } from './contract.js';
+import { signOut } from './events.js';
 
 /// The SSO callback in progress (`auth.route.ts`): the account and the session
 /// better-auth created in it. Only here may an account be created in
@@ -33,13 +34,21 @@ function payloadOf(token: string | undefined): Record<string, unknown> {
 	}
 }
 
+/// Reasons that refuse only this sign-in. `mfa_required`: whoever has the
+/// password but not the second factor must not be able to sign the person
+/// out or strip them. `unknown_audience` (WireCloud does not serve the
+/// instance right now, e.g. maintenance) and `invalid_contract` do not say
+/// that access ended.
+const THIS_SIGN_IN_ONLY = [
+	'mfa_required',
+	'unknown_audience',
+	'invalid_contract',
+];
+
 /// No access (`VERTRAG.md` 10.4): a person known before loses this issuer's
 /// memberships, teams and private access (never data); every session of
-/// theirs ends, app sessions included. An account created in this attempt
-/// goes again. Then back to the login with the reason.
-///
-/// `mfa_required` only refuses this sign-in: whoever has the password but not
-/// the second factor must not be able to sign the person out or strip them.
+/// theirs ends, app sessions and connect codes included. An account created
+/// in this attempt goes again. Then back to the login with the reason.
 async function deny(
 	userId: string,
 	sub: unknown,
@@ -48,7 +57,7 @@ async function deny(
 	const attempt = ssoAttempt.getStore();
 	if (attempt?.userId === userId) {
 		await prisma.user.delete({ where: { id: userId } });
-	} else if (reason === 'mfa_required') {
+	} else if (THIS_SIGN_IN_ONLY.includes(reason)) {
 		// Its token never reached the client (no cookie yet).
 		if (attempt?.sessionId) {
 			await prisma.session.deleteMany({
@@ -59,7 +68,7 @@ async function deny(
 		if (typeof sub === 'string') {
 			await applyContract({ id: userId, sub }, NO_ACCESS);
 		}
-		await prisma.session.deleteMany({ where: { userId } });
+		await signOut(prisma, [userId]);
 	}
 	throw new APIError('FOUND', undefined, {
 		Location: loginWithError(reason),

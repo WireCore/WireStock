@@ -33,7 +33,7 @@ export const EVENT_TYPES = [
 	'org.resumed',
 ] as const;
 
-export type ContractEventInput = {
+type ContractEventInput = {
 	id: string;
 	type: string;
 	sequence: number;
@@ -132,7 +132,7 @@ const localId = async (
 
 /// Ends every session of these people, app sessions included, and their
 /// pending app connect codes.
-async function signOut(tx: Tx, userIds: string[]): Promise<void> {
+export async function signOut(tx: Tx, userIds: string[]): Promise<void> {
 	if (userIds.length === 0) return;
 	const userId = { in: userIds };
 	await tx.session.deleteMany({ where: { userId } });
@@ -323,6 +323,11 @@ async function applySnapshot(tx: Tx, event: ContractEventInput) {
 		select: { localId: true, externalId: true },
 	});
 	const companyOf = new Map(refs.map((r) => [r.localId, r.externalId]));
+	// A company the snapshot names books the instance: a lost `org.resumed`
+	// is healed.
+	await tx.suspension.deleteMany({
+		where: { ownerKey: { in: refs.map((r) => `o:${r.localId}`) } },
+	});
 	const members = await tx.member.findMany({
 		where: { organizationId: { in: [...companyOf.keys()] } },
 		select: { id: true, organizationId: true, userId: true, role: true },
@@ -383,6 +388,9 @@ async function applySnapshot(tx: Tx, event: ContractEventInput) {
 			where: { id: { in: ids(true) } },
 			data: { privateAccess: true },
 		});
+		await tx.suspension.deleteMany({
+			where: { ownerKey: { in: ids(true).map((id) => `u:${id}`) } },
+		});
 		await tx.user.updateMany({
 			where: { id: { in: lost.map((u) => u.id) } },
 			data: { privateAccess: false },
@@ -392,14 +400,26 @@ async function applySnapshot(tx: Tx, event: ContractEventInput) {
 	await signOutWithoutAccess(tx, [...new Set(affected)]);
 }
 
+/// What every event needs to be recorded: an `id`, a `sequence`, a `type`.
+const usable = (event: Row): event is ContractEventInput =>
+	isText(event.id) &&
+	Number.isSafeInteger(event.sequence) &&
+	(event.sequence as number) >= 0 &&
+	typeof event.type === 'string';
+
 /// Applies the events in the delivered order, each in its own transaction: if
-/// one fails, nothing of it stays and WireCloud delivers it again.
+/// one fails, nothing of it stays and WireCloud delivers it again. One that
+/// is not usable is rejected and not recorded, so it cannot block the rest.
 export async function applyEvents(
-	events: ContractEventInput[]
+	events: Row[]
 ): Promise<Record<Outcome, number>> {
 	const toolIssuer = env.WIRECLOUD_TOOL_ISSUER ?? '';
 	const result = { applied: 0, ignored: 0, rejected: 0 };
 	for (const event of events) {
+		if (!usable(event)) {
+			result.rejected += 1;
+			continue;
+		}
 		const outcome = await prisma.$transaction(
 			async (tx): Promise<Outcome> => {
 				const seen = await tx.contractEvent.findUnique({

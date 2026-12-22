@@ -296,16 +296,23 @@ async function apply(
 	user: { id: string; sub: string },
 	contract: Contract
 ) {
-	if (!(await refOf(tx, 'user', user.sub))) {
-		await tx.externalRef.create({
-			data: {
+	// A ref left over from a deleted user is pointed at this one.
+	await tx.externalRef.upsert({
+		where: {
+			issuer_kind_externalId: {
 				issuer: issuer(),
 				kind: 'user',
 				externalId: user.sub,
-				localId: user.id,
 			},
-		});
-	}
+		},
+		create: {
+			issuer: issuer(),
+			kind: 'user',
+			externalId: user.sub,
+			localId: user.id,
+		},
+		update: { localId: user.id },
+	});
 	const organizationIds: string[] = [];
 	const teamIds: string[] = [];
 	for (const membership of contract.memberships) {
@@ -333,18 +340,42 @@ async function apply(
 	}
 
 	// Memberships of this issuer that the token no longer lists; local
-	// organisations stay. Only access goes, never data.
+	// organisations stay. Only access goes, never data. WireCloud leaves a
+	// suspended company out of the token; its members keep read-only access.
 	const current = (
 		await tx.member.findMany({
 			where: { userId: user.id },
 			select: { organizationId: true },
 		})
 	).map((row) => row.organizationId);
+	const suspended = (
+		await tx.suspension.findMany({
+			where: { ownerKey: { in: current.map((id) => `o:${id}`) } },
+			select: { ownerKey: true },
+		})
+	).map((row) => row.ownerKey.slice(2));
 	const lost = (await managed(tx, 'company', current)).filter(
-		(id) => !organizationIds.includes(id)
+		(id) => !organizationIds.includes(id) && !suspended.includes(id)
 	);
 	await removeAccess(tx, user.id, lost);
-	await setTeamMembers(tx, user.id, teamIds, contract.teamsTruncated);
+	await setTeamMembers(
+		tx,
+		user.id,
+		[...new Set(teamIds)],
+		contract.teamsTruncated
+	);
+
+	// The token shows the access again: a lost `org.resumed` is healed.
+	await tx.suspension.deleteMany({
+		where: {
+			ownerKey: {
+				in: [
+					...organizationIds.map((id) => `o:${id}`),
+					...(contract.privateAccess ? [`u:${user.id}`] : []),
+				],
+			},
+		},
+	});
 
 	await tx.user.update({
 		where: { id: user.id },

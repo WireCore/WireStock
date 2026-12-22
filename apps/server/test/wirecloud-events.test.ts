@@ -383,6 +383,31 @@ describe('replay and order', () => {
 		]);
 		expect(res).toEqual({ applied: 0, ignored: 0, rejected: 5 });
 	});
+
+	it('an item without a usable id, sequence or type is rejected, the rest applied', async () => {
+		const olga = await person('s-olga');
+		const org = await company('c1', { [olga.id]: 'admin' });
+		const good = event('membership.role_changed', {
+			company: 'c1',
+			account: 's-olga',
+			role: 'member',
+		});
+		const res = await deliverOk([
+			{ ...event('org.deleted', { company: 'c9' }), id: undefined },
+			{ ...event('org.deleted', { company: 'c9' }), id: '' },
+			{ ...event('org.deleted', { company: 'c9' }), id: 'x'.repeat(192) },
+			{ ...event('org.deleted', { company: 'c9' }), id: 7 },
+			{ ...event('org.deleted', { company: 'c9' }), sequence: -1 },
+			{ ...event('org.deleted', { company: 'c9' }), sequence: 1.5 },
+			{ ...event('org.deleted', { company: 'c9' }), sequence: '3' },
+			{ ...event('org.deleted', { company: 'c9' }), sequence: 2 ** 53 },
+			{ ...event('org.deleted', { company: 'c9' }), type: 5 },
+			good,
+		]);
+		expect(res).toEqual({ applied: 1, ignored: 0, rejected: 9 });
+		expect(await roleIn(org, olga.id)).toBe('member');
+		expect(await prisma.contractEvent.count()).toBe(1);
+	});
 });
 
 describe('membership.revoked', () => {
@@ -797,5 +822,39 @@ describe('membership.snapshot', () => {
 		expect(
 			await prisma.planLimit.count({ where: { ownerKey: `o:${c1}` } })
 		).toBe(0);
+	});
+
+	it('lifts the suspension of the companies and private accounts it names', async () => {
+		const olga = await person('s-olga');
+		const eve = await person('s-eve');
+		const c1 = await company('c1', { [olga.id]: 'member' });
+		const c2 = await company('c2', {});
+		const c3 = await company('c3', {});
+		// `org.resumed` got lost; c3 still does not book.
+		await prisma.suspension.createMany({
+			data: [
+				{ ownerKey: `o:${c1}` },
+				{ ownerKey: `o:${c2}` },
+				{ ownerKey: `o:${c3}` },
+				{ ownerKey: `u:${olga.id}` },
+				{ ownerKey: `u:${eve.id}` },
+			],
+		});
+		await deliverOk([
+			event('membership.snapshot', {
+				memberships: [
+					{ company: 'c1', account: 's-olga', role: 'member' },
+				],
+				companies: [{ company: 'c2' }],
+				private_accounts: ['s-eve'],
+			}),
+		]);
+		expect(
+			(
+				await prisma.suspension.findMany({
+					orderBy: { ownerKey: 'asc' },
+				})
+			).map((s) => s.ownerKey)
+		).toEqual([`o:${c3}`, `u:${olga.id}`]);
 	});
 });
