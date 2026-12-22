@@ -107,12 +107,16 @@ only the settings (other server, sign-out) stay reachable.
 - The queue is sent one entry at a time, in order (the server gives a booking
   5 s), after every booking, when the network comes back, when the app comes
   to the foreground and when the account signs in. A request without answer
-  for 20 s, no network or a server error keeps the entry and stops; it is sent
-  again with the same id (the server books it once) after 5 s, 15 s, 60 s,
-  then every 5 min.
-- `VALIDATION`, `NOT_FOUND`, `A-FORBIDDEN`, `WC-SUS`, `WC-LIM` and `CONFLICT`
-  move the entry to „Prüfen“ on the space and product screens: send again
-  (same id) or discard. The entries after it are still sent.
+  for 20 s, no network, `RATE_LIMIT` or a server error keeps the entry and
+  stops; it is sent again with the same id (the server books it once) after
+  5 s, 15 s, 60 s, then every 5 min.
+- `VALIDATION`, `NOT_FOUND`, `A-FORBIDDEN`, `WC-SUS`, `WC-LIM` and `CONFLICT`,
+  and the fifth server error (`INTERNAL`, also a proxy's 5xx page) move the
+  entry to „Prüfen“ on the space and product screens with the reason: send
+  again (same id) or discard. The entries after it are still sent. No network,
+  timeouts and `RATE_LIMIT` never move an entry there.
+- The sheet fixes movement id and booking time when it opens; a second submit
+  of the same booking is ignored.
 - A refused token (401) keeps the entries; only the account that queued them
   sends them, on the same server. Sign-out keeps them too.
 

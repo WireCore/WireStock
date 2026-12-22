@@ -48,12 +48,7 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 						{failed.map((e) => (
 							<View key={e.id} className="gap-2">
 								<Text>{e.label}</Text>
-								<Text>
-									{errorText(e.lastError)}
-									{e.lastError?.message
-										? ` (${e.lastError.message})`
-										: ''}
-								</Text>
+								<Text>{errorText(e.lastError)}</Text>
 								<View className="flex-row gap-2">
 									<Button
 										size="sm"

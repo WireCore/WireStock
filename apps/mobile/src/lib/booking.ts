@@ -22,6 +22,8 @@ export type BookingKind = 'receive' | 'consume' | 'move' | 'empty';
 /// What the booking sheet hands over; `row` for the row actions.
 export type Booking = {
 	movementId: string;
+	/// When the sheet opened; with the id it makes the payload of one booking.
+	occurredAt: string;
 	spaceId: string;
 	type: BookingKind;
 	product: Product;
@@ -34,7 +36,7 @@ export type Booking = {
 };
 
 /// The `BookingInput`; `occurredAt` is when the person booked, also offline.
-export function bookingInput(b: Booking, occurredAt: string) {
+export function bookingInput(b: Booking) {
 	return {
 		movementId: b.movementId,
 		spaceId: b.spaceId,
@@ -46,7 +48,7 @@ export function bookingInput(b: Booking, occurredAt: string) {
 		...(b.row && { stockItemId: b.row.id }),
 		...(b.quantity && { quantity: b.quantity }),
 		...(b.expiresOn && { expiresOn: b.expiresOn }),
-		occurredAt,
+		occurredAt: b.occurredAt,
 	};
 }
 
@@ -96,7 +98,11 @@ export function applyBooking(rows: Row[], b: Booking): Row[] {
 			if (r.id !== b.row?.id) return r;
 			if (b.type === 'empty') return null;
 			const quantity = plus(r.quantity, -q);
-			return { ...r, quantity, needsReview: Number(quantity) < 0 };
+			return {
+				...r,
+				quantity,
+				needsReview: r.needsReview || Number(quantity) < 0,
+			};
 		})
 		// The server does not list rows at exactly zero.
 		.filter((r): r is Row => r !== null && Number(r.quantity) !== 0);
@@ -110,15 +116,17 @@ export function book(b: Booking, locale: string): void {
 	const amount = b.quantity
 		? formatQuantity(Number(b.quantity), b.product.baseUnit, locale)
 		: '';
-	enqueue({
+	const added = enqueue({
 		id: b.movementId,
 		spaceId: b.spaceId,
 		mutation: 'book',
-		variables: { input: bookingInput(b, new Date().toISOString()) },
+		variables: { input: bookingInput(b) },
 		label: [t(`booking.${b.type}`), b.product.name, amount]
 			.filter(Boolean)
 			.join(' · '),
 	});
+	// A second submit of the same booking: already queued and shown.
+	if (!added) return;
 	// shortcut: also filtered lists get the change, refetch corrects them.
 	queryClient.setQueriesData<Row[]>(
 		{ queryKey: ['stock', b.spaceId] },

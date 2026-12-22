@@ -48,7 +48,11 @@ export function BookingSheet({
 	onClose: () => void;
 }) {
 	const locale = useLocale();
-	const [movementId] = useState(newMovementId);
+	// One booking per opening: a second submit sends the same payload.
+	const [{ movementId, occurredAt }] = useState(() => ({
+		movementId: newMovementId(),
+		occurredAt: new Date().toISOString(),
+	}));
 	const [quantity, setQuantity] = useState('1');
 	const [locationId, setLocationId] = useState<string | null>(null);
 	const [toLocationId, setToLocationId] = useState<string | null>(null);
@@ -78,6 +82,7 @@ export function BookingSheet({
 			book(
 				{
 					movementId,
+					occurredAt,
 					spaceId,
 					type: kind,
 					product,

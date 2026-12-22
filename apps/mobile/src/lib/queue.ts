@@ -22,6 +22,8 @@ export type QueueEntry = {
 	label: string;
 	createdAt: number;
 	attempts: number;
+	/// Server errors (INTERNAL, also a proxy's 5xx page) so far.
+	serverErrors?: number;
 	lastError?: { code: string; message: string; max?: number };
 };
 
@@ -37,6 +39,9 @@ const REJECTED = new Set([
 	'WC-LIM',
 	'CONFLICT',
 ]);
+/// A server error this often: the entry waits in „Prüfen“ instead of blocking
+/// the queue for ever.
+const MAX_SERVER_ERRORS = 5;
 /// A booking whose answer does not come is sent again (the server replays it).
 const TIMEOUT_MS = 20_000;
 const BACKOFF_MS = [5_000, 15_000, 60_000, 300_000];
@@ -67,34 +72,33 @@ function save(change: (current: QueueState) => QueueState) {
 const without = (list: QueueEntry[], id: string) =>
 	list.filter((e) => e.id !== id);
 
-/// Queues a request for the signed-in account and server; the same id twice
-/// is the same request.
+/// Queues a request for the signed-in account and server; false when the id
+/// is queued already (the same request).
 export function enqueue(
 	entry: Pick<
 		QueueEntry,
 		'id' | 'spaceId' | 'mutation' | 'variables' | 'label'
 	>
-): void {
+): boolean {
 	const accountId = getAccount();
 	const server = serverUrl();
 	if (!accountId || !server) throw new Error('Not signed in');
-	save(({ pending, failed }) =>
-		[...pending, ...failed].some((e) => e.id === entry.id)
-			? { pending, failed }
-			: {
-					pending: [
-						...pending,
-						{
-							...entry,
-							accountId,
-							serverUrl: server,
-							createdAt: Date.now(),
-							attempts: 0,
-						},
-					],
-					failed,
-				}
-	);
+	const { pending, failed } = queueState();
+	if ([...pending, ...failed].some((e) => e.id === entry.id)) return false;
+	save((s) => ({
+		pending: [
+			...s.pending,
+			{
+				...entry,
+				accountId,
+				serverUrl: server,
+				createdAt: Date.now(),
+				attempts: 0,
+			},
+		],
+		failed: s.failed,
+	}));
+	return true;
 }
 
 /// Sends a refused entry again, with the same id, after the others.
@@ -162,16 +166,19 @@ async function send(): Promise<boolean> {
 				changed = true;
 			} catch (error) {
 				const code = error instanceof GqlError ? error.code : 'NETWORK';
+				const serverErrors =
+					(entry.serverErrors ?? 0) + (code === 'INTERNAL' ? 1 : 0);
 				const failed: QueueEntry = {
 					...entry,
 					attempts: entry.attempts + 1,
+					serverErrors,
 					lastError: {
 						code,
 						message: error instanceof Error ? error.message : '',
 						max: error instanceof GqlError ? error.max : undefined,
 					},
 				};
-				if (REJECTED.has(code)) {
+				if (REJECTED.has(code) || serverErrors >= MAX_SERVER_ERRORS) {
 					save((s) => ({
 						pending: without(s.pending, entry.id),
 						failed: [...s.failed, failed],
@@ -185,7 +192,7 @@ async function send(): Promise<boolean> {
 					),
 					failed: s.failed,
 				}));
-				// Offline, timeout or a server error: try again later.
+				// Offline, timeout, rate limit or a server error: try again later.
 				if (code !== 'A-AUTH') {
 					const delay =
 						BACKOFF_MS[Math.min(failures++, BACKOFF_MS.length - 1)];

@@ -1,5 +1,9 @@
-import { expect, it } from 'vitest';
-import { applyBooking, bookingInput, type Booking } from './booking';
+import { afterEach, expect, it, vi } from 'vitest';
+import { setAccount, setToken } from './auth';
+import { applyBooking, book, bookingInput, type Booking } from './booking';
+import { setServerUrl } from './config';
+import { queryClient } from './queryClient';
+import { queueState } from './queue';
 
 const milk = { id: 'p1', name: 'Milk', baseUnit: 'l' };
 const fridge = { id: 'l1', name: 'Fridge' };
@@ -13,7 +17,19 @@ const row = {
 	product: milk,
 	location: fridge,
 };
-const base = { movementId: 'm1', spaceId: 's1', product: milk } as const;
+const base = {
+	movementId: 'm1',
+	occurredAt: '2026-12-22T10:00:00.000Z',
+	spaceId: 's1',
+	product: milk,
+} as const;
+
+afterEach(() => {
+	vi.clearAllTimers();
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+	queryClient.clear();
+});
 
 it('receive adds to the row of the same place and date, else a new row', () => {
 	const same: Booking = {
@@ -45,6 +61,10 @@ it('consume takes from the row and may go negative', () => {
 	expect(applyBooking([row], { ...consume, quantity: '3' })).toMatchObject([
 		{ quantity: '-1', needsReview: true },
 	]);
+	// A row already marked for review stays marked.
+	expect(
+		applyBooking([{ ...row, needsReview: true }], consume)
+	).toMatchObject([{ quantity: '1.5', needsReview: true }]);
 	// Exactly zero: the server lists it no more.
 	expect(applyBooking([row], { ...consume, quantity: '2' })).toEqual([]);
 });
@@ -69,17 +89,14 @@ it('empty removes the row, move shifts the quantity', () => {
 
 it('builds the server input with the row and the time of the booking', () => {
 	expect(
-		bookingInput(
-			{
-				...base,
-				type: 'move',
-				location: fridge,
-				toLocation: cellar,
-				row,
-				quantity: '1',
-			},
-			'2026-12-22T10:00:00.000Z'
-		)
+		bookingInput({
+			...base,
+			type: 'move',
+			location: fridge,
+			toLocation: cellar,
+			row,
+			quantity: '1',
+		})
 	).toEqual({
 		movementId: 'm1',
 		spaceId: 's1',
@@ -90,5 +107,36 @@ it('builds the server input with the row and the time of the booking', () => {
 		stockItemId: 'r1',
 		quantity: '1',
 		occurredAt: '2026-12-22T10:00:00.000Z',
+	});
+});
+
+it('the same booking twice is queued and shown once', async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => {
+			throw new TypeError('Network request failed');
+		})
+	);
+	setServerUrl('https://stock.example.com');
+	await setToken('t');
+	setAccount('a');
+	const key = ['stock', 's1', null, '', null];
+	queryClient.setQueryData(key, [row]);
+	const consume: Booking = {
+		...base,
+		type: 'consume',
+		location: fridge,
+		row,
+		quantity: '1',
+	};
+
+	book(consume, 'de');
+	book(consume, 'de');
+	expect(queryClient.getQueryData(key)).toMatchObject([{ quantity: '1' }]);
+	const { pending } = queueState();
+	expect(pending).toHaveLength(1);
+	expect(pending[0]!.variables).toMatchObject({
+		input: { movementId: 'm1', occurredAt: base.occurredAt },
 	});
 });

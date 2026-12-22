@@ -8,6 +8,8 @@ let booked: string[];
 let requests: string[];
 let mode: 'ok' | 'down' | 'lost' | 'auth';
 let rejected: Set<string>;
+/// Ids the proxy answers with a 502 page (no GraphQL body).
+let broken: Set<string>;
 
 function json(status: number, body: unknown) {
 	return new Response(JSON.stringify(body), {
@@ -23,6 +25,7 @@ beforeEach(() => {
 	requests = [];
 	mode = 'ok';
 	rejected = new Set();
+	broken = new Set();
 	vi.stubGlobal(
 		'fetch',
 		vi.fn<typeof globalThis.fetch>(async (_url, init) => {
@@ -35,6 +38,11 @@ beforeEach(() => {
 			if (mode === 'down') throw new TypeError('Network request failed');
 			if (mode === 'auth')
 				return json(401, { errors: [{ message: 'no' }] });
+			if (broken.has(id))
+				return new Response('<html>Bad Gateway</html>', {
+					status: 502,
+					headers: { 'content-type': 'text/html' },
+				});
 			if (rejected.has(id))
 				return json(200, {
 					errors: [
@@ -73,8 +81,8 @@ const add = (id: string, spaceId = 's1') =>
 
 it('same movement id twice books once (replay removes entry)', async () => {
 	await signIn('a');
-	add('m1');
-	add('m1');
+	expect(add('m1')).toBe(true);
+	expect(add('m1')).toBe(false);
 	expect(queueState().pending).toHaveLength(1);
 
 	mode = 'lost';
@@ -113,11 +121,44 @@ it('network error keeps entry and stops', async () => {
 		lastError: { code: 'NETWORK' },
 	});
 
-	// The backoff sends it once the network is back.
+	// The backoff alone sends it once the network is back.
 	mode = 'ok';
-	await vi.runOnlyPendingTimersAsync();
+	await vi.advanceTimersByTimeAsync(5_000);
+	await vi.waitFor(() => expect(booked).toEqual(['m1', 'm2']));
+	expect(queueState().pending).toEqual([]);
+});
+
+it('a server error five times moves to failed, the rest goes out', async () => {
+	await signIn('a');
+	add('m1');
+	add('m2');
+	broken.add('m1');
+	for (let i = 0; i < 4; i++) await flush();
+	expect(queueState().pending.map((e) => e.id)).toEqual(['m1', 'm2']);
+	expect(booked).toEqual([]);
+
 	await flush();
-	expect(booked).toEqual(['m1', 'm2']);
+	expect(queueState().failed).toMatchObject([
+		{ id: 'm1', lastError: { code: 'INTERNAL' } },
+	]);
+	expect(booked).toEqual(['m2']);
+
+	// Retry keeps the same movement id.
+	broken.clear();
+	retry('m1');
+	await flush();
+	expect(booked).toEqual(['m2', 'm1']);
+});
+
+it('network errors never move an entry to failed', async () => {
+	await signIn('a');
+	add('m1');
+	mode = 'down';
+	for (let i = 0; i < 6; i++) await flush();
+	expect(queueState()).toMatchObject({
+		pending: [{ id: 'm1', attempts: 6 }],
+		failed: [],
+	});
 });
 
 it('validation error moves to failed without blocking the rest', async () => {
