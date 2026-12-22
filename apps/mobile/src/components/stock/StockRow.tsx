@@ -1,9 +1,8 @@
-import { formatQuantity } from '@wirestock/client';
+import { expiryState, formatQuantity, todayIso } from '@wirestock/client';
 import { Badge, Card, Text } from '@wirecore/wirelayer-native';
 import type { ReactNode } from 'react';
 import { Pressable, View } from 'react-native';
 import { t, useLocale } from '../../i18n';
-import { expiryState } from '../../lib/stock';
 
 type Row = {
 	expiresOn?: string | null;
@@ -30,7 +29,11 @@ export function StockRow({
 	children?: ReactNode;
 }) {
 	const locale = useLocale();
-	const state = expiryState(row.expiresOn ?? null, new Date(), expiryDays);
+	const state = expiryState(
+		row.expiresOn ?? null,
+		todayIso(new Date()),
+		expiryDays
+	);
 	const date = row.expiresOn ? dateText(row.expiresOn, locale) : '';
 	const label = `${row.product.name}, ${row.location.name}`;
 	const card = (

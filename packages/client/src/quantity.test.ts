@@ -9,6 +9,10 @@ describe('formatQuantity', () => {
 		expect(formatQuantity(1.5, 'kg', 'de-DE')).toBe('1,5 kg');
 		expect(formatQuantity(1.5, 'kg', 'en-US')).toBe('1.5 kg');
 	});
+	it('uses the typographic minus for negatives', () => {
+		expect(formatQuantity(-2, 'Stück', 'de-DE')).toBe('\u22122 Stück');
+		expect(formatQuantity(-1.5, 'kg', 'en-US')).toBe('\u22121.5 kg');
+	});
 	it('rounds to at most 3 decimals', () => {
 		expect(formatQuantity(0.333333, 'l', 'de-DE')).toBe('0,333 l');
 	});

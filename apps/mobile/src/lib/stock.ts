@@ -1,17 +1,3 @@
-/// Best-before state of a row: past (red), within `days` (amber), later or none.
-export function expiryState(
-	expiresOn: string | null,
-	now: Date,
-	days: number
-): 'expired' | 'soon' | 'ok' | 'none' {
-	if (!expiresOn) return 'none';
-	// Calendar dates as UTC days; "today" is the device's local date.
-	const day = Date.parse(expiresOn.slice(0, 10));
-	const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
-	if (day < today) return 'expired';
-	return day - today <= days * 86_400_000 ? 'soon' : 'ok';
-}
-
 export type TreeItem = { id: string; label: string; children?: TreeItem[] };
 
 /// The flat location list as a tree, siblings by name; a location whose parent

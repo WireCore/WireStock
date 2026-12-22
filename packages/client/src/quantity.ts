@@ -3,7 +3,11 @@ export function formatQuantity(
 	unit: string,
 	locale: string
 ): string {
-	return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(quantity)} ${unit}`;
+	const text = new Intl.NumberFormat(locale, {
+		maximumFractionDigits: 3,
+	}).format(quantity);
+	// Typographic minus (U+2212) instead of the hyphen.
+	return `${text.replace('-', '\u2212')} ${unit}`;
 }
 
 /// A typed quantity ("1,5" or "1.5", up to 3 decimals) as the dot string the
