@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ensureAdminSignedIn } from './helpers';
 
-// Local date `YYYY-MM-DD`, as the date input expects it.
+// Local date `YYYY-MM-DD`.
 function inDays(days: number): string {
 	const d = new Date();
 	d.setDate(d.getDate() + days);
@@ -57,14 +57,21 @@ test('household stock flow', async ({ page }) => {
 	// Receive 2 Milch into the fridge, best before in 2 days (inside the
 	// default 3 days of "Läuft bald ab").
 	await page.getByTestId('book-receive').click();
+	await expect(page.getByTestId('product-search')).toBeFocused();
 	await page.getByTestId('mode-name').click();
 	await page.getByTestId('product-name').fill('Milch');
 	await page
 		.getByTestId('location')
 		.selectOption({ label: 'Küche / Kühlschrank' });
 	await page.getByTestId('quantity').fill('2');
-	await page.getByTestId('expires-on').fill(inDays(2));
-	await page.getByRole('button', { name: 'Buchen' }).click();
+	// The date field is one spin button per part; typing moves on by itself.
+	await page
+		.getByRole('group', { name: 'Haltbar bis' })
+		.getByRole('spinbutton')
+		.first()
+		.click();
+	await page.keyboard.type(german(inDays(2)).replace(/\D/g, ''));
+	await page.getByTestId('book-submit').click();
 	const row = page.locator('tbody tr', { hasText: 'Milch' });
 	await expect(row).toContainText('2 Stück');
 	await expect(row).toContainText(german(inDays(2)));
@@ -81,14 +88,21 @@ test('household stock flow', async ({ page }) => {
 		.getByTestId('location')
 		.selectOption({ label: 'Küche / Kühlschrank' });
 	await page.getByTestId('quantity').fill('5');
-	await page.getByRole('button', { name: 'Buchen' }).click();
+	await page.getByTestId('book-submit').click();
 	const rice = page.locator('tbody tr', { hasText: 'Reis' });
 	await expect(rice).toContainText('5 Stück');
 
-	// Consume 1.
+	// Consume 1 (the dialog starts at 1); Escape closes without booking.
+	await row.getByRole('button', { name: 'Milch verbrauchen' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Verbrauchen' });
+	await expect(dialog).toContainText('Vorhanden: 2 Stück');
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+	await expect(row.getByTestId('consume')).toBeFocused();
 	await row.getByTestId('consume').click();
-	await page.getByTestId('quantity').fill('1');
-	await page.getByRole('button', { name: 'Buchen' }).click();
+	await expect(page.getByTestId('quantity')).toBeFocused();
+	await expect(page.getByTestId('quantity')).toHaveValue('1');
+	await page.getByTestId('book-submit').click();
 	await expect(row).toContainText('1 Stück');
 	await expect(row).not.toContainText('2 Stück');
 
@@ -121,7 +135,7 @@ test('household stock flow', async ({ page }) => {
 		.getByTestId('to-location')
 		.selectOption({ label: 'Küche / Kühltasche' });
 	await page.getByTestId('quantity').fill('1');
-	await page.getByRole('button', { name: 'Buchen' }).click();
+	await page.getByTestId('book-submit').click();
 	await expect(row).toContainText('Kühltasche');
 
 	// Move the bag to the top level; the milk stays in it.

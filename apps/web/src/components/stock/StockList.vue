@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref } from 'vue';
+	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useRouter } from 'vue-router';
 	import { useQuery } from '@tanstack/vue-query';
@@ -61,7 +61,7 @@
 	);
 	const creating = ref(false);
 	const booking = computed(() => canBook(props.role));
-	const today = todayIso(new Date());
+	const today = ref(todayIso(new Date()));
 
 	const { data: settings } = useQuery({
 		queryKey: ['mySettings'],
@@ -71,7 +71,7 @@
 	// The user's "days ahead" for the warn badge and the filter.
 	const warnDays = computed(() => settings.value?.mySettings.expiryDays ?? 3);
 
-	const { data, error } = useQuery({
+	const { data, error, dataUpdatedAt } = useQuery({
 		queryKey: computed(() => [
 			'stock',
 			props.spaceId,
@@ -106,6 +106,9 @@
 			}),
 		enabled: () => props.expiry,
 	});
+
+	// Each refetch (also on window focus) moves "today", e.g. past midnight.
+	watch(dataUpdatedAt, () => (today.value = todayIso(new Date())));
 
 	const rows = computed(() => {
 		const list = [...(data.value?.stock ?? [])];
@@ -161,7 +164,7 @@
 	const quantityText = (r: StockRow) =>
 		formatQuantity(Number(r.quantity), r.product.baseUnit, locale.value);
 	const state = (r: StockRow) =>
-		expiryState(r.expiresOn ?? null, today, warnDays.value);
+		expiryState(r.expiresOn ?? null, today.value, warnDays.value);
 	// A calendar date as dd.mm.yyyy: UTC, so it never shifts a day.
 	const dateText = (iso: string) =>
 		new Intl.DateTimeFormat(locale.value, {
@@ -196,7 +199,13 @@
 			:icon="Package"
 			:heading-level="2"
 			:title="t('stock.none')"
-			:description="booking ? t('stock.emptyText') : undefined"
+			:description="
+				!booking
+					? undefined
+					: locations.length
+						? t('stock.emptyTextHere')
+						: t('stock.emptyText')
+			"
 		>
 			<template v-if="booking" #actions>
 				<Button
@@ -321,6 +330,11 @@
 							<Button
 								size="sm"
 								variant="outline"
+								:aria-label="
+									t('stock.consumeItem', {
+										name: row.product.name,
+									})
+								"
 								data-testid="consume"
 								@click="emit('book', 'consume', row)"
 								>{{ t('stock.consume') }}</Button

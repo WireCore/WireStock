@@ -1,14 +1,13 @@
 <script setup lang="ts">
 	import { onBeforeUnmount, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { Alert, Button, Field, Input } from '@wirecore/wirelayer-vue';
+	import { CameraOff } from '@lucide/vue';
 	import { detectBarcode } from '../../lib/barcode';
 
-	const emit = defineEmits<{ detected: [code: string]; close: [] }>();
+	const emit = defineEmits<{ detected: [code: string] }>();
 	const { t } = useI18n();
 
 	const video = ref<HTMLVideoElement>();
-	const manual = ref('');
 	const failed = ref(false);
 	let stream: MediaStream | undefined;
 	let timer: ReturnType<typeof setInterval> | undefined;
@@ -44,7 +43,7 @@
 	}
 
 	async function start() {
-		// No camera API or insecure context: fall back to typing.
+		// No camera API or insecure context: the code is typed instead.
 		if (!navigator.mediaDevices?.getUserMedia) {
 			failed.value = true;
 			return;
@@ -57,7 +56,7 @@
 			failed.value = true;
 			return;
 		}
-		// Closed while the permission prompt was open: release the camera.
+		// Unmounted while the permission prompt was open: release the camera.
 		if (closed) {
 			stream.getTracks().forEach((track) => track.stop());
 			stream = undefined;
@@ -69,41 +68,29 @@
 		timer = setInterval(() => void scan(), 200);
 	}
 
-	function close() {
-		stop();
-		emit('close');
-	}
-
 	onBeforeUnmount(stop);
 	void start();
 </script>
 
 <template>
-	<div class="flex flex-col gap-2 rounded border p-2">
-		<Alert v-if="failed" status="info">{{ t('scan.noCamera') }}</Alert>
-		<video
-			v-else
-			ref="video"
-			class="w-full rounded"
-			playsinline
-			autoplay
-			muted
-			data-testid="scan-video"
-		/>
-		<form class="flex items-end gap-2" @submit.prevent="report(manual)">
-			<Field :label="t('scan.manual')"
-				><Input v-model="manual" data-testid="scan-manual"
-			/></Field>
-			<Button type="submit" :disabled="!manual">{{
-				t('scan.use')
-			}}</Button>
-		</form>
-		<Button
-			type="button"
-			variant="secondary"
-			data-testid="scan-close"
-			@click="close"
-			>{{ t('scan.close') }}</Button
-		>
+	<div
+		v-if="failed"
+		class="flex h-47 shrink-0 flex-col items-center justify-center gap-2.5 rounded-xl bg-bg-2 p-5 text-center"
+		role="status"
+		data-testid="scan-no-camera"
+	>
+		<CameraOff class="size-6 text-muted" aria-hidden="true" />
+		<strong class="font-semibold">{{ t('scan.noCameraTitle') }}</strong>
+		<span class="text-sm text-muted">{{ t('scan.noCamera') }}</span>
 	</div>
+	<video
+		v-else
+		ref="video"
+		class="h-47 w-full shrink-0 rounded-xl bg-black object-cover"
+		:aria-label="t('scan.camera')"
+		playsinline
+		autoplay
+		muted
+		data-testid="scan-video"
+	/>
 </template>

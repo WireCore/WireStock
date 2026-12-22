@@ -53,7 +53,11 @@ afterEach(() => {
 	document.body.innerHTML = '';
 });
 
-async function mountList(role: string, expiry = true) {
+async function mountList(
+	role: string,
+	expiry = true,
+	queryClient = new QueryClient()
+) {
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
@@ -83,11 +87,7 @@ async function mountList(role: string, expiry = true) {
 			],
 		},
 		global: {
-			plugins: [
-				[VueQueryPlugin, { queryClient: new QueryClient() }],
-				i18n,
-				router,
-			],
+			plugins: [[VueQueryPlugin, { queryClient }], i18n, router],
 		},
 	});
 	await flushPromises();
@@ -152,7 +152,9 @@ it('viewer sees no booking controls, a member the button and the menu', async ()
 
 	const member = await mountList('member');
 	expect(member.find('thead').text()).toContain('Book');
-	await member.find('[data-testid="consume"]').trigger('click');
+	const consume = member.find('[data-testid="consume"]');
+	expect(consume.attributes('aria-label')).toBe('Use Milk');
+	await consume.trigger('click');
 	expect(member.emitted('book')![0]![0]).toBe('consume');
 	const more = member.find('[data-testid="more"]');
 	expect(more.attributes('aria-label')).toBe('More bookings for Milk');
@@ -187,6 +189,9 @@ it('an empty space shows the empty state with its actions', async () => {
 	api.rows = [];
 	const member = await mountList('member');
 	expect(member.text()).toContain('Nothing in stock here');
+	// There are locations already: no "add locations first".
+	expect(member.text()).toContain('Put something in stock here right away.');
+	expect(member.text()).not.toContain('Add locations first');
 	expect(member.find('[data-testid="empty-new-location"]').exists()).toBe(
 		false
 	);
@@ -211,4 +216,18 @@ it('a search without hits shows a short message, not the empty state', async () 
 	expect(wrapper.text()).toContain('No matches.');
 	expect(wrapper.text()).not.toContain('Nothing in stock here');
 	expect(wrapper.find('[data-testid="search"]').exists()).toBe(true);
+});
+
+it('"today" moves on with a refetch, e.g. past midnight', async () => {
+	api.rows = [row('a', 'Yoghurt', '2026-12-26')]; // 4 days: plain
+	const queryClient = new QueryClient();
+	const wrapper = await mountList('member', true, queryClient);
+	expect(wrapper.findAllComponents(Badge)).toHaveLength(0);
+	vi.setSystemTime(new Date('2026-12-23T00:05:00'));
+	await queryClient.refetchQueries({ queryKey: ['stock'] });
+	await flushPromises();
+	// 3 days now: soon.
+	expect(
+		wrapper.findAllComponents(Badge).map((b) => b.props('variant'))
+	).toEqual(['warn']);
 });

@@ -79,6 +79,8 @@ it('timeline bars are to scale and coloured by state', () => {
 		expect.arrayContaining(['bg-warn']),
 		expect.arrayContaining(['bg-line-strong']),
 	]);
+	// Never shrunk next to the text, so a 13–14 day bar stays to scale.
+	for (const bar of bars) expect(bar.classes()).toContain('shrink-0');
 });
 
 it('the timeline is hidden without items in the window', () => {

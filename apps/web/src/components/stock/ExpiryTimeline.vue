@@ -104,9 +104,10 @@
 				<span class="truncate font-medium">{{
 					item.row.product.name
 				}}</span>
-				<div class="flex items-center gap-2.5">
+				<!-- The bar never shrinks, so it stays to scale; a long one wraps the text below. -->
+				<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
 					<span
-						class="h-2.5 min-w-2.5 rounded-full"
+						class="h-2.5 max-w-full min-w-2.5 shrink-0 rounded-full"
 						:class="item.look.bar"
 						:style="{ width: item.width }"
 						data-testid="timeline-bar"

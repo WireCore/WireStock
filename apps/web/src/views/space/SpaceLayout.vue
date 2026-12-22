@@ -10,10 +10,12 @@
 		Button,
 		Menu,
 		PageHeader,
+		toast,
 	} from '@wirecore/wirelayer-vue';
 	import { tabs as tabsRecipe } from '@wirecore/wirelayer-recipes';
 	import { newMovementId } from '@wirestock/client';
 	import BookingDialog from '../../components/stock/BookingDialog.vue';
+	import ReceiveDrawer from '../../components/stock/ReceiveDrawer.vue';
 	import type { BookingKind, StockRow } from '../../components/stock/types';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
@@ -80,13 +82,16 @@
 		}))
 	);
 
-	const booking = ref<{
-		type: BookingKind;
-		item?: StockRow;
-		mode?: 'search' | 'code';
-	} | null>(null);
+	const booking = ref<
+		| { type: 'receive'; mode: 'search' | 'code' }
+		| { type: Exclude<BookingKind, 'receive'>; item: StockRow }
+		| null
+	>(null);
 	function book(type: BookingKind, item?: StockRow) {
-		booking.value = { type, item };
+		booking.value =
+			type === 'receive' || !item
+				? { type: 'receive', mode: 'search' }
+				: { type, item };
 	}
 	function receive(mode: 'search' | 'code') {
 		booking.value = { type: 'receive', mode };
@@ -100,33 +105,34 @@
 		book,
 	});
 
-	// After "empty" succeeded: one tap puts the product on the shopping list.
-	const emptied = ref<StockRow['product'] | null>(null);
-	const offerError = ref('');
+	// After "empty" succeeded: a toast whose action puts the product on the
+	// shopping list.
 	function done() {
 		const b = booking.value;
-		emptied.value =
-			shopping.value && b?.type === 'empty' && b.item
-				? b.item.product
-				: null;
-		offerError.value = '';
 		booking.value = null;
-	}
-	const addEmptied = useMutation({
-		mutationFn: () =>
-			gql(addShoppingItemMutation, {
-				input: {
-					id: newMovementId(),
-					spaceId: id,
-					productId: emptied.value!.id,
+		if (b?.type !== 'empty' || !b.item) return;
+		const product = b.item.product;
+		toast({
+			type: 'success',
+			title: t('stock.emptied', { name: product.name }),
+			...(shopping.value && {
+				action: {
+					label: t('shopping.addEmptied'),
+					onClick: () => addEmptied.mutate(product.id),
 				},
 			}),
+		});
+	}
+	const addEmptied = useMutation({
+		mutationFn: (productId: string) =>
+			gql(addShoppingItemMutation, {
+				input: { id: newMovementId(), spaceId: id, productId },
+			}),
 		onSuccess: async () => {
-			emptied.value = null;
 			await queryClient.invalidateQueries({ queryKey: ['shopping', id] });
 			await router.push({ name: 'space-shopping', params: { id } });
 		},
-		onError: (e) => (offerError.value = errorText(e)),
+		onError: (e) => toast({ type: 'error', title: errorText(e) }),
 	});
 </script>
 
@@ -218,12 +224,10 @@
 				>
 			</template>
 		</Alert>
-		<BookingDialog
-			v-if="booking"
-			:key="`${booking.type}:${booking.mode}:${booking.item?.id ?? 'new'}`"
+		<ReceiveDrawer
+			v-if="booking?.type === 'receive'"
+			:key="`receive:${booking.mode}`"
 			:space-id="id"
-			:type="booking.type"
-			:item="booking.item"
 			:initial-mode="booking.mode"
 			:location-id="
 				typeof route.params.locationId === 'string'
@@ -234,22 +238,17 @@
 			@done="done"
 			@cancel="booking = null"
 		/>
-		<Alert v-if="offerError" status="danger">{{ offerError }}</Alert>
-		<div
-			v-if="emptied"
-			class="flex flex-wrap items-center gap-2 rounded border p-3"
-		>
-			<span>{{ emptied.name }}</span>
-			<Button
-				data-testid="add-emptied"
-				:disabled="addEmptied.isPending.value"
-				@click="addEmptied.mutate()"
-				>{{ t('shopping.addEmptied') }}</Button
-			>
-			<Button variant="secondary" @click="emptied = null">{{
-				t('common.cancel')
-			}}</Button>
-		</div>
+		<BookingDialog
+			v-else-if="booking"
+			:key="`${booking.type}:${booking.item.id}`"
+			:space-id="id"
+			:type="booking.type"
+			:item="booking.item"
+			:shopping="shopping"
+			:locations="locations"
+			@done="done"
+			@cancel="booking = null"
+		/>
 		<!-- A new tab page per path: tabs read their route params once. -->
 		<RouterView v-slot="{ Component, route: r }">
 			<component :is="Component" :key="r.path" />

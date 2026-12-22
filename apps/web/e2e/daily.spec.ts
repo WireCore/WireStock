@@ -30,13 +30,19 @@ test('shopping list and export', async ({ page }) => {
 	await page.getByTestId('product-name').fill('Milch');
 	await page.getByTestId('location').selectOption({ label: 'Regal' });
 	await page.getByTestId('quantity').fill('1');
-	await page.getByRole('button', { name: 'Buchen' }).click();
+	await page.getByTestId('book-submit').click();
 	const row = page.locator('tbody tr', { hasText: 'Milch' });
 	await expect(row).toContainText('1 Stück');
 	await row.getByTestId('more').click();
 	await page.getByRole('menuitem', { name: 'Als leer markieren' }).click();
-	await page.getByRole('button', { name: 'Buchen' }).click();
-	await page.getByTestId('add-emptied').click();
+	await expect(page.getByTestId('empty-explain')).toContainText(
+		'Der Bestand von 1 Stück wird auf 0 gesetzt.'
+	);
+	await page.getByTestId('book-submit').click();
+	// The toast offers the shopping list.
+	await expect(page.getByText('Milch ist leer')).toBeVisible();
+	await page.getByRole('button', { name: 'Auf die Einkaufsliste' }).click();
+	await expect(page).toHaveURL(/\/shopping$/);
 
 	// Check it off with "einbuchen": 2 Stück land in the stock.
 	const item = page.getByTestId('shopping-item').filter({ hasText: 'Milch' });

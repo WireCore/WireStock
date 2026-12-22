@@ -1,9 +1,9 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import { useSessionStore } from '../../stores/session';
@@ -20,6 +20,18 @@ let bookFails = true;
 let role = 'viewer';
 let modules = ['shopping'];
 let readOnlyReason: string | null = null;
+const toast = vi.hoisted(() =>
+	vi.fn<
+		(options: {
+			title: string;
+			action?: { label: string; onClick: () => void };
+		}) => string
+	>()
+);
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	toast,
+}));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn(
 		(document: TypedDocumentNode, vars?: Record<string, unknown>) => {
@@ -85,7 +97,18 @@ beforeEach(() => {
 	readOnlyReason = null;
 	bookFails = true;
 	calls.stock.length = 0;
+	toast.mockClear();
 });
+afterEach(() => {
+	document.body.innerHTML = '';
+});
+
+// Drawers and dialogs render into the page body.
+const body = new DOMWrapper(document.body);
+async function bookNow() {
+	await body.get('[data-testid="book-submit"]').trigger('click');
+	await flushPromises();
+}
 
 const stub = { template: '<i />' };
 async function mountView(path = '/spaces/s1') {
@@ -229,13 +252,21 @@ it('a read-only space: badge, alert with the WireCloud link, no booking', async 
 	wrapper.unmount();
 });
 
-it('scan opens the receive form in code mode, receive in search mode', async () => {
+it('scan opens the receive drawer in code mode, receive in search mode', async () => {
 	role = 'member';
 	const { wrapper } = await mountView();
 	await wrapper.get('[data-testid="book-scan"]').trigger('click');
-	expect(wrapper.find('[data-testid="code"]').exists()).toBe(true);
+	await flushPromises();
+	expect(body.find('[data-testid="code"]').exists()).toBe(true);
+	await body
+		.findAll('button')
+		.find((b) => b.text() === 'Cancel')!
+		.trigger('click');
+	await flushPromises();
+	expect(body.find('[role="dialog"]').exists()).toBe(false);
 	await wrapper.get('[data-testid="book-receive"]').trigger('click');
-	expect(wrapper.find('[data-testid="product-search"]').exists()).toBe(true);
+	await flushPromises();
+	expect(body.find('[data-testid="product-search"]').exists()).toBe(true);
 	wrapper.unmount();
 });
 
@@ -244,42 +275,57 @@ it('switching the booking type on the same row uses a new movement id', async ()
 	calls.books.length = 0;
 	const { wrapper } = await mountView();
 	await wrapper.find('[data-testid="consume"]').trigger('click');
-	await wrapper.find('[data-testid="quantity"]').setValue('1');
-	await wrapper.find('form').trigger('submit');
 	await flushPromises();
+	await bookNow();
 	await rowMenu(wrapper, 'Count');
-	await wrapper.find('form').trigger('submit');
-	await flushPromises();
+	await bookNow();
 	expect(calls.books).toHaveLength(2);
 	expect(calls.books[0]!.movementId).not.toBe(calls.books[1]!.movementId);
 	wrapper.unmount();
 });
 
-it('"Ist leer" offers the shopping list and opens its tab', async () => {
+it('"Mark empty" ends in a toast whose action adds to the shopping list', async () => {
 	role = 'member';
 	bookFails = false;
 	const { wrapper, router } = await mountView();
 	await rowMenu(wrapper, 'Mark empty');
-	await wrapper.find('form').trigger('submit');
-	await flushPromises();
-	await wrapper.find('[data-testid="add-emptied"]').trigger('click');
+	await bookNow();
+	expect(body.find('[role="dialog"]').exists()).toBe(false);
+	expect(toast).toHaveBeenCalledTimes(1);
+	const options = toast.mock.calls[0]![0];
+	expect(options).toMatchObject({
+		title: 'Milk is empty',
+		action: { label: 'Add to shopping list' },
+	});
+	options.action!.onClick();
 	await flushPromises();
 	expect(calls.adds.at(-1)).toMatchObject({ spaceId: 's1', productId: 'p1' });
-	expect(wrapper.find('[data-testid="add-emptied"]').exists()).toBe(false);
 	expect(router.currentRoute.value.name).toBe('space-shopping');
 	wrapper.unmount();
 });
 
-it('without the shopping module there is no shopping tab or offer', async () => {
+it('without the shopping module there is no shopping tab or toast action', async () => {
 	role = 'member';
 	bookFails = false;
 	modules = [];
 	const { wrapper } = await mountView();
 	expect(wrapper.find('[data-testid="tab-shopping"]').exists()).toBe(false);
 	await rowMenu(wrapper, 'Mark empty');
-	await wrapper.find('form').trigger('submit');
+	await bookNow();
+	expect(toast.mock.calls[0]![0]).toMatchObject({ title: 'Milk is empty' });
+	expect(toast.mock.calls[0]![0]).not.toHaveProperty('action');
+	wrapper.unmount();
+});
+
+it('other bookings end without a toast', async () => {
+	role = 'member';
+	bookFails = false;
+	const { wrapper } = await mountView();
+	await wrapper.find('[data-testid="consume"]').trigger('click');
 	await flushPromises();
-	expect(wrapper.find('[data-testid="add-emptied"]').exists()).toBe(false);
+	await bookNow();
+	expect(calls.books.at(-1)).toMatchObject({ type: 'consume' });
+	expect(toast).not.toHaveBeenCalled();
 	wrapper.unmount();
 });
 
@@ -307,8 +353,9 @@ it('the location page: path, stock of the location, edit for managers', async ()
 	expect(wrapper.find('[data-testid="edit-location"]').exists()).toBe(false);
 	// A receive starts at this location.
 	await wrapper.get('[data-testid="book-receive"]').trigger('click');
+	await flushPromises();
 	expect(
-		(wrapper.get('[data-testid="location"]').element as HTMLSelectElement)
+		(body.get('[data-testid="location"]').element as HTMLSelectElement)
 			.value
 	).toBe('f');
 	wrapper.unmount();

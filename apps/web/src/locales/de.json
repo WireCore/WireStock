@@ -268,7 +268,6 @@
 		},
 		"productSearch": "Produkt suchen",
 		"code": "Code",
-		"nameIfNew": "Name, falls neu",
 		"name": "Name",
 		"location": "Ort",
 		"toLocation": "Nach",
@@ -288,7 +287,25 @@
 		"expiryState": {
 			"expired": "abgelaufen",
 			"soon": "läuft bald ab"
-		}
+		},
+		"findBy": "Artikel finden über",
+		"onHand": "{quantity} auf Lager",
+		"notInStock": "nicht auf Lager",
+		"fromCatalog": "Aus deinem Katalog",
+		"shelfLifeHint": "Vorgeschlagen aus der Haltbarkeit des Artikels.",
+		"createdOnBook": "Der Artikel wird beim Buchen im Katalog angelegt.",
+		"available": "Vorhanden: {quantity}",
+		"counted": "Gezählte Menge",
+		"bookedSoFar": "Bisher gebucht: {quantity}.",
+		"difference": "Die Differenz von {difference} wird als Korrektur gebucht.",
+		"emptyExplain": "Der Bestand von {quantity} wird auf 0 gesetzt.",
+		"emptyShopping": "Danach kannst du den Artikel auf die Einkaufsliste setzen.",
+		"fromLocation": "Von",
+		"consumeItem": "{name} verbrauchen",
+		"expiresDescription": "{name}, haltbar bis {date}",
+		"emptied": "{name} ist leer",
+		"bookFailed": "Buchung fehlgeschlagen",
+		"emptyTextHere": "Lagere hier gleich etwas ein."
 	},
 	"history": {
 		"tab": "Verlauf",
@@ -330,13 +347,16 @@
 		"deleteConfirm": "{name} löschen? Das lässt sich nicht rückgängig machen."
 	},
 	"scan": {
-		"noCamera": "Die Kamera ist nicht verfügbar. Gib den Code stattdessen ein.",
-		"manual": "Code",
+		"noCamera": "Gib den Code stattdessen ein.",
 		"use": "Übernehmen",
-		"close": "Scanner schließen",
-		"open": "Scannen",
-		"suggestion": "In der Produktdatenbank gefunden: {name}. Du kannst den Namen ändern.",
-		"exists": "Dieser Code ist schon im Katalog."
+		"suggestion": "{name}. Du kannst den Namen ändern.",
+		"exists": "Den Artikel kannst du hier nicht sehen. Beim Buchen wird er trotzdem richtig zugeordnet, nicht neu angelegt.",
+		"camera": "Kamerabild",
+		"noCameraTitle": "Kamera nicht verfügbar",
+		"foundTitle": "In der Produktdatenbank gefunden",
+		"existsTitle": "Dieser Code ist schon im Katalog",
+		"unknownTitle": "Unbekannter Code",
+		"unknown": "Gib einen Namen ein. Der Artikel wird beim Buchen im Katalog angelegt."
 	},
 	"shopping": {
 		"tab": "Einkaufsliste",

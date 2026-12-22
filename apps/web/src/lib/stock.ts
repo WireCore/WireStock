@@ -88,8 +88,21 @@ export const productsQuery = graphql(`
 		products(spaceId: $spaceId, search: $search) {
 			id
 			name
+			category
 			baseUnit
 			shelfLifeDays
+		}
+	}
+`);
+
+/// On-hand quantity per product, for the receive search results.
+export const stockTotalsQuery = graphql(`
+	query StockTotals($spaceId: ID!, $search: String) {
+		stockTotals(spaceId: $spaceId, search: $search) {
+			product {
+				id
+			}
+			quantity
 		}
 	}
 `);

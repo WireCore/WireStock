@@ -268,7 +268,6 @@
 		},
 		"productSearch": "Search product",
 		"code": "Code",
-		"nameIfNew": "Name if new",
 		"name": "Name",
 		"location": "Location",
 		"toLocation": "To",
@@ -288,7 +287,25 @@
 		"expiryState": {
 			"expired": "expired",
 			"soon": "expiring soon"
-		}
+		},
+		"findBy": "Find item by",
+		"onHand": "{quantity} in stock",
+		"notInStock": "not in stock",
+		"fromCatalog": "From your catalog",
+		"shelfLifeHint": "Suggested from the item's shelf life.",
+		"createdOnBook": "The item is added to the catalog when you book.",
+		"available": "Available: {quantity}",
+		"counted": "Counted quantity",
+		"bookedSoFar": "Booked so far: {quantity}.",
+		"difference": "The difference of {difference} is booked as a correction.",
+		"emptyExplain": "The stock of {quantity} is set to 0.",
+		"emptyShopping": "Afterwards you can put the item on the shopping list.",
+		"fromLocation": "From",
+		"consumeItem": "Use {name}",
+		"expiresDescription": "{name}, best before {date}",
+		"emptied": "{name} is empty",
+		"bookFailed": "Booking failed",
+		"emptyTextHere": "Put something in stock here right away."
 	},
 	"history": {
 		"tab": "History",
@@ -330,13 +347,16 @@
 		"deleteConfirm": "Delete {name}? This cannot be undone."
 	},
 	"scan": {
-		"noCamera": "The camera is not available. Type the code instead.",
-		"manual": "Code",
+		"noCamera": "Type the code instead.",
 		"use": "Use",
-		"close": "Close scanner",
-		"open": "Scan",
-		"suggestion": "Found in the product database: {name}. You can change the name.",
-		"exists": "This code is already in the catalog."
+		"suggestion": "{name}. You can change the name.",
+		"exists": "You cannot see the item here. Booking still assigns it correctly instead of creating it again.",
+		"camera": "Camera image",
+		"noCameraTitle": "Camera not available",
+		"foundTitle": "Found in the product database",
+		"existsTitle": "This code is already in the catalog",
+		"unknownTitle": "Unknown code",
+		"unknown": "Enter a name. The item is added to the catalog when you book."
 	},
 	"shopping": {
 		"tab": "Shopping list",
