@@ -70,9 +70,12 @@
 		shelfLifeDays?: number | null;
 	} | null>(null);
 	const lookup = ref<'found' | 'exists' | 'unknown' | null>(null);
+	// The code the lookup result belongs to.
+	let looked = '';
 
 	async function lookUp(value: string) {
 		code.value = value;
+		looked = value;
 		scanned.value = null;
 		lookup.value = null;
 		productName.value = '';
@@ -99,6 +102,15 @@
 			error.value = errorText(e);
 		}
 	}
+	// An edited code no longer matches the shown result: forget it.
+	watch(code, (value) => {
+		if (value === looked) return;
+		looked = '';
+		scanned.value = null;
+		lookup.value = null;
+		productName.value = '';
+		clearSuggestion();
+	});
 
 	const searching = computed(() => mode.value === 'search' && !!search.value);
 	const { data: found } = useQuery({
@@ -129,15 +141,18 @@
 		const total = totals.value?.stockTotals.find(
 			(s) => s.product.id === p.id
 		);
-		const stock = total
-			? t('stock.onHand', {
-					quantity: formatQuantity(
-						Number(total.quantity),
-						p.baseUnit,
-						locale.value
-					),
-				})
-			: t('stock.notInStock');
+		// Nothing while the totals load or failed, never a wrong "not in stock".
+		const stock = !totals.value
+			? undefined
+			: total
+				? t('stock.onHand', {
+						quantity: formatQuantity(
+							Number(total.quantity),
+							p.baseUnit,
+							locale.value
+						),
+					})
+				: t('stock.notInStock');
 		return [p.category, stock].filter(Boolean).join(', ');
 	};
 
@@ -152,6 +167,15 @@
 	watch(productId, (id) =>
 		applyShelfLife(products.value.find((p) => p.id === id)?.shelfLifeDays)
 	);
+	function clearSuggestion() {
+		if (suggested.value) expiresOn.value = null;
+		suggested.value = false;
+	}
+	// A new search hides the chosen product: choose again.
+	watch(search, () => {
+		productId.value = '';
+		clearSuggestion();
+	});
 	function setExpiresOn(value: string | null) {
 		expiresOn.value = value;
 		suggested.value = false;
@@ -165,13 +189,18 @@
 				: undefined
 	);
 
-	// Comma or dot, more than 0.
-	function submit() {
+	// Comma or dot, more than 0. A typed code is looked up first; an unknown
+	// one waits for its name.
+	async function submit() {
 		quantityError.value = false;
 		const q = parseQuantity(quantity.value);
 		if (q === null || Number(q) === 0) {
 			quantityError.value = true;
 			return;
+		}
+		if (mode.value === 'code' && code.value && code.value !== looked) {
+			await lookUp(code.value);
+			if (error.value || lookup.value === 'unknown') return;
 		}
 		book.mutate(q);
 	}

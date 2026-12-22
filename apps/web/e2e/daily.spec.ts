@@ -42,7 +42,10 @@ test('shopping list and export', async ({ page }) => {
 	// The toast offers the shopping list.
 	await expect(page.getByText('Milch ist leer')).toBeVisible();
 	await page.getByRole('button', { name: 'Auf die Einkaufsliste' }).click();
-	await expect(page).toHaveURL(/\/shopping$/);
+	await expect(
+		page.getByText('Auf die Einkaufsliste gesetzt.')
+	).toBeVisible();
+	await page.getByTestId('tab-shopping').click();
 
 	// Check it off with "einbuchen": 2 Stück land in the stock.
 	const item = page.getByTestId('shopping-item').filter({ hasText: 'Milch' });

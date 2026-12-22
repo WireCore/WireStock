@@ -1,8 +1,8 @@
 <script setup lang="ts">
 	import { computed, provide, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
-	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+	import { RouterLink, RouterView, useRoute } from 'vue-router';
+	import { useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { Download, PackagePlus, ScanBarcode } from '@lucide/vue';
 	import {
 		Alert,
@@ -27,7 +27,6 @@
 
 	const { t } = useI18n();
 	const route = useRoute();
-	const router = useRouter();
 	const session = useSessionStore();
 	const id = String(route.params.id);
 	const queryClient = useQueryClient();
@@ -106,34 +105,41 @@
 	});
 
 	// After "empty" succeeded: a toast whose action puts the product on the
-	// shopping list.
+	// shopping list of this space. It may be clicked after leaving the space,
+	// so it only adds (once) and confirms; no navigation.
 	function done() {
 		const b = booking.value;
 		booking.value = null;
 		if (b?.type !== 'empty' || !b.item) return;
 		const product = b.item.product;
-		toast({
+		let added = false;
+		const toastId = toast({
 			type: 'success',
 			title: t('stock.emptied', { name: product.name }),
 			...(shopping.value && {
 				action: {
 					label: t('shopping.addEmptied'),
-					onClick: () => addEmptied.mutate(product.id),
+					onClick: () => {
+						toast.dismiss(toastId);
+						if (added) return;
+						added = true;
+						void addToShopping(product.id);
+					},
 				},
 			}),
 		});
 	}
-	const addEmptied = useMutation({
-		mutationFn: (productId: string) =>
-			gql(addShoppingItemMutation, {
+	async function addToShopping(productId: string) {
+		try {
+			await gql(addShoppingItemMutation, {
 				input: { id: newMovementId(), spaceId: id, productId },
-			}),
-		onSuccess: async () => {
+			});
 			await queryClient.invalidateQueries({ queryKey: ['shopping', id] });
-			await router.push({ name: 'space-shopping', params: { id } });
-		},
-		onError: (e) => toast({ type: 'error', title: errorText(e) }),
-	});
+			toast({ type: 'success', title: t('shopping.added') });
+		} catch (e) {
+			toast({ type: 'error', title: errorText(e) });
+		}
+	}
 </script>
 
 <template>

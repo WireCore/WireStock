@@ -21,12 +21,15 @@ let role = 'viewer';
 let modules = ['shopping'];
 let readOnlyReason: string | null = null;
 const toast = vi.hoisted(() =>
-	vi.fn<
-		(options: {
-			title: string;
-			action?: { label: string; onClick: () => void };
-		}) => string
-	>()
+	Object.assign(
+		vi.fn<
+			(options: {
+				title: string;
+				action?: { label: string; onClick: () => void };
+			}) => string
+		>(() => 't1'),
+		{ dismiss: vi.fn() }
+	)
 );
 vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -98,6 +101,7 @@ beforeEach(() => {
 	bookFails = true;
 	calls.stock.length = 0;
 	toast.mockClear();
+	toast.dismiss.mockClear();
 });
 afterEach(() => {
 	document.body.innerHTML = '';
@@ -284,9 +288,10 @@ it('switching the booking type on the same row uses a new movement id', async ()
 	wrapper.unmount();
 });
 
-it('"Mark empty" ends in a toast whose action adds to the shopping list', async () => {
+it('"Mark empty" ends in a toast whose action adds to the shopping list once', async () => {
 	role = 'member';
 	bookFails = false;
+	calls.adds.length = 0;
 	const { wrapper, router } = await mountView();
 	await rowMenu(wrapper, 'Mark empty');
 	await bookNow();
@@ -297,11 +302,34 @@ it('"Mark empty" ends in a toast whose action adds to the shopping list', async 
 		title: 'Milk is empty',
 		action: { label: 'Add to shopping list' },
 	});
+	// A double click adds once and closes the toast.
+	options.action!.onClick();
 	options.action!.onClick();
 	await flushPromises();
-	expect(calls.adds.at(-1)).toMatchObject({ spaceId: 's1', productId: 'p1' });
-	expect(router.currentRoute.value.name).toBe('space-shopping');
+	expect(toast.dismiss).toHaveBeenCalledWith('t1');
+	expect(calls.adds).toHaveLength(1);
+	expect(calls.adds[0]).toMatchObject({ spaceId: 's1', productId: 'p1' });
+	expect(toast.mock.calls.at(-1)![0]).toMatchObject({
+		title: 'Added to the shopping list.',
+	});
+	// It may be clicked from elsewhere, so it never navigates.
+	expect(router.currentRoute.value.name).toBe('space');
 	wrapper.unmount();
+});
+
+it('the toast action still adds to its space after leaving it', async () => {
+	role = 'member';
+	bookFails = false;
+	calls.adds.length = 0;
+	const { wrapper } = await mountView();
+	await rowMenu(wrapper, 'Mark empty');
+	await bookNow();
+	wrapper.unmount();
+	toast.mock.calls[0]![0].action!.onClick();
+	await flushPromises();
+	expect(calls.adds).toEqual([
+		expect.objectContaining({ spaceId: 's1', productId: 'p1' }),
+	]);
 });
 
 it('without the shopping module there is no shopping tab or toast action', async () => {

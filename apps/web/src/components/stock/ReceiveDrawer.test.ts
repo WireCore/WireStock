@@ -9,6 +9,10 @@ import ReceiveDrawer from './ReceiveDrawer.vue';
 const calls = vi.hoisted(() => ({ books: [] as Record<string, unknown>[] }));
 let failFirst = false;
 let lookup: Record<string, unknown> = {};
+let totalsFail = false;
+const catalogMilk = {
+	product: { id: 'p1', name: 'Whole milk', baseUnit: 'l', shelfLifeDays: 14 },
+};
 vi.mock('../scan/BarcodeScanner.vue', () => ({
 	default: {
 		emits: ['detected'],
@@ -41,9 +45,13 @@ vi.mock('../../lib/graphql', () => ({
 					},
 				});
 			if (name === 'StockTotals')
-				return Promise.resolve({
-					stockTotals: [{ product: { id: 'p1' }, quantity: '2' }],
-				});
+				return totalsFail
+					? Promise.reject(new Error('down'))
+					: Promise.resolve({
+							stockTotals: [
+								{ product: { id: 'p1' }, quantity: '2' },
+							],
+						});
 			return Promise.resolve({
 				products: [
 					{
@@ -111,6 +119,7 @@ beforeEach(() => {
 	calls.books.length = 0;
 	failFirst = false;
 	lookup = {};
+	totalsFail = false;
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -194,14 +203,7 @@ it('a failed booking shows a titled alert; the retry sends the same movement id'
 });
 
 it('code mode: a catalog product shows as selected, booked by its code', async () => {
-	lookup = {
-		product: {
-			id: 'p1',
-			name: 'Whole milk',
-			baseUnit: 'l',
-			shelfLifeDays: 14,
-		},
-	};
+	lookup = catalogMilk;
 	await open({ initialMode: 'code' });
 	await field('fake-scan').trigger('click');
 	await flushPromises();
@@ -290,4 +292,64 @@ it('starts at the given location; Escape and Cancel close it', async () => {
 		.find((b) => b.text() === 'Cancel')!
 		.trigger('click');
 	expect(wrapper.emitted('cancel')).toHaveLength(1);
+});
+
+it('without the stock totals a result shows no stock claim', async () => {
+	totalsFail = true;
+	await open();
+	await field('product-search').setValue('milk');
+	await flushPromises();
+	expect(
+		body.findAll('[data-testid="product-option"]').map((o) => o.text())
+	).toEqual(['Whole milkDairy', 'ButtermilkDairy']);
+});
+
+it('a new search drops the chosen product and its suggested date', async () => {
+	await open();
+	await field('product-search').setValue('milk');
+	await flushPromises();
+	await body.findAll('[data-testid="product-option"]')[0]!.trigger('click');
+	await flushPromises();
+	expect(body.text()).toContain("Suggested from the item's shelf life.");
+	await field('product-search').setValue('milk 3');
+	await flushPromises();
+	expect(
+		body
+			.findAll('[data-testid="product-option"]')
+			.map((o) => o.attributes('aria-pressed'))
+	).toEqual(['false', 'false']);
+	expect(body.text()).not.toContain("Suggested from the item's shelf life.");
+});
+
+it('editing a looked-up code drops the shown product; Buchen looks the new code up first', async () => {
+	lookup = catalogMilk;
+	await open({ initialMode: 'code' });
+	await field('fake-scan').trigger('click');
+	await flushPromises();
+	expect(body.find('[data-testid="scanned-product"]').exists()).toBe(true);
+	await field('code').setValue('999');
+	await flushPromises();
+	expect(body.find('[data-testid="scanned-product"]').exists()).toBe(false);
+	// The new code is unknown: no booking until it has a name.
+	lookup = {};
+	await fill();
+	await submit();
+	expect(calls.books).toHaveLength(0);
+	expect(field('code-unknown').text()).toContain('Unknown code');
+	await field('code-name').setValue('Screws');
+	await submit();
+	expect(calls.books[0]).toMatchObject({
+		code: '999',
+		productName: 'Screws',
+	});
+});
+
+it('a typed catalog code books right away with Buchen', async () => {
+	lookup = catalogMilk;
+	await open({ initialMode: 'code' });
+	await field('code').setValue('4000000012345');
+	await fill();
+	await submit();
+	expect(calls.books[0]).toMatchObject({ code: '4000000012345' });
+	expect(field('scanned-product').text()).toContain('Whole milk');
 });
