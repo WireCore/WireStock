@@ -91,10 +91,15 @@ export default function Home() {
 										key={space.id}
 										icon={House}
 										title={space.name}
+										// Unknown until me loads: neither, not a flash of the mode.
 										subtitle={
-											shared
-												? t('spaces.shared')
-												: t(`spaces.mode.${space.mode}`)
+											!meId
+												? undefined
+												: shared
+													? t('spaces.shared')
+													: t(
+															`spaces.mode.${space.mode}`
+														)
 										}
 										accessibilityLabel={
 											readOnly

@@ -2,6 +2,7 @@ import { Text } from '@wirecore/wirelayer-native';
 import { Package, type LucideIcon } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { Image, Pressable, View } from 'react-native';
+import { useResolveClassNames } from 'uniwind';
 import { getToken } from '../../lib/auth';
 import { serverUrl } from '../../lib/config';
 
@@ -29,6 +30,7 @@ export function ListRow({
 	const token = getToken();
 	const server = serverUrl();
 	const [failed, setFailed] = useState(false);
+	const muted = useResolveClassNames('text-muted').color as string;
 	const row = (
 		<View className="h-16 flex-row items-center gap-3 border-b border-line px-4">
 			<View className="size-10 items-center justify-center overflow-hidden rounded-lg bg-bg-2">
@@ -45,7 +47,7 @@ export function ListRow({
 						accessibilityIgnoresInvertColors
 					/>
 				) : (
-					<Icon size={20} className="text-muted" />
+					<Icon size={20} color={muted} />
 				)}
 			</View>
 			<View className="flex-1">

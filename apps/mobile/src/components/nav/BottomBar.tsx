@@ -38,7 +38,10 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 		<Pressable
 			role="tab"
 			aria-selected={current}
-			accessibilityLabel={count ? `${label} ${count}` : label}
+			// Only the shopping item has a count.
+			accessibilityLabel={
+				count ? t('nav.shoppingOpen', { count }) : label
+			}
 			onPress={onPress}
 			className="min-h-14 flex-1 items-center justify-center gap-1 py-1.5"
 		>
@@ -79,8 +82,7 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 					router.dismissTo(`/space/${spaceId}`)
 			)}
 			<Pressable
-				role="tab"
-				aria-selected={false}
+				accessibilityRole="button"
 				accessibilityLabel={t('nav.scan')}
 				onPress={() =>
 					router.push({ pathname: '/scan', params: { spaceId } })

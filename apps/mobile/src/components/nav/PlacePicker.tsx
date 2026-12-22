@@ -47,7 +47,7 @@ export function PlacePicker({
 		>
 			<View className="gap-4">
 				<ContextSwitch {...context} />
-				<View role="list" aria-label={t('nav.tree')}>
+				<View>
 					{rows.map((row) => {
 						const current = row.id === selected;
 						return (
