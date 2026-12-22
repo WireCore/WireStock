@@ -6,10 +6,13 @@ import { env } from '../lib/env.js';
 import { publicUrl } from '../services/InviteService.js';
 import { applyContract, NO_ACCESS, parseContract } from './contract.js';
 
-/// The SSO callback in progress (`auth.route.ts`): the account better-auth
-/// created in it. Only here may an account be created in
+/// The SSO callback in progress (`auth.route.ts`): the account and the session
+/// better-auth created in it. Only here may an account be created in
 /// `wirecloud` mode.
-export const ssoAttempt = new AsyncLocalStorage<{ userId?: string }>();
+export const ssoAttempt = new AsyncLocalStorage<{
+	userId?: string;
+	sessionId?: string;
+}>();
 
 /// The web login with the reason a WireCloud sign-in failed.
 export const loginWithError = (reason: string) =>
@@ -34,14 +37,24 @@ function payloadOf(token: string | undefined): Record<string, unknown> {
 /// memberships, teams and private access (never data); every session of
 /// theirs ends, app sessions included. An account created in this attempt
 /// goes again. Then back to the login with the reason.
+///
+/// `mfa_required` only refuses this sign-in: whoever has the password but not
+/// the second factor must not be able to sign the person out or strip them.
 async function deny(
 	userId: string,
 	sub: unknown,
 	reason: string
 ): Promise<never> {
-	const created = ssoAttempt.getStore()?.userId === userId;
-	if (created) {
+	const attempt = ssoAttempt.getStore();
+	if (attempt?.userId === userId) {
 		await prisma.user.delete({ where: { id: userId } });
+	} else if (reason === 'mfa_required') {
+		// Its token never reached the client (no cookie yet).
+		if (attempt?.sessionId) {
+			await prisma.session.deleteMany({
+				where: { id: attempt.sessionId },
+			});
+		}
 	} else {
 		if (typeof sub === 'string') {
 			await applyContract({ id: userId, sub }, NO_ACCESS);

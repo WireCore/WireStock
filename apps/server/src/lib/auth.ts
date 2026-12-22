@@ -147,6 +147,16 @@ export const auth = betterAuth({
 				},
 			},
 		},
+		session: {
+			create: {
+				// An `mfa_required` sign-in removes exactly this session.
+				after: (session) => {
+					const attempt = ssoAttempt.getStore();
+					if (attempt) attempt.sessionId = session.id;
+					return Promise.resolve();
+				},
+			},
+		},
 	},
 	emailAndPassword: {
 		enabled: !wirecloud,

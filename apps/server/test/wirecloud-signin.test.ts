@@ -474,6 +474,49 @@ describe('sign-in through wirecloud', () => {
 		expect(await prisma.space.count()).toBe(1);
 	});
 
+	it("mfa_required denial keeps an existing person's memberships and sessions", async () => {
+		const ok = await signInThroughWireCloud({
+			wc: contract({ private_access: true }),
+		});
+		expect(ok.session).toBeDefined();
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { email: 'olga@example.com' },
+		});
+		await prisma.session.create({
+			data: {
+				id: randomUUID(),
+				token: randomUUID(),
+				userId: user.id,
+				clientKind: 'mobile',
+				expiresAt: new Date(Date.now() + 86_400_000),
+			},
+		});
+
+		// Someone with the password but without the second factor.
+		const denied = await signInThroughWireCloud({
+			wc: {
+				ver: 1,
+				memberships: [],
+				private_access: false,
+				error: 'mfa_required',
+			},
+		});
+		expect(denied.location).toBe(
+			`${env.PUBLIC_URL}/login?sso_error=mfa_required`
+		);
+		expect(denied.session).toBeUndefined();
+		// Only this attempt's session went; the web and app sessions stay.
+		expect(await prisma.session.count()).toBe(2);
+		expect(await membersOf(user.id)).toEqual([
+			{ role: 'admin', organization: { name: 'Acme GmbH' } },
+		]);
+		expect(await teamsOf(user.id)).toEqual(['Support']);
+		const after = await prisma.user.findUniqueOrThrow({
+			where: { id: user.id },
+		});
+		expect(after.privateAccess).toBe(true);
+	});
+
 	it('a forged, foreign or expired ID token is refused', async () => {
 		const now = Math.floor(Date.now() / 1000);
 		for (const bad of [
