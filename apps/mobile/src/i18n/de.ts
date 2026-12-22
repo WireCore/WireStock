@@ -159,6 +159,7 @@ export const de = {
 	'shopping.nameMissing': 'Bitte einen Namen eingeben.',
 	'shopping.amount': 'Menge',
 	'shopping.quantity': 'Menge (optional)',
+	'shopping.unit': 'Einheit (optional)',
 	'shopping.add': 'Hinzufügen',
 	'shopping.addProduct': 'Auf die Einkaufsliste',
 	'shopping.added': 'Auf der Einkaufsliste: {name}',

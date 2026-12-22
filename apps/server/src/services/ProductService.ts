@@ -352,7 +352,8 @@ const bump = (id: string) =>
 export async function findOrCreateByName(
 	ownerKey: OwnerKey,
 	name: string,
-	db: Prisma.TransactionClient = prisma
+	db: Prisma.TransactionClient = prisma,
+	baseUnit?: string | null
 ) {
 	const clean = text(name, 'name', 255);
 	// The column collation ignores case and accents; JS decides on accents.
@@ -365,7 +366,7 @@ export async function findOrCreateByName(
 	const found = candidates.find((p) => p.name.toLowerCase() === lower);
 	if (found) return found;
 	await assertWithinLimit(db, ownerKey, { key: 'products' });
-	return createProduct(ownerKey, { name: clean }, db);
+	return createProduct(ownerKey, { name: clean, baseUnit }, db);
 }
 
 /// Locks the catalog owner's row until the transaction ends: product creation

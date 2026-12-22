@@ -28,7 +28,7 @@ import { useLocations, useShopping, useSpace } from '../../../../lib/spaces';
 
 const line = (r: ShoppingRow, locale: string) =>
 	r.quantity
-		? `${r.name} (${formatQuantity(Number(r.quantity), r.product?.baseUnit ?? '', locale).trimEnd()})`
+		? `${r.name} (${formatQuantity(Number(r.quantity), r.product?.baseUnit ?? r.unit ?? '', locale).trimEnd()})`
 		: r.name;
 
 /// The open items of the space's shopping list; the checked ones collapse.
@@ -42,6 +42,7 @@ export default function ShoppingScreen() {
 	const writable = canCreate(space);
 	const [name, setName] = useState('');
 	const [quantity, setQuantity] = useState('');
+	const [unit, setUnit] = useState('');
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [checking, setChecking] = useState<ShoppingRow>();
@@ -54,13 +55,18 @@ export default function ShoppingScreen() {
 		setTouched(true);
 		if (!name.trim() || quantityBad) return;
 		try {
-			addItem(id, { name: name.trim(), ...(q && { quantity: q }) });
+			addItem(id, {
+				name: name.trim(),
+				...(q && { quantity: q }),
+				...(unit.trim() && { unit: unit.trim() }),
+			});
 		} catch {
 			return setFailed(true);
 		}
 		setFailed(false);
 		setName('');
 		setQuantity('');
+		setUnit('');
 		setTouched(false);
 	}
 
@@ -93,6 +99,13 @@ export default function ShoppingScreen() {
 								value={quantity}
 								onChangeText={setQuantity}
 								keyboardType="decimal-pad"
+							/>
+						</Field>
+						<Field label={t('shopping.unit')}>
+							<Input
+								value={unit}
+								onChangeText={setUnit}
+								maxLength={20}
 							/>
 						</Field>
 						<Button

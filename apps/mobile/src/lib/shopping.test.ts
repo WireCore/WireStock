@@ -94,6 +94,25 @@ it('adding queues one entry with a client id and shows the item at once', async 
 	).toHaveLength(1);
 });
 
+it('a free-text unit goes into the queued variables, a product line sends none', async () => {
+	queryClient.setQueryData(shoppingKey('s1'), []);
+	const id = addItem('s1', {
+		name: 'Mandarinen',
+		quantity: '1.5',
+		unit: 'kg',
+	});
+	expect(queueState().pending[0]!.variables).toMatchObject({
+		input: { id, name: 'Mandarinen', quantity: '1.5', unit: 'kg' },
+	});
+	expect(
+		queryClient.getQueryData<ShoppingRow[]>(shoppingKey('s1'))![0]
+	).toMatchObject({ unit: 'kg' });
+	await vi.waitFor(() => expect(queueState().pending).toEqual([]));
+	addItem('s1', { productId: 'p1', productName: 'Milch', unit: 'kg' });
+	await vi.waitFor(() => expect(queueState().pending).toEqual([]));
+	expect(sent[1]!.variables.input).not.toHaveProperty('unit');
+});
+
 it('an item of the catalog is added by product id, without a name', () => {
 	addItem('s1', { productId: 'p1', productName: 'Milch' });
 	const { input } = queueState().pending[0]!.variables as {

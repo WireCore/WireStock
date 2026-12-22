@@ -107,6 +107,7 @@ export const shoppingDocument = graphql(`
 			name
 			quantity
 			note
+			unit
 			checkedAt
 			revision
 			product {
