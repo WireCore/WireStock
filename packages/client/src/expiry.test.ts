@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	expiryState,
 	formatShortExpiry,
@@ -19,6 +19,16 @@ it('expiryState: expired, soon within the days, ok later, null without a date', 
 
 it('todayIso is the local date', () => {
 	expect(todayIso(new Date(2026, 0, 5, 23, 59))).toBe('2026-01-05');
+});
+
+it('todayIso uses the local day, not UTC', () => {
+	vi.stubEnv('TZ', 'Pacific/Auckland');
+	try {
+		// 12:00 UTC is already the 22nd (01:00) in Auckland.
+		expect(todayIso(new Date('2026-12-21T12:00:00Z'))).toBe('2026-12-22');
+	} finally {
+		vi.unstubAllEnvs();
+	}
 });
 
 describe('relativeDays', () => {

@@ -5,6 +5,7 @@ export function formatQuantity(
 ): string {
 	const text = new Intl.NumberFormat(locale, {
 		maximumFractionDigits: 3,
+		signDisplay: 'negative', // no "-0" for tiny negatives
 	}).format(quantity);
 	// Typographic minus (U+2212) instead of the hyphen.
 	return `${text.replace('-', '\u2212')} ${unit}`;
