@@ -1,0 +1,143 @@
+import { useQuery } from '@tanstack/react-query';
+import { graphql } from '@wirestock/api-types';
+import { gql } from './api';
+import {
+	locationsKey,
+	spacesKey,
+	stockKey,
+	type Choice,
+	type StockFilter,
+} from './context';
+
+export const spacesDocument = graphql(`
+	query AppSpaces($organizationId: ID) {
+		spaces(organizationId: $organizationId) {
+			id
+			name
+			mode
+			modules
+			myRole
+			readOnlyReason
+			owner {
+				kind
+				id
+				name
+			}
+		}
+	}
+`);
+
+export const spaceDocument = graphql(`
+	query AppSpace($id: ID!) {
+		space(id: $id) {
+			id
+			name
+			mode
+			modules
+			myRole
+			readOnlyReason
+			owner {
+				kind
+				id
+				name
+			}
+		}
+	}
+`);
+
+export const locationsDocument = graphql(`
+	query AppLocations($spaceId: ID!) {
+		locations(spaceId: $spaceId) {
+			id
+			name
+			parent {
+				id
+			}
+		}
+	}
+`);
+
+export const stockDocument = graphql(`
+	query AppStock(
+		$spaceId: ID!
+		$locationId: ID
+		$search: String
+		$expiringWithinDays: Int
+	) {
+		stock(
+			spaceId: $spaceId
+			locationId: $locationId
+			search: $search
+			expiringWithinDays: $expiringWithinDays
+		) {
+			id
+			expiresOn
+			quantity
+			needsReview
+			updatedAt
+			product {
+				id
+				name
+				baseUnit
+			}
+			location {
+				id
+				name
+			}
+		}
+	}
+`);
+
+export const settingsDocument = graphql(`
+	query AppSettings {
+		mySettings {
+			expiryDays
+		}
+	}
+`);
+
+export const useSpaces = (choice: Choice) =>
+	useQuery({
+		queryKey: spacesKey(choice),
+		queryFn: async () =>
+			(
+				await gql(spacesDocument, {
+					organizationId:
+						choice.kind === 'organization' ? choice.id : undefined,
+				})
+			).spaces,
+	});
+
+export const useSpace = (id: string) =>
+	useQuery({
+		queryKey: ['space', id],
+		queryFn: async () => (await gql(spaceDocument, { id })).space,
+	});
+
+export const useLocations = (spaceId: string) =>
+	useQuery({
+		queryKey: locationsKey(spaceId),
+		queryFn: async () =>
+			(await gql(locationsDocument, { spaceId })).locations,
+	});
+
+export const useStock = (spaceId: string, filter: StockFilter) =>
+	useQuery({
+		queryKey: stockKey(spaceId, filter),
+		queryFn: async () =>
+			(
+				await gql(stockDocument, {
+					spaceId,
+					locationId: filter.locationId,
+					search: filter.search || undefined,
+					expiringWithinDays: filter.expiringWithinDays,
+				})
+			).stock,
+	});
+
+export const useExpiryDays = () =>
+	useQuery({
+		queryKey: ['settings', 'expiry'],
+		queryFn: async () =>
+			(await gql(settingsDocument)).mySettings.expiryDays,
+	});

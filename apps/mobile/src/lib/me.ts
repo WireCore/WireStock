@@ -9,6 +9,12 @@ export const meDocument = graphql(`
 			name
 			email
 			locale
+			organizations {
+				organization {
+					id
+					name
+				}
+			}
 		}
 	}
 `);

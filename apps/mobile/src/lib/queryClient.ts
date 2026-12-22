@@ -30,7 +30,15 @@ const persister = createAsyncStoragePersister({
 });
 
 /// First query-key parts kept on the device.
-const PERSISTED = new Set(['me', 'spaces', 'stock', 'shopping', 'settings']);
+const PERSISTED = new Set([
+	'me',
+	'spaces',
+	'space',
+	'stock',
+	'locations',
+	'shopping',
+	'settings',
+]);
 
 /// Another account or API version discards the persisted cache.
 export function cacheBuster(accountId: string, apiVersion = API_VERSION) {

@@ -14,7 +14,12 @@ import type { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-
  * Learn more about it here: https://the-guild.dev/graphql/codegen/plugins/presets/preset-client#reducing-bundle-size
  */
 type Documents = {
-    "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t}\n\t}\n": typeof types.AppMeDocument,
+    "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t\torganizations {\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppMeDocument,
+    "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppSpacesDocument,
+    "\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppSpaceDocument,
+    "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppLocationsDocument,
+    "\n\tquery AppStock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t) {\n\t\t\tid\n\t\t\texpiresOn\n\t\t\tquantity\n\t\t\tneedsReview\n\t\t\tupdatedAt\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t}\n\t\t\tlocation {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppStockDocument,
+    "\n\tquery AppSettings {\n\t\tmySettings {\n\t\t\texpiryDays\n\t\t}\n\t}\n": typeof types.AppSettingsDocument,
     "\n\tquery Catalog($spaceId: ID!, $search: String) {\n\t\tproducts(spaceId: $spaceId, search: $search) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.CatalogDocument,
     "\n\tquery LookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n": typeof types.LookupCodeDocument,
     "\n\tmutation UpdateProduct(\n\t\t$spaceId: ID!\n\t\t$id: ID!\n\t\t$input: UpdateProductInput!\n\t) {\n\t\tupdateProduct(spaceId: $spaceId, id: $id, input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.UpdateProductDocument,
@@ -55,7 +60,12 @@ type Documents = {
     "\n\tquery MovementUsers($spaceId: ID!) {\n\t\tmovementUsers(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t}\n\t}\n": typeof types.MovementUsersDocument,
 };
 const documents: Documents = {
-    "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t}\n\t}\n": types.AppMeDocument,
+    "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t\torganizations {\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": types.AppMeDocument,
+    "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.AppSpacesDocument,
+    "\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.AppSpaceDocument,
+    "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": types.AppLocationsDocument,
+    "\n\tquery AppStock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t) {\n\t\t\tid\n\t\t\texpiresOn\n\t\t\tquantity\n\t\t\tneedsReview\n\t\t\tupdatedAt\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t}\n\t\t\tlocation {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.AppStockDocument,
+    "\n\tquery AppSettings {\n\t\tmySettings {\n\t\t\texpiryDays\n\t\t}\n\t}\n": types.AppSettingsDocument,
     "\n\tquery Catalog($spaceId: ID!, $search: String) {\n\t\tproducts(spaceId: $spaceId, search: $search) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": types.CatalogDocument,
     "\n\tquery LookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n": types.LookupCodeDocument,
     "\n\tmutation UpdateProduct(\n\t\t$spaceId: ID!\n\t\t$id: ID!\n\t\t$input: UpdateProductInput!\n\t) {\n\t\tupdateProduct(spaceId: $spaceId, id: $id, input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\tcodes\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": types.UpdateProductDocument,
@@ -113,7 +123,27 @@ export function graphql(source: string): unknown;
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t}\n\t}\n"];
+export function graphql(source: "\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t\torganizations {\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppMe {\n\t\tme {\n\t\t\tid\n\t\t\tname\n\t\t\temail\n\t\t\tlocale\n\t\t\torganizations {\n\t\t\t\torganization {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery AppStock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t) {\n\t\t\tid\n\t\t\texpiresOn\n\t\t\tquantity\n\t\t\tneedsReview\n\t\t\tupdatedAt\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t}\n\t\t\tlocation {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppStock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t) {\n\t\t\tid\n\t\t\texpiresOn\n\t\t\tquantity\n\t\t\tneedsReview\n\t\t\tupdatedAt\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t}\n\t\t\tlocation {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery AppSettings {\n\t\tmySettings {\n\t\t\texpiryDays\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppSettings {\n\t\tmySettings {\n\t\t\texpiryDays\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

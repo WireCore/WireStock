@@ -23,4 +23,26 @@ export const de = {
 	'update.title': 'Bitte aktualisiere die App',
 	'update.text':
 		'Dieser Server ist neuer als die App. Installiere die neueste Version von WireStock.',
+	'home.private': 'Privat',
+	'spaces.none': 'Keine Bereiche',
+	'spaces.noneText':
+		'Hier gibt es noch keine Bereiche. Lege sie in der Web-App an.',
+	'spaces.context': 'Privat oder Firma',
+	'spaces.readOnly': 'Nur lesen',
+	'spaces.error': 'Bereiche konnten nicht geladen werden.',
+	'stock.search': 'Bestand durchsuchen',
+	'stock.location': 'Alle Lagerorte',
+	'stock.locationLabel': 'Lagerort filtern',
+	'stock.clearLocation': 'Filter entfernen',
+	'stock.none': 'Kein Bestand gefunden',
+	'stock.noneText': 'Passe Suche oder Lagerort an.',
+	'stock.review': 'prüfen',
+	'stock.expired': 'abgelaufen {date}',
+	'stock.bestBefore': 'MHD {date}',
+	'stock.error': 'Bestand konnte nicht geladen werden.',
+	'net.offline': 'Offline',
+	'net.offlineText':
+		'Kein Netz. Angezeigt wird der Stand der letzten Aktualisierung.',
+	'net.asOf': 'Stand: {time}',
+	'net.noData': 'Offline und noch nichts geladen.',
 } as const;
