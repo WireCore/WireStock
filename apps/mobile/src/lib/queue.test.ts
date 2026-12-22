@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setAccount, setToken } from './auth';
 import { setServerUrl } from './config';
-import { enqueue, flush, queueState, retry } from './queue';
+import { enqueue, flush, queueState, retry, unsentCount } from './queue';
+import { storage } from './storage';
 
 /// A server that books each movement id once, like the real one.
 let booked: string[];
@@ -231,4 +232,42 @@ it('survives reload from storage', async () => {
 	expect(queue.queueState().pending.map((e) => e.id)).toEqual(['m1', 'm2']);
 	await queue.flush();
 	expect(booked).toEqual(['m1', 'm2']);
+});
+
+it('counts the unsent entries of the signed-in account on this server', async () => {
+	await signIn('a');
+	add('m1');
+	add('m2', 's2');
+	rejected.add('m2');
+	mode = 'down';
+	await flush();
+	await signIn('b');
+	add('m3');
+	expect(unsentCount()).toBe(1);
+
+	await signIn('a');
+	// Pending and refused („Prüfen“) both count.
+	mode = 'ok';
+	await flush();
+	expect(queueState().failed.map((e) => e.id)).toEqual(['m2']);
+	expect(unsentCount()).toBe(1);
+	add('m4');
+	expect(unsentCount()).toBe(2);
+
+	setServerUrl('https://other.example.com');
+	expect(unsentCount()).toBe(0);
+});
+
+it('a corrupt stored queue counts as empty and is replaced', async () => {
+	storage.setItemSync('wirestock.queue', '{"pending": [');
+	expect(queueState()).toEqual({ pending: [], failed: [] });
+	await signIn('a');
+	expect(add('m1')).toBe(true);
+	expect(
+		(
+			JSON.parse(storage.getItemSync('wirestock.queue')!) as {
+				pending: unknown[];
+			}
+		).pending
+	).toHaveLength(1);
 });

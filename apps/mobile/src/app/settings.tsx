@@ -7,14 +7,16 @@ import {
 	Switch,
 	Text,
 } from '@wirecore/wirelayer-native';
+import { onlineManager } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Alert as Dialog, ScrollView, View } from 'react-native';
 import { t, useLocale } from '../i18n';
 import { getToken, signOut, useSession } from '../lib/auth';
 import { serverUrl, setServerUrl, validateServerUrl } from '../lib/config';
 import { useMe } from '../lib/me';
+import { flush, unsentCount } from '../lib/queue';
 import {
 	cancelReminders,
 	reminderGranted,
@@ -23,6 +25,33 @@ import {
 	setRemindersEnabled,
 } from '../lib/reminders';
 import { syncReminders } from '../lib/remindersSync';
+
+/// Signing out or another server hides the unsent bookings of this account:
+/// online they are sent first, the rest only after a confirmation.
+async function confirmUnsent(): Promise<boolean> {
+	if (onlineManager.isOnline()) await flush();
+	const count = unsentCount();
+	if (!count) return true;
+	return new Promise((resolve) =>
+		Dialog.alert(
+			t('settings.unsentTitle', { count: String(count) }),
+			t('settings.unsentText'),
+			[
+				{
+					text: t('settings.unsentCancel'),
+					style: 'cancel',
+					onPress: () => resolve(false),
+				},
+				{
+					text: t('settings.unsentContinue'),
+					style: 'destructive',
+					onPress: () => resolve(true),
+				},
+			],
+			{ cancelable: true, onDismiss: () => resolve(false) }
+		)
+	);
+}
 
 export default function Settings() {
 	useLocale();
@@ -86,6 +115,7 @@ export default function Settings() {
 		setUrl(next);
 		if (next === serverUrl()) return setSaved(true);
 		setBusy(true);
+		if (getToken() && !(await confirmUnsent())) return setBusy(false);
 		// Changing the server signs out, at the old server.
 		if (getToken()) await signOut();
 		setServerUrl(next);
@@ -95,6 +125,7 @@ export default function Settings() {
 
 	async function onSignOut() {
 		setBusy(true);
+		if (!(await confirmUnsent())) return setBusy(false);
 		await signOut();
 		router.replace('/connect');
 	}

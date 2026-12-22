@@ -65,7 +65,14 @@ export function queueState(): QueueState {
 	const stored = storage.getItemSync(KEY);
 	if (stored !== raw) {
 		raw = stored;
-		state = stored ? (JSON.parse(stored) as QueueState) : empty;
+		try {
+			state = stored ? (JSON.parse(stored) as QueueState) : empty;
+		} catch {
+			// A broken store must not break every screen; it starts empty.
+			state = empty;
+			raw = JSON.stringify(empty);
+			storage.setItemSync(KEY, raw);
+		}
 	}
 	return state;
 }
@@ -134,6 +141,13 @@ export function discard(id: string): void {
 /// Only the signed-in account's entries for the current server go out.
 const sendable = (e: QueueEntry) =>
 	e.accountId === getAccount() && e.serverUrl === serverUrl();
+
+/// The signed-in account's entries for this server not sent yet (pending or
+/// in „Prüfen“): signing out or changing the server hides them.
+export function unsentCount(): number {
+	const { pending, failed } = queueState();
+	return [...pending, ...failed].filter(sendable).length;
+}
 
 let running: Promise<void> | undefined;
 let again = false;

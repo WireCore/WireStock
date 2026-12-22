@@ -32,6 +32,11 @@ export const en: Record<keyof typeof de, string> = {
 	'settings.remindersText': 'At 8 am when items are about to expire.',
 	'settings.remindersDenied':
 		'Notifications are switched off for the app. Allow them in the system settings.',
+	'settings.unsentTitle': '{count} bookings not sent yet',
+	'settings.unsentText':
+		'They stay on this device and are only sent when you sign in to this server with this account again.',
+	'settings.unsentCancel': 'Cancel',
+	'settings.unsentContinue': 'Continue anyway',
 	'update.title': 'Please update the app',
 	'update.text':
 		'This server is newer than the app. Install the latest version of WireStock.',
