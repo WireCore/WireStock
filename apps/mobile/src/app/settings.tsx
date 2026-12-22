@@ -34,7 +34,7 @@ async function confirmUnsent(): Promise<boolean> {
 	if (!count) return true;
 	return new Promise((resolve) =>
 		Dialog.alert(
-			t('settings.unsentTitle', { count: String(count) }),
+			t('booking.pending', { count: String(count) }),
 			t('settings.unsentText'),
 			[
 				{

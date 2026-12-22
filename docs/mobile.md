@@ -125,7 +125,7 @@ only the settings (other server, sign-out) stay reachable.
   sends them, on the same server. Sign-out and a server change keep them too,
   but hide them: online the app sends the queue first, and if entries are
   still unsent (pending or „Prüfen“) it asks before signing out or changing
-  the server ("N Buchungen noch nicht gesendet").
+  the server ("Noch nicht gesendet: N").
 - A stored queue that cannot be read counts as empty and is replaced.
 
 ## Best-before reminders

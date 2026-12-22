@@ -30,7 +30,6 @@ export const de = {
 	'settings.remindersText': 'Morgens um 8 Uhr, wenn Artikel bald ablaufen.',
 	'settings.remindersDenied':
 		'Benachrichtigungen sind für die App ausgeschaltet. Erlaube sie in den Systemeinstellungen.',
-	'settings.unsentTitle': '{count} Buchungen noch nicht gesendet',
 	'settings.unsentText':
 		'Sie bleiben auf diesem Gerät und werden erst gesendet, wenn du dich mit diesem Konto wieder an diesem Server anmeldest.',
 	'settings.unsentCancel': 'Abbrechen',
