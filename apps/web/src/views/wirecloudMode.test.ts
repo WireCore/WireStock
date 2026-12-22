@@ -119,7 +119,11 @@ async function mountView(view: Component, path: string, wirecloud = true) {
 				name: 'space-settings',
 				component: stub,
 			},
-			{ path: '/spaces/:id/members', component: stub },
+			{
+				path: '/spaces/:id/members',
+				name: 'space-members',
+				component: stub,
+			},
 		],
 	});
 	await router.push(path);
