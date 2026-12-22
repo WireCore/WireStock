@@ -11,14 +11,16 @@ import SpaceNav from './SpaceNav.vue';
 
 const state = vi.hoisted(() => ({
 	admin: false,
+	role: 'member',
+	readOnlyReason: null as string | null,
 	spaceCalls: [] as (string | undefined)[],
 }));
 const space = (id: string, name: string, owner = 'personal') => ({
 	id,
 	name,
 	mode: 'household',
-	myRole: 'member',
-	readOnlyReason: null,
+	myRole: state.role,
+	readOnlyReason: state.readOnlyReason,
 	owner: { kind: owner, id: owner, name: owner },
 });
 const loc = (
@@ -106,6 +108,8 @@ const linkTexts = (wrapper: Awaited<ReturnType<typeof mountNav>>['wrapper']) =>
 
 beforeEach(() => {
 	state.admin = false;
+	state.role = 'member';
+	state.readOnlyReason = null;
 	state.spaceCalls.length = 0;
 });
 
@@ -176,4 +180,16 @@ it('administration only for instance admins', async () => {
 	state.admin = true;
 	const admin = await mountNav('/');
 	expect(linkTexts(admin.wrapper)).toContain('Administration');
+});
+
+it('a read-only space has no move, edit or new-place controls', async () => {
+	state.role = 'manager';
+	let { wrapper } = await mountNav('/spaces/s1');
+	expect(wrapper.find('[data-testid="new-location"]').exists()).toBe(true);
+	state.readOnlyReason = 'SUSPENDED';
+	({ wrapper } = await mountNav('/spaces/s1'));
+	expect(linkTexts(wrapper)).toContain('Fridge');
+	expect(wrapper.find('[data-testid^="move-"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid^="edit-"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid="new-location"]').exists()).toBe(false);
 });

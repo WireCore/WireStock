@@ -139,7 +139,7 @@ async function mountView(path = '/spaces/s1') {
 }
 
 const tabs = (wrapper: Awaited<ReturnType<typeof mountView>>['wrapper']) =>
-	wrapper.findAll('nav[aria-label="Kitchen"] a').map((a) => a.text());
+	wrapper.findAll('nav[aria-label="Space Kitchen"] a').map((a) => a.text());
 
 it('a viewer gets four tabs, the badge and only the export', async () => {
 	const { wrapper } = await mountView();
@@ -153,7 +153,9 @@ it('a viewer gets four tabs, the badge and only the export', async () => {
 		'Catalog',
 	]);
 	expect(
-		wrapper.get('nav[aria-label="Kitchen"] a').attributes('aria-current')
+		wrapper
+			.get('nav[aria-label="Space Kitchen"] a')
+			.attributes('aria-current')
 	).toBe('page');
 	expect(wrapper.find('[data-testid="book-receive"]').exists()).toBe(false);
 	expect(wrapper.find('[data-testid="book-scan"]').exists()).toBe(false);
@@ -283,7 +285,9 @@ it('the location page: path, stock of the location, edit for managers', async ()
 	]);
 	// The stock tab stays the current tab.
 	expect(
-		wrapper.get('nav[aria-label="Kitchen"] a').attributes('aria-current')
+		wrapper
+			.get('nav[aria-label="Space Kitchen"] a')
+			.attributes('aria-current')
 	).toBe('page');
 	expect(calls.stock.at(-1)).toMatchObject({ locationId: 'f' });
 	expect(wrapper.find('[data-testid="edit-location"]').exists()).toBe(false);

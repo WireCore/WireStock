@@ -8,7 +8,7 @@
 	import ProductList from '../components/catalog/ProductList.vue';
 	import type { ProductRow } from '../lib/catalog';
 	import { gql } from '../lib/graphql';
-	import { spaceQuery } from '../lib/spaces';
+	import { effectiveRole, spaceQuery } from '../lib/spaces';
 
 	const { t } = useI18n();
 	const id = String(useRoute().params.id);
@@ -37,7 +37,7 @@
 					:key="selected.id"
 					:space-id="id"
 					:product="selected"
-					:can-edit="space.myRole === 'manager'"
+					:can-edit="effectiveRole(space) === 'manager'"
 					@done="selected = null"
 				/>
 			</div>

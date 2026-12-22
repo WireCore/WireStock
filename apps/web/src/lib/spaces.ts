@@ -23,6 +23,13 @@ export const spacesQuery = graphql(`
 	}
 `);
 
+/// The role for write controls: a read-only space (suspended organisation,
+/// no private access) counts as viewer; the server refuses writes there.
+export const effectiveRole = (space: {
+	myRole: string;
+	readOnlyReason?: string | null;
+}) => (space.readOnlyReason ? 'viewer' : space.myRole);
+
 /// The spaces of the chosen context (personal or one organisation).
 export function useContextSpaces() {
 	const context = useContextStore();

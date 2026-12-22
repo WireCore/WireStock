@@ -62,9 +62,10 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 								name: 'space',
 								component: () =>
 									import('./views/space/StockTab.vue'),
-								// Links before the location page used `?location=`.
+								// Links before the location page used `?location=`; an empty one means all.
 								beforeEnter: (to) =>
-									typeof to.query.location === 'string'
+									typeof to.query.location === 'string' &&
+									to.query.location
 										? {
 												name: 'space-location',
 												params: {

@@ -18,7 +18,7 @@
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { addShoppingItemMutation } from '../../lib/shopping';
-	import { spaceQuery } from '../../lib/spaces';
+	import { effectiveRole, spaceQuery } from '../../lib/spaces';
 	import { canBook, locationsQuery } from '../../lib/stock';
 	import { useSessionStore } from '../../stores/session';
 	import { spaceKey } from './context';
@@ -51,7 +51,7 @@
 	);
 	// The tabs show no booking or edit controls in a read-only space.
 	const tabRole = computed(() =>
-		space.value?.readOnlyReason ? 'viewer' : role.value
+		space.value ? effectiveRole(space.value) : 'viewer'
 	);
 
 	const tabs = computed(() => [
@@ -174,7 +174,10 @@
 				</template>
 			</template>
 			<template #tabs>
-				<nav :aria-label="space.name" :class="tabsUi.list()">
+				<nav
+					:aria-label="t('spaces.tabsOf', { name: space.name })"
+					:class="tabsUi.list()"
+				>
 					<RouterLink
 						v-for="tab in tabs"
 						:key="tab.name"

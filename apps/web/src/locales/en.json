@@ -162,7 +162,8 @@
 		"open": "Open",
 		"export": "Export",
 		"scan": "Scan",
-		"readOnly": "Read only"
+		"readOnly": "Read only",
+		"tabsOf": "Space {name}"
 	},
 	"modules": {
 		"expiry": "Expiry dates and reminders",

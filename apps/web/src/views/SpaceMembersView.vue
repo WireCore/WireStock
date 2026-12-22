@@ -15,6 +15,7 @@
 	import { errorText } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
 	import {
+		effectiveRole,
 		revokeSpaceGrantMutation,
 		revokeSpaceInviteMutation,
 		shareSpaceMutation,
@@ -32,8 +33,13 @@
 		queryKey: ['space', id],
 		queryFn: () => gql(spaceQuery, { id }),
 	});
-	// Grants and invites are for managers; the server refuses others anyway.
-	const manager = computed(() => space.value?.space?.myRole === 'manager');
+	// Grants and invites are for managers of a writable space; the server
+	// refuses others anyway.
+	const manager = computed(
+		() =>
+			!!space.value?.space &&
+			effectiveRole(space.value.space) === 'manager'
+	);
 	const { data: grants } = useQuery({
 		queryKey: ['space-grants', id],
 		queryFn: () => gql(spaceGrantsQuery, { spaceId: id }),
@@ -144,10 +150,11 @@
 			<h2 class="text-lg font-semibold">
 				{{ t('spaces.membersOf', { name: space.space.name }) }}
 			</h2>
-			<Alert v-if="!manager" status="info">{{
+			<!-- A read-only space: the layout's alert says why there is nothing here. -->
+			<Alert v-if="space.space.myRole !== 'manager'" status="info">{{
 				t('spaces.managersOnly')
 			}}</Alert>
-			<template v-else>
+			<template v-else-if="manager">
 				<Alert v-if="error" status="danger">{{ error }}</Alert>
 				<form
 					class="flex flex-col gap-4"

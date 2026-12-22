@@ -153,4 +153,7 @@ it('the old location link redirects to the location page', async () => {
 	const router = createAppRouter(createMemoryHistory());
 	await router.push('/spaces/s1?location=l1');
 	expect(router.currentRoute.value.fullPath).toBe('/spaces/s1/locations/l1');
+	await router.push('/spaces/s2?location=');
+	expect(router.currentRoute.value.name).toBe('space');
+	expect(router.currentRoute.value.params.id).toBe('s2');
 });

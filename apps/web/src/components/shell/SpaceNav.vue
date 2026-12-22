@@ -17,7 +17,11 @@
 	import LocationTree from '../locations/LocationTree.vue';
 	import { gql } from '../../lib/graphql';
 	import { meDocument } from '../../lib/me';
-	import { spaceQuery, useContextSpaces } from '../../lib/spaces';
+	import {
+		effectiveRole,
+		spaceQuery,
+		useContextSpaces,
+	} from '../../lib/spaces';
 	import { locationsQuery } from '../../lib/stock';
 
 	const { t } = useI18n();
@@ -114,7 +118,7 @@
 						v-if="space.id === currentSpace?.id"
 						:space-id="space.id"
 						:locations="locationData?.locations ?? []"
-						:role="currentSpace.myRole"
+						:role="effectiveRole(currentSpace)"
 						:selected="selected"
 					/>
 				</li>

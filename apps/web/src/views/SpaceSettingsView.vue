@@ -15,6 +15,7 @@
 	import { gql } from '../lib/graphql';
 	import { meDocument } from '../lib/me';
 	import {
+		effectiveRole,
 		deleteSpaceMutation,
 		spaceQuery,
 		updateSpaceMutation,
@@ -50,6 +51,10 @@
 	});
 	const space = computed(() => data.value?.space);
 	const manager = computed(() => space.value?.myRole === 'manager');
+	// A read-only space shows its settings but takes no change.
+	const canEdit = computed(
+		() => !!space.value && effectiveRole(space.value) === 'manager'
+	);
 	// Only the owner deletes: the private owner or an organisation owner/admin.
 	const isOwner = computed(() => {
 		const s = space.value;
@@ -136,36 +141,44 @@
 			</h2>
 			<Alert v-if="error" status="danger">{{ error }}</Alert>
 			<Alert v-if="saved" status="success">{{ t('spaces.saved') }}</Alert>
-			<Field :label="t('spaces.name')"
-				><Input v-model="name" required
-			/></Field>
-			<Field :label="t('spaces.mode')">
-				<NativeSelect
-					v-model="mode"
-					:items="[
-						{ value: 'household', label: t('spaces.household') },
-						{ value: 'business', label: t('spaces.business') },
-					]"
-				/>
-			</Field>
-			<Field :label="t('spaces.timezone')"
-				><Input v-model="timezone" required
-			/></Field>
-			<fieldset class="flex flex-col gap-2">
-				<legend class="font-semibold">{{ t('spaces.modules') }}</legend>
-				<Switch
-					v-for="[key, available] in MODULES"
-					:key="key"
-					:checked="modules.includes(key)"
-					:disabled="!available"
-					:description="
-						available ? undefined : t('spaces.comingLater')
-					"
-					@update:checked="(on: boolean) => toggle(key, on)"
-					>{{ t(`modules.${key}`) }}</Switch
-				>
+			<!-- Read-only space: the values stay visible, the controls are disabled. -->
+			<fieldset :disabled="!canEdit" class="contents">
+				<Field :label="t('spaces.name')"
+					><Input v-model="name" required
+				/></Field>
+				<Field :label="t('spaces.mode')">
+					<NativeSelect
+						v-model="mode"
+						:items="[
+							{
+								value: 'household',
+								label: t('spaces.household'),
+							},
+							{ value: 'business', label: t('spaces.business') },
+						]"
+					/>
+				</Field>
+				<Field :label="t('spaces.timezone')"
+					><Input v-model="timezone" required
+				/></Field>
+				<fieldset class="flex flex-col gap-2">
+					<legend class="font-semibold">
+						{{ t('spaces.modules') }}
+					</legend>
+					<Switch
+						v-for="[key, available] in MODULES"
+						:key="key"
+						:checked="modules.includes(key)"
+						:disabled="!available"
+						:description="
+							available ? undefined : t('spaces.comingLater')
+						"
+						@update:checked="(on: boolean) => toggle(key, on)"
+						>{{ t(`modules.${key}`) }}</Switch
+					>
+				</fieldset>
 			</fieldset>
-			<div class="flex gap-2">
+			<div v-if="canEdit" class="flex gap-2">
 				<Button type="submit" :disabled="save.isPending.value">{{
 					t('common.save')
 				}}</Button>

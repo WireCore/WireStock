@@ -162,7 +162,8 @@
 		"open": "Öffnen",
 		"export": "Export",
 		"scan": "Scannen",
-		"readOnly": "Nur lesen"
+		"readOnly": "Nur lesen",
+		"tabsOf": "Bereich {name}"
 	},
 	"modules": {
 		"expiry": "MHD und Erinnerungen",

@@ -9,6 +9,7 @@ import { operationName } from '../lib/testGql';
 import SpaceSettingsView from './SpaceSettingsView.vue';
 
 let ownerId = 'u1';
+let readOnlyReason: string | null = null;
 vi.mock('../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode) =>
 		Promise.resolve(
@@ -32,6 +33,7 @@ vi.mock('../lib/graphql', () => ({
 							timezone: 'UTC',
 							owner: { kind: 'user', id: ownerId, name: 'Ada' },
 							myRole: 'manager',
+							readOnlyReason,
 						},
 					}
 		)
@@ -62,4 +64,15 @@ it('delete button only for the owner', async () => {
 	expect(
 		(await mountView()).find('[data-testid="delete-space"]').exists()
 	).toBe(false);
+});
+
+it('a read-only space shows its settings without save or delete', async () => {
+	ownerId = 'u1';
+	readOnlyReason = 'PRIVATE_ACCESS';
+	const wrapper = await mountView();
+	expect(wrapper.find('input').element.value).toBe('Kitchen');
+	expect(wrapper.find('fieldset').attributes('disabled')).toBeDefined();
+	expect(wrapper.find('button[type="submit"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid="delete-space"]').exists()).toBe(false);
+	readOnlyReason = null;
 });

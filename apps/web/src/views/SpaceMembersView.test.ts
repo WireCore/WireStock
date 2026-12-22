@@ -10,6 +10,7 @@ import SpaceMembersView from './SpaceMembersView.vue';
 
 let role = 'manager';
 let ownerKind = 'user';
+let readOnlyReason: string | null = null;
 const gql = vi.fn<(d: TypedDocumentNode, v?: unknown) => Promise<unknown>>(
 	(document) => {
 		switch (operationName(document)) {
@@ -23,6 +24,7 @@ const gql = vi.fn<(d: TypedDocumentNode, v?: unknown) => Promise<unknown>>(
 						timezone: 'UTC',
 						owner: { kind: ownerKind, id: 'u1', name: 'Ada' },
 						myRole: role,
+						readOnlyReason,
 					},
 				});
 			case 'SpaceGrants':
@@ -88,6 +90,17 @@ it('shows a copy link for an invite without SMTP', async () => {
 	const wrapper = await mountView();
 	const link = wrapper.find<HTMLInputElement>('[data-testid="invite-link"]');
 	expect(link.element.value).toBe('http://localhost/register?invite=abc');
+});
+
+it('a manager of a read-only space gets no share, role or revoke controls', async () => {
+	role = 'manager';
+	readOnlyReason = 'SUSPENDED';
+	const wrapper = await mountView();
+	expect(wrapper.find('form').exists()).toBe(false);
+	expect(wrapper.find('select').exists()).toBe(false);
+	expect(wrapper.find('button').exists()).toBe(false);
+	expect(wrapper.text()).not.toContain('Only managers');
+	readOnlyReason = null;
 });
 
 it('viewer sees no share button', async () => {
