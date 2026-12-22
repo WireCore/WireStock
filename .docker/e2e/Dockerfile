@@ -1,7 +1,7 @@
 FROM node:26-bookworm
 
 # Must match @playwright/test in apps/web/package.json.
-ARG PLAYWRIGHT_VERSION=1.66.0
+ARG PLAYWRIGHT_VERSION=1.66.1
 # A path the `node` user can read, outside of the home directory.
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 

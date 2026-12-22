@@ -17,6 +17,9 @@ updates:
           - dependency-name: 'react-dom'
           - dependency-name: 'react-native'
           - dependency-name: 'react-native-*'
+          # Pinned in .docker/e2e/Dockerfile (PLAYWRIGHT_VERSION) as well; bump
+          # both together by hand.
+          - dependency-name: '@playwright/test'
           # typescript-eslint does not accept TypeScript 7 yet. Lift this once
           # it does.
           - dependency-name: typescript
