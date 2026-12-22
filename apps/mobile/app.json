@@ -3,9 +3,33 @@
 		"name": "WireStock",
 		"slug": "wirestock",
 		"scheme": "wirestock",
-		"version": "0.0.0",
+		"version": "0.1.0",
 		"orientation": "portrait",
 		"userInterfaceStyle": "automatic",
+		"icon": "./assets/icon.png",
+		"ios": {
+			"bundleIdentifier": "net.wirecore.wirestock",
+			"buildNumber": "1",
+			"supportsTablet": true,
+			"infoPlist": {
+				"ITSAppUsesNonExemptEncryption": false,
+				"NSCameraUsageDescription": "WireStock nutzt die Kamera, um Barcodes von Artikeln zu scannen."
+			}
+		},
+		"android": {
+			"package": "net.wirecore.wirestock",
+			"versionCode": 1,
+			"adaptiveIcon": {
+				"foregroundImage": "./assets/adaptive-icon.png",
+				"backgroundColor": "#1D5BBF"
+			},
+			"permissions": [
+				"android.permission.CAMERA",
+				"android.permission.POST_NOTIFICATIONS",
+				"android.permission.VIBRATE"
+			],
+			"blockedPermissions": ["android.permission.RECORD_AUDIO"]
+		},
 		"plugins": [
 			"expo-router",
 			"expo-status-bar",
@@ -14,7 +38,29 @@
 			"expo-secure-store",
 			"expo-sqlite",
 			"expo-localization",
-			"expo-notifications"
+			[
+				"expo-splash-screen",
+				{
+					"image": "./assets/splash-icon.png",
+					"resizeMode": "contain",
+					"backgroundColor": "#FFFFFF",
+					"imageWidth": 200
+				}
+			],
+			[
+				"expo-camera",
+				{
+					"cameraPermission": "WireStock nutzt die Kamera, um Barcodes von Artikeln zu scannen.",
+					"recordAudioAndroid": false
+				}
+			],
+			[
+				"expo-notifications",
+				{
+					"icon": "./assets/notification-icon.png",
+					"color": "#1D5BBF"
+				}
+			]
 		]
 	}
 }

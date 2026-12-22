@@ -150,3 +150,64 @@ Go 58 reports a bare execution environment, so `Linking.createURL` gave
 `wirestock://connect` there; `connect.tsx` now builds the `exp://` URL itself
 when `isRunningInExpoGo()`. A real phone and an installed build
 (`wirestock://`) are still unchecked.
+
+## Store builds (EAS)
+
+Prepared, never run from this repository: the builds need your Expo and store
+accounts. App id `net.wirecore.wirestock` (Android `package`, iOS
+`bundleIdentifier`), version `0.1.0` (`apps/mobile/app.json`), `versionCode` 1
+and `buildNumber` "1" (EAS raises them per production build,
+`autoIncrement` in `apps/mobile/eas.json`). Icons live in `apps/mobile/assets/`
+and come from `scripts/generate-app-icons.mjs` (plain "WS" mark in the WireLayer
+blue; replace the PNGs by real artwork any time, the script is optional).
+
+The `EXPO_PUBLIC_SERVER_URL` per profile in `eas.json` is a placeholder
+(`wirestock.example.com`, LAN address for development): set your server's
+address before building. `production` and `preview` must be `https://`; the
+value is baked into the build and is only the default, the settings screen can
+pick another server (see "Server address").
+
+| Profile       | Use                                              | Output          |
+| ------------- | ------------------------------------------------ | --------------- |
+| `development` | dev client, internal, server on the LAN (`http`) | APK / simulator |
+| `preview`     | internal test build against a real server        | APK, iOS ad-hoc |
+| `production`  | store build                                      | AAB / IPA       |
+
+The `development` profile needs `npx expo install expo-dev-client` first (not
+installed, so Expo Go keeps working).
+
+### Steps (once)
+
+```bash
+cd apps/mobile
+npx eas-cli login
+npx eas-cli init                    # creates the project, writes extra.eas.projectId + owner into app.json
+```
+
+### Build and submit
+
+```bash
+npx eas-cli build -p android --profile preview      # APK for a quick device test
+npx eas-cli build -p android --profile production   # AAB for Google Play
+npx eas-cli build -p ios --profile production       # IPA for App Store Connect
+npx eas-cli submit -p android --profile production  # Play Console
+npx eas-cli submit -p ios --profile production      # App Store Connect
+```
+
+- Google Play: create the app with the id above, upload the first AAB by hand
+  once (or use a service-account key in `eas.json` `submit`), then roll out via
+  the internal test track (Testing > Internal testing, add testers by e-mail).
+- iOS: needs an Apple Developer account; `eas build` creates the certificates
+  and profile. After `eas submit`, the build shows up in TestFlight (App Store
+  Connect > TestFlight) once processed; add internal testers there.
+- The camera text (German) and the Android permissions are set in `app.json`:
+  `CAMERA`, `POST_NOTIFICATIONS`, `VIBRATE`; no microphone, no location, no
+  photo library.
+
+### Links into the app
+
+For now only the custom scheme `wirestock://` works. Verified App Links
+(Android) and Universal Links (iOS) need the app's domain, an
+`/.well-known/assetlinks.json` and an `/.well-known/apple-app-site-association`
+served by it, plus `android.intentFilters` / `ios.associatedDomains` in
+`app.json`. Open item until the domain is fixed.
