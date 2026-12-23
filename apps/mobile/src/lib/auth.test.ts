@@ -1,6 +1,6 @@
 import * as SecureStore from 'expo-secure-store';
 import { afterEach, expect, it, vi } from 'vitest';
-import { getToken, loadSession, setToken, signOut } from './auth';
+import { getToken, loadSession, setToken, signOut, tokenFailure } from './auth';
 import { setServerUrl } from './config';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -66,4 +66,10 @@ it('a failing secure store reads as signed out', async () => {
 	);
 	await loadSession();
 	expect(getToken()).toBeNull();
+});
+
+it('a 5xx of the token exchange is a server error, not a refusal', () => {
+	expect(tokenFailure(400)).toBe('connect.failed');
+	expect(tokenFailure(200)).toBe('connect.failed');
+	expect(tokenFailure(502)).toBe('connect.serverError');
 });

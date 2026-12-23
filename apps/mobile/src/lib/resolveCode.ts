@@ -1,5 +1,5 @@
 import { GqlError, gql } from './api';
-import { lookupCodeDocument } from './products';
+import { canCreate, lookupCodeDocument } from './products';
 import { t, type TextKey } from '../i18n';
 
 type Lookup = (spaceId: string, code: string) => ReturnType<typeof lookupCode>;
@@ -47,6 +47,24 @@ export async function resolveCode(
 		if (error instanceof GqlError) throw error;
 		return { kind: 'offline' };
 	}
+}
+
+/// The titled warning for a code that opens no screen; null when it opens the
+/// product or the new-product form. Offline it points to the stock.
+export function scanNotice(
+	found: Resolved,
+	space: Parameters<typeof canCreate>[0]
+): { title: TextKey; text: TextKey; toStock?: true } | null {
+	if (found.kind === 'product') return null;
+	if (found.kind === 'offline')
+		return { title: 'net.offline', text: 'scan.offline', toStock: true };
+	if (found.kind === 'hidden')
+		return { title: 'scan.hiddenTitle', text: 'scan.hidden' };
+	if (canCreate(space)) return null;
+	return {
+		title: 'scan.unknownTitle',
+		text: space?.readOnlyReason ? 'scan.readOnlyUnknown' : 'scan.noAccess',
+	};
 }
 
 /// `accept(code, now)` is false for the same code seen again within `windowMs`,

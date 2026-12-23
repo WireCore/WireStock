@@ -80,6 +80,7 @@ export const stockDocument = graphql(`
 				id
 				name
 				baseUnit
+				imageUrl
 			}
 			location {
 				id
@@ -106,6 +107,7 @@ export const shoppingDocument = graphql(`
 			name
 			quantity
 			note
+			unit
 			checkedAt
 			revision
 			product {
@@ -191,9 +193,10 @@ export const expiryDaysQuery = {
 
 export const useExpiryDays = () => useQuery(expiryDaysQuery);
 
-export const useShopping = (spaceId: string) =>
+export const useShopping = (spaceId: string, enabled = true) =>
 	useQuery({
 		queryKey: shoppingKey(spaceId),
 		queryFn: async () =>
 			(await gql(shoppingDocument, { spaceId })).shoppingList,
+		enabled,
 	});

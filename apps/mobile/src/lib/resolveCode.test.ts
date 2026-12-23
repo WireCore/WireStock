@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { GqlError } from './api';
-import { codeGuard, errorKey, resolveCode } from './resolveCode';
+import { codeGuard, errorKey, resolveCode, scanNotice } from './resolveCode';
 
 const suggestion = {
 	name: 'Cola',
@@ -88,4 +88,32 @@ it('maps API errors to message keys', () => {
 	expect(errorKey(new GqlError('NOT_FOUND', 'x'))).toBe('errors.notFound');
 	expect(errorKey(new GqlError('CONFLICT', 'x'))).toBe('errors.conflict');
 	expect(errorKey(new Error('x'))).toBe('errors.generic');
+});
+
+it('titles the scan notices and opens a screen only when allowed', () => {
+	const member = { readOnlyReason: null, myRole: 'member' };
+	const product = { id: 'p1', name: 'Milk', baseUnit: 'l' };
+	expect(scanNotice({ kind: 'product', product }, undefined)).toBeNull();
+	expect(scanNotice({ kind: 'unknown' }, member)).toBeNull();
+	expect(scanNotice({ kind: 'offline' }, member)).toEqual({
+		title: 'net.offline',
+		text: 'scan.offline',
+		toStock: true,
+	});
+	expect(scanNotice({ kind: 'hidden' }, member)).toEqual({
+		title: 'scan.hiddenTitle',
+		text: 'scan.hidden',
+	});
+	expect(
+		scanNotice(
+			{ kind: 'unknown' },
+			{ ...member, readOnlyReason: 'SUSPENDED' }
+		)
+	).toEqual({ title: 'scan.unknownTitle', text: 'scan.readOnlyUnknown' });
+	expect(
+		scanNotice(
+			{ kind: 'suggestion', wcpd: suggestion },
+			{ ...member, myRole: 'viewer' }
+		)
+	).toEqual({ title: 'scan.unknownTitle', text: 'scan.noAccess' });
 });

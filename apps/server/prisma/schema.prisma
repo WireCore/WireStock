@@ -484,6 +484,8 @@ model ShoppingItem {
   name        String    @db.VarChar(255)
   quantity    Decimal?  @db.Decimal(18, 3)
   note        String?   @db.VarChar(1000)
+  /// Only on free-text lines; a product line uses the product's baseUnit.
+  unit        String?   @db.VarChar(20)
   createdById String    @db.VarChar(64)
   createdAt   DateTime  @default(now())
   checkedAt   DateTime?

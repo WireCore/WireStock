@@ -47,11 +47,15 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 					<View className="gap-4">
 						{failed.map((e) => (
 							<View key={e.id} className="gap-2">
-								<Text>{e.label}</Text>
-								<Text>{errorText(e.lastError)}</Text>
+								<Text className="font-sans-semibold">
+									{e.label}
+								</Text>
+								<Text className="text-sm text-danger">
+									{errorText(e.lastError)}
+								</Text>
 								<View className="flex-row gap-2">
 									<Button
-										size="sm"
+										className="h-11"
 										onPress={() => {
 											retry(e.id);
 											void flush();
@@ -61,7 +65,7 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 										{t('booking.retry')}
 									</Button>
 									<Button
-										size="sm"
+										className="h-11"
 										variant="outline"
 										onPress={() => discard(e.id)}
 										accessibilityLabel={`${t('booking.discard')}: ${e.label}`}

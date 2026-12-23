@@ -1,6 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { setAccount, setToken } from './auth';
-import { applyBooking, book, bookingInput, type Booking } from './booking';
+import {
+	applyBooking,
+	book,
+	bookingInput,
+	inDays,
+	toQuantity,
+	type Booking,
+} from './booking';
 import { setServerUrl } from './config';
 import { queryClient } from './queryClient';
 import { queueState } from './queue';
@@ -139,4 +146,22 @@ it('the same booking twice is queued and shown once', async () => {
 	expect(pending[0]!.variables).toMatchObject({
 		input: { movementId: 'm1', occurredAt: base.occurredAt },
 	});
+});
+
+it('the suggested best-before date counts local days, across months', () => {
+	expect(inDays(14, new Date(2026, 11, 23, 23, 30))).toBe('2027-01-06');
+	expect(inDays(0, new Date(2026, 1, 28))).toBe('2026-02-28');
+});
+
+it('a quantity field value becomes the decimal string, above 0 only', () => {
+	expect(toQuantity(2)).toBe('2');
+	expect(toQuantity(0.1 + 0.2)).toBe('0.3');
+	expect(toQuantity(1.2345)).toBe('1.235');
+	expect(toQuantity(0)).toBeNull();
+	expect(toQuantity(0.0004)).toBeNull();
+	expect(toQuantity(0.0005)).toBe('0.001');
+	expect(toQuantity(-1)).toBeNull();
+	expect(toQuantity(null)).toBeNull();
+	expect(toQuantity(Number.NaN)).toBeNull();
+	expect(toQuantity(1e21)).toBeNull();
 });

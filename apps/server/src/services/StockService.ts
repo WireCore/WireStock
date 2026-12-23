@@ -48,6 +48,8 @@ export type BookingInput = {
 	type: 'receive' | 'consume' | 'move' | 'adjust' | 'empty' | 'migration';
 	productId?: string | null;
 	productName?: string | null;
+	/// Base unit of the product a free-text receipt creates.
+	productUnit?: string | null;
 	code?: string | null;
 	locationId?: string | null;
 	toLocationId?: string | null;
@@ -224,11 +226,20 @@ async function productOf(tx: Tx, input: BookingInput) {
 		await assertWithinLimit(tx, ownerKey, { key: 'products' });
 		return createProduct(
 			ownerKey,
-			{ name: input.productName, codes: [code] },
+			{
+				name: input.productName,
+				codes: [code],
+				baseUnit: input.productUnit,
+			},
 			tx
 		);
 	}
-	return findOrCreateByName(ownerKey, input.productName ?? '', tx);
+	return findOrCreateByName(
+		ownerKey,
+		input.productName ?? '',
+		tx,
+		input.productUnit
+	);
 }
 
 /// The booking's result: the movement and the product's rows at its locations.

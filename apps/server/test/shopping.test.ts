@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
+import { KNOWN_UNITS } from '../src/services/ShoppingService.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -30,7 +31,7 @@ async function gql(
 const codeOf = (res: Res) => res.errors?.[0]?.extensions.code;
 
 const FIELDS =
-	'id spaceId name quantity note createdById checkedAt checkedById revision product { id name }';
+	'id spaceId name quantity note unit createdById checkedAt checkedById revision product { id name }';
 const LIST = `query ($spaceId: ID!, $includeChecked: Boolean) {
 	shoppingList(spaceId: $spaceId, includeChecked: $includeChecked) { ${FIELDS} }
 }`;
@@ -131,6 +132,95 @@ describe('shopping list', () => {
 			},
 		});
 		expect(codeOf(res)).toBe('VALIDATION');
+	});
+
+	it('the units are the ones of the app', () => {
+		expect(KNOWN_UNITS).toEqual([
+			'Stück',
+			'Packung',
+			'kg',
+			'g',
+			'l',
+			'ml',
+			'm',
+		]);
+	});
+
+	it('a free-text line keeps its unit, trimmed; empty and too long are handled', async () => {
+		const { alice, spaceId } = await setup();
+		const item = await add(alice, {
+			spaceId,
+			name: 'Mandarinen',
+			quantity: '1.5',
+			unit: ' kg ',
+		});
+		expect(item).toMatchObject({ unit: 'kg' });
+		expect(
+			await add(alice, { spaceId, name: 'A', unit: '  ' })
+		).toMatchObject({ unit: null });
+		for (const unit of ['KG', 'Kiste', 'x'.repeat(21)]) {
+			const bad = await gql(alice, ADD, {
+				input: { id: uuidv7(), spaceId, name: 'B', unit },
+			});
+			expect(codeOf(bad)).toBe('VALIDATION');
+		}
+		const upd = await gql(alice, UPDATE, {
+			id: item.id,
+			input: { unit: 'g', revision: 1 },
+		});
+		expect(upd.data!.updateShoppingItem).toMatchObject({ unit: 'g' });
+		const clear = await gql(alice, UPDATE, {
+			id: item.id,
+			input: { unit: null, revision: 2 },
+		});
+		expect(clear.data!.updateShoppingItem).toMatchObject({ unit: null });
+	});
+
+	it('a product line refuses a unit on add and update', async () => {
+		const { alice, spaceId } = await setup();
+		const created = await gql(alice, CREATE_PRODUCT, {
+			spaceId,
+			input: { name: 'Butter' },
+		});
+		const productId = (created.data!.createProduct as { id: string }).id;
+		const res = await gql(alice, ADD, {
+			input: { id: uuidv7(), spaceId, productId, unit: 'kg' },
+		});
+		expect(codeOf(res)).toBe('VALIDATION');
+		const item = await add(alice, { spaceId, productId });
+		expect(item).toMatchObject({ unit: null });
+		const upd = await gql(alice, UPDATE, {
+			id: item.id,
+			input: { unit: 'kg', revision: 1 },
+		});
+		expect(codeOf(upd)).toBe('VALIDATION');
+	});
+
+	it('checking off a free-text line with a unit creates the product with it', async () => {
+		const { alice, spaceId, fridge } = await setup();
+		const kg = await add(alice, {
+			spaceId,
+			name: 'Mandarinen',
+			unit: 'kg',
+		});
+		for (const item of [kg]) {
+			const res = await gql(alice, CHECK, {
+				input: {
+					id: item.id,
+					receive: {
+						movementId: uuidv7(),
+						locationId: fridge,
+						quantity: '1',
+					},
+				},
+			});
+			expect(res.errors).toBeUndefined();
+		}
+		const units = await prisma.product.findMany({
+			orderBy: { name: 'asc' },
+			select: { name: true, baseUnit: true },
+		});
+		expect(units).toEqual([{ name: 'Mandarinen', baseUnit: 'kg' }]);
 	});
 
 	it('an item with a product takes its name', async () => {

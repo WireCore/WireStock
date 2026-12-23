@@ -10,6 +10,8 @@ export type ShoppingRow = {
 	name: string;
 	quantity?: string | null;
 	note?: string | null;
+	/// Free-text lines only; a product line uses `product.baseUnit`.
+	unit?: string | null;
 	checkedAt?: string | null;
 	revision: number;
 	product?: {
@@ -57,6 +59,7 @@ export function addItem(
 		productId?: string;
 		productName?: string;
 		quantity?: string;
+		unit?: string;
 	},
 	id = newMovementId()
 ): string {
@@ -72,6 +75,7 @@ export function addItem(
 					? { productId: item.productId }
 					: { name: item.name }),
 				...(item.quantity && { quantity: item.quantity }),
+				...(!item.productId && item.unit && { unit: item.unit }),
 			},
 		},
 		label: [t('shopping.add'), item.productName ?? item.name]
@@ -86,6 +90,7 @@ export function addItem(
 			name: (item.productName ?? item.name)!,
 			quantity: item.quantity ?? null,
 			note: null,
+			unit: (!item.productId && item.unit) || null,
 			checkedAt: null,
 			revision: 0,
 		},

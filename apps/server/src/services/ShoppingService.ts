@@ -5,6 +5,10 @@ import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { book } from './StockService.js';
 
+/// The units of a shopping line: the list the app offers for products. Keep in
+/// step with `UNITS` in apps/mobile/src/lib/products.ts (a test pins it).
+export const KNOWN_UNITS = ['Stück', 'Packung', 'kg', 'g', 'l', 'ml', 'm'];
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function invalid(message: string, reason?: string): never {
@@ -22,6 +26,7 @@ export type AddInput = {
 	name?: string | null;
 	quantity?: string | null;
 	note?: string | null;
+	unit?: string | null;
 };
 
 const find = (id: string) => prisma.shoppingItem.findUnique({ where: { id } });
@@ -41,6 +46,12 @@ function noteOf(value: string | null | undefined) {
 	const note = value?.trim() || null;
 	if (note && note.length > 1000) invalid('Invalid note');
 	return note;
+}
+
+function unitOf(value: string | null | undefined) {
+	const unit = value?.trim() || null;
+	if (unit && !KNOWN_UNITS.includes(unit)) invalid('Invalid unit');
+	return unit;
 }
 
 function nameOf(value: string) {
@@ -77,6 +88,8 @@ export async function add(ctx: Booker, input: AddInput) {
 		: null;
 	const name = input.name?.trim() ? nameOf(input.name) : product?.name;
 	if (!name) invalid('Invalid name');
+	const unit = unitOf(input.unit);
+	if (unit && product) invalid('A product line has no unit');
 	try {
 		return await prisma.shoppingItem.create({
 			data: {
@@ -86,6 +99,7 @@ export async function add(ctx: Booker, input: AddInput) {
 				name,
 				quantity: quantityOf(input.quantity),
 				note: noteOf(input.note),
+				unit,
 				createdById: userId,
 			},
 		});
@@ -103,11 +117,12 @@ export async function add(ctx: Booker, input: AddInput) {
 }
 
 export async function update(
-	item: { id: string },
+	item: { id: string; productId: string | null },
 	input: {
 		name?: string | null;
 		quantity?: string | null;
 		note?: string | null;
+		unit?: string | null;
 		revision: number;
 	}
 ) {
@@ -118,6 +133,10 @@ export async function update(
 	if (input.quantity !== undefined)
 		data.quantity = quantityOf(input.quantity);
 	if (input.note !== undefined) data.note = noteOf(input.note);
+	if (input.unit !== undefined) {
+		data.unit = unitOf(input.unit);
+		if (data.unit && item.productId) invalid('A product line has no unit');
+	}
 	const { count } = await prisma.shoppingItem.updateMany({
 		where: { id: item.id, revision: input.revision },
 		data,
@@ -186,6 +205,7 @@ export async function check(
 			type: 'receive',
 			productId: item.productId,
 			productName: item.productId ? null : item.name,
+			productUnit: item.productId ? null : item.unit,
 			locationId: receive.locationId,
 			quantity: receive.quantity,
 			expiresOn: receive.expiresOn,

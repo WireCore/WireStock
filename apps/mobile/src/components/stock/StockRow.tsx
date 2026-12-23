@@ -1,81 +1,81 @@
-import { expiryState, formatQuantity, todayIso } from '@wirestock/client';
-import { Badge, Card, Text } from '@wirecore/wirelayer-native';
+import { formatQuantity, todayIso } from '@wirestock/client';
+import { Badge, Text } from '@wirecore/wirelayer-native';
+import { MapPin } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
 import { t, useLocale } from '../../i18n';
+import { expiryBadge } from '../../lib/stock';
+import { ListRow } from '../ui/ListRow';
 
 type Row = {
 	expiresOn?: string | null;
 	quantity: string;
 	needsReview: boolean;
-	product: { name: string; baseUnit: string };
+	product: { name: string; baseUnit: string; imageUrl?: string | null };
 	location: { name: string };
 };
 
-// A calendar date: UTC, so it never shifts a day.
-const dateText = (iso: string, locale: string) =>
-	new Intl.DateTimeFormat(locale, { timeZone: 'UTC' }).format(new Date(iso));
-
-/// A stock row; `onPress` opens it, `children` are its actions.
+/// A stock row; `onPress` opens it, `children` are its actions. `expiryDays`
+/// null hides the expiry (space without the expiry module); `place` titles it
+/// by its location (on the product screen).
 export function StockRow({
 	row,
 	expiryDays,
+	place,
 	onPress,
 	children,
 }: {
 	row: Row;
-	expiryDays: number;
+	expiryDays: number | null;
+	place?: boolean;
 	onPress?: () => void;
 	children?: ReactNode;
 }) {
 	const locale = useLocale();
-	const state = expiryState(
-		row.expiresOn ?? null,
-		todayIso(new Date()),
-		expiryDays
+	const badge =
+		expiryDays === null
+			? null
+			: expiryBadge(
+					row.expiresOn,
+					todayIso(new Date()),
+					locale,
+					expiryDays
+				);
+	const quantity = formatQuantity(
+		Number(row.quantity),
+		row.product.baseUnit,
+		locale
 	);
-	const date = row.expiresOn ? dateText(row.expiresOn, locale) : '';
-	const label = `${row.product.name}, ${row.location.name}`;
-	const card = (
-		<Card
-			title={row.product.name}
-			subtitle={row.location.name}
-			accessibilityLabel={onPress ? undefined : label}
-		>
-			<View className="flex-row flex-wrap items-center gap-2">
-				<Text>
-					{formatQuantity(
-						Number(row.quantity),
-						row.product.baseUnit,
-						locale
-					)}
-				</Text>
-				{state === 'expired' && (
-					<Badge variant="danger">
-						{t('stock.expired', { date })}
-					</Badge>
-				)}
-				{(state === 'soon' || state === 'ok') && (
-					<Badge variant={state === 'soon' ? 'warn' : 'outline'}>
-						{t('stock.bestBefore', { date })}
-					</Badge>
-				)}
-				{row.needsReview && (
-					<Badge variant="warn">{t('stock.review')}</Badge>
-				)}
-			</View>
-			{children}
-		</Card>
-	);
-	return onPress ? (
-		<Pressable
-			onPress={onPress}
-			accessibilityRole="button"
+	// The label replaces the row's texts for screen readers, so it carries all.
+	const label = [
+		row.product.name,
+		row.location.name,
+		quantity,
+		badge?.text,
+		row.needsReview ? t('stock.review') : undefined,
+	]
+		.filter(Boolean)
+		.join(', ');
+	return (
+		<ListRow
+			title={place ? row.location.name : row.product.name}
+			subtitle={place ? undefined : row.location.name}
+			icon={place ? MapPin : undefined}
+			imageUrl={place ? undefined : row.product.imageUrl}
 			accessibilityLabel={label}
+			onPress={onPress}
+			trailing={
+				<>
+					<Text className="font-medium tabular-nums">{quantity}</Text>
+					{badge && (
+						<Badge variant={badge.variant}>{badge.text}</Badge>
+					)}
+					{row.needsReview && (
+						<Badge variant="warn">{t('stock.review')}</Badge>
+					)}
+				</>
+			}
 		>
-			{card}
-		</Pressable>
-	) : (
-		card
+			{children}
+		</ListRow>
 	);
 }

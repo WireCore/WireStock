@@ -1,29 +1,30 @@
-import { newMovementId, parseQuantity } from '@wirestock/client';
+import { formatQuantity, newMovementId } from '@wirestock/client';
 import {
 	Alert,
 	Button,
-	DatePicker,
 	Drawer,
 	Field,
-	Input,
+	NumberInput,
 	Text,
 	TreeSelect,
 } from '@wirecore/wirelayer-native';
+import { Check } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
+import { useResolveClassNames } from 'uniwind';
 import { t, useLocale } from '../../i18n';
-import { book, type BookingKind, type Row } from '../../lib/booking';
+import {
+	book,
+	inDays,
+	toQuantity,
+	type BookingKind,
+	type Row,
+} from '../../lib/booking';
+import { locationRows } from '../../lib/nav';
 import { locationTree } from '../../lib/stock';
+import { DateField } from './DateField';
 
 type Location = { id: string; name: string; parent: { id: string } | null };
-
-/// The local date `days` from today, as `YYYY-MM-DD`.
-function inDays(days: number): string {
-	const d = new Date();
-	d.setDate(d.getDate() + days);
-	const p = (n: number) => String(n).padStart(2, '0');
-	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
 
 /// Receive a product, or consume, move or empty one row. Mounted once per
 /// opening: the movement id belongs to that one booking.
@@ -48,32 +49,40 @@ export function BookingSheet({
 	onClose: () => void;
 }) {
 	const locale = useLocale();
+	const fg = useResolveClassNames('text-fg').color as string;
+	// As a style: a toggled bg class lost the rounded corners on Android.
+	const line = useResolveClassNames('bg-line').backgroundColor as string;
 	// One booking per opening: a second submit sends the same payload.
-	const [{ movementId, occurredAt }] = useState(() => ({
+	const [{ movementId, occurredAt, suggested }] = useState(() => ({
 		movementId: newMovementId(),
 		occurredAt: new Date().toISOString(),
+		suggested:
+			product.shelfLifeDays != null
+				? inDays(product.shelfLifeDays)
+				: null,
 	}));
-	const [quantity, setQuantity] = useState('1');
+	const [quantity, setQuantity] = useState<number | null>(1);
 	const [locationId, setLocationId] = useState<string | null>(null);
 	const [toLocationId, setToLocationId] = useState<string | null>(null);
-	const [expiresOn, setExpiresOn] = useState<string | null>(
-		product.shelfLifeDays != null ? inDays(product.shelfLifeDays) : null
-	);
+	const [expiresOn, setExpiresOn] = useState<string | null>(suggested);
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const tree = useMemo(() => locationTree(locations), [locations]);
+	const targets = useMemo(() => locationRows(locations), [locations]);
 
 	const place = (id: string | null) => {
 		const found = locations.find((l) => l.id === id);
 		return found && { id: found.id, name: found.name };
 	};
-	const q = kind === 'empty' ? null : parseQuantity(quantity);
-	const quantityBad = kind !== 'empty' && (q === null || Number(q) <= 0);
+	const q = kind === 'empty' ? null : toQuantity(quantity);
+	const quantityBad = kind !== 'empty' && q === null;
 	const location = row?.location ?? place(locationId);
 	const toLocation = place(toLocationId);
 	const placeBad =
 		!location ||
 		(kind === 'move' && (!toLocation || toLocation.id === location.id));
+	const amount =
+		row && formatQuantity(Number(row.quantity), product.baseUnit, locale);
 
 	function submit() {
 		setTouched(true);
@@ -104,16 +113,20 @@ export function BookingSheet({
 		<Drawer
 			open
 			onOpenChange={(open) => !open && onClose()}
-			title={`${t(`booking.${kind}`)} – ${product.name}`}
-			description={row?.location.name}
+			title={t(`booking.${kind}`)}
+			description={
+				row ? `${product.name}, ${row.location.name}` : product.name
+			}
 			closeLabel={t('booking.close')}
 			footer={
-				<Button onPress={submit} accessibilityLabel={t('booking.book')}>
+				<Button size="lg" className="flex-1" onPress={submit}>
 					{t('booking.book')}
 				</Button>
 			}
 		>
-			<View className="gap-4">
+			{/* The sheet body is padded for option lists (px-2); px-3 more lines
+			the fields up with the description (px-5). */}
+			<View className="gap-4 px-3 py-2">
 				{kind === 'receive' && (
 					<Field
 						label={t('booking.location')}
@@ -131,7 +144,35 @@ export function BookingSheet({
 						/>
 					</Field>
 				)}
-				{kind === 'move' && (
+				{kind === 'empty' ? (
+					<Text className="text-base leading-6">
+						{t('booking.emptyText', { amount: amount ?? '' })}
+					</Text>
+				) : (
+					<Field
+						label={t('booking.quantity')}
+						helperText={
+							amount
+								? t('booking.available', { amount })
+								: undefined
+						}
+						error={
+							touched && quantityBad
+								? t('booking.quantityInvalid')
+								: undefined
+						}
+					>
+						<NumberInput
+							value={quantity}
+							onValueChange={setQuantity}
+							suffix={product.baseUnit}
+							size="lg"
+							allowNegative={false}
+							selectOnFocus
+						/>
+					</Field>
+				)}
+				{kind === 'move' && row && (
 					<Field
 						label={t('booking.toLocation')}
 						error={
@@ -140,42 +181,66 @@ export function BookingSheet({
 								: undefined
 						}
 					>
-						<TreeSelect
-							items={tree}
-							value={toLocationId}
-							onValueChange={setToLocationId}
-							placeholder={t('booking.toLocation')}
-						/>
-					</Field>
-				)}
-				{kind === 'empty' ? (
-					<Text>{t('booking.emptyText')}</Text>
-				) : (
-					<Field
-						label={t('booking.quantity', {
-							unit: product.baseUnit,
-						})}
-						error={
-							touched && quantityBad
-								? t('booking.quantityInvalid')
-								: undefined
-						}
-					>
-						<Input
-							value={quantity}
-							onChangeText={setQuantity}
-							keyboardType="decimal-pad"
-							selectTextOnFocus
-						/>
+						{/* A plain list, not a Tree: no list nested in the sheet's scroll view. */}
+						<View
+							accessibilityRole="radiogroup"
+							accessibilityLabel={t('booking.toLocation')}
+						>
+							{targets.map((target) => {
+								const current = target.id === row.location.id;
+								const chosen = target.id === toLocationId;
+								return (
+									<Pressable
+										key={target.id}
+										onPress={() =>
+											setToLocationId(target.id)
+										}
+										disabled={current}
+										accessibilityRole="radio"
+										accessibilityState={{
+											checked: chosen,
+											disabled: current,
+										}}
+										className="min-h-11 flex-row items-center gap-3 rounded-lg pr-3"
+										style={{
+											paddingLeft: 12 + target.depth * 18,
+											backgroundColor: chosen
+												? line
+												: undefined,
+										}}
+									>
+										<Text
+											className={`flex-1 text-[15px] ${current ? 'text-muted' : ''}`}
+										>
+											{current
+												? t('booking.current', {
+														name: target.label,
+													})
+												: target.label}
+										</Text>
+										{chosen && (
+											<Check size={18} color={fg} />
+										)}
+									</Pressable>
+								);
+							})}
+						</View>
 					</Field>
 				)}
 				{kind === 'receive' && (
-					<Field label={t('booking.bestBefore')}>
-						<DatePicker
+					<Field
+						label={t('booking.bestBefore')}
+						helperText={
+							suggested && expiresOn === suggested
+								? t('booking.suggested')
+								: undefined
+						}
+					>
+						<DateField
+							label={t('booking.bestBefore')}
+							description={product.name}
 							value={expiresOn}
-							onValueChange={setExpiresOn}
-							clearable
-							closeLabel={t('booking.close')}
+							onChange={setExpiresOn}
 						/>
 					</Field>
 				)}

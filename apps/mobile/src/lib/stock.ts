@@ -1,3 +1,6 @@
+import { expiryState, formatShortExpiry } from '@wirestock/client';
+import { t } from '../i18n';
+
 export type TreeItem = { id: string; label: string; children?: TreeItem[] };
 
 /// The flat location list as a tree, siblings by name; a location whose parent
@@ -21,4 +24,64 @@ export function locationTree(
 	};
 	sort(roots);
 	return roots;
+}
+
+/// The short expiry badge of a row ("MHD 23.12."), coloured by state; null
+/// without a date.
+export function expiryBadge(
+	expiresOn: string | null | undefined,
+	today: string,
+	locale: 'de' | 'en',
+	expiryDays: number
+): { variant: 'danger' | 'warn' | 'outline'; text: string } | null {
+	const state = expiryState(expiresOn ?? null, today, expiryDays);
+	if (!state || !expiresOn) return null;
+	const date = formatShortExpiry(expiresOn, today, locale);
+	return state === 'expired'
+		? { variant: 'danger', text: t('stock.expired', { date }) }
+		: {
+				variant: state === 'soon' ? 'warn' : 'outline',
+				text: t('stock.bestBefore', { date }),
+			};
+}
+
+export type StockSection<R> = { key: 'soon' | 'rest' | 'all'; data: R[] };
+
+/// The stock list's sections: expired and soon-expiring rows first ("Läuft
+/// bald ab", by date), then the rest; one section without the expiry module
+/// (`expiryDays` null) or when nothing expires soon. Empty sections are left out.
+export function stockSections<R extends { expiresOn?: string | null }>(
+	rows: R[],
+	today: string,
+	expiryDays: number | null
+): StockSection<R>[] {
+	const soon: R[] = [];
+	const rest: R[] = [];
+	for (const r of rows) {
+		const state =
+			expiryDays === null
+				? null
+				: expiryState(r.expiresOn ?? null, today, expiryDays);
+		(state === 'expired' || state === 'soon' ? soon : rest).push(r);
+	}
+	soon.sort((a, b) => a.expiresOn!.localeCompare(b.expiresOn!));
+	if (!soon.length) return rest.length ? [{ key: 'all', data: rest }] : [];
+	return [
+		{ key: 'soon', data: soon },
+		...(rest.length ? [{ key: 'rest' as const, data: rest }] : []),
+	];
+}
+
+/// Which empty state the stock list shows: never loaded while offline, a
+/// search or place without matches, or a space without any stock; null while
+/// loading or with rows. Offline, a search or place never loaded is
+/// `offlineMiss` (the search stays reachable).
+export function stockEmptyKind(
+	rows: unknown[] | undefined,
+	online: boolean,
+	filtered: boolean
+): 'offline' | 'offlineMiss' | 'noMatch' | 'empty' | null {
+	if (!rows) return online ? null : filtered ? 'offlineMiss' : 'offline';
+	if (rows.length) return null;
+	return filtered ? 'noMatch' : 'empty';
 }

@@ -8,6 +8,8 @@ type ShoppingItem {
 	name: String!
 	quantity: Decimal
 	note: String
+	"Free-text lines only; a product line uses the product's base unit."
+	unit: String
 	createdById: ID!
 	createdAt: DateTime!
 	checkedAt: DateTime
@@ -26,13 +28,17 @@ input AddShoppingItemInput {
 	name: String
 	quantity: Decimal
 	note: String
+	"Free-text lines only (max 20 characters); VALIDATION with a productId."
+	unit: String
 }
 
-"Absent fields stay; null clears quantity and note."
+"Absent fields stay; null clears quantity, note and unit."
 input UpdateShoppingItemInput {
 	name: String
 	quantity: Decimal
 	note: String
+	"Free-text lines only; VALIDATION on a product line."
+	unit: String
 	"The revision the client saw; a stale one gives CONFLICT."
 	revision: Int!
 }

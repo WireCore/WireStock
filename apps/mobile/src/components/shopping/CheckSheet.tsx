@@ -1,19 +1,21 @@
-import { parseQuantity, newMovementId } from '@wirestock/client';
+import { newMovementId } from '@wirestock/client';
 import {
 	Alert,
 	Button,
-	DatePicker,
 	Drawer,
 	Field,
-	Input,
+	NumberInput,
 	Switch,
 	TreeSelect,
 } from '@wirecore/wirelayer-native';
+import { Check } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { t } from '../../i18n';
+import { inDays, toQuantity } from '../../lib/booking';
 import { checkItem, type ShoppingRow } from '../../lib/shopping';
 import { locationTree } from '../../lib/stock';
+import { DateField } from '../booking/DateField';
 
 type Location = { id: string; name: string; parent: { id: string } | null };
 
@@ -32,20 +34,28 @@ export function CheckSheet({
 }) {
 	const [movementId] = useState(newMovementId);
 	const [receive, setReceive] = useState(false);
-	const [quantity, setQuantity] = useState(row.quantity ?? '1');
+	const [quantity, setQuantity] = useState<number | null>(
+		Number(row.quantity ?? 1)
+	);
 	const [locationId, setLocationId] = useState<string | null>(null);
-	const [expiresOn, setExpiresOn] = useState<string | null>(null);
+	// As in the receive sheet: suggested from the product's shelf life.
+	const [suggested] = useState(() =>
+		row.product?.shelfLifeDays != null
+			? inDays(row.product.shelfLifeDays)
+			: null
+	);
+	const [expiresOn, setExpiresOn] = useState(suggested);
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const tree = useMemo(() => locationTree(locations), [locations]);
-	const q = parseQuantity(quantity);
-	const quantityBad = q === null || Number(q) <= 0;
+	const q = toQuantity(quantity);
+	const quantityBad = q === null;
 
 	function submit() {
 		try {
 			if (receive) {
 				setTouched(true);
-				if (quantityBad || !locationId) return;
+				if (q === null || !locationId) return;
 				checkItem(spaceId, row, {
 					movementId,
 					locationId,
@@ -63,18 +73,22 @@ export function CheckSheet({
 		<Drawer
 			open
 			onOpenChange={(open) => !open && onClose()}
-			title={`${t('shopping.checkOff')} – ${row.name}`}
+			title={t('shopping.checkOff')}
+			description={row.name}
 			closeLabel={t('booking.close')}
 			footer={
 				<Button
+					size="lg"
+					className="flex-1"
+					leadingIcon={Check}
 					onPress={submit}
-					accessibilityLabel={t('shopping.checkOff')}
 				>
 					{t('shopping.checkOff')}
 				</Button>
 			}
 		>
-			<View className="gap-4">
+			{/* Lines the fields up with the description, see BookingSheet. */}
+			<View className="gap-4 px-3 py-2">
 				<Switch
 					checked={receive}
 					onCheckedChange={setReceive}
@@ -100,32 +114,39 @@ export function CheckSheet({
 							/>
 						</Field>
 						<Field
-							label={
-								row.product
-									? t('booking.quantity', {
-											unit: row.product.baseUnit,
-										})
-									: t('shopping.amount')
-							}
+							label={t('booking.quantity')}
 							error={
 								touched && quantityBad
 									? t('shopping.quantityInvalid')
 									: undefined
 							}
 						>
-							<Input
+							<NumberInput
 								value={quantity}
-								onChangeText={setQuantity}
-								keyboardType="decimal-pad"
-								selectTextOnFocus
+								onValueChange={setQuantity}
+								suffix={
+									row.product?.baseUnit ??
+									row.unit ??
+									undefined
+								}
+								size="lg"
+								allowNegative={false}
+								selectOnFocus
 							/>
 						</Field>
-						<Field label={t('booking.bestBefore')}>
-							<DatePicker
+						<Field
+							label={t('booking.bestBefore')}
+							helperText={
+								suggested && expiresOn === suggested
+									? t('booking.suggested')
+									: undefined
+							}
+						>
+							<DateField
+								label={t('booking.bestBefore')}
+								description={row.name}
 								value={expiresOn}
-								onValueChange={setExpiresOn}
-								clearable
-								closeLabel={t('booking.close')}
+								onChange={setExpiresOn}
 							/>
 						</Field>
 					</>

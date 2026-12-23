@@ -1,3 +1,17 @@
 @import 'tailwindcss';
 @import 'uniwind';
 @import '@wirecore/wirelayer-native/styles.css';
+
+/* Scan action only (like --wc-accent on the web); declared per mode like the theme so it wins. */
+@layer theme {
+	:root {
+		@variant light {
+			--color-accent: #ff6b3d;
+			--color-on-accent: #0a0a0a;
+		}
+		@variant dark {
+			--color-accent: #ff6b3d;
+			--color-on-accent: #0a0a0a;
+		}
+	}
+}

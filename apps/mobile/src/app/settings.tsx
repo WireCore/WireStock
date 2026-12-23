@@ -1,5 +1,6 @@
 import {
 	Alert,
+	Avatar,
 	Button,
 	Card,
 	Field,
@@ -10,12 +11,14 @@ import {
 import { onlineManager } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
+import { LogOut } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Alert as Dialog, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { t, useLocale } from '../i18n';
 import { getToken, signOut, useSession } from '../lib/auth';
 import { serverUrl, setServerUrl, validateServerUrl } from '../lib/config';
 import { useMe } from '../lib/me';
+import { ask } from '../lib/prompt';
 import { flush, unsentCount } from '../lib/queue';
 import {
 	cancelReminders,
@@ -31,26 +34,8 @@ import { syncReminders } from '../lib/remindersSync';
 async function confirmUnsent(): Promise<boolean> {
 	if (onlineManager.isOnline()) await flush();
 	const count = unsentCount();
-	if (!count) return true;
-	return new Promise((resolve) =>
-		Dialog.alert(
-			t('booking.pending', { count: String(count) }),
-			t('settings.unsentText'),
-			[
-				{
-					text: t('settings.unsentCancel'),
-					style: 'cancel',
-					onPress: () => resolve(false),
-				},
-				{
-					text: t('settings.unsentContinue'),
-					style: 'destructive',
-					onPress: () => resolve(true),
-				},
-			],
-			{ cancelable: true, onDismiss: () => resolve(false) }
-		)
-	);
+	// Closed without an answer: stay signed in, as before.
+	return !count || (await ask({ kind: 'unsent', count })) === true;
 }
 
 export default function Settings() {
@@ -132,10 +117,10 @@ export default function Settings() {
 
 	return (
 		<ScrollView contentContainerClassName="gap-4 p-4">
-			<Card title={t('settings.server')}>
+			<Card title={t('settings.server')} headingLevel={2}>
 				<View className="gap-3">
 					<Field
-						label={t('settings.server')}
+						label={t('settings.address')}
 						helperText={t('settings.serverHelp')}
 						error={error}
 					>
@@ -145,20 +130,34 @@ export default function Settings() {
 							autoCapitalize="none"
 							autoCorrect={false}
 							keyboardType="url"
+							size="lg"
 							mono
 						/>
 					</Field>
 					{saved && (
 						<Alert status="success">{t('settings.saved')}</Alert>
 					)}
-					<Button onPress={save} loading={busy}>
+					<Button
+						variant="outline"
+						className="min-h-11 self-start"
+						onPress={save}
+						loading={busy}
+					>
 						{t('settings.save')}
 					</Button>
 				</View>
 			</Card>
 			{signedIn && (
-				<Card title={t('settings.reminders')}>
+				<Card title={t('settings.remindersTitle')} headingLevel={2}>
 					<View className="gap-3">
+						{denied && (
+							<Alert
+								status="warn"
+								title={t('settings.remindersDeniedTitle')}
+							>
+								{t('settings.remindersDenied')}
+							</Alert>
+						)}
 						<Switch
 							checked={reminders}
 							onCheckedChange={(on) => void onReminders(on)}
@@ -166,11 +165,6 @@ export default function Settings() {
 						>
 							{t('settings.reminders')}
 						</Switch>
-						{denied && (
-							<Alert status="warn">
-								{t('settings.remindersDenied')}
-							</Alert>
-						)}
 						{__DEV__ && (
 							<Text variant="muted">
 								planned: {planned || '-'}
@@ -180,12 +174,36 @@ export default function Settings() {
 				</Card>
 			)}
 			{signedIn && (
-				<Card title={t('settings.account')}>
+				<Card title={t('settings.account')} headingLevel={2}>
 					<View className="gap-3">
-						<Text>{me?.name}</Text>
-						<Text variant="muted">{me?.email}</Text>
+						<View className="flex-row items-center gap-3">
+							{/* The name follows as text; read it once. */}
+							<View
+								accessibilityElementsHidden
+								importantForAccessibility="no-hide-descendants"
+							>
+								<Avatar
+									name={me?.name}
+									size="lg"
+									variant="solid"
+								/>
+							</View>
+							<View className="min-w-0 flex-1">
+								<Text
+									className="font-sans-semibold"
+									numberOfLines={1}
+								>
+									{me?.name}
+								</Text>
+								<Text variant="muted" numberOfLines={1}>
+									{me?.email}
+								</Text>
+							</View>
+						</View>
 						<Button
 							variant="outline"
+							leadingIcon={LogOut}
+							className="min-h-11 self-start"
 							onPress={onSignOut}
 							loading={busy}
 						>

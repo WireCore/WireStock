@@ -91,6 +91,11 @@ export async function signOut(): Promise<void> {
 	await clearSession();
 }
 
+/// The text of a failed token exchange: a 5xx is an error of the server (or
+/// its proxy), anything else a refusal.
+export const tokenFailure = (status: number) =>
+	status >= 500 ? 'connect.serverError' : 'connect.failed';
+
 function subscribe(listener: () => void) {
 	listeners.add(listener);
 	return () => listeners.delete(listener);
