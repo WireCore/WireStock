@@ -30,6 +30,7 @@
 		name.value = '';
 		mode.value = 'household';
 		error.value = '';
+		limited.value = false;
 	}
 
 	const create = useMutation({
@@ -73,22 +74,25 @@
 					:placeholder="t('spaces.namePlaceholder')"
 				/>
 			</Field>
-			<Field :label="t('spaces.mode')">
-				<RadioGroup v-model="mode" required :columns="1">
-					<RadioCard
-						value="household"
-						:title="t('spaces.household')"
-						:description="t('spaces.householdHint')"
-						:icon="House"
-					/>
-					<RadioCard
-						value="business"
-						:title="t('spaces.business')"
-						:description="t('spaces.businessHint')"
-						:icon="Warehouse"
-					/>
-				</RadioGroup>
-			</Field>
+			<RadioGroup
+				v-model="mode"
+				required
+				:columns="1"
+				:label="t('spaces.mode')"
+			>
+				<RadioCard
+					value="household"
+					:title="t('spaces.household')"
+					:description="t('spaces.householdHint')"
+					:icon="House"
+				/>
+				<RadioCard
+					value="business"
+					:title="t('spaces.business')"
+					:description="t('spaces.businessHint')"
+					:icon="Warehouse"
+				/>
+			</RadioGroup>
 			<div class="flex flex-wrap gap-2">
 				<Button type="submit" :disabled="create.isPending.value">{{
 					t('spaces.create')

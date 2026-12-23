@@ -198,6 +198,19 @@ it('edit: a container cannot go below itself; a new parent saves it, then moves 
 	expect(wrapper.emitted('done')).toHaveLength(1);
 });
 
+it('edit: a failed move after a good save says the other changes are saved', async () => {
+	state.answers.set('MoveLocation', () => {
+		throw Object.assign(new Error('x'), { code: 'INTERNAL' });
+	});
+	const wrapper = await open(box, null);
+	await field('location-parent').setValue('g');
+	await save();
+	expect(ops('UpdateLocation')).toHaveLength(1);
+	expect(body.text()).toContain('Moving failed');
+	expect(body.text()).toContain('The other changes were saved.');
+	expect(wrapper.emitted('done')).toBeUndefined();
+});
+
 it('edit: switching "movable" on unlocks the parent and moves in the same save', async () => {
 	await open(kitchen, null);
 	const parent = () => field('location-parent').element as HTMLSelectElement;

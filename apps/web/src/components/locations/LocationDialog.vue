@@ -71,6 +71,8 @@
 	const revision = ref(editing?.revision ?? 0);
 	const error = ref('');
 	const conflict = ref('');
+	// The save went through but the move after it failed.
+	const savedNotMoved = ref(false);
 	const hasStock = ref(false);
 	// Reused on retry; a new one after a move went through.
 	let movementId = newMovementId();
@@ -113,6 +115,7 @@
 
 	const save = useMutation({
 		mutationFn: async (): Promise<unknown> => {
+			savedNotMoved.value = false;
 			const fields = {
 				name: name.value,
 				type: type.value as (typeof TYPES)[number],
@@ -133,6 +136,7 @@
 			});
 			stepped(updateLocation.revision);
 			if (parent.value === savedParent.value) return;
+			savedNotMoved.value = true;
 			await gql(moveLocationMutation, {
 				input: {
 					id: editing.id,
@@ -140,6 +144,7 @@
 					toParentId: parent.value || null,
 				},
 			});
+			savedNotMoved.value = false;
 			savedParent.value = parent.value;
 			movementId = newMovementId();
 		},
@@ -169,6 +174,7 @@
 	function picked(files: File[]) {
 		if (!files[0]) return;
 		error.value = '';
+		savedNotMoved.value = false;
 		upload.mutate(files[0]);
 	}
 
@@ -186,6 +192,7 @@
 		},
 	});
 	async function askDelete() {
+		savedNotMoved.value = false;
 		if (stock.value?.stock.length) {
 			hasStock.value = true;
 			return;
@@ -254,8 +261,15 @@
 				<Alert
 					v-if="error"
 					status="danger"
-					:title="t('locations.saveFailed')"
-					>{{ error }}</Alert
+					:title="
+						savedNotMoved
+							? t('locations.moveFailed')
+							: t('locations.saveFailed')
+					"
+					>{{ error }}
+					<template v-if="savedNotMoved">{{
+						t('locations.savedNotMoved')
+					}}</template></Alert
 				>
 				<Alert
 					v-if="stockFailed"

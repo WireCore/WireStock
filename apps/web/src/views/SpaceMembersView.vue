@@ -1,7 +1,7 @@
 <script setup lang="ts">
 	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { useRoute } from 'vue-router';
+	import { useRoute, useRouter } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { Mail, Users } from '@lucide/vue';
 	import {
@@ -17,13 +17,16 @@
 		NativeSelect,
 		SegmentedControl,
 		SegmentedControlItem,
+		confirm,
 	} from '@wirecore/wirelayer-vue';
 	import CopyLink from '../components/CopyLink.vue';
 	import { authClient } from '../lib/authClient';
 	import { errorText } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
+	import { meDocument } from '../lib/me';
 	import {
 		effectiveRole,
+		ownsSpace,
 		revokeSpaceGrantMutation,
 		revokeSpaceInviteMutation,
 		shareSpaceMutation,
@@ -35,6 +38,7 @@
 
 	const { t } = useI18n();
 	const id = String(useRoute().params.id);
+	const router = useRouter();
 	const queryClient = useQueryClient();
 
 	const { data: space, error: spaceError } = useQuery({
@@ -53,6 +57,29 @@
 		queryFn: () => gql(spaceGrantsQuery, { spaceId: id }),
 		enabled: manager,
 	});
+	const { data: me } = useQuery({
+		queryKey: ['me'],
+		queryFn: () => gql(meDocument),
+	});
+	type Grant = NonNullable<typeof grants.value>['spaceGrants'][number];
+	type Role = 'viewer' | 'member' | 'manager';
+	// Your own grant (when you do not own the space) is your access: losing
+	// it locks you out. The server does not prevent that (yet).
+	const own = (g: Grant) => {
+		const user = me.value?.me;
+		const s = space.value?.space;
+		return !!user && !!s && g.user?.id === user.id && !ownsSpace(s, user);
+	};
+	// The only manager grant must stay until another one exists.
+	const lastManager = (g: Grant) =>
+		own(g) &&
+		g.role === 'manager' &&
+		grants.value?.spaceGrants.filter((x) => x.role === 'manager').length ===
+			1;
+	const nameOf = (g: Grant) => g.user?.name ?? g.team?.name ?? '';
+	// Bumped to put a role select back to the saved role.
+	const roleReset = ref(0);
+
 	const { data: invites } = useQuery({
 		queryKey: ['space-invites', id],
 		queryFn: () => gql(spaceInvitesQuery, { spaceId: id }),
@@ -131,20 +158,66 @@
 					? t('spaces.orgMembersOnly')
 					: errorText(e)),
 	});
+	// After a change to your own grant the space itself changed for you.
+	const refreshOwn = () =>
+		Promise.all([
+			queryClient.invalidateQueries({ queryKey: ['space', id] }),
+			queryClient.invalidateQueries({ queryKey: ['spaces'] }),
+		]);
 	const setRole = useMutation({
-		mutationFn: (v: {
-			id: string;
-			role: 'viewer' | 'member' | 'manager';
-		}) => gql(updateSpaceGrantMutation, v),
-		onSuccess: refresh,
-		onError,
+		mutationFn: (v: { grant: Grant; role: Role }) =>
+			gql(updateSpaceGrantMutation, { id: v.grant.id, role: v.role }),
+		onSuccess: async (_, v) => {
+			error.value = '';
+			await refresh();
+			if (own(v.grant)) await refreshOwn();
+		},
+		onError: (e) => {
+			roleReset.value++;
+			onError(e);
+		},
 	});
 	const revokeGrant = useMutation({
-		mutationFn: (grantId: string) =>
-			gql(revokeSpaceGrantMutation, { id: grantId }),
-		onSuccess: refresh,
+		mutationFn: (grant: Grant) =>
+			gql(revokeSpaceGrantMutation, { id: grant.id }),
+		onSuccess: async (_, grant) => {
+			error.value = '';
+			if (!own(grant)) return refresh();
+			await refreshOwn();
+			await router.push({ name: 'home' });
+		},
 		onError,
 	});
+
+	async function changeRole(grant: Grant, role: Role) {
+		if (own(grant) && grant.role === 'manager' && role !== 'manager') {
+			const ok = await confirm({
+				title: t('spaces.selfDemoteTitle'),
+				description: t('spaces.selfDemote'),
+				status: 'danger',
+				confirmLabel: t('spaces.changeRole'),
+				cancelLabel: t('common.cancel'),
+			});
+			if (!ok) {
+				roleReset.value++;
+				return;
+			}
+		}
+		setRole.mutate({ grant, role });
+	}
+	async function revoke(grant: Grant) {
+		if (own(grant)) {
+			const ok = await confirm({
+				title: t('spaces.selfRevokeTitle'),
+				description: t('spaces.selfRevoke'),
+				status: 'danger',
+				confirmLabel: t('spaces.revokeAccess'),
+				cancelLabel: t('common.cancel'),
+			});
+			if (!ok) return;
+		}
+		revokeGrant.mutate(grant);
+	}
 	const revokeInvite = useMutation({
 		mutationFn: (inviteId: string) =>
 			gql(revokeSpaceInviteMutation, { id: inviteId }),
@@ -181,62 +254,86 @@
 								<li
 									v-for="grant in grants?.spaceGrants"
 									:key="grant.id"
-									class="flex items-center gap-3 py-3"
+									class="flex flex-col gap-1 py-3"
 									data-testid="grant"
 								>
-									<Avatar
-										v-if="grant.user"
-										:name="grant.user.name"
-										size="md"
-										aria-hidden="true"
-									/>
-									<span v-else class="ws-tile">
-										<Users
-											class="size-5"
+									<div class="flex items-center gap-3">
+										<Avatar
+											v-if="grant.user"
+											:name="grant.user.name"
+											size="md"
 											aria-hidden="true"
 										/>
-									</span>
-									<span class="flex min-w-0 grow flex-col">
-										<span class="truncate">{{
-											grant.user?.name ?? grant.team?.name
-										}}</span>
+										<span v-else class="ws-tile">
+											<Users
+												class="size-5"
+												aria-hidden="true"
+											/>
+										</span>
 										<span
-											class="text-muted truncate text-sm"
-											>{{
-												grant.user?.email ??
-												t('spaces.team')
-											}}</span
+											class="flex min-w-0 grow flex-col"
 										>
-									</span>
-									<div class="w-36 shrink-0">
-										<NativeSelect
-											:model-value="grant.role"
-											:items="roleItems"
+											<span class="truncate">{{
+												nameOf(grant)
+											}}</span>
+											<span
+												class="text-muted truncate text-sm"
+												>{{
+													grant.user?.email ??
+													t('spaces.team')
+												}}</span
+											>
+										</span>
+										<div class="w-36 shrink-0">
+											<NativeSelect
+												:key="`${grant.role}:${roleReset}`"
+												:model-value="grant.role"
+												:items="roleItems"
+												:disabled="lastManager(grant)"
+												:aria-label="
+													t('spaces.roleOf', {
+														name: nameOf(grant),
+													})
+												"
+												:aria-describedby="
+													lastManager(grant)
+														? `last-manager-${grant.id}`
+														: undefined
+												"
+												@update:model-value="
+													(r: string) =>
+														changeRole(
+															grant,
+															r as Role
+														)
+												"
+											/>
+										</div>
+										<Button
+											variant="text"
+											size="sm"
+											:disabled="lastManager(grant)"
 											:aria-label="
-												t('spaces.roleOf', {
-													name:
-														grant.user?.name ??
-														grant.team?.name,
+												t('spaces.revokeOf', {
+													name: nameOf(grant),
 												})
 											"
-											@update:model-value="
-												(r: string) =>
-													setRole.mutate({
-														id: grant.id,
-														role: r as
-															| 'viewer'
-															| 'member'
-															| 'manager',
-													})
+											:aria-describedby="
+												lastManager(grant)
+													? `last-manager-${grant.id}`
+													: undefined
 											"
-										/>
+											@click="revoke(grant)"
+											>{{ t('spaces.revoke') }}</Button
+										>
 									</div>
-									<Button
-										variant="text"
-										size="sm"
-										@click="revokeGrant.mutate(grant.id)"
-										>{{ t('spaces.revoke') }}</Button
+									<p
+										v-if="lastManager(grant)"
+										:id="`last-manager-${grant.id}`"
+										class="text-muted text-sm"
 									>
+										{{ t('spaces.lastManager') }}
+									</p>
 								</li>
 							</ul>
 							<p v-if="orgSpace" class="text-muted text-sm">
@@ -276,6 +373,11 @@
 										<Button
 											variant="text"
 											size="sm"
+											:aria-label="
+												t('spaces.revokeInviteOf', {
+													email: invite.email,
+												})
+											"
 											@click="
 												revokeInvite.mutate(invite.id)
 											"

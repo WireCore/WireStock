@@ -9,6 +9,7 @@
 		Button,
 		Card,
 		PageHeader,
+		Spinner,
 	} from '@wirecore/wirelayer-vue';
 	import SpaceCreateForm from '../components/spaces/SpaceCreateForm.vue';
 	import {
@@ -20,7 +21,7 @@
 
 	const { t } = useI18n();
 	const session = useSessionStore();
-	const { me, noPrivate, canCreate } = useCanCreateSpace();
+	const { me, meError, noPrivate, canCreate } = useCanCreateSpace();
 	const { organizationId, data, error } = useContextSpaces();
 
 	// Own spaces (privately or as organisation owner/admin) first, then the
@@ -65,10 +66,14 @@
 		</Alert>
 		<div :class="canCreate ? 'ws-two' : undefined">
 			<div class="flex min-w-0 flex-col gap-9">
-				<Alert v-if="error" status="danger">{{
+				<Alert v-if="error || meError" status="danger">{{
 					t('errors.generic')
 				}}</Alert>
-				<p v-else-if="data && !data.spaces.length">
+				<Spinner
+					v-else-if="!data || !me"
+					:label="t('spaces.loading')"
+				/>
+				<p v-else-if="!data.spaces.length">
 					{{ t('spaces.empty') }}
 				</p>
 				<section

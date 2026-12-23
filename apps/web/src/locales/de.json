@@ -178,7 +178,17 @@
 			"manager": "Pflegt Orte, Katalog, Module und Zugriff."
 		},
 		"orgAdminsSeeAll": "Eigentümer und Admins der Organisation sehen alle Bereiche.",
-		"orgMembersHint": "Nur Mitglieder der Organisation können hinzugefügt werden."
+		"orgMembersHint": "Nur Mitglieder der Organisation können hinzugefügt werden.",
+		"loading": "Bereiche werden geladen",
+		"revokeOf": "Zugriff entziehen: {name}",
+		"revokeInviteOf": "Einladung entziehen: {email}",
+		"selfRevokeTitle": "Eigenen Zugriff entziehen?",
+		"selfRevoke": "Du verlierst dann den Zugriff auf diesen Bereich.",
+		"selfDemoteTitle": "Eigene Rolle ändern?",
+		"selfDemote": "Du verlierst dann die Verwaltung dieses Bereichs.",
+		"changeRole": "Rolle ändern",
+		"revokeAccess": "Zugriff entziehen",
+		"lastManager": "Lege zuerst eine andere Person als Verwalter fest."
 	},
 	"modules": {
 		"expiry": "MHD und Erinnerungen",
@@ -266,7 +276,8 @@
 		"saveFailed": "Speichern fehlgeschlagen",
 		"moveFailed": "Verschieben fehlgeschlagen",
 		"moveCount": "Der Behälter zieht mit seinem ganzen Inhalt um: {count} Artikel.",
-		"stockCheckFailed": "Der Bestand ließ sich nicht prüfen, darum ist Löschen gesperrt."
+		"stockCheckFailed": "Der Bestand ließ sich nicht prüfen, darum ist Löschen gesperrt.",
+		"savedNotMoved": "Die übrigen Änderungen sind gespeichert."
 	},
 	"stock": {
 		"tab": "Bestand",

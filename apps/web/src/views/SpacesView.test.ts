@@ -1,12 +1,13 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
 import { operationName } from '../lib/testGql';
 import { useContextStore } from '../stores/context';
+import { useSessionStore } from '../stores/session';
 import SpacesView from './SpacesView.vue';
 
 const space = (
@@ -26,19 +27,19 @@ const space = (
 });
 const ada = { kind: 'user', id: 'u1', name: 'Ada' };
 let createError: Error | null = null;
+const meValue = {
+	me: {
+		id: 'u1',
+		privateAccess: true,
+		organizations: [{ role: 'admin', organization: { id: 'o1' } }],
+	},
+};
+let meAnswer: () => Promise<unknown> = () => Promise.resolve(meValue);
 const gql = vi.fn(
 	(document: TypedDocumentNode, variables?: Record<string, unknown>) => {
 		switch (operationName(document)) {
 			case 'Me':
-				return Promise.resolve({
-					me: {
-						id: 'u1',
-						privateAccess: true,
-						organizations: [
-							{ role: 'admin', organization: { id: 'o1' } },
-						],
-					},
-				});
+				return meAnswer();
 			case 'Spaces':
 				return Promise.resolve({
 					spaces: variables?.organizationId
@@ -71,9 +72,17 @@ vi.mock('../lib/graphql', () => ({
 	gql: (...a: Parameters<typeof gql>) => gql(...a),
 }));
 
-async function mountView() {
+async function mountView(wirecloud = false) {
 	const pinia = createPinia();
 	setActivePinia(pinia);
+	if (wirecloud)
+		useSessionStore().instance = {
+			registration: 'invite',
+			smtp: false,
+			require2fa: false,
+			locale: 'en',
+			authMode: 'wirecloud',
+		};
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
@@ -97,7 +106,21 @@ async function mountView() {
 		],
 	});
 	const wrapper = mount(SpacesView, {
-		global: { plugins: [pinia, router, VueQueryPlugin, i18n] },
+		global: {
+			plugins: [
+				pinia,
+				router,
+				[
+					VueQueryPlugin,
+					{
+						queryClient: new QueryClient({
+							defaultOptions: { queries: { retry: false } },
+						}),
+					},
+				],
+				i18n,
+			],
+		},
 	});
 	await flushPromises();
 	return { wrapper, pinia };
@@ -106,6 +129,7 @@ async function mountView() {
 beforeEach(() => {
 	gql.mockClear();
 	createError = null;
+	meAnswer = () => Promise.resolve(meValue);
 });
 
 const group = (
@@ -196,4 +220,36 @@ it('a plain organisation member gets no create form', async () => {
 	});
 	await flushPromises();
 	expect(wrapper.find('[data-testid="new-space"]').exists()).toBe(false);
+});
+
+it('the mode choice is a radio group named "Mode"', async () => {
+	const { wrapper } = await mountView();
+	const group = wrapper.get('[data-testid="space-form"] [role="radiogroup"]');
+	const by = group.attributes('aria-labelledby');
+	const name = by
+		? wrapper.get(`[id="${by}"]`).text()
+		: group.attributes('aria-label');
+	expect(name).toBe('Mode');
+});
+
+it('shows a loading state until the user is known, then an error if that fails', async () => {
+	let fail: (e: Error) => void = () => {};
+	meAnswer = () => new Promise((_, reject) => (fail = reject));
+	const { wrapper } = await mountView();
+	expect(wrapper.find('[role="status"]').text()).toContain('Loading spaces');
+	expect(wrapper.text()).not.toContain('Kitchen');
+	fail(Object.assign(new Error('x'), { code: 'INTERNAL' }));
+	await vi.waitFor(() =>
+		expect(wrapper.text()).toContain(i18n.global.t('errors.generic'))
+	);
+});
+
+it('WireCloud: no create form until private access is known', async () => {
+	let resolve: (v: unknown) => void = () => {};
+	meAnswer = () => new Promise((r) => (resolve = r));
+	const { wrapper } = await mountView(true);
+	expect(wrapper.find('[data-testid="new-space"]').exists()).toBe(false);
+	resolve(meValue);
+	await flushPromises();
+	expect(wrapper.find('[data-testid="new-space"]').exists()).toBe(true);
 });

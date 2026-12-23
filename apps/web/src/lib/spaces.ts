@@ -52,7 +52,7 @@ export function ownsSpace(
 export function useCanCreateSpace() {
 	const context = useContextStore();
 	const session = useSessionStore();
-	const { data: me } = useQuery({
+	const { data: me, error: meError } = useQuery({
 		queryKey: ['me'],
 		queryFn: () => gql(meDocument),
 	});
@@ -62,12 +62,13 @@ export function useCanCreateSpace() {
 			context.current.kind === 'personal' &&
 			me.value?.me.privateAccess === false
 	);
+	// In WireCloud, only once `me` says so: no form that vanishes again.
 	const canCreate = computed(() =>
 		context.current.kind === 'personal'
-			? !noPrivate.value
+			? !session.wirecloud || me.value?.me.privateAccess === true
 			: ['owner', 'admin'].includes(context.current.role)
 	);
-	return { me, noPrivate, canCreate };
+	return { me, meError, noPrivate, canCreate };
 }
 
 /// The spaces of the chosen context (personal or one organisation).

@@ -178,7 +178,17 @@
 			"manager": "Maintains locations, catalog, modules and access."
 		},
 		"orgAdminsSeeAll": "Owners and admins of the organisation see all spaces.",
-		"orgMembersHint": "Only members of the organisation can be added."
+		"orgMembersHint": "Only members of the organisation can be added.",
+		"loading": "Loading spaces",
+		"revokeOf": "Revoke access: {name}",
+		"revokeInviteOf": "Revoke invitation: {email}",
+		"selfRevokeTitle": "Revoke your own access?",
+		"selfRevoke": "You will then lose access to this space.",
+		"selfDemoteTitle": "Change your own role?",
+		"selfDemote": "You will then no longer manage this space.",
+		"changeRole": "Change role",
+		"revokeAccess": "Revoke access",
+		"lastManager": "First make another person a manager."
 	},
 	"modules": {
 		"expiry": "Expiry dates and reminders",
@@ -266,7 +276,8 @@
 		"saveFailed": "Saving failed",
 		"moveFailed": "Moving failed",
 		"moveCount": "The container moves with all its contents: {count} item. | The container moves with all its contents: {count} items.",
-		"stockCheckFailed": "The stock could not be checked, so deleting is blocked."
+		"stockCheckFailed": "The stock could not be checked, so deleting is blocked.",
+		"savedNotMoved": "The other changes were saved."
 	},
 	"stock": {
 		"tab": "Stock",
