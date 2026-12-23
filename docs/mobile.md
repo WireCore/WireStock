@@ -99,6 +99,27 @@ only the settings (other server, sign-out) stay reachable.
 - Hermes has no Web Crypto: the root layout fills `crypto.getRandomValues`
   from `expo-crypto` for `newMovementId` (`@wirestock/client`).
 
+## Screens and navigation
+
+- "Bereiche" lists the spaces (own and shared, with the context switch
+  Persönlich / organisation). Inside a space the header shows the space and
+  the current place; tapping it opens the picker sheet "Bereich und Ort" to
+  switch the space or filter the stock by a location.
+- A bottom bar with "Bestand", "Scannen" (the accent-coloured centre action,
+  opens the full-screen scanner) and "Einkauf" sits under the stock and the
+  shopping list. Scan, new product and the product page have no bar.
+- The stock is split into "Läuft bald ab" (expired and due within the
+  account's `expiryDays`, default 3) and "Weiterer Bestand"; a space without
+  the expiry module shows one list without best-before badges. Negative stock
+  shows "Bestand prüfen". Empty, no-match and offline-never-loaded states have
+  their own texts.
+- Bookings (Zugang, Verbrauch, Umlagern, „Ist leer“) and the check-off of a
+  shopping item open as bottom sheets; the best-before date is picked in a
+  calendar sheet with "Übernehmen" and "Kein Datum".
+- A free-text shopping item can carry a unit (Stück, Packung, kg, g, l, ml,
+  m; "Keine Einheit" by default); the list shows "Mandarinen 1,5 kg".
+- Light and dark mode follow the device; every screen background is themed.
+
 ## Bookings and the offline queue
 
 - Every booking (Zugang, Verbrauch, Umlagern, „Ist leer“) gets a movement id

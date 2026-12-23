@@ -4,6 +4,47 @@ All notable changes to WireStock. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+
+The web app and the mobile app follow the new design:
+
+- Web shell: header with the Persönlich / organisation switch, sidebar with
+  spaces and the location tree, avatar menu with settings and sign-out, accent
+  "Scannen" action.
+- Web space pages: tabs per space, a location page with breadcrumb, the
+  "Läuft bald ab" timeline for the next 14 days and the stock table with
+  best-before badges and "Bestand prüfen" for negative stock.
+- Web bookings as a drawer and dialogs (search, code with camera, new name;
+  consume, move, count, empty); new dialogs for creating, editing, moving and
+  deleting locations, including a location photo.
+- Web shopping list with the check-off card, history with filters and an
+  export menu, catalog with codes as chips and scanning.
+- Web account, organisations, teams, administration, connect and invitation
+  pages, and the sign-in, registration, password and two-factor pages with the
+  two-column layout.
+- App navigation with a header, the place picker and a bottom bar; stock in
+  sections ("Läuft bald ab" / "Weiterer Bestand"); booking, check-off and
+  calendar as bottom sheets; restyled scan, new product, connect and settings
+  screens; dark mode backgrounds on every screen.
+
+### Added
+
+- Unit on free-text shopping items (web, app and API).
+
+### Fixed
+
+- The confirm checkbox of the two-factor setup did not work.
+- The app crashed on Hermes when formatting quantities.
+- The teams panel of an organisation failed when the viewer was not in every
+  team.
+- WireLayer texts in the web app were English instead of German.
+- Revoking or demoting yourself, removing yourself from an organisation and
+  signing a device out now ask first or are blocked.
+- Expired invitations are named as such; connected devices show a readable
+  browser or device name.
+
 ## [0.1.0] - 2026-12-22
 
 Release 1: the server and web app, the WireCloud mode and the mobile app.
