@@ -1,7 +1,7 @@
 <script setup lang="ts">
 	import { computed, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { useRoute } from 'vue-router';
+	import { useRoute, useRouter } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { Mail, UserPlus } from '@lucide/vue';
 	import {
@@ -15,6 +15,7 @@
 		Input,
 		NativeSelect,
 		PageHeader,
+		confirm,
 	} from '@wirecore/wirelayer-vue';
 	import CopyLink from '../components/CopyLink.vue';
 	import TeamsPanel from '../components/org/TeamsPanel.vue';
@@ -29,6 +30,7 @@
 	type Role = 'owner' | 'admin' | 'member';
 	const { t } = useI18n();
 	const id = String(useRoute().params.id);
+	const router = useRouter();
 	const session = useSessionStore();
 	const queryClient = useQueryClient();
 
@@ -109,34 +111,101 @@
 		},
 		onError,
 	});
+	type Member = NonNullable<typeof members.value>[number];
+	const own = (m: Member) => m.userId === me.value?.me.id;
+	// The only owner stays until another one exists (better-auth refuses
+	// removing them, not demoting them).
+	const onlyOwner = (m: Member) =>
+		m.role === 'owner' &&
+		members.value?.filter((x) => x.role === 'owner').length === 1;
+	const RANK: Role[] = ['member', 'admin', 'owner'];
+	// Bumped to put a role select back to the saved role.
+	const roleReset = ref(0);
+
 	const setRole = useMutation({
-		mutationFn: (v: { memberId: string; role: Role }) =>
+		mutationFn: (v: { member: Member; role: Role }) =>
 			ok(
 				authClient.organization.updateMemberRole({
-					...v,
+					memberId: v.member.id,
+					role: v.role,
 					organizationId: id,
 				})
 			),
-		onSuccess: refresh,
-		onError,
+		onSuccess: async (_, v) => {
+			error.value = '';
+			await refresh();
+			if (own(v.member))
+				await queryClient.invalidateQueries({ queryKey: ['me'] });
+		},
+		onError: (e) => {
+			roleReset.value++;
+			onError(e);
+		},
 	});
 	const removeMember = useMutation({
-		mutationFn: (memberId: string) =>
+		mutationFn: (member: Member) =>
 			ok(
 				authClient.organization.removeMember({
-					memberIdOrEmail: memberId,
+					memberIdOrEmail: member.id,
 					organizationId: id,
 				})
 			),
-		onSuccess: refresh,
+		onSuccess: async (_, member) => {
+			error.value = '';
+			if (!own(member)) return refresh();
+			await queryClient.invalidateQueries({ queryKey: ['me'] });
+			await router.push({ name: 'orgs' });
+		},
 		onError,
 	});
 	const cancel = useMutation({
 		mutationFn: (invitationId: string) =>
 			ok(authClient.organization.cancelInvitation({ invitationId })),
-		onSuccess: refresh,
+		onSuccess: (_, invitationId) => {
+			if (newLink.value === linkOf(invitationId)) newLink.value = '';
+			return refresh();
+		},
 		onError,
 	});
+
+	async function changeRole(m: Member, role: Role) {
+		if (own(m) && RANK.indexOf(role) < RANK.indexOf(m.role)) {
+			const ok = await confirm({
+				title: t('orgs.selfDemoteTitle'),
+				description: t('orgs.selfDemote'),
+				status: 'warn',
+				confirmLabel: t('spaces.changeRole'),
+				cancelLabel: t('common.cancel'),
+			});
+			if (!ok) {
+				roleReset.value++;
+				return;
+			}
+		}
+		setRole.mutate({ member: m, role });
+	}
+	async function remove(m: Member) {
+		const ok = await confirm(
+			own(m)
+				? {
+						title: t('orgs.leaveTitle'),
+						description: t('orgs.leaveText'),
+						status: 'danger',
+						confirmLabel: t('orgs.leave'),
+						cancelLabel: t('common.cancel'),
+					}
+				: {
+						title: t('orgs.removeTitle', { name: m.user.name }),
+						description: t('orgs.removeText', {
+							name: m.user.name,
+						}),
+						status: 'danger',
+						confirmLabel: t('orgs.remove'),
+						cancelLabel: t('common.cancel'),
+					}
+		);
+		if (ok) removeMember.mutate(m);
+	}
 
 	const roleItems = computed(() =>
 		(['member', 'admin', 'owner'] as const).map((r) => ({
@@ -179,56 +248,76 @@
 							<li
 								v-for="m in members"
 								:key="m.id"
-								class="flex min-h-16 items-center gap-3 py-2"
+								class="flex flex-col gap-1 py-2"
 								data-testid="org-member"
 							>
-								<Avatar
-									:name="m.user.name"
-									size="md"
-									aria-hidden="true"
-								/>
-								<span class="flex min-w-0 grow flex-col">
-									<span class="truncate">{{
-										m.user.name
-									}}</span>
-									<span class="text-muted truncate text-sm">{{
-										m.user.email
-									}}</span>
-								</span>
-								<template v-if="canManage">
-									<div class="w-36 shrink-0">
-										<NativeSelect
-											:model-value="m.role"
-											:items="roleItems"
+								<div class="flex min-h-12 items-center gap-3">
+									<Avatar
+										:name="m.user.name"
+										size="md"
+										aria-hidden="true"
+									/>
+									<span class="flex min-w-0 grow flex-col">
+										<span class="truncate">{{
+											m.user.name
+										}}</span>
+										<span
+											class="text-muted truncate text-sm"
+											>{{ m.user.email }}</span
+										>
+									</span>
+									<template v-if="canManage">
+										<div class="w-36 shrink-0">
+											<NativeSelect
+												:key="`${m.role}:${roleReset}`"
+												:model-value="m.role"
+												:disabled="onlyOwner(m)"
+												:aria-describedby="
+													onlyOwner(m)
+														? `only-owner-${m.id}`
+														: undefined
+												"
+												:items="roleItems"
+												:aria-label="
+													t('orgs.roleOf', {
+														name: m.user.name,
+													})
+												"
+												@update:model-value="
+													(r: string) =>
+														changeRole(m, r as Role)
+												"
+											/>
+										</div>
+										<Button
+											variant="text"
+											size="sm"
 											:aria-label="
-												t('orgs.roleOf', {
+												t('orgs.removeOf', {
 													name: m.user.name,
 												})
 											"
-											@update:model-value="
-												(r: string) =>
-													setRole.mutate({
-														memberId: m.id,
-														role: r as Role,
-													})
+											:disabled="onlyOwner(m)"
+											:aria-describedby="
+												onlyOwner(m)
+													? `only-owner-${m.id}`
+													: undefined
 											"
-										/>
-									</div>
-									<Button
-										variant="text"
-										size="sm"
-										:aria-label="
-											t('orgs.removeOf', {
-												name: m.user.name,
-											})
-										"
-										@click="removeMember.mutate(m.id)"
-										>{{ t('orgs.remove') }}</Button
-									>
-								</template>
-								<Badge v-else variant="outline">{{
-									t(`orgRoles.${m.role}`)
-								}}</Badge>
+											@click="remove(m)"
+											>{{ t('orgs.remove') }}</Button
+										>
+									</template>
+									<Badge v-else variant="outline">{{
+										t(`orgRoles.${m.role}`)
+									}}</Badge>
+								</div>
+								<p
+									v-if="canManage && onlyOwner(m)"
+									:id="`only-owner-${m.id}`"
+									class="text-muted text-sm"
+								>
+									{{ t('orgs.lastOwner') }}
+								</p>
 							</li>
 						</ul>
 					</section>

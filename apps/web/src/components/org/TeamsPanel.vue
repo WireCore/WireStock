@@ -26,7 +26,7 @@
 	const queryClient = useQueryClient();
 	const key = ['org-teams', props.organizationId];
 
-	const { data: teams } = useQuery({
+	const { data: teams, isError: loadFailed } = useQuery({
 		queryKey: key,
 		queryFn: async () => {
 			const list = await ok(
@@ -34,7 +34,10 @@
 					query: { organizationId: props.organizationId },
 				})
 			);
-			// One request per team: teams stay few.
+			// One request per team: teams stay few. better-auth lists the
+			// members only to members of that team (even owners get 400):
+			// null shows the team without them.
+			// shortcut: needs a server endpoint to list them for org admins.
 			return Promise.all(
 				list.map(async (team) => ({
 					...team,
@@ -42,7 +45,7 @@
 						authClient.organization.listTeamMembers({
 							query: { teamId: team.id },
 						})
-					),
+					).catch(() => null),
 				}))
 			);
 		},
@@ -104,6 +107,9 @@
 	<section class="flex min-w-0 flex-col gap-3">
 		<h2 class="text-base font-semibold">{{ t('orgs.teams') }}</h2>
 		<Alert v-if="error" status="danger">{{ error }}</Alert>
+		<Alert v-if="loadFailed" status="danger">{{
+			t('errors.generic')
+		}}</Alert>
 		<p v-if="teams && !teams.length" class="text-muted">
 			{{ t('orgs.noTeams') }}
 		</p>
@@ -124,8 +130,11 @@
 				/>
 			</template>
 			<div class="flex flex-col gap-2">
+				<p v-if="!team.members" class="text-muted text-sm">
+					{{ t('orgs.membersHidden') }}
+				</p>
 				<div
-					v-for="m in team.members"
+					v-for="m in team.members ?? []"
 					:key="m.userId"
 					class="flex items-center gap-2.5"
 				>

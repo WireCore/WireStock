@@ -6,6 +6,7 @@
 	import { Alert, Badge, Button, confirm } from '@wirecore/wirelayer-vue';
 	import { api } from '../../lib/api';
 	import { errorText } from '../../lib/errorText';
+	import { readUserAgent } from '../../lib/userAgent';
 
 	type Session = {
 		id: string;
@@ -18,7 +19,7 @@
 
 	defineOptions({ name: 'SettingsSessions' });
 
-	const { t, locale } = useI18n();
+	const { t } = useI18n();
 	const queryClient = useQueryClient();
 	const error = ref('');
 
@@ -36,10 +37,18 @@
 		onError: (e) => (error.value = errorText(e)),
 	});
 
-	const labelOf = (s: Session) => s.label || t('sessions.unknown');
-	// dd.mm.yyyy, hh:mm
+	// Web sessions are labelled with their user agent: "Firefox auf Windows".
+	function labelOf(s: Session) {
+		if (!s.label) return t('sessions.unknown');
+		const agent = s.kind === 'web' ? readUserAgent(s.label) : null;
+		if (!agent) return s.label;
+		return agent.system
+			? t('sessions.browserOn', agent as Record<string, string>)
+			: agent.browser;
+	}
+	// dd.mm.yyyy, hh:mm in every language (web date format).
 	const dateText = (iso: string) =>
-		new Intl.DateTimeFormat(locale.value, {
+		new Intl.DateTimeFormat('de', {
 			day: '2-digit',
 			month: '2-digit',
 			year: 'numeric',
@@ -82,9 +91,11 @@
 					/>
 				</span>
 				<span class="flex min-w-0 flex-1 flex-col">
-					<span class="truncate font-semibold" :title="labelOf(s)">{{
-						labelOf(s)
-					}}</span>
+					<span
+						class="truncate font-semibold"
+						:title="s.label ?? undefined"
+						>{{ labelOf(s) }}</span
+					>
 					<span class="text-muted ws-num text-sm">{{
 						s.current
 							? t('sessions.created', {

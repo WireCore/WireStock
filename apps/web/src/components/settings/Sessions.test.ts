@@ -14,7 +14,7 @@ const rows = [
 	{
 		id: 'web1',
 		kind: 'web',
-		label: 'Firefox',
+		label: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0',
 		createdAt: '2026-12-01T10:00:00.000Z',
 		lastUsedAt: '2026-12-17T10:00:00.000Z',
 		current: true,
@@ -55,11 +55,15 @@ it('lists the devices with their kind, last use and this device', async () => {
 	const wrapper = await mountList();
 	const [web, app] = wrapper.findAll('li');
 	expect(web!.find('[role="img"]').attributes('aria-label')).toBe('Browser');
-	expect(web!.text()).toContain('Firefox');
+	// The user agent reads as browser and system; the raw one is the tooltip.
+	expect(web!.text()).toContain('Firefox on Windows');
+	expect(web!.find('[title^="Mozilla/5.0"]').exists()).toBe(true);
 	expect(web!.text()).toContain('This device');
-	expect(web!.text()).toContain('Signed in 12/01/2026');
+	// dd.mm.yyyy in every language.
+	expect(web!.text()).toContain('Signed in 01.12.2026');
 	expect(app!.find('[role="img"]').attributes('aria-label')).toBe('App');
-	expect(app!.text()).toContain('Last used 12/16/2026');
+	expect(app!.text()).toContain('Pixel 9');
+	expect(app!.text()).toContain('Last used 16.12.2026');
 	// The current session is not revocable here (signing out is in the avatar menu).
 	expect(wrapper.find('[data-testid="revoke-web1"]').exists()).toBe(false);
 	expect(

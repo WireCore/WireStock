@@ -108,7 +108,9 @@
 			"products": "Dein WireCloud-Tarif erlaubt höchstens {max} Produkte.",
 			"members": "Dein WireCloud-Tarif erlaubt höchstens {max} Mitglieder.",
 			"storage_mb": "Dein WireCloud-Tarif erlaubt höchstens {max} MB Speicher."
-		}
+		},
+		"INVITATION_NOT_FOUND": "Diese Einladung gilt nicht mehr: Sie ist abgelaufen, wurde schon angenommen oder zurückgezogen. Bitte um eine neue Einladung.",
+		"YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER": "Die Organisation braucht mindestens einen Eigentümer."
 	},
 	"common": {
 		"cancel": "Abbrechen",
@@ -231,7 +233,16 @@
 		"removeFromTeam": "{name} entfernen",
 		"deleteTeamOf": "Team {name} löschen",
 		"addToTeamOf": "Zum Team {name} hinzufügen",
-		"memberToAdd": "Person für {name}"
+		"memberToAdd": "Person für {name}",
+		"membersHidden": "Mitglieder nur für Teammitglieder sichtbar",
+		"lastOwner": "Lege zuerst eine andere Person als Eigentümer fest.",
+		"selfDemoteTitle": "Eigene Rolle ändern?",
+		"selfDemote": "Du kannst die Organisation danach vielleicht nicht mehr verwalten.",
+		"removeTitle": "{name} entfernen?",
+		"removeText": "{name} verliert den Zugriff auf die Organisation und ihre Bereiche.",
+		"leaveTitle": "Organisation verlassen?",
+		"leaveText": "Du verlierst den Zugriff auf die Organisation und ihre Bereiche.",
+		"leave": "Verlassen"
 	},
 	"admin": {
 		"title": "Verwaltung",
@@ -479,7 +490,8 @@
 		"revokeOf": "{label} abmelden",
 		"revokeTitle": "{label} abmelden?",
 		"revokeText": "Das Gerät muss sich danach neu verbinden.",
-		"hint": "Ein abgemeldetes Gerät muss sich neu verbinden."
+		"hint": "Ein abgemeldetes Gerät muss sich neu verbinden.",
+		"browserOn": "{browser} auf {system}"
 	},
 	"wirecloud": {
 		"signIn": "Mit WireCloud anmelden",

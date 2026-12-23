@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { expect, it, vi } from 'vitest';
 import { i18n } from '../../i18n';
 import TeamsPanel from './TeamsPanel.vue';
@@ -76,4 +76,67 @@ it('a team is a panel with its members and named icon actions', async () => {
 		teamId: 't1',
 		organizationId: 'o1',
 	});
+});
+
+it('a team whose members the caller may not see still shows, with a note', async () => {
+	org.listTeams.mockImplementationOnce(() =>
+		Promise.resolve({
+			data: [
+				{ id: 't1', name: 'Crew' },
+				{ id: 't2', name: 'Fitters' },
+			],
+			error: null,
+		})
+	);
+	org.listTeamMembers.mockImplementation(((v: {
+		query: { teamId: string };
+	}) =>
+		Promise.resolve(
+			v.query.teamId === 't2'
+				? {
+						data: null,
+						error: { code: 'USER_IS_NOT_A_MEMBER_OF_THE_TEAM' },
+					}
+				: { data: [{ userId: 'u2' }], error: null }
+		)) as never);
+	const wrapper = await mountPanel();
+	const [crew, fitters] = wrapper.findAll('[data-testid="team"]');
+	expect(crew!.text()).toContain('Bob');
+	expect(fitters!.get('h3').text()).toBe('Fitters');
+	expect(fitters!.text()).toContain(
+		'Members are visible to team members only'
+	);
+	expect(wrapper.text()).not.toContain(i18n.global.t('errors.generic'));
+	org.listTeamMembers.mockImplementation(() =>
+		Promise.resolve({ data: [{ userId: 'u2' }], error: null })
+	);
+});
+
+it('a failing team list shows an error', async () => {
+	org.listTeams.mockImplementationOnce(
+		() =>
+			Promise.resolve({
+				data: null,
+				error: { code: 'FORBIDDEN' },
+			}) as never
+	);
+	const wrapper = mount(TeamsPanel, {
+		props: { organizationId: 'o1', canManage: true, members: [] },
+		global: {
+			plugins: [
+				[
+					VueQueryPlugin,
+					{
+						queryClient: new QueryClient({
+							defaultOptions: { queries: { retry: false } },
+						}),
+					},
+				],
+				i18n,
+			],
+		},
+	});
+	await flushPromises();
+	expect(wrapper.text()).toContain(i18n.global.t('errors.generic'));
+	expect(wrapper.find('[data-testid="team"]').exists()).toBe(false);
 });

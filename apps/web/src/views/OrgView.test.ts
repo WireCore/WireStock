@@ -2,25 +2,35 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { createPinia } from 'pinia';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
 import OrgView from './OrgView.vue';
 
+const bob = {
+	id: 'm1',
+	userId: 'u2',
+	role: 'member',
+	user: { name: 'Bob', email: 'bob@example.org' },
+};
+const ada = {
+	id: 'm0',
+	userId: 'u1',
+	role: 'owner',
+	user: { name: 'Ada', email: 'ada@example.org' },
+};
+const state = vi.hoisted(() => ({
+	members: [] as unknown[],
+	confirmed: true,
+	failRole: false,
+}));
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
+	confirm: vi.fn(() => Promise.resolve(state.confirmed)),
+}));
 const org = vi.hoisted(() => {
 	const done = (data: unknown) => Promise.resolve({ data, error: null });
 	return {
-		listMembers: vi.fn(() =>
-			done({
-				members: [
-					{
-						id: 'm1',
-						userId: 'u2',
-						role: 'member',
-						user: { name: 'Bob', email: 'bob@example.org' },
-					},
-				],
-			})
-		),
+		listMembers: vi.fn(() => done({ members: state.members })),
 		listInvitations: vi.fn(() =>
 			done([
 				{
@@ -34,8 +44,13 @@ const org = vi.hoisted(() => {
 		listTeams: vi.fn(() => done([])),
 		listTeamMembers: vi.fn(() => done([])),
 		inviteMember: vi.fn(() => done({ id: 'inv1' })),
-		updateMemberRole: vi.fn(() => done({})),
+		updateMemberRole: vi.fn(() =>
+			state.failRole
+				? Promise.resolve({ data: null, error: { code: 'FORBIDDEN' } })
+				: done({})
+		),
 		removeMember: vi.fn(() => done({})),
+		cancelInvitation: vi.fn(() => done({})),
 	};
 });
 vi.mock('../lib/authClient', () => ({ authClient: { organization: org } }));
@@ -74,9 +89,19 @@ async function mountView() {
 }
 
 const body = new DOMWrapper(document.body);
+beforeEach(() => {
+	state.members = [bob];
+	state.confirmed = true;
+	state.failRole = false;
+	vi.clearAllMocks();
+});
 afterEach(() => {
 	document.body.innerHTML = '';
 });
+const rowOf = (wrapper: Awaited<ReturnType<typeof mountView>>, name: string) =>
+	wrapper
+		.findAll('[data-testid="org-member"]')
+		.find((r) => r.text().includes(name))!;
 
 it('the header shows my role and the invite action', async () => {
 	const wrapper = await mountView();
@@ -99,6 +124,20 @@ it('members show avatar, a named role select and remove', async () => {
 	expect(remove.attributes('aria-label')).toBe(
 		'Remove Bob from the organisation'
 	);
+	state.confirmed = false;
+	await remove.trigger('click');
+	await flushPromises();
+	const { confirm } = await import('@wirecore/wirelayer-vue');
+	expect(confirm).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: 'Remove Bob?',
+			description: 'Bob loses access to the organisation and its spaces.',
+			status: 'danger',
+			confirmLabel: 'Remove',
+		})
+	);
+	expect(org.removeMember).not.toHaveBeenCalled();
+	state.confirmed = true;
 	await remove.trigger('click');
 	await flushPromises();
 	expect(org.removeMember).toHaveBeenCalledWith({
@@ -150,4 +189,108 @@ it('changing a member role calls updateMemberRole', async () => {
 		role: 'admin',
 		organizationId: 'o1',
 	});
+});
+
+it('the only owner cannot be demoted or removed, with a hint', async () => {
+	state.members = [ada, bob];
+	const wrapper = await mountView();
+	const row = rowOf(wrapper, 'Ada');
+	expect(row.get('select').attributes('disabled')).toBeDefined();
+	expect(row.get('button').attributes('disabled')).toBeDefined();
+	expect(row.text()).toContain('Make someone else an owner first.');
+	expect(rowOf(wrapper, 'Bob').get('select').attributes('disabled')).toBe(
+		undefined
+	);
+});
+
+it('demoting yourself asks first; cancelling puts the role back', async () => {
+	state.members = [ada, { ...bob, role: 'owner' }];
+	const wrapper = await mountView();
+	const { confirm } = await import('@wirecore/wirelayer-vue');
+	state.confirmed = false;
+	await rowOf(wrapper, 'Ada').get('select').setValue('member');
+	await flushPromises();
+	expect(confirm).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: 'Change your own role?',
+			status: 'warn',
+		})
+	);
+	expect(org.updateMemberRole).not.toHaveBeenCalled();
+	expect(
+		rowOf(wrapper, 'Ada').get<HTMLSelectElement>('select').element.value
+	).toBe('owner');
+	state.confirmed = true;
+	await rowOf(wrapper, 'Ada').get('select').setValue('member');
+	await flushPromises();
+	expect(org.updateMemberRole).toHaveBeenCalledWith({
+		memberId: 'm0',
+		role: 'member',
+		organizationId: 'o1',
+	});
+});
+
+it('leaving yourself asks to leave the organisation', async () => {
+	state.members = [ada, { ...bob, role: 'owner' }];
+	const wrapper = await mountView();
+	const { confirm } = await import('@wirecore/wirelayer-vue');
+	state.confirmed = false;
+	await rowOf(wrapper, 'Ada').get('button').trigger('click');
+	await flushPromises();
+	expect(confirm).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: 'Leave the organisation?',
+			confirmLabel: 'Leave',
+			status: 'danger',
+		})
+	);
+	expect(org.removeMember).not.toHaveBeenCalled();
+});
+
+it('a failed role change puts the select back', async () => {
+	state.failRole = true;
+	const wrapper = await mountView();
+	await rowOf(wrapper, 'Bob').get('select').setValue('admin');
+	await flushPromises();
+	expect(org.updateMemberRole).toHaveBeenCalled();
+	expect(
+		rowOf(wrapper, 'Bob').get<HTMLSelectElement>('select').element.value
+	).toBe('member');
+	expect(wrapper.text()).toContain(i18n.global.t('errors.generic'));
+});
+
+it('cancelling the just created invitation also drops its link', async () => {
+	org.listInvitations.mockImplementation(() =>
+		Promise.resolve({
+			data: [
+				{
+					id: 'inv1',
+					email: 'new@example.org',
+					role: 'member',
+					status: 'pending',
+				},
+			],
+			error: null,
+		})
+	);
+	const wrapper = await mountView();
+	await wrapper.get('[data-testid="org-invite"]').trigger('click');
+	await flushPromises();
+	const dialog = body.get('[role="dialog"]');
+	await dialog.get('input[type="email"]').setValue('new@example.org');
+	await dialog.get('form').trigger('submit');
+	await flushPromises();
+	expect(wrapper.find('[data-testid="org-invite-link"]').exists()).toBe(true);
+	org.listInvitations.mockImplementation(() =>
+		Promise.resolve({ data: [], error: null })
+	);
+	await wrapper
+		.get('[data-testid="org-invitation"]')
+		.get('button')
+		.trigger('click');
+	await flushPromises();
+	expect(org.cancelInvitation).toHaveBeenCalledWith({ invitationId: 'inv1' });
+	expect(wrapper.find('[data-testid="org-invite-link"]').exists()).toBe(
+		false
+	);
 });

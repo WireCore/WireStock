@@ -91,7 +91,7 @@ it('the button is busy while the invitation is accepted', async () => {
 	await flushPromises();
 });
 
-it('after an error the invitation can be accepted again', async () => {
+it('an expired or used invitation says so, and the button stays usable', async () => {
 	acceptInvitation.mockResolvedValueOnce({
 		data: null,
 		error: { code: 'INVITATION_NOT_FOUND' },
@@ -99,6 +99,9 @@ it('after an error the invitation can be accepted again', async () => {
 	const { wrapper } = await mountAt('/org-invite/inv1');
 	await wrapper.find('button').trigger('click');
 	await flushPromises();
-	expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+	// Expired, used or withdrawn: better-auth says INVITATION_NOT_FOUND.
+	expect(wrapper.text()).toContain(
+		'This invitation is no longer valid: it expired, was already accepted or was withdrawn.'
+	);
 	expect(wrapper.find('button').attributes('disabled')).toBeUndefined();
 });
