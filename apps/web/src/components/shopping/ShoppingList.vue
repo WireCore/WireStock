@@ -28,6 +28,7 @@
 		Switch,
 	} from '@wirecore/wirelayer-vue';
 	import { errorText } from '../../lib/errorText';
+	import TabularNum from '../TabularNum.vue';
 	import { gql } from '../../lib/graphql';
 	import {
 		addShoppingItemMutation,
@@ -242,7 +243,6 @@
 				<Input
 					v-model="quantity"
 					inputmode="decimal"
-					class="ws-num"
 					data-testid="shopping-quantity"
 				/>
 			</Field>
@@ -296,7 +296,7 @@
 							row.name
 						}}</span>
 						{{ ' ' }}
-						<span class="ws-num text-muted">{{ amount(row) }}</span>
+						<TabularNum class="text-muted" :text="amount(row)" />
 						<template v-if="editable">
 							<Button
 								size="sm"
@@ -363,9 +363,10 @@
 								>{{ row.name }}</span
 							>
 							{{ ' ' }}
-							<span class="ws-num text-muted">{{
-								amount(row)
-							}}</span>
+							<TabularNum
+								class="text-muted"
+								:text="amount(row)"
+							/>
 							<Button
 								v-if="editable"
 								size="sm"
@@ -409,7 +410,6 @@
 									v-model="receiveQuantity"
 									inputmode="decimal"
 									:suffix="unitOf(checking) || undefined"
-									class="ws-num"
 									data-testid="check-quantity"
 								/>
 							</Field>

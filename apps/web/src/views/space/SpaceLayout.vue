@@ -151,8 +151,15 @@
 			:title="space.name"
 			:status="t(`spaces.${space.mode}`)"
 			status-variant="outline"
+			:classes="{
+				heading: 'flex-row flex-nowrap items-center gap-x-3',
+				titleRow: 'min-w-0 flex-nowrap',
+				title: 'truncate',
+				meta: 'shrink-0',
+			}"
 		>
-			<!-- PageHeader has one status badge; the second goes below the title. -->
+			<!-- PageHeader has one status badge; the second (meta) stays on the
+				title line, and a long title is cut instead. -->
 			<template v-if="space.readOnlyReason || role === 'viewer'" #meta>
 				<Badge v-if="space.readOnlyReason" variant="warn">{{
 					t('spaces.readOnly')

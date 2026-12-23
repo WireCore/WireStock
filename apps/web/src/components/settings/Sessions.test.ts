@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../../i18n';
+import { Monitor, Smartphone } from '@lucide/vue';
 import Sessions from './Sessions.vue';
 
 const state = vi.hoisted(() => ({ confirmed: true }));
@@ -25,6 +26,14 @@ const rows = [
 		label: 'Pixel 9',
 		createdAt: '2026-12-02T10:00:00.000Z',
 		lastUsedAt: '2026-12-16T10:00:00.000Z',
+		current: false,
+	},
+	{
+		id: 'web2',
+		kind: 'web',
+		label: 'Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+		createdAt: '2026-12-03T10:00:00.000Z',
+		lastUsedAt: '2026-12-15T10:00:00.000Z',
 		current: false,
 	},
 ];
@@ -69,6 +78,17 @@ it('lists the devices with their kind, last use and this device', async () => {
 	expect(
 		wrapper.find('[data-testid="revoke-app1"]').attributes('aria-label')
 	).toBe('Sign out Pixel 9');
+});
+
+it('browsers on phones get the phone icon', async () => {
+	const [desktop, app, phone] = (await mountList()).findAll('li');
+	expect(desktop!.findComponent(Monitor).exists()).toBe(true);
+	expect(app!.findComponent(Smartphone).exists()).toBe(true);
+	expect(phone!.text()).toContain('Chrome on Android');
+	expect(phone!.findComponent(Smartphone).exists()).toBe(true);
+	expect(phone!.find('[role="img"]').attributes('aria-label')).toBe(
+		'Browser'
+	);
 });
 
 it('signs a device out only after the danger confirmation', async () => {

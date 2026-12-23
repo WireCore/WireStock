@@ -201,7 +201,6 @@
 						:locale="locale"
 						:suffix="unit"
 						required
-						class="ws-num"
 						data-testid="quantity"
 						data-autofocus
 					/>

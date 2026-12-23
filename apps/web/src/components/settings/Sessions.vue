@@ -7,6 +7,7 @@
 	import { api } from '../../lib/api';
 	import { errorText } from '../../lib/errorText';
 	import { readUserAgent } from '../../lib/userAgent';
+	import TabularNum from '../TabularNum.vue';
 
 	type Session = {
 		id: string;
@@ -38,12 +39,17 @@
 	});
 
 	// Web sessions are labelled with their user agent: "Firefox auf Windows".
+	const agentOf = (s: Session) =>
+		s.kind === 'web' && s.label ? readUserAgent(s.label) : null;
 	function labelOf(s: Session) {
 		if (!s.label) return t('sessions.unknown');
-		const agent = s.kind === 'web' ? readUserAgent(s.label) : null;
+		const agent = agentOf(s);
 		if (!agent) return s.label;
 		return agent.system
-			? t('sessions.browserOn', agent as Record<string, string>)
+			? t('sessions.browserOn', {
+					browser: agent.browser,
+					system: agent.system,
+				})
 			: agent.browser;
 	}
 	// dd.mm.yyyy, hh:mm in every language (web date format).
@@ -85,7 +91,11 @@
 					:aria-label="t(`sessions.${s.kind}`)"
 				>
 					<component
-						:is="s.kind === 'mobile' ? Smartphone : Monitor"
+						:is="
+							s.kind === 'mobile' || agentOf(s)?.phone
+								? Smartphone
+								: Monitor
+						"
 						class="size-4.5"
 						aria-hidden="true"
 					/>
@@ -96,15 +106,18 @@
 						:title="s.label ?? undefined"
 						>{{ labelOf(s) }}</span
 					>
-					<span class="text-muted ws-num text-sm">{{
-						s.current
-							? t('sessions.created', {
-									date: dateText(s.createdAt),
-								})
-							: t('sessions.lastUsed', {
-									date: dateText(s.lastUsedAt),
-								})
-					}}</span>
+					<TabularNum
+						class="text-muted text-sm"
+						:text="
+							s.current
+								? t('sessions.created', {
+										date: dateText(s.createdAt),
+									})
+								: t('sessions.lastUsed', {
+										date: dateText(s.lastUsedAt),
+									})
+						"
+					/>
 				</span>
 				<Badge v-if="s.current" variant="success">{{
 					t('sessions.current')

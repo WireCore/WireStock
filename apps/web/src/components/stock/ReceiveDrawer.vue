@@ -22,6 +22,7 @@
 		SegmentedControlItem,
 	} from '@wirecore/wirelayer-vue';
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
+	import TabularNum from '../TabularNum.vue';
 	import { lookupCodeQuery } from '../../lib/catalog';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
@@ -307,10 +308,10 @@
 									<span class="font-semibold">{{
 										p.name
 									}}</span>
-									<span
-										class="ws-num text-[13px] text-muted"
-										>{{ productLine(p) }}</span
-									>
+									<TabularNum
+										class="text-[13px] text-muted"
+										:text="productLine(p)"
+									/>
 								</span>
 								<Check
 									v-if="productId === p.id"
@@ -412,7 +413,6 @@
 							inputmode="decimal"
 							required
 							:suffix="unit"
-							class="ws-num"
 							data-testid="quantity"
 						/>
 					</Field>

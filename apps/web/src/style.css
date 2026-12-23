@@ -10,6 +10,8 @@
 }
 
 @layer components {
+	/* Digits only: Schibsted Grotesk's tnum also widens , . : (text with
+	   them goes through TabularNum.vue). */
 	.ws-num {
 		font-variant-numeric: tabular-nums;
 	}

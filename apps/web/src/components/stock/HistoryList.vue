@@ -25,6 +25,7 @@
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
 	import { gql } from '../../lib/graphql';
+	import TabularNum from '../TabularNum.vue';
 	import {
 		locationLabel,
 		movementsQuery,
@@ -93,7 +94,6 @@
 		{
 			id: 'quantity',
 			header: t('history.quantity'),
-			cellClass: 'ws-num',
 			accessor: (m) => quantityText(m),
 		},
 		{ id: 'person', header: t('history.person') },
@@ -232,8 +232,11 @@
 						{{ who(row) }}
 					</div>
 				</template>
+				<template #cell-quantity="{ row }">
+					<TabularNum :text="quantityText(row)" />
+				</template>
 				<template #cell-time="{ row }">
-					<span class="ws-num">{{ timeText(row.occurredAt) }}</span>
+					<TabularNum :text="timeText(row.occurredAt)" />
 					<template v-if="row.note">
 						<br />
 						<span class="text-muted">{{ row.note }}</span>

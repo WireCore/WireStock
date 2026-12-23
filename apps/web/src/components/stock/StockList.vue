@@ -30,6 +30,7 @@
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
 	import LocationDialog from '../locations/LocationDialog.vue';
+	import TabularNum from '../TabularNum.vue';
 	import { gql } from '../../lib/graphql';
 	import { mySettingsQuery } from '../../lib/settings';
 	import {
@@ -303,22 +304,22 @@
 								:variant="
 									state(row) === 'expired' ? 'danger' : 'warn'
 								"
-								class="ws-num"
-								>{{ dateText(row.expiresOn) }}
+								><TabularNum :text="dateText(row.expiresOn)" />
 								<span class="sr-only"
 									>({{
 										t(`stock.expiryState.${state(row)}`)
 									}})</span
 								></Badge
 							>
-							<span v-else class="ws-num">{{
-								dateText(row.expiresOn)
-							}}</span>
+							<TabularNum
+								v-else
+								:text="dateText(row.expiresOn)"
+							/>
 						</template>
 					</template>
 					<template #cell-quantity="{ row }">
 						<div class="flex flex-col items-end gap-1">
-							<span class="ws-num">{{ quantityText(row) }}</span>
+							<TabularNum :text="quantityText(row)" />
 							<Badge
 								v-if="
 									row.needsReview || Number(row.quantity) < 0

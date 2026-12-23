@@ -1,8 +1,9 @@
 /// Browser and system of a user agent, e.g. { browser: 'Firefox', system:
-/// 'Windows' }; null for what it does not know (the label is shown as is).
+/// 'Windows', phone: false }; phone for Android and iOS; null for what it does
+/// not know (the label is shown as is).
 export function readUserAgent(
 	userAgent: string
-): { browser: string; system?: string } | null {
+): { browser: string; system?: string; phone: boolean } | null {
 	// Order matters: Edge and Opera also say Chrome, Chrome also says Safari,
 	// Android also says Linux, iOS also says Mac OS X.
 	const browser = (
@@ -25,5 +26,5 @@ export function readUserAgent(
 			[/Linux/, 'Linux'],
 		] as const
 	).find(([pattern]) => pattern.test(userAgent))?.[1];
-	return { browser, system };
+	return { browser, system, phone: system === 'Android' || system === 'iOS' };
 }
