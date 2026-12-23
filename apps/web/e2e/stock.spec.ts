@@ -43,6 +43,7 @@ test('household stock flow', async ({ page }) => {
 
 	// Unique, so reruns on the same database open this run's space.
 	const space = `Zuhause ${Date.now()}`;
+	await page.getByTestId('new-space').click();
 	await page.getByLabel('Name').fill(space);
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
 	// The card of this space is a link.

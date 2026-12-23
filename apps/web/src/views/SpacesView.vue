@@ -45,7 +45,11 @@
 
 <template>
 	<section class="flex flex-col gap-7 p-6">
-		<PageHeader :title="t('spaces.title')" />
+		<PageHeader :title="t('spaces.title')">
+			<template v-if="canCreate" #actions>
+				<SpaceCreateForm :organization-id="organizationId" />
+			</template>
+		</PageHeader>
 		<Alert
 			v-if="noPrivate"
 			status="info"
@@ -64,89 +68,79 @@
 				>
 			</template>
 		</Alert>
-		<div :class="canCreate ? 'ws-two' : undefined">
-			<div class="flex min-w-0 flex-col gap-9">
-				<Alert v-if="error || meError" status="danger">{{
-					t('errors.generic')
-				}}</Alert>
-				<Spinner
-					v-else-if="!data || !me"
-					:label="t('spaces.loading')"
-				/>
-				<p v-else-if="!data.spaces.length">
-					{{ t('spaces.empty') }}
-				</p>
-				<section
-					v-for="group in groups"
-					:key="group.key"
-					class="flex flex-col gap-3"
-					:data-testid="`spaces-${group.key}`"
-				>
-					<h2 class="text-base font-semibold">
-						{{ t(`spaces.${group.key}`) }}
-					</h2>
-					<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-						<Card
-							v-for="space in group.spaces"
-							:key="space.id"
-							as-child
-							interactive
+		<div class="flex min-w-0 flex-col gap-9">
+			<Alert v-if="error || meError" status="danger">{{
+				t('errors.generic')
+			}}</Alert>
+			<Spinner v-else-if="!data || !me" :label="t('spaces.loading')" />
+			<p v-else-if="!data.spaces.length">
+				{{ t('spaces.empty') }}
+			</p>
+			<section
+				v-for="group in groups"
+				:key="group.key"
+				class="flex flex-col gap-3"
+				:data-testid="`spaces-${group.key}`"
+			>
+				<h2 class="text-base font-semibold">
+					{{ t(`spaces.${group.key}`) }}
+				</h2>
+				<div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+					<Card
+						v-for="space in group.spaces"
+						:key="space.id"
+						as-child
+						interactive
+					>
+						<RouterLink
+							:to="{
+								name: 'space',
+								params: { id: space.id },
+							}"
+							class="flex flex-col gap-5"
 						>
-							<RouterLink
-								:to="{
-									name: 'space',
-									params: { id: space.id },
-								}"
-								class="flex flex-col gap-5"
-							>
-								<span class="flex min-w-0 items-center gap-3.5">
-									<span class="ws-tile size-11">
-										<component
-											:is="
-												space.mode === 'business'
-													? Warehouse
-													: House
-											"
-											class="size-5"
-											aria-hidden="true"
-										/>
-									</span>
-									<span class="flex min-w-0 flex-col">
-										<strong
-											class="truncate font-semibold"
-											>{{ space.name }}</strong
-										>
-										<span class="text-muted text-sm">{{
-											group.key === 'shared'
-												? t('spaces.modeBy', {
-														mode: t(
-															`spaces.${space.mode}`
-														),
-														owner: space.owner.name,
-													})
-												: t(`spaces.${space.mode}`)
-										}}</span>
-									</span>
+							<span class="flex min-w-0 items-center gap-3.5">
+								<span class="ws-tile size-11">
+									<component
+										:is="
+											space.mode === 'business'
+												? Warehouse
+												: House
+										"
+										class="size-5"
+										aria-hidden="true"
+									/>
 								</span>
-								<span class="flex items-center gap-2">
-									<Badge
-										v-if="space.readOnlyReason"
-										variant="warn"
-										>{{ t('spaces.readOnly') }}</Badge
-									>
-									<Badge variant="outline">{{
-										t(`roles.${space.myRole}`)
-									}}</Badge>
+								<span class="flex min-w-0 flex-col">
+									<strong class="truncate font-semibold">{{
+										space.name
+									}}</strong>
+									<span class="text-muted text-sm">{{
+										group.key === 'shared'
+											? t('spaces.modeBy', {
+													mode: t(
+														`spaces.${space.mode}`
+													),
+													owner: space.owner.name,
+												})
+											: t(`spaces.${space.mode}`)
+									}}</span>
 								</span>
-							</RouterLink>
-						</Card>
-					</div>
-				</section>
-			</div>
-			<SpaceCreateForm
-				v-if="canCreate"
-				:organization-id="organizationId"
-			/>
+							</span>
+							<span class="flex items-center gap-2">
+								<Badge
+									v-if="space.readOnlyReason"
+									variant="warn"
+									>{{ t('spaces.readOnly') }}</Badge
+								>
+								<Badge variant="outline">{{
+									t(`roles.${space.myRole}`)
+								}}</Badge>
+							</span>
+						</RouterLink>
+					</Card>
+				</div>
+			</section>
 		</div>
 	</section>
 </template>

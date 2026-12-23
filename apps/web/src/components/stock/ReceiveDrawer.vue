@@ -274,7 +274,7 @@
 						v-for="m in ['search', 'code', 'name'] as const"
 						:key="m"
 						:value="m"
-						class="flex-1"
+						class="flex-1 justify-center"
 						:data-testid="`mode-${m}`"
 						>{{ t(`stock.mode.${m}`) }}</SegmentedControlItem
 					>

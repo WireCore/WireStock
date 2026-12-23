@@ -2,11 +2,12 @@
 	import { ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQueryClient } from '@tanstack/vue-query';
-	import { House, Warehouse } from '@lucide/vue';
+	import { House, Plus, Warehouse } from '@lucide/vue';
 	import {
 		Alert,
 		Button,
-		Card,
+		Dialog,
+		DialogContent,
 		Field,
 		Input,
 		RadioCard,
@@ -20,6 +21,7 @@
 	const { t } = useI18n();
 	const queryClient = useQueryClient();
 
+	const open = ref(false);
 	const name = ref('');
 	const mode = ref<'household' | 'business'>('household');
 	const error = ref('');
@@ -44,6 +46,7 @@
 			}),
 		onSuccess: async () => {
 			reset();
+			open.value = false;
 			await queryClient.invalidateQueries({ queryKey: ['spaces'] });
 		},
 		onError: (e) => {
@@ -54,53 +57,71 @@
 </script>
 
 <template>
-	<Card :title="t('spaces.new')" title-tag="h2" data-testid="new-space">
-		<form
-			data-testid="space-form"
-			class="flex flex-col gap-4"
-			@submit.prevent="create.mutate()"
-		>
-			<Alert
-				v-if="error"
-				:status="limited ? 'warn' : 'danger'"
-				:title="limited ? t('spaces.limitTitle') : undefined"
-				data-testid="space-form-error"
-				>{{ error }}</Alert
+	<Button :leading-icon="Plus" data-testid="new-space" @click="open = true">{{
+		t('spaces.new')
+	}}</Button>
+	<Dialog
+		:open="open"
+		@update:open="
+			(value) => {
+				open = value;
+				if (!value) reset();
+			}
+		"
+	>
+		<DialogContent :title="t('spaces.new')" :icon="House" size="lg">
+			<form
+				id="space-form"
+				data-testid="space-form"
+				class="flex flex-col gap-4"
+				@submit.prevent="create.mutate()"
 			>
-			<Field :label="t('spaces.name')">
-				<Input
-					v-model="name"
+				<Alert
+					v-if="error"
+					:status="limited ? 'warn' : 'danger'"
+					:title="limited ? t('spaces.limitTitle') : undefined"
+					data-testid="space-form-error"
+					>{{ error }}</Alert
+				>
+				<Field :label="t('spaces.name')">
+					<Input
+						v-model="name"
+						required
+						data-autofocus
+						:placeholder="t('spaces.namePlaceholder')"
+					/>
+				</Field>
+				<RadioGroup
+					v-model="mode"
 					required
-					:placeholder="t('spaces.namePlaceholder')"
-				/>
-			</Field>
-			<RadioGroup
-				v-model="mode"
-				required
-				:columns="1"
-				:label="t('spaces.mode')"
-			>
-				<RadioCard
-					value="household"
-					:title="t('spaces.household')"
-					:description="t('spaces.householdHint')"
-					:icon="House"
-				/>
-				<RadioCard
-					value="business"
-					:title="t('spaces.business')"
-					:description="t('spaces.businessHint')"
-					:icon="Warehouse"
-				/>
-			</RadioGroup>
-			<div class="flex flex-wrap gap-2">
-				<Button type="submit" :disabled="create.isPending.value">{{
-					t('spaces.create')
-				}}</Button>
-				<Button variant="outline" type="button" @click="reset">{{
+					:columns="1"
+					:label="t('spaces.mode')"
+				>
+					<RadioCard
+						value="household"
+						:title="t('spaces.household')"
+						:description="t('spaces.householdHint')"
+						:icon="House"
+					/>
+					<RadioCard
+						value="business"
+						:title="t('spaces.business')"
+						:description="t('spaces.businessHint')"
+						:icon="Warehouse"
+					/>
+				</RadioGroup>
+			</form>
+			<template #footer>
+				<Button variant="outline" @click="open = false">{{
 					t('common.cancel')
 				}}</Button>
-			</div>
-		</form>
-	</Card>
+				<Button
+					type="submit"
+					form="space-form"
+					:disabled="create.isPending.value"
+					>{{ t('spaces.create') }}</Button
+				>
+			</template>
+		</DialogContent>
+	</Dialog>
 </template>

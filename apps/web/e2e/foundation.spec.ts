@@ -4,6 +4,7 @@ import { ensureAdminSignedIn, PASSWORD } from './helpers';
 test('setup, share a space and sign in as the invitee', async ({ page }) => {
 	await ensureAdminSignedIn(page);
 
+	await page.getByTestId('new-space').click();
 	await page.getByLabel('Name').fill('Zuhause');
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
 	// Other specs may have created spaces; the card of this one is a link.

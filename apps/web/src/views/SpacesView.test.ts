@@ -1,9 +1,9 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
 import { operationName } from '../lib/testGql';
 import { useContextStore } from '../stores/context';
@@ -121,6 +121,7 @@ async function mountView(wirecloud = false) {
 				i18n,
 			],
 		},
+		attachTo: document.body,
 	});
 	await flushPromises();
 	return { wrapper, pinia };
@@ -170,9 +171,22 @@ it('an organisation admin owns the spaces of the organisation', async () => {
 	});
 });
 
-it('the create form is always there, with the modes as radio cards', async () => {
+const body = new DOMWrapper(document.body);
+afterEach(() => {
+	document.body.innerHTML = '';
+});
+
+// The create form lives in a dialog behind the "New space" button.
+async function openForm(wrapper: { find: (s: string) => DOMWrapper<Element> }) {
+	expect(body.find('[data-testid="space-form"]').exists()).toBe(false);
+	await wrapper.find('[data-testid="new-space"]').trigger('click');
+	await flushPromises();
+	return body.get('[data-testid="space-form"]');
+}
+
+it('the create dialog opens from a button, with the modes as radio cards', async () => {
 	const { wrapper } = await mountView();
-	const form = wrapper.find('[data-testid="space-form"]');
+	const form = await openForm(wrapper);
 	const cards = form.findAll('[role="radio"], input[type="radio"]');
 	expect(cards.length).toBeGreaterThanOrEqual(2);
 	expect(form.text()).toContain('Household');
@@ -188,8 +202,9 @@ it('the create form is always there, with the modes as radio cards', async () =>
 	expect(create?.[1]).toEqual({
 		input: { name: 'Garage', mode: 'household', organizationId: undefined },
 	});
-	// Cleared for the next one.
-	expect((form.find('input').element as HTMLInputElement).value).toBe('');
+	// Closed after creating.
+	await flushPromises();
+	expect(body.find('[data-testid="space-form"]').exists()).toBe(false);
 });
 
 it('a full WireCloud plan shows a titled warning in the form', async () => {
@@ -199,11 +214,11 @@ it('a full WireCloud plan shows a titled warning in the form', async () => {
 		max: 2,
 	});
 	const { wrapper } = await mountView();
-	const form = wrapper.find('[data-testid="space-form"]');
+	const form = await openForm(wrapper);
 	await form.find('input').setValue('Garage');
 	await form.trigger('submit');
 	await flushPromises();
-	const alert = wrapper.find('[data-testid="space-form-error"]');
+	const alert = body.find('[data-testid="space-form-error"]');
 	expect(alert.text()).toContain('Limit reached');
 	expect(alert.text()).toContain(
 		'Your WireCloud plan allows at most 2 spaces.'
@@ -224,10 +239,10 @@ it('a plain organisation member gets no create form', async () => {
 
 it('the mode choice is a radio group named "Mode"', async () => {
 	const { wrapper } = await mountView();
-	const group = wrapper.get('[data-testid="space-form"] [role="radiogroup"]');
+	const group = (await openForm(wrapper)).get('[role="radiogroup"]');
 	const by = group.attributes('aria-labelledby');
 	const name = by
-		? wrapper.get(`[id="${by}"]`).text()
+		? body.get(`[id="${by}"]`).text()
 		: group.attributes('aria-label');
 	expect(name).toBe('Mode');
 });

@@ -6,6 +6,7 @@ test('shopping list and export', async ({ page }) => {
 
 	// Unique, so the spec does not depend on the other specs or earlier runs.
 	const space = `Alltag ${Date.now()}`;
+	await page.getByTestId('new-space').click();
 	await page.getByLabel('Name').fill(space);
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
 	// The card of this space is a link.
