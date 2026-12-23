@@ -15,7 +15,7 @@ export type AddShoppingItemInput = {
   productId?: string | number | null | undefined;
   quantity?: string | null | undefined;
   spaceId: string | number;
-  /** Free-text lines only (max 20 characters); VALIDATION with a productId. */
+  /** Free-text lines only, one of the known units (Stück, Packung, kg, g, l, ml, m); VALIDATION otherwise or with a productId. */
   unit?: string | null | undefined;
 };
 

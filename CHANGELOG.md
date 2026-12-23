@@ -32,11 +32,11 @@ The web app and the mobile app follow the new design:
 ### Added
 
 - Unit on free-text shopping items (web, app and API).
+- Checking off a free-text item with a unit creates the product with that unit.
 
 ### Fixed
 
 - The confirm checkbox of the two-factor setup did not work.
-- The app crashed on Hermes when formatting quantities.
 - The teams panel of an organisation failed when the viewer was not in every
   team.
 - WireLayer texts in the web app were English instead of German.

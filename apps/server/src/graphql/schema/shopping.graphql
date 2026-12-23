@@ -28,7 +28,7 @@ input AddShoppingItemInput {
 	name: String
 	quantity: Decimal
 	note: String
-	"Free-text lines only (max 20 characters); VALIDATION with a productId."
+	"Free-text lines only, one of the known units (Stück, Packung, kg, g, l, ml, m); VALIDATION otherwise or with a productId."
 	unit: String
 }
 
