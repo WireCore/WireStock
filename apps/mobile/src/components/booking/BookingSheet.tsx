@@ -50,6 +50,8 @@ export function BookingSheet({
 }) {
 	const locale = useLocale();
 	const fg = useResolveClassNames('text-fg').color as string;
+	// As a style: a toggled bg class lost the rounded corners on Android.
+	const line = useResolveClassNames('bg-line').backgroundColor as string;
 	// One booking per opening: a second submit sends the same payload.
 	const [{ movementId, occurredAt, suggested }] = useState(() => ({
 		movementId: newMovementId(),
@@ -122,7 +124,9 @@ export function BookingSheet({
 				</Button>
 			}
 		>
-			<View className="gap-4">
+			{/* The sheet body is padded for option lists (px-2); px-3 more lines
+			the fields up with the description (px-5). */}
+			<View className="gap-4 px-3 py-2">
 				{kind === 'receive' && (
 					<Field
 						label={t('booking.location')}
@@ -197,9 +201,12 @@ export function BookingSheet({
 											checked: chosen,
 											disabled: current,
 										}}
-										className={`min-h-11 flex-row items-center gap-3 rounded-lg pr-3 ${chosen ? 'bg-line' : ''}`}
+										className="min-h-11 flex-row items-center gap-3 rounded-lg pr-3"
 										style={{
 											paddingLeft: 12 + target.depth * 18,
+											backgroundColor: chosen
+												? line
+												: undefined,
 										}}
 									>
 										<Text

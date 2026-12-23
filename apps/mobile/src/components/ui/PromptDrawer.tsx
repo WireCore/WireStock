@@ -70,7 +70,8 @@ export function PromptDrawer() {
 			}
 		>
 			{reminders ? (
-				<View className="gap-3.5">
+				// px-3: lined up with the title, see BookingSheet.
+				<View className="gap-3.5 px-3 py-2">
 					<View
 						className="size-[52px] items-center justify-center rounded-xl bg-bg-2"
 						accessibilityElementsHidden
@@ -83,7 +84,7 @@ export function PromptDrawer() {
 					</Text>
 				</View>
 			) : (
-				<Text className="text-base leading-6">
+				<Text className="px-3 py-2 text-base leading-6">
 					{t('settings.unsentText')}
 				</Text>
 			)}

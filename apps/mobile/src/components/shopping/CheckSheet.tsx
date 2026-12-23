@@ -87,7 +87,8 @@ export function CheckSheet({
 				</Button>
 			}
 		>
-			<View className="gap-4">
+			{/* Lines the fields up with the description, see BookingSheet. */}
+			<View className="gap-4 px-3 py-2">
 				<Switch
 					checked={receive}
 					onCheckedChange={setReceive}

@@ -80,7 +80,10 @@ export function DateField({
 						</View>
 					}
 				>
-					<Calendar value={draft} onValueChange={setDraft} />
+					{/* Lines it up with the description, see BookingSheet. */}
+					<View className="px-3 py-2">
+						<Calendar value={draft} onValueChange={setDraft} />
+					</View>
 				</Drawer>
 			)}
 		</>

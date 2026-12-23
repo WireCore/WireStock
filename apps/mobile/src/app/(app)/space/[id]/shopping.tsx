@@ -147,6 +147,7 @@ export default function ShoppingScreen() {
 									value={unit}
 									onValueChange={(v) => setUnit(v ?? '')}
 									title={t('shopping.unit')}
+									placeholder={t('shopping.noUnit')}
 									size="lg"
 								/>
 							</Field>
