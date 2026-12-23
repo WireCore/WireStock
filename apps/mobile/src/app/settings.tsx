@@ -132,6 +132,8 @@ export default function Settings() {
 							keyboardType="url"
 							size="lg"
 							mono
+							// JetBrains Mono's contextual ligatures draw "//" apart ("http: //").
+							style={{ fontVariant: ['no-contextual'] }}
 						/>
 					</Field>
 					{saved && (

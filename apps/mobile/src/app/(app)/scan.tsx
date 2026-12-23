@@ -150,6 +150,8 @@ export default function ScanScreen() {
 							onSubmitEditing={() => void lookup(manual)}
 							size="lg"
 							mono
+							// JetBrains Mono's contextual ligatures draw "//" apart ("http: //").
+							style={{ fontVariant: ['no-contextual'] }}
 						/>
 					</Field>
 				</View>

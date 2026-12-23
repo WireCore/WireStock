@@ -82,6 +82,8 @@ export function ProductForm({
 					maxLength={64}
 					size="lg"
 					mono
+					// JetBrains Mono's contextual ligatures draw "//" apart ("http: //").
+					style={{ fontVariant: ['no-contextual'] }}
 				/>
 			</Field>
 			{error != null && <Alert status="danger">{errorText(error)}</Alert>}

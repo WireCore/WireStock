@@ -56,9 +56,15 @@ export function PlacePicker({
 								onPress={() => pick(row)}
 								accessibilityRole="button"
 								accessibilityState={{ selected: current }}
-								className={`min-h-11 flex-row items-center gap-3 rounded-lg pr-3 ${current ? 'bg-line' : ''}`}
+								className="min-h-11 flex-row items-center gap-3 pr-3"
 								style={{ paddingLeft: 12 + row.depth * 18 }}
 							>
+								{/* Mounted with its colour, like the bottom bar:
+								a background added to a live view kept square
+								corners on Android. */}
+								{current && (
+									<View className="absolute inset-0 rounded-lg bg-line" />
+								)}
 								{row.space && <House size={18} color={muted} />}
 								<Text
 									variant={row.space ? 'title' : 'body'}

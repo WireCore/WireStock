@@ -27,7 +27,6 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 	const onShopping = pathname.endsWith('/shopping');
 	const fg = useResolveClassNames('text-fg').color as string;
 	const muted = useResolveClassNames('text-muted').color as string;
-	const line = useResolveClassNames('bg-line').backgroundColor as string;
 	const onAccent = useResolveClassNames('text-on-accent').color as string;
 
 	const item = (
@@ -47,15 +46,12 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 			onPress={onPress}
 			className="min-h-14 flex-1 items-center justify-end gap-1 py-1.5"
 		>
-			{/* Radius and colour as a style: the toggled class rendered square
-			corners on Android. */}
-			<View
-				className="h-8 w-14 items-center justify-center"
-				style={{
-					borderRadius: 16,
-					backgroundColor: current ? line : undefined,
-				}}
-			>
+			<View className="h-8 w-14 items-center justify-center">
+				{/* Mounted with its colour: a background added to a live view
+				kept square corners on Android. */}
+				{current && (
+					<View className="absolute inset-0 rounded-2xl bg-line" />
+				)}
 				<Icon size={22} color={current ? fg : muted} />
 				{count ? (
 					<View className="absolute -top-1 right-1 h-5 min-w-5 items-center justify-center rounded-full bg-fg px-1">
