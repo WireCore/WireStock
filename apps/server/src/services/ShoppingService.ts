@@ -5,9 +5,9 @@ import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { book } from './StockService.js';
 
-/// The units the apps offer for a product; a free-text unit outside it does not
-/// become the base unit of the product a check-off creates.
-const KNOWN_UNITS = ['Stück', 'Packung', 'kg', 'g', 'l', 'ml', 'm'];
+/// The units of a shopping line: the list the app offers for products. Keep in
+/// step with `UNITS` in apps/mobile/src/lib/products.ts (a test pins it).
+export const KNOWN_UNITS = ['Stück', 'Packung', 'kg', 'g', 'l', 'ml', 'm'];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,7 +50,7 @@ function noteOf(value: string | null | undefined) {
 
 function unitOf(value: string | null | undefined) {
 	const unit = value?.trim() || null;
-	if (unit && unit.length > 20) invalid('Invalid unit');
+	if (unit && !KNOWN_UNITS.includes(unit)) invalid('Invalid unit');
 	return unit;
 }
 
@@ -205,8 +205,7 @@ export async function check(
 			type: 'receive',
 			productId: item.productId,
 			productName: item.productId ? null : item.name,
-			productUnit:
-				item.unit && KNOWN_UNITS.includes(item.unit) ? item.unit : null,
+			productUnit: item.productId ? null : item.unit,
 			locationId: receive.locationId,
 			quantity: receive.quantity,
 			expiresOn: receive.expiresOn,

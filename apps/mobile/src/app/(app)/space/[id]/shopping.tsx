@@ -7,6 +7,7 @@ import {
 	EmptyState,
 	Field,
 	Input,
+	Select,
 	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
@@ -18,7 +19,7 @@ import { SpaceHeader } from '../../../../components/nav/SpaceHeader';
 import { CheckSheet } from '../../../../components/shopping/CheckSheet';
 import { t, useLocale } from '../../../../i18n';
 import { useOnline } from '../../../../lib/network';
-import { canCreate } from '../../../../lib/products';
+import { UNITS, canCreate } from '../../../../lib/products';
 import {
 	addItem,
 	splitItems,
@@ -28,7 +29,7 @@ import { useLocations, useShopping, useSpace } from '../../../../lib/spaces';
 
 const line = (r: ShoppingRow, locale: string) =>
 	r.quantity
-		? `${r.name} (${formatQuantity(Number(r.quantity), r.product?.baseUnit ?? r.unit ?? '', locale).trimEnd()})`
+		? `${r.name} ${formatQuantity(Number(r.quantity), r.product?.baseUnit ?? r.unit ?? '', locale).trimEnd()}`
 		: r.name;
 
 /// The open items of the space's shopping list; the checked ones collapse.
@@ -102,10 +103,17 @@ export default function ShoppingScreen() {
 							/>
 						</Field>
 						<Field label={t('shopping.unit')}>
-							<Input
+							<Select
+								items={[
+									{ value: '', label: t('shopping.noUnit') },
+									...UNITS.map((u) => ({
+										value: u,
+										label: u,
+									})),
+								]}
 								value={unit}
-								onChangeText={setUnit}
-								maxLength={20}
+								onValueChange={(v) => setUnit(v ?? '')}
+								title={t('shopping.unit')}
 							/>
 						</Field>
 						<Button

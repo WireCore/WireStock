@@ -160,6 +160,7 @@ export const de = {
 	'shopping.amount': 'Menge',
 	'shopping.quantity': 'Menge (optional)',
 	'shopping.unit': 'Einheit (optional)',
+	'shopping.noUnit': 'Keine Einheit',
 	'shopping.add': 'Hinzufügen',
 	'shopping.addProduct': 'Auf die Einkaufsliste',
 	'shopping.added': 'Auf der Einkaufsliste: {name}',

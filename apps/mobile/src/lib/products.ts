@@ -51,7 +51,8 @@ export const createProductDocument = graphql(`
 `);
 
 /// The units offered when creating a product; the server takes any text up to
-/// 32 characters, these are the common ones (default Stück).
+/// 32 characters, these are the common ones (default Stück). The shopping
+/// units of the server (`KNOWN_UNITS` in ShoppingService.ts) are the same list.
 export const UNITS = ['Stück', 'Packung', 'kg', 'g', 'l', 'ml', 'm'] as const;
 
 // Keyed by space: the product of another space never shows here.

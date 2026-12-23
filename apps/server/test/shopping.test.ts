@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
+import { KNOWN_UNITS } from '../src/services/ShoppingService.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -133,6 +134,18 @@ describe('shopping list', () => {
 		expect(codeOf(res)).toBe('VALIDATION');
 	});
 
+	it('the units are the ones of the app', () => {
+		expect(KNOWN_UNITS).toEqual([
+			'Stück',
+			'Packung',
+			'kg',
+			'g',
+			'l',
+			'ml',
+			'm',
+		]);
+	});
+
 	it('a free-text line keeps its unit, trimmed; empty and too long are handled', async () => {
 		const { alice, spaceId } = await setup();
 		const item = await add(alice, {
@@ -145,10 +158,12 @@ describe('shopping list', () => {
 		expect(
 			await add(alice, { spaceId, name: 'A', unit: '  ' })
 		).toMatchObject({ unit: null });
-		const long = await gql(alice, ADD, {
-			input: { id: uuidv7(), spaceId, name: 'B', unit: 'x'.repeat(21) },
-		});
-		expect(codeOf(long)).toBe('VALIDATION');
+		for (const unit of ['KG', 'Kiste', 'x'.repeat(21)]) {
+			const bad = await gql(alice, ADD, {
+				input: { id: uuidv7(), spaceId, name: 'B', unit },
+			});
+			expect(codeOf(bad)).toBe('VALIDATION');
+		}
 		const upd = await gql(alice, UPDATE, {
 			id: item.id,
 			input: { unit: 'g', revision: 1 },
@@ -181,15 +196,14 @@ describe('shopping list', () => {
 		expect(codeOf(upd)).toBe('VALIDATION');
 	});
 
-	it('checking off a free-text line with a known unit creates the product with it', async () => {
+	it('checking off a free-text line with a unit creates the product with it', async () => {
 		const { alice, spaceId, fridge } = await setup();
 		const kg = await add(alice, {
 			spaceId,
 			name: 'Mandarinen',
 			unit: 'kg',
 		});
-		const odd = await add(alice, { spaceId, name: 'Wein', unit: 'Kiste' });
-		for (const item of [kg, odd]) {
+		for (const item of [kg]) {
 			const res = await gql(alice, CHECK, {
 				input: {
 					id: item.id,
@@ -206,10 +220,7 @@ describe('shopping list', () => {
 			orderBy: { name: 'asc' },
 			select: { name: true, baseUnit: true },
 		});
-		expect(units).toEqual([
-			{ name: 'Mandarinen', baseUnit: 'kg' },
-			{ name: 'Wein', baseUnit: 'Stück' },
-		]);
+		expect(units).toEqual([{ name: 'Mandarinen', baseUnit: 'kg' }]);
 	});
 
 	it('an item with a product takes its name', async () => {
