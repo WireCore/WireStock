@@ -43,11 +43,12 @@ export function inDays(days: number, now = new Date()): string {
 }
 
 /// The value of a quantity field as the API's `Decimal` string; null when
-/// empty or not above 0. Rounded to the 3 decimals the API takes, so a
-/// stepped 0.1 + 0.2 still counts.
+/// empty or not above 0 once rounded to the 3 decimals the API takes (a
+/// stepped 0.1 + 0.2 counts, 0.0004 does not).
 export function toQuantity(value: number | null): string | null {
-	if (value === null || !(value > 0)) return null;
-	return parseQuantity(String(Math.round(value * 1000) / 1000));
+	if (value === null) return null;
+	const rounded = Math.round(value * 1000) / 1000;
+	return rounded > 0 ? parseQuantity(String(rounded)) : null;
 }
 
 /// The `BookingInput`; `occurredAt` is when the person booked, also offline.

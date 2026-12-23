@@ -158,6 +158,8 @@ it('a quantity field value becomes the decimal string, above 0 only', () => {
 	expect(toQuantity(0.1 + 0.2)).toBe('0.3');
 	expect(toQuantity(1.2345)).toBe('1.235');
 	expect(toQuantity(0)).toBeNull();
+	expect(toQuantity(0.0004)).toBeNull();
+	expect(toQuantity(0.0005)).toBe('0.001');
 	expect(toQuantity(-1)).toBeNull();
 	expect(toQuantity(null)).toBeNull();
 	expect(toQuantity(Number.NaN)).toBeNull();

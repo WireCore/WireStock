@@ -6,7 +6,7 @@ import { t, useLocale } from '../../i18n';
 import { answer, usePrompt } from '../../lib/prompt';
 
 /// The open question of lib/prompt as a bottom drawer: the reminder
-/// permission or the sign-out with unsent bookings. Closing it says no.
+/// permission or the sign-out with unsent bookings. Closing it answers null.
 export function PromptDrawer() {
 	useLocale();
 	const prompt = usePrompt();
@@ -19,7 +19,7 @@ export function PromptDrawer() {
 	return (
 		<Drawer
 			open
-			onOpenChange={(open) => !open && answer(false)}
+			onOpenChange={(open) => !open && answer(null)}
 			title={
 				reminders
 					? t('reminders.askTitle')

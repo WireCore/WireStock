@@ -102,11 +102,13 @@ async function run(): Promise<void> {
 	}
 }
 
-/// Asks once, after an explanation (a drawer); a "no" is also remembered.
-/// Settings can switch it on later.
-function askOnce(): void {
+/// Asks once, after an explanation (a drawer); a "no" is also remembered,
+/// a drawer closed without an answer asks again next time. Settings can
+/// switch it on later. Exported for the test.
+export function askOnce(): Promise<void> | undefined {
 	if (reminderAsked() || !getToken()) return;
-	void ask({ kind: 'reminders' }).then((allow) => {
+	return ask({ kind: 'reminders' }).then((allow) => {
+		if (allow === null) return;
 		if (!allow) return setRemindersEnabled(false);
 		return requestReminderPermission().then((granted) => {
 			setRemindersEnabled(granted);
@@ -120,7 +122,7 @@ function askOnce(): void {
 export function useReminders(account: string | null) {
 	useEffect(() => {
 		if (!account) return;
-		askOnce();
+		void askOnce();
 		void syncReminders();
 		const sub = AppState.addEventListener('change', (state) => {
 			if (state === 'active') void syncReminders();

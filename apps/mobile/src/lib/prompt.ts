@@ -3,15 +3,18 @@ import { useSyncExternalStore } from 'react';
 /// A question shown as a bottom drawer instead of an OS alert.
 export type Prompt = { kind: 'reminders' } | { kind: 'unsent'; count: number };
 
-let open: { prompt: Prompt; resolve: (yes: boolean) => void } | null = null;
+/// true: go ahead, false: the other button, null: closed without an answer.
+export type Answer = boolean | null;
+
+let open: { prompt: Prompt; resolve: (answer: Answer) => void } | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((listener) => listener());
 
 /// Shows the drawer: true when the person goes ahead ("Erlauben", "Trotzdem
-/// abmelden"), false for the other button or when it is closed. A newer
-/// question closes an open one with false.
-export function ask(prompt: Prompt): Promise<boolean> {
-	open?.resolve(false);
+/// abmelden"), false for the other button, null when it is closed (X, back,
+/// outside). A newer question closes an open one with null.
+export function ask(prompt: Prompt): Promise<Answer> {
+	open?.resolve(null);
 	return new Promise((resolve) => {
 		open = { prompt, resolve };
 		emit();
@@ -19,11 +22,11 @@ export function ask(prompt: Prompt): Promise<boolean> {
 }
 
 /// The answer to the open question, if any.
-export function answer(yes: boolean): void {
+export function answer(reply: Answer): void {
 	const current = open;
 	open = null;
 	emit();
-	current?.resolve(yes);
+	current?.resolve(reply);
 }
 
 function subscribe(listener: () => void) {

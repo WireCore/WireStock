@@ -39,11 +39,12 @@ export function CheckSheet({
 	);
 	const [locationId, setLocationId] = useState<string | null>(null);
 	// As in the receive sheet: suggested from the product's shelf life.
-	const [expiresOn, setExpiresOn] = useState(() =>
+	const [suggested] = useState(() =>
 		row.product?.shelfLifeDays != null
 			? inDays(row.product.shelfLifeDays)
 			: null
 	);
+	const [expiresOn, setExpiresOn] = useState(suggested);
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const tree = useMemo(() => locationTree(locations), [locations]);
@@ -132,7 +133,14 @@ export function CheckSheet({
 								selectOnFocus
 							/>
 						</Field>
-						<Field label={t('booking.bestBefore')}>
+						<Field
+							label={t('booking.bestBefore')}
+							helperText={
+								suggested && expiresOn === suggested
+									? t('booking.suggested')
+									: undefined
+							}
+						>
 							<DateField
 								label={t('booking.bestBefore')}
 								description={row.name}

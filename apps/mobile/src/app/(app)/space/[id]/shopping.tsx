@@ -66,11 +66,13 @@ export default function ShoppingScreen() {
 	const { open, done } = splitItems(list.data ?? []);
 	const onSuccess = useResolveClassNames('text-on-success').color as string;
 
+	// Empty is a line without a quantity; 0 is a typo.
+	const q = toQuantity(quantity);
+	const quantityBad = quantity !== null && q === null;
+
 	function add() {
 		setTouched(true);
-		if (!name.trim()) return;
-		// Empty or 0: a line without a quantity.
-		const q = toQuantity(quantity);
+		if (!name.trim() || quantityBad) return;
 		try {
 			addItem(id, {
 				name: name.trim(),
@@ -117,6 +119,7 @@ export default function ShoppingScreen() {
 							<Field
 								label={t('shopping.quantity')}
 								className="flex-1"
+								invalid={touched && quantityBad}
 							>
 								<NumberInput
 									value={quantity}
@@ -155,6 +158,12 @@ export default function ShoppingScreen() {
 								onPress={add}
 							/>
 						</View>
+						{/* Below the row, so the three controls stay aligned. */}
+						{touched && quantityBad && (
+							<Text role="alert" className="text-sm text-danger">
+								{t('shopping.quantityInvalid')}
+							</Text>
+						)}
 						{failed && (
 							<Alert status="danger">{t('errors.generic')}</Alert>
 						)}

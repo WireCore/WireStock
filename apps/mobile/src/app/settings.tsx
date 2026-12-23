@@ -34,7 +34,8 @@ import { syncReminders } from '../lib/remindersSync';
 async function confirmUnsent(): Promise<boolean> {
 	if (onlineManager.isOnline()) await flush();
 	const count = unsentCount();
-	return !count || ask({ kind: 'unsent', count });
+	// Closed without an answer: stay signed in, as before.
+	return !count || (await ask({ kind: 'unsent', count })) === true;
 }
 
 export default function Settings() {
