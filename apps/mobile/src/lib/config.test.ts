@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { serverTooNew, validateServerUrl } from './config';
+import { serverTooNew, serverTooOld, validateServerUrl } from './config';
 
 describe('server url validation', () => {
 	it('accepts https and drops trailing slashes and paths', () => {
@@ -43,4 +43,12 @@ it('the app asks for an update when the server speaks a newer api', () => {
 	expect(serverTooNew(2)).toBe(true);
 	// An older server without apiVersion is not refused here.
 	expect(serverTooNew(undefined)).toBe(false);
+});
+
+it('the app refuses a server older than it needs', () => {
+	expect(serverTooOld(2)).toBe(false);
+	expect(serverTooOld(3)).toBe(false);
+	expect(serverTooOld(1)).toBe(true);
+	// Server 0.2.1 and older send no apiRevision.
+	expect(serverTooOld(undefined)).toBe(true);
 });

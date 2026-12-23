@@ -9,6 +9,16 @@ export function serverTooNew(apiVersion: unknown): boolean {
 	return typeof apiVersion === 'number' && apiVersion > API_VERSION;
 }
 
+/// The lowest `apiRevision` this app needs (2: shopping items with a unit).
+export const MIN_API_REVISION = 2;
+
+/// An older server lacks what this app relies on; one from before
+/// `apiRevision` (server 0.2.1 and older) counts as 1.
+export function serverTooOld(apiRevision: unknown): boolean {
+	const revision = typeof apiRevision === 'number' ? apiRevision : 1;
+	return revision < MIN_API_REVISION;
+}
+
 /// 127/8, 10/8, 172.16/12, 192.168/16 and localhost.
 const PRIVATE_HOST =
 	/^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)$/;

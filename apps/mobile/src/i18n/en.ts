@@ -45,6 +45,9 @@ export const en: Record<keyof typeof de, string> = {
 	'update.title': 'Please update the app',
 	'update.text':
 		'This server is newer than the app. Install the latest version of WireStock.',
+	'update.serverTitle': 'The server is too old',
+	'update.serverText':
+		'This app needs a newer WireStock version on the server. Ask its operator to update it, or choose another server in the settings.',
 	'home.private': 'Private',
 	'spaces.none': 'No spaces',
 	'spaces.noneText': 'There are no spaces yet. Create them in the web app.',

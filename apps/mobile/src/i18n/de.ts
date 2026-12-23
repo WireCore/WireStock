@@ -43,6 +43,9 @@ export const de = {
 	'update.title': 'Bitte aktualisiere die App',
 	'update.text':
 		'Dieser Server ist neuer als die App. Installiere die neueste Version von WireStock.',
+	'update.serverTitle': 'Der Server ist zu alt',
+	'update.serverText':
+		'Diese App braucht eine neuere WireStock-Version auf dem Server. Bitte den Betreiber, den Server zu aktualisieren, oder wähle in den Einstellungen einen anderen Server.',
 	'home.private': 'Privat',
 	'spaces.none': 'Keine Bereiche',
 	'spaces.noneText':

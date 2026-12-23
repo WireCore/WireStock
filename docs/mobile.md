@@ -75,10 +75,14 @@ connect screen asks for one. The settings accept `https://` addresses;
 app out at the old one. `EXPO_PUBLIC_SERVER_URL` is not validated: a release
 build must set an `https://` address.
 
-`GET /api/v1/instance` carries `apiVersion` (now 1). The app knows the highest
-version it speaks (`API_VERSION` in `apps/mobile/src/lib/config.ts`) and shows
-"Bitte aktualisiere die App" when the server answers a higher one; from there
-only the settings (other server, sign-out) stay reachable.
+`GET /api/v1/instance` carries `apiVersion` (now 1) and `apiRevision` (now
+2). The app knows the highest version it speaks (`API_VERSION` in
+`apps/mobile/src/lib/config.ts`) and shows "Bitte aktualisiere die App" when
+the server answers a higher one. It also needs at least `MIN_API_REVISION`
+(2: shopping items with a unit, server 0.2.0) and shows "Der Server ist zu
+alt" below that; a server without `apiRevision` (0.2.1 and older) counts as 1.
+From either notice only the settings (other server, sign-out) stay
+reachable.
 
 ## Signed in
 

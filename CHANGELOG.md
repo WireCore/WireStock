@@ -4,6 +4,14 @@ All notable changes to WireStock. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- `GET /api/v1/instance` reports `apiRevision` (2). The app needs at least
+  revision 2 and shows "Der Server ist zu alt" for an older server instead of
+  failing on the shopping list.
+
 ## [0.2.1] - 2026-12-23
 
 ### Changed

@@ -23,7 +23,7 @@ import '../../global.css';
 import { PromptDrawer } from '../components/ui/PromptDrawer';
 import { pickLocale, setLocale, t, useLocale } from '../i18n';
 import { setAccount, useSession, loadSession } from '../lib/auth';
-import { serverTooNew, serverUrl } from '../lib/config';
+import { serverTooNew, serverTooOld, serverUrl } from '../lib/config';
 import { useMe } from '../lib/me';
 import { useOnline, useQueueFlush } from '../lib/network';
 import { persistFor, queryClient } from '../lib/queryClient';
@@ -80,7 +80,10 @@ function Root() {
 			const res = await fetch(`${server}/api/v1/instance`, {
 				credentials: 'omit',
 			});
-			return (await res.json()) as { apiVersion?: number };
+			return (await res.json()) as {
+				apiVersion?: number;
+				apiRevision?: number;
+			};
 		},
 		enabled: Boolean(server),
 	});
@@ -96,14 +99,19 @@ function Root() {
 		if (me && me.id !== session?.account) setAccount(me.id);
 	}, [me, session?.account]);
 
-	// A newer server: only the update notice and the settings (other server,
-	// sign out) stay reachable.
+	// A newer or an older server than this app: only the notice and the
+	// settings (other server, sign out) stay reachable.
 	const tooNew = serverTooNew(instance.data?.apiVersion);
+	const tooOld = !!instance.data && serverTooOld(instance.data.apiRevision);
 	const pathname = usePathname();
 	useEffect(() => {
-		if (tooNew && pathname !== '/update' && pathname !== '/settings')
-			router.replace('/update');
-	}, [tooNew, pathname]);
+		if (
+			(tooNew || tooOld) &&
+			pathname !== '/update' &&
+			pathname !== '/settings'
+		)
+			router.replace(tooNew ? '/update' : '/update?server=old');
+	}, [tooNew, tooOld, pathname]);
 
 	return (
 		<LocaleProvider locale={locale}>
