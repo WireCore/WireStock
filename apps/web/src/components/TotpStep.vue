@@ -1,8 +1,10 @@
 <script setup lang="ts">
-	import { ref } from 'vue';
+	import { inject, onUnmounted, ref, watchEffect } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { Alert, Button, Field, Input } from '@wirecore/wirelayer-vue';
+	import { ChevronLeft } from '@lucide/vue';
+	import { Button, Field, Input } from '@wirecore/wirelayer-vue';
 	import { authClient } from '../lib/authClient';
+	import { authHeadingKey } from '../lib/authHeading';
 
 	// The second sign-in step: a TOTP code or a backup code.
 	const emit = defineEmits<{ done: []; cancel: [] }>();
@@ -36,6 +38,23 @@
 		}
 	}
 
+	// The layout's heading becomes the step's while it is shown.
+	const heading = inject(authHeadingKey, null);
+	watchEffect(() => {
+		if (heading)
+			heading.value = {
+				title: t('twoFactor.stepTitle'),
+				subtitle: t(
+					backup.value
+						? 'twoFactor.backupSubtitle'
+						: 'twoFactor.stepSubtitle'
+				),
+			};
+	});
+	onUnmounted(() => {
+		if (heading) heading.value = null;
+	});
+
 	function toggle() {
 		backup.value = !backup.value;
 		code.value = error.value = '';
@@ -48,29 +67,41 @@
 		class="flex flex-col gap-4"
 		@submit.prevent="submit"
 	>
-		<h2 class="text-lg font-semibold">{{ t('twoFactor.stepTitle') }}</h2>
-		<p>{{ t('twoFactor.stepSubtitle') }}</p>
 		<Field
 			:label="
 				backup ? t('twoFactor.backupLabel') : t('twoFactor.codeLabel')
 			"
+			:error="error"
 		>
 			<Input
 				v-model="code"
+				size="lg"
+				mono
 				:inputmode="backup ? 'text' : 'numeric'"
 				autocomplete="one-time-code"
 				required
 			/>
 		</Field>
-		<Alert v-if="error" status="danger">{{ error }}</Alert>
-		<Button type="submit" block :loading="busy">{{
+		<Button type="submit" size="lg" block :loading="busy">{{
 			t('twoFactor.stepSubmit')
 		}}</Button>
-		<Button type="button" variant="secondary" @click="toggle">{{
-			backup ? t('twoFactor.useApp') : t('twoFactor.useBackup')
-		}}</Button>
-		<Button type="button" variant="secondary" @click="emit('cancel')">{{
-			t('twoFactor.back')
-		}}</Button>
+		<Button
+			type="button"
+			variant="outline"
+			size="lg"
+			block
+			@click="toggle"
+			>{{
+				backup ? t('twoFactor.useApp') : t('twoFactor.useBackup')
+			}}</Button
+		>
+		<Button
+			type="button"
+			variant="text"
+			class="self-start"
+			:leading-icon="ChevronLeft"
+			@click="emit('cancel')"
+			>{{ t('twoFactor.back') }}</Button
+		>
 	</form>
 </template>

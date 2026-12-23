@@ -100,6 +100,7 @@
 				v-model="email"
 				type="email"
 				autocomplete="username"
+				size="lg"
 				:disabled="!!props.email"
 				required
 			/>
@@ -107,18 +108,22 @@
 		<Field :label="t('auth.password')">
 			<PasswordInput
 				v-model="password"
+				size="lg"
 				:autocomplete="
 					kind === 'login' ? 'current-password' : 'new-password'
 				"
 				required
 			/>
 		</Field>
-		<Alert v-if="error" status="danger">{{ error }}</Alert>
+		<Alert v-if="error" status="danger" :title="t(`auth.${kind}Failed`)">{{
+			error
+		}}</Alert>
 		<Alert v-if="verifyMail" status="success">{{
 			t('auth.verifyMail')
 		}}</Alert>
-		<Button type="submit" block :loading="busy">{{
+		<Button type="submit" size="lg" block :loading="busy">{{
 			t(`auth.${kind}Submit`)
 		}}</Button>
+		<slot />
 	</form>
 </template>

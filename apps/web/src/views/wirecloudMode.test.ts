@@ -163,8 +163,16 @@ describe('login', () => {
 		expect(w.text()).not.toContain('evil');
 	});
 
+	it('titles the error and shows no passkey or divider', async () => {
+		const w = await mountView(LoginView, '/login?sso_error=mfa_required');
+		expect(w.text()).toContain('Sign-in failed');
+		expect(w.text()).not.toContain('Passkey');
+	});
+
 	it('local mode keeps the password form', async () => {
+		vi.stubGlobal('PublicKeyCredential', class {});
 		const w = await mountView(LoginView, '/login', false);
+		expect(w.text()).toContain('Sign in with a passkey');
 		expect(w.find('input[type="password"]').exists()).toBe(true);
 		expect(w.find('[data-testid="wirecloud-signin"]').exists()).toBe(false);
 	});

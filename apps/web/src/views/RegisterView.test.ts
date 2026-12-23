@@ -49,3 +49,13 @@ it('register names an invalid invitation', async () => {
 	expect(wrapper.find('form').exists()).toBe(false);
 	expect(wrapper.text()).toContain(i18n.global.t('auth.invalidInvite'));
 });
+
+it('titles the invalid invitation and offers the way back', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => Response.json({ code: 'NOT_FOUND' }, { status: 404 }))
+	);
+	const wrapper = await mountAt('/register?invite=gone');
+	expect(wrapper.text()).toContain(i18n.global.t('auth.invalidInviteTitle'));
+	expect(wrapper.find('button').text()).toBe(i18n.global.t('auth.toLogin'));
+});

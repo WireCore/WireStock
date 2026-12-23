@@ -1,8 +1,8 @@
 <script setup lang="ts">
 	import { computed, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { RouterLink, useRoute } from 'vue-router';
-	import { Alert } from '@wirecore/wirelayer-vue';
+	import { RouterLink, useRoute, useRouter } from 'vue-router';
+	import { Alert, Button } from '@wirecore/wirelayer-vue';
 	import AuthForm from '../components/AuthForm.vue';
 	import AuthLayout from '../components/AuthLayout.vue';
 	import { api, ApiError } from '../lib/api';
@@ -15,6 +15,7 @@
 
 	const { t } = useI18n();
 	const route = useRoute();
+	const router = useRouter();
 	const session = useSessionStore();
 
 	const invite = computed(() => {
@@ -48,12 +49,18 @@
 		:title="t('auth.registerTitle')"
 		:subtitle="t('auth.registerSubtitle')"
 	>
-		<Alert v-if="needsInvite" status="warn">{{
-			t('auth.missingInvite')
-		}}</Alert>
-		<Alert v-else-if="found === null" status="warn">{{
-			t('auth.invalidInvite')
-		}}</Alert>
+		<Alert
+			v-if="needsInvite"
+			status="warn"
+			:title="t('auth.missingInviteTitle')"
+			>{{ t('auth.missingInvite') }}</Alert
+		>
+		<Alert
+			v-else-if="found === null"
+			status="warn"
+			:title="t('auth.invalidInviteTitle')"
+			>{{ t('auth.invalidInvite') }}</Alert
+		>
 		<AuthForm
 			v-else-if="!invite || found"
 			kind="register"
@@ -61,7 +68,14 @@
 			:email="found?.email ?? undefined"
 		/>
 		<template #footer>
+			<Button
+				v-if="found === null || needsInvite"
+				variant="outline"
+				@click="router.push({ name: 'login' })"
+				>{{ t('auth.toLogin') }}</Button
+			>
 			<RouterLink
+				v-else
 				:to="{
 					name: 'login',
 					query: orgInvite ? { to: `/org-invite/${invite}` } : {},

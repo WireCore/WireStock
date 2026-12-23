@@ -24,18 +24,29 @@
 		"registerSubtitle": "Registriere dich mit deiner Einladung.",
 		"registerSubmit": "Registrieren",
 		"missingInvite": "Die Registrierung ist nur mit Einladung möglich. Öffne den Link aus deiner Einladung.",
-		"invalidInvite": "Dieser Einladungslink ist ungültig, schon benutzt oder abgelaufen. Bitte um eine neue Einladung.",
+		"invalidInvite": "Dieser Link ist ungültig, schon benutzt oder abgelaufen. Bitte um eine neue Einladung.",
 		"verifyMail": "Prüfe dein Postfach, um deine E-Mail-Adresse zu bestätigen.",
 		"loginTitle": "Anmelden",
 		"loginSubtitle": "Willkommen zurück.",
 		"loginSubmit": "Anmelden",
 		"toLogin": "Zurück zur Anmeldung",
 		"haveAccount": "Du hast schon ein Konto? Melde dich an, um die Einladung anzunehmen.",
-		"signedOut": "Du wurdest abgemeldet."
+		"signedOut": "Du wurdest abgemeldet.",
+		"or": "oder",
+		"teaserTitle": "Wissen, was da ist\nund wo es liegt.",
+		"teaserText": "Vom Kühlschrank zu Hause bis zum Lager im Betrieb.",
+		"toRegister": "Noch kein Konto? Registrieren",
+		"loginFailed": "Anmeldung fehlgeschlagen",
+		"registerFailed": "Registrierung fehlgeschlagen",
+		"setupFailed": "Einrichtung fehlgeschlagen",
+		"loginWirecloud": "Ein WireCloud-Konto für deine eigenen Bereiche und die deiner Firma.",
+		"missingInviteTitle": "Einladung nötig",
+		"invalidInviteTitle": "Einladung ungültig"
 	},
 	"passkey": {
 		"signIn": "Mit Passkey anmelden",
-		"signInFailed": "Der Passkey konnte nicht geprüft werden."
+		"signInFailed": "Der Passkey konnte nicht geprüft werden.",
+		"failedTitle": "Anmeldung fehlgeschlagen"
 	},
 	"twoFactor": {
 		"stepTitle": "Zweiter Faktor",
@@ -47,10 +58,11 @@
 		"useApp": "Authenticator-App verwenden",
 		"back": "Zurück",
 		"invalidCode": "Der Code ist ungültig.",
-		"rateLimited": "Zu viele Versuche. Versuche es später erneut."
+		"rateLimited": "Zu viele Versuche. Versuche es später erneut.",
+		"backupSubtitle": "Gib einen deiner Backup-Codes ein. Jeder gilt nur einmal."
 	},
 	"twoFactorSetup": {
-		"title": "Zwei-Faktor-Authentifizierung einrichten",
+		"title": "Zwei-Faktor-Anmeldung einrichten",
 		"subtitle": "Schütze dein Konto mit einer Authenticator-App.",
 		"password": "Aktuelles Passwort",
 		"start": "Einrichtung starten",
@@ -62,7 +74,8 @@
 		"backupHint": "Bewahre diese Codes sicher auf. Jeder gilt nur einmal und wird nur jetzt angezeigt.",
 		"saved": "Ich habe die Codes gespeichert",
 		"ready": "Die Zwei-Faktor-Authentifizierung ist aktiv.",
-		"continue": "Weiter"
+		"continue": "Weiter",
+		"failed": "Einrichtung fehlgeschlagen"
 	},
 	"reset": {
 		"title": "Neues Passwort wählen",
@@ -74,7 +87,8 @@
 		"invalid": "Dieser Link ist ungültig oder abgelaufen.",
 		"done": "Dein Passwort wurde geändert.",
 		"toLogin": "Zur Anmeldung",
-		"missingToken": "Der Link ist unvollständig."
+		"missingToken": "Der Link ist unvollständig.",
+		"failed": "Passwort nicht geändert"
 	},
 	"errors": {
 		"generic": "Etwas ist schiefgelaufen. Bitte versuche es erneut.",

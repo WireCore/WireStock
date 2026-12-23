@@ -22,13 +22,14 @@
 	const password = ref('');
 	const confirm = ref('');
 	const error = ref('');
+	const mismatch = ref('');
 	const done = ref(false);
 	const busy = ref(false);
 
 	async function submit() {
-		error.value = '';
+		error.value = mismatch.value = '';
 		if (password.value !== confirm.value) {
-			error.value = t('reset.mismatch');
+			mismatch.value = t('reset.mismatch');
 			return;
 		}
 		busy.value = true;
@@ -56,12 +57,12 @@
 
 <template>
 	<AuthLayout :title="t('reset.title')" :subtitle="t('reset.subtitle')">
-		<Alert v-if="!token" status="danger">{{
+		<Alert v-if="!token" status="danger" :title="t('reset.failed')">{{
 			t('reset.missingToken')
 		}}</Alert>
 		<div v-else-if="done" class="flex flex-col gap-4">
 			<Alert status="success">{{ t('reset.done') }}</Alert>
-			<Button block @click="router.push({ name: 'login' })">{{
+			<Button size="lg" block @click="router.push({ name: 'login' })">{{
 				t('reset.toLogin')
 			}}</Button>
 		</div>
@@ -69,19 +70,23 @@
 			<Field :label="t('reset.newPassword')">
 				<PasswordInput
 					v-model="password"
+					size="lg"
 					autocomplete="new-password"
 					required
 				/>
 			</Field>
-			<Field :label="t('reset.confirm')">
+			<Field :label="t('reset.confirm')" :error="mismatch">
 				<PasswordInput
 					v-model="confirm"
+					size="lg"
 					autocomplete="new-password"
 					required
 				/>
 			</Field>
-			<Alert v-if="error" status="danger">{{ error }}</Alert>
-			<Button type="submit" block :loading="busy">{{
+			<Alert v-if="error" status="danger" :title="t('reset.failed')">{{
+				error
+			}}</Alert>
+			<Button type="submit" size="lg" block :loading="busy">{{
 				t('reset.submit')
 			}}</Button>
 		</form>

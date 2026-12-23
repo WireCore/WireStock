@@ -1,8 +1,9 @@
 <script setup lang="ts">
 	import { ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { useRoute, useRouter } from 'vue-router';
-	import { Alert, Button } from '@wirecore/wirelayer-vue';
+	import { RouterLink, useRoute, useRouter } from 'vue-router';
+	import { KeyRound } from '@lucide/vue';
+	import { Alert, Button, Divider } from '@wirecore/wirelayer-vue';
 	import AuthForm from '../components/AuthForm.vue';
 	import AuthLayout from '../components/AuthLayout.vue';
 	import { authClient } from '../lib/authClient';
@@ -68,21 +69,61 @@
 <template>
 	<AuthLayout
 		:title="t('auth.loginTitle')"
-		:subtitle="t('auth.loginSubtitle')"
+		:subtitle="
+			t(session.wirecloud ? 'auth.loginWirecloud' : 'auth.loginSubtitle')
+		"
 	>
-		<template v-if="session.wirecloud">
-			<Alert v-if="ssoError" status="danger">{{ ssoError }}</Alert>
-			<Alert v-if="error" status="danger">{{ error }}</Alert>
-			<Button block data-testid="wirecloud-signin" @click="wirecloud">{{
-				t('wirecloud.signIn')
-			}}</Button>
-		</template>
-		<AuthForm v-else kind="login" />
-		<template v-if="webauthn && !session.wirecloud">
-			<Alert v-if="error" status="danger" class="mt-4">{{ error }}</Alert>
-			<Button variant="secondary" block class="mt-4" @click="passkey">{{
-				t('passkey.signIn')
-			}}</Button>
+		<div v-if="session.wirecloud" class="flex flex-col gap-4">
+			<Alert
+				v-if="ssoError"
+				status="danger"
+				:title="t('auth.loginFailed')"
+				>{{ ssoError }}</Alert
+			>
+			<Alert
+				v-if="error"
+				status="danger"
+				:title="t('auth.loginFailed')"
+				>{{ error }}</Alert
+			>
+			<Button
+				block
+				size="lg"
+				data-testid="wirecloud-signin"
+				@click="wirecloud"
+				>{{ t('wirecloud.signIn') }}</Button
+			>
+		</div>
+		<AuthForm v-else kind="login">
+			<template v-if="webauthn">
+				<Alert
+					v-if="error"
+					status="danger"
+					:title="t('passkey.failedTitle')"
+					>{{ error }}</Alert
+				>
+				<Divider :label="t('auth.or')" />
+				<Button
+					type="button"
+					variant="outline"
+					size="lg"
+					block
+					:leading-icon="KeyRound"
+					@click="passkey"
+					>{{ t('passkey.signIn') }}</Button
+				>
+			</template>
+		</AuthForm>
+		<template #footer>
+			<RouterLink
+				v-if="
+					!session.wirecloud &&
+					session.instance?.registration === 'open'
+				"
+				:to="{ name: 'register' }"
+				class="text-primary underline"
+				>{{ t('auth.toRegister') }}</RouterLink
+			>
 		</template>
 	</AuthLayout>
 </template>

@@ -80,13 +80,16 @@
 <template>
 	<AuthLayout
 		:title="t('twoFactorSetup.title')"
-		:subtitle="t('twoFactorSetup.subtitle')"
+		:subtitle="t(qr ? 'twoFactorSetup.scan' : 'twoFactorSetup.subtitle')"
 	>
 		<div v-if="confirmed" class="flex flex-col gap-4">
 			<Alert status="success">{{ t('twoFactorSetup.ready') }}</Alert>
-			<Button block @click="router.push(returnTo(route.query) ?? '/')">{{
-				t('twoFactorSetup.continue')
-			}}</Button>
+			<Button
+				size="lg"
+				block
+				@click="router.push(returnTo(route.query) ?? '/')"
+				>{{ t('twoFactorSetup.continue') }}</Button
+			>
 		</div>
 		<form
 			v-else-if="!qr"
@@ -96,49 +99,75 @@
 			<Field :label="t('twoFactorSetup.password')">
 				<PasswordInput
 					v-model="password"
+					size="lg"
 					autocomplete="current-password"
 					required
 				/>
 			</Field>
-			<Alert v-if="error" status="danger">{{ error }}</Alert>
-			<Button type="submit" block :loading="busy">{{
+			<Alert
+				v-if="error"
+				status="danger"
+				:title="t('twoFactorSetup.failed')"
+				>{{ error }}</Alert
+			>
+			<Button type="submit" size="lg" block :loading="busy">{{
 				t('twoFactorSetup.start')
 			}}</Button>
 		</form>
 		<form v-else class="flex flex-col gap-4" @submit.prevent="confirm">
-			<p>{{ t('twoFactorSetup.scan') }}</p>
-			<img
-				:src="qr"
-				:alt="t('twoFactorSetup.qrAlt')"
-				class="mx-auto size-48"
-			/>
-			<section class="flex flex-col gap-2">
-				<h3 class="font-semibold">
-					{{ t('twoFactorSetup.backupTitle') }}
-				</h3>
-				<p>{{ t('twoFactorSetup.backupHint') }}</p>
-				<ul class="grid grid-cols-2 gap-1 font-mono">
-					<li v-for="backup in backupCodes" :key="backup">
-						{{ backup }}
-					</li>
-				</ul>
-				<Checkbox v-model="saved" :label="t('twoFactorSetup.saved')" />
-			</section>
+			<div class="flex flex-wrap items-center gap-5">
+				<img
+					:src="qr"
+					:alt="t('twoFactorSetup.qrAlt')"
+					class="size-37 shrink-0 rounded-lg bg-white"
+				/>
+				<section>
+					<h2 class="text-sm font-semibold">
+						{{ t('twoFactorSetup.backupTitle') }}
+					</h2>
+					<ul
+						class="mt-2 grid grid-cols-2 gap-x-3.5 gap-y-1 font-mono"
+					>
+						<li v-for="backup in backupCodes" :key="backup">
+							{{ backup }}
+						</li>
+					</ul>
+				</section>
+			</div>
+			<span class="text-muted text-[13px]">{{
+				t('twoFactorSetup.backupHint')
+			}}</span>
+			<Checkbox v-model:checked="saved">{{
+				t('twoFactorSetup.saved')
+			}}</Checkbox>
 			<Field :label="t('twoFactorSetup.code')">
 				<Input
 					v-model="code"
+					size="lg"
+					mono
+					placeholder="123456"
 					inputmode="numeric"
 					autocomplete="one-time-code"
 					required
 				/>
 			</Field>
-			<Alert v-if="error" status="danger">{{ error }}</Alert>
-			<Button type="submit" block :loading="busy" :disabled="!saved">{{
-				t('twoFactorSetup.confirm')
-			}}</Button>
+			<Alert
+				v-if="error"
+				status="danger"
+				:title="t('twoFactorSetup.failed')"
+				>{{ error }}</Alert
+			>
+			<Button
+				type="submit"
+				size="lg"
+				block
+				:loading="busy"
+				:disabled="!saved"
+				>{{ t('twoFactorSetup.confirm') }}</Button
+			>
 		</form>
 		<template #footer>
-			<Button variant="secondary" @click="signOut">{{
+			<Button variant="text" @click="signOut">{{
 				t('app.signOut')
 			}}</Button>
 		</template>

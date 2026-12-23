@@ -24,18 +24,29 @@
 		"registerSubtitle": "Sign up with your invitation.",
 		"registerSubmit": "Sign up",
 		"missingInvite": "Registration is by invitation only. Open the link from your invitation.",
-		"invalidInvite": "This invitation link is invalid, used or expired. Ask for a new invitation.",
+		"invalidInvite": "This link is invalid, already used or expired. Ask for a new invitation.",
 		"verifyMail": "Check your inbox to verify your e-mail address.",
 		"loginTitle": "Sign in",
 		"loginSubtitle": "Welcome back.",
 		"loginSubmit": "Sign in",
 		"toLogin": "Back to sign in",
 		"haveAccount": "Already have an account? Sign in to accept the invitation.",
-		"signedOut": "You were signed out."
+		"signedOut": "You were signed out.",
+		"or": "or",
+		"teaserTitle": "Know what you have\nand where it is.",
+		"teaserText": "From the fridge at home to the stockroom at work.",
+		"toRegister": "No account yet? Register",
+		"loginFailed": "Sign-in failed",
+		"registerFailed": "Registration failed",
+		"setupFailed": "Setup failed",
+		"loginWirecloud": "A WireCloud account for your own spaces and your company’s.",
+		"missingInviteTitle": "Invitation needed",
+		"invalidInviteTitle": "Invitation invalid"
 	},
 	"passkey": {
 		"signIn": "Sign in with a passkey",
-		"signInFailed": "The passkey could not be verified."
+		"signInFailed": "The passkey could not be verified.",
+		"failedTitle": "Sign-in failed"
 	},
 	"twoFactor": {
 		"stepTitle": "Second factor",
@@ -47,10 +58,11 @@
 		"useApp": "Use the authenticator app",
 		"back": "Back",
 		"invalidCode": "The code is not valid.",
-		"rateLimited": "Too many attempts. Try again later."
+		"rateLimited": "Too many attempts. Try again later.",
+		"backupSubtitle": "Enter one of your backup codes. Each works only once."
 	},
 	"twoFactorSetup": {
-		"title": "Set up two-factor authentication",
+		"title": "Set up two-factor sign-in",
 		"subtitle": "Protect your account with an authenticator app.",
 		"password": "Current password",
 		"start": "Start setup",
@@ -62,7 +74,8 @@
 		"backupHint": "Store these codes safely. Each works once, and they are shown only now.",
 		"saved": "I have saved the codes",
 		"ready": "Two-factor authentication is active.",
-		"continue": "Continue"
+		"continue": "Continue",
+		"failed": "Setup failed"
 	},
 	"reset": {
 		"title": "Choose a new password",
@@ -74,7 +87,8 @@
 		"invalid": "This link is invalid or has expired.",
 		"done": "Your password was changed.",
 		"toLogin": "Go to sign in",
-		"missingToken": "The link is incomplete."
+		"missingToken": "The link is incomplete.",
+		"failed": "Password not changed"
 	},
 	"errors": {
 		"generic": "Something went wrong. Please try again.",
