@@ -193,21 +193,21 @@ describe('lookupCode', () => {
 		expect(calls).toBe(1);
 	});
 
-	it('keeps "nothing found" for an hour, a hit for a day', async () => {
+	it('never keeps "nothing found", keeps a hit for a day', async () => {
 		const now = Date.now();
 		const at = vi.spyOn(Date, 'now');
 		try {
 			at.mockReturnValue(now);
 			await searchByGtin('123');
+			await searchByGtin('123');
+			expect(calls).toBe(2);
 			await searchByGtin(GTIN);
-			expect(calls).toBe(2);
-			at.mockReturnValue(now + 30 * 60 * 1000);
-			await searchByGtin('123');
-			expect(calls).toBe(2);
-			at.mockReturnValue(now + 61 * 60 * 1000);
-			await searchByGtin('123');
-			expect((await searchByGtin(GTIN))[0]?.name).toBe('Nutella');
+			at.mockReturnValue(now + 23 * 60 * 60 * 1000);
+			await searchByGtin(GTIN);
 			expect(calls).toBe(3);
+			at.mockReturnValue(now + 25 * 60 * 60 * 1000);
+			expect((await searchByGtin(GTIN))[0]?.name).toBe('Nutella');
+			expect(calls).toBe(4);
 		} finally {
 			at.mockRestore();
 		}

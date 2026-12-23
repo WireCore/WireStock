@@ -8,8 +8,6 @@ export type WcpdHit = {
 };
 
 const TTL_MS = 24 * 60 * 60 * 1000;
-// Short for "nothing found": a product added to the WCPD shows up soon.
-const MISS_TTL_MS = 60 * 60 * 1000;
 const MAX_ENTRIES = 5000;
 const cache = new Map<string, { hits: WcpdHit[]; expires: number }>();
 
@@ -50,14 +48,13 @@ export async function searchByGtin(gtin: string): Promise<WcpdHit[]> {
 				manufacturer: p.Manufacturer?.name?.trim() || null,
 			}))
 			.filter((p) => p.gtin === gtin && p.name);
+		// Only hits are kept: a product added to the WCPD shows up at once.
+		if (!hits.length) return hits;
 		// Oldest first: a Map iterates in insertion order.
 		if (cache.size >= MAX_ENTRIES) {
 			cache.delete(cache.keys().next().value as string);
 		}
-		cache.set(gtin, {
-			hits,
-			expires: Date.now() + (hits.length ? TTL_MS : MISS_TTL_MS),
-		});
+		cache.set(gtin, { hits, expires: Date.now() + TTL_MS });
 		return hits;
 	} catch (error) {
 		// eslint-disable-next-line no-console -- no request logger here

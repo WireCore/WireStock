@@ -18,8 +18,8 @@ All notable changes to WireStock. The format follows
   catalog, offers "Code nachschlagen" in the product database instead of
   showing nothing.
 - Names and manufacturers from the product database are trimmed.
-- A code the product database does not know yet is asked again after an hour
-  instead of a day, so newly added products show up.
+- A code the product database does not know is no longer remembered, so a
+  product added there shows up at the next lookup (hits are kept for a day).
 - Web: the "Suchen" and "Code" labels in the booking drawer are centred.
 - App: screens and sheets keep clear of the Android navigation bar (three
   buttons), so nothing at the bottom is hidden behind it.
