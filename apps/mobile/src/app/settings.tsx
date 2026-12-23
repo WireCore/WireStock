@@ -14,6 +14,7 @@ import * as Notifications from 'expo-notifications';
 import { LogOut } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { t, useLocale } from '../i18n';
 import { getToken, signOut, useSession } from '../lib/auth';
 import { serverUrl, setServerUrl, validateServerUrl } from '../lib/config';
@@ -39,6 +40,8 @@ async function confirmUnsent(): Promise<boolean> {
 }
 
 export default function Settings() {
+	// Edge to edge: room for the Android navigation bar.
+	const bottom = useSafeAreaInsets().bottom;
 	useLocale();
 	const signedIn = Boolean(useSession()?.token);
 	const me = useMe(signedIn).data;
@@ -116,7 +119,10 @@ export default function Settings() {
 	}
 
 	return (
-		<ScrollView contentContainerClassName="gap-4 p-4">
+		<ScrollView
+			contentContainerClassName="gap-4 p-4"
+			contentContainerStyle={{ paddingBottom: 16 + bottom }}
+		>
 			<Card title={t('settings.server')} headingLevel={2}>
 				<View className="gap-3">
 					<Field

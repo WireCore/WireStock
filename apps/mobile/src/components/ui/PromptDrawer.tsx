@@ -1,4 +1,5 @@
-import { Button, Drawer, Text } from '@wirecore/wirelayer-native';
+import { Button, Text } from '@wirecore/wirelayer-native';
+import { Sheet } from './Sheet';
 import { Bell } from 'lucide-react-native';
 import { View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
@@ -17,7 +18,7 @@ export function PromptDrawer() {
 		? [t('reminders.allow'), t('reminders.later')]
 		: [t('settings.unsentContinue'), t('settings.unsentCancel')];
 	return (
-		<Drawer
+		<Sheet
 			open
 			onOpenChange={(open) => !open && answer(null)}
 			title={
@@ -88,6 +89,6 @@ export function PromptDrawer() {
 					{t('settings.unsentText')}
 				</Text>
 			)}
-		</Drawer>
+		</Sheet>
 	);
 }

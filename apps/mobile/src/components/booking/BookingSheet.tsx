@@ -2,12 +2,12 @@ import { formatQuantity, newMovementId } from '@wirestock/client';
 import {
 	Alert,
 	Button,
-	Drawer,
 	Field,
 	NumberInput,
 	Text,
 	TreeSelect,
 } from '@wirecore/wirelayer-native';
+import { Sheet } from '../ui/Sheet';
 import { Check } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -110,7 +110,7 @@ export function BookingSheet({
 	}
 
 	return (
-		<Drawer
+		<Sheet
 			open
 			onOpenChange={(open) => !open && onClose()}
 			title={t(`booking.${kind}`)}
@@ -246,6 +246,6 @@ export function BookingSheet({
 				)}
 				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			</View>
-		</Drawer>
+		</Sheet>
 	);
 }

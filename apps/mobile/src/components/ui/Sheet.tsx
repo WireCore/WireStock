@@ -1,0 +1,39 @@
+import { Drawer, type DrawerProps } from '@wirecore/wirelayer-native';
+import { Platform, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+/// WireLayer's Drawer, kept clear of the Android navigation bar: the app draws
+/// edge to edge, and the Drawer pads its bottom for iOS only (`ios:pb-8`).
+/// The inset goes below the footer, else below the body.
+export function Sheet({ footer, children, ...props }: DrawerProps) {
+	const inset = useSafeAreaInsets().bottom;
+	const bottom = Platform.OS === 'android' ? inset : 0;
+	if (!bottom)
+		return (
+			<Drawer {...props} footer={footer}>
+				{children}
+			</Drawer>
+		);
+	return footer ? (
+		<Drawer
+			{...props}
+			footer={
+				// A row like the Drawer's own footer, so `flex-1` buttons keep
+				// their width.
+				<View
+					className="w-full flex-row gap-2"
+					style={{ paddingBottom: bottom }}
+				>
+					{footer}
+				</View>
+			}
+		>
+			{children}
+		</Drawer>
+	) : (
+		<Drawer {...props}>
+			{children}
+			<View style={{ height: bottom }} />
+		</Drawer>
+	);
+}

@@ -9,6 +9,7 @@ import { router } from 'expo-router';
 import { ChevronRight, House } from 'lucide-react-native';
 import { useEffect, useRef } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 import { ContextSwitch, useChoice } from '../../components/nav/ContextSwitch';
 import { SpaceHeader } from '../../components/nav/SpaceHeader';
@@ -26,6 +27,8 @@ import { useSpaces } from '../../lib/spaces';
 let reopened = false;
 
 export default function Home() {
+	// Edge to edge: room for the Android navigation bar.
+	const bottom = useSafeAreaInsets().bottom;
 	useLocale();
 	const online = useOnline();
 	const account = useSession()?.account ?? null;
@@ -52,7 +55,8 @@ export default function Home() {
 		<View className="flex-1">
 			<SpaceHeader title={t('home.title')} />
 			<ScrollView
-				contentContainerClassName="grow gap-6 px-4 pt-2 pb-4"
+				contentContainerClassName="grow gap-6 px-4 pt-2"
+				contentContainerStyle={{ paddingBottom: 16 + bottom }}
 				refreshControl={
 					<RefreshControl
 						refreshing={spaces.isRefetching}

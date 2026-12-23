@@ -1,4 +1,5 @@
-import { Drawer, Text } from '@wirecore/wirelayer-native';
+import { Text } from '@wirecore/wirelayer-native';
+import { Sheet } from '../ui/Sheet';
 import { router } from 'expo-router';
 import { Check, House } from 'lucide-react-native';
 import { Pressable, View } from 'react-native';
@@ -40,7 +41,7 @@ export function PlacePicker({
 	}
 
 	return (
-		<Drawer
+		<Sheet
 			open
 			onOpenChange={(open) => !open && onClose()}
 			title={t('nav.picker')}
@@ -78,6 +79,6 @@ export function PlacePicker({
 					})}
 				</View>
 			</View>
-		</Drawer>
+		</Sheet>
 	);
 }

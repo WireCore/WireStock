@@ -75,7 +75,7 @@ function deviceLabel(): string {
 
 export default function Connect() {
 	useLocale();
-	const top = useSafeAreaInsets().top;
+	const { top, bottom } = useSafeAreaInsets();
 	const server = serverUrl();
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<Outcome | null>(null);
@@ -95,7 +95,10 @@ export default function Connect() {
 	}
 
 	return (
-		<View className="flex-1 justify-end gap-5 px-6 pb-9">
+		<View
+			className="flex-1 justify-end gap-5 px-6"
+			style={{ paddingBottom: 36 + bottom }}
+		>
 			<View className="flex-1 items-center justify-center">
 				<Logo size={error ? 132 : 176} />
 			</View>

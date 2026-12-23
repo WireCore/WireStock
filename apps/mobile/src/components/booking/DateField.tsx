@@ -1,4 +1,5 @@
-import { Button, Calendar, Drawer, Text } from '@wirecore/wirelayer-native';
+import { Button, Calendar, Text } from '@wirecore/wirelayer-native';
+import { Sheet } from '../ui/Sheet';
 import { CalendarDays } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
@@ -54,7 +55,7 @@ export function DateField({
 				<CalendarDays size={18} color={muted} />
 			</Pressable>
 			{draft !== undefined && (
-				<Drawer
+				<Sheet
 					open
 					onOpenChange={(open) => !open && close()}
 					title={label}
@@ -84,7 +85,7 @@ export function DateField({
 					<View className="px-3 py-2">
 						<Calendar value={draft} onValueChange={setDraft} />
 					</View>
-				</Drawer>
+				</Sheet>
 			)}
 		</>
 	);
