@@ -27,21 +27,27 @@ export type PlaceRow = {
 	space: boolean;
 };
 
-/// The rows of the place picker: every space, the current one followed by its
-/// locations (depth first, siblings by name).
-export function placeRows(
-	spaces: { id: string; name: string }[],
-	currentId: string,
-	locations: Location[]
-): PlaceRow[] {
+/// The locations as one flat list for a sheet (no nested scrolling): depth
+/// first, siblings by name, starting at `depth`.
+export function locationRows(locations: Location[], depth = 0): PlaceRow[] {
 	const walk = (nodes: TreeItem[], depth: number): PlaceRow[] =>
 		nodes.flatMap((n) => [
 			{ id: n.id, label: n.label, depth, space: false },
 			...walk(n.children ?? [], depth + 1),
 		]);
+	return walk(locationTree(locations), depth);
+}
+
+/// The rows of the place picker: every space, the current one followed by its
+/// locations.
+export function placeRows(
+	spaces: { id: string; name: string }[],
+	currentId: string,
+	locations: Location[]
+): PlaceRow[] {
 	return spaces.flatMap((s) => [
 		{ id: s.id, label: s.name, depth: 0, space: true },
-		...(s.id === currentId ? walk(locationTree(locations), 1) : []),
+		...(s.id === currentId ? locationRows(locations, 1) : []),
 	]);
 }
 

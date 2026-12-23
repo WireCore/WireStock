@@ -1,5 +1,11 @@
 import { expect, it } from 'vitest';
-import { locationPath, openCountBadge, placeRows, spaceFlags } from './nav';
+import {
+	locationPath,
+	locationRows,
+	openCountBadge,
+	placeRows,
+	spaceFlags,
+} from './nav';
 
 const locations = [
 	{ id: 'k', name: 'Küche', parent: null },
@@ -71,4 +77,13 @@ it('shared and read-only spaces', () => {
 	expect(
 		spaceFlags({ ...own, owner: { kind: 'user', id: 'x' } }, undefined)
 	).toEqual({ shared: false, readOnly: false });
+});
+
+it('the location rows list the tree depth first', () => {
+	expect(locationRows(locations).map((r) => [r.label, r.depth])).toEqual([
+		['Keller', 0],
+		['Küche', 0],
+		['Kühlschrank', 1],
+		['Vorratsschrank', 1],
+	]);
 });

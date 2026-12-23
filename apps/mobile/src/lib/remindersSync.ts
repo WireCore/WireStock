@@ -1,10 +1,10 @@
 import { AppState } from 'react-native';
 import { useEffect } from 'react';
-import { Alert } from 'react-native';
 import { t } from '../i18n';
 import { getToken } from './auth';
 import { queryClient } from './queryClient';
 import { meQuery } from './me';
+import { ask } from './prompt';
 import {
 	cancelReminders,
 	canPlan,
@@ -102,25 +102,17 @@ async function run(): Promise<void> {
 	}
 }
 
-/// Asks once, after an explanation; a "no" is also remembered. Settings can
-/// switch it on later.
+/// Asks once, after an explanation (a drawer); a "no" is also remembered.
+/// Settings can switch it on later.
 function askOnce(): void {
 	if (reminderAsked() || !getToken()) return;
-	Alert.alert(t('reminders.askTitle'), t('reminders.askText'), [
-		{
-			text: t('reminders.later'),
-			style: 'cancel',
-			onPress: () => setRemindersEnabled(false),
-		},
-		{
-			text: t('reminders.allow'),
-			onPress: () =>
-				void requestReminderPermission().then((granted) => {
-					setRemindersEnabled(granted);
-					return syncReminders();
-				}),
-		},
-	]);
+	void ask({ kind: 'reminders' }).then((allow) => {
+		if (!allow) return setRemindersEnabled(false);
+		return requestReminderPermission().then((granted) => {
+			setRemindersEnabled(granted);
+			return syncReminders();
+		});
+	});
 }
 
 /// Plans after sign-in, when the app comes to the foreground and whenever

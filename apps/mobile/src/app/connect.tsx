@@ -7,16 +7,19 @@ import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { Settings } from 'lucide-react-native';
 import { useState } from 'react';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Platform, View } from 'react-native';
 import { Logo } from '../components/ui/Logo';
 import { t, useLocale } from '../i18n';
-import { setToken } from '../lib/auth';
+import { setToken, tokenFailure } from '../lib/auth';
 import { serverUrl } from '../lib/config';
 import { createPkcePair } from '../lib/pkce';
 
+type Outcome = { status: 'info' | 'warn' | 'danger'; text: string };
+
 /// Signs the app in through the web app (`/connect-mobile`, PKCE S256) and
-/// stores the session token; an error text, or null when connected.
-async function connect(server: string): Promise<string | null> {
+/// stores the session token; what went wrong, or null when connected.
+async function connect(server: string): Promise<Outcome | null> {
 	const { verifier, challenge } = await createPkcePair();
 	const state = Array.from(getRandomBytes(16), (b) =>
 		b.toString(16).padStart(2, '0')
@@ -33,11 +36,13 @@ async function connect(server: string): Promise<string | null> {
 		`${server}/connect-mobile?${query}`,
 		redirect
 	);
-	if (result.type !== 'success') return t('connect.cancelled');
+	if (result.type !== 'success')
+		return { status: 'info', text: t('connect.cancelled') };
 	const { code, state: returned } =
 		Linking.parse(result.url).queryParams ?? {};
 	if (returned !== state || typeof code !== 'string' || !code) {
-		return t('connect.invalid');
+		// A stale or foreign answer: trying again starts a fresh flow.
+		return { status: 'warn', text: t('connect.invalid') };
 	}
 	const res = await fetch(`${server}/api/v1/mobile/token`, {
 		method: 'POST',
@@ -50,7 +55,12 @@ async function connect(server: string): Promise<string | null> {
 		code?: string;
 	};
 	if (!res.ok || !body.token) {
-		return t('connect.failed', { code: body.code ?? String(res.status) });
+		return {
+			status: 'danger',
+			text: t(tokenFailure(res.status), {
+				code: body.code ?? String(res.status),
+			}),
+		};
 	}
 	await setToken(body.token);
 	return null;
@@ -65,18 +75,20 @@ function deviceLabel(): string {
 
 export default function Connect() {
 	useLocale();
+	const top = useSafeAreaInsets().top;
 	const server = serverUrl();
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const [error, setError] = useState<Outcome | null>(null);
 
 	async function onConnect() {
 		if (!server) return;
 		setBusy(true);
 		setError(null);
 		// A thrown fetch: the server was not reached.
-		const failed = await connect(server).catch(() =>
-			t('connect.unreachable')
-		);
+		const failed = await connect(server).catch((): Outcome => ({
+			status: 'danger',
+			text: t('connect.unreachable'),
+		}));
 		setBusy(false);
 		if (failed) setError(failed);
 		else router.replace('/');
@@ -88,8 +100,15 @@ export default function Connect() {
 				<Logo size={error ? 132 : 176} />
 			</View>
 			{error && (
-				<Alert status="danger" title={t('connect.failedTitle')}>
-					{error}
+				<Alert
+					status={error.status}
+					title={
+						error.status === 'danger'
+							? t('connect.failedTitle')
+							: undefined
+					}
+				>
+					{error.text}
 				</Alert>
 			)}
 			<Text
@@ -116,7 +135,7 @@ export default function Connect() {
 					: t('connect.noServer')}
 			</Text>
 			{/* Last, so it stays above the content. */}
-			<View className="absolute top-12 right-2">
+			<View className="absolute right-2" style={{ top: top + 4 }}>
 				<IconButton
 					icon={Settings}
 					label={t('settings.open')}

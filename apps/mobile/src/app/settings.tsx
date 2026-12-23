@@ -13,11 +13,12 @@ import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
 import { LogOut } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Alert as Dialog, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { t, useLocale } from '../i18n';
 import { getToken, signOut, useSession } from '../lib/auth';
 import { serverUrl, setServerUrl, validateServerUrl } from '../lib/config';
 import { useMe } from '../lib/me';
+import { ask } from '../lib/prompt';
 import { flush, unsentCount } from '../lib/queue';
 import {
 	cancelReminders,
@@ -33,26 +34,7 @@ import { syncReminders } from '../lib/remindersSync';
 async function confirmUnsent(): Promise<boolean> {
 	if (onlineManager.isOnline()) await flush();
 	const count = unsentCount();
-	if (!count) return true;
-	return new Promise((resolve) =>
-		Dialog.alert(
-			t('booking.pending', { count: String(count) }),
-			t('settings.unsentText'),
-			[
-				{
-					text: t('settings.unsentCancel'),
-					style: 'cancel',
-					onPress: () => resolve(false),
-				},
-				{
-					text: t('settings.unsentContinue'),
-					style: 'destructive',
-					onPress: () => resolve(true),
-				},
-			],
-			{ cancelable: true, onDismiss: () => resolve(false) }
-		)
-	);
+	return !count || ask({ kind: 'unsent', count });
 }
 
 export default function Settings() {
@@ -194,7 +176,17 @@ export default function Settings() {
 				<Card title={t('settings.account')} headingLevel={2}>
 					<View className="gap-3">
 						<View className="flex-row items-center gap-3">
-							<Avatar name={me?.name} size="lg" variant="solid" />
+							{/* The name follows as text; read it once. */}
+							<View
+								accessibilityElementsHidden
+								importantForAccessibility="no-hide-descendants"
+							>
+								<Avatar
+									name={me?.name}
+									size="lg"
+									variant="solid"
+								/>
+							</View>
 							<View className="min-w-0 flex-1">
 								<Text
 									className="font-sans-semibold"

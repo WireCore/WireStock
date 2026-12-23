@@ -1,23 +1,33 @@
-import { formatQuantity, parseQuantity } from '@wirestock/client';
+import { formatQuantity } from '@wirestock/client';
 import {
 	Alert,
 	Button,
-	Card,
 	Collapse,
 	EmptyState,
 	Field,
+	IconButton,
 	Input,
+	NumberInput,
 	Select,
 	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
 import { useLocalSearchParams } from 'expo-router';
+import {
+	Check,
+	ChevronDown,
+	ChevronRight,
+	Plus,
+	ShoppingCart,
+} from 'lucide-react-native';
 import { useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
+import { useResolveClassNames } from 'uniwind';
 import { QueueStatus } from '../../../../components/booking/QueueStatus';
 import { SpaceHeader } from '../../../../components/nav/SpaceHeader';
 import { CheckSheet } from '../../../../components/shopping/CheckSheet';
 import { t, useLocale } from '../../../../i18n';
+import { toQuantity } from '../../../../lib/booking';
 import { useOnline } from '../../../../lib/network';
 import { UNITS, canCreate } from '../../../../lib/products';
 import {
@@ -27,10 +37,15 @@ import {
 } from '../../../../lib/shopping';
 import { useLocations, useShopping, useSpace } from '../../../../lib/spaces';
 
-const line = (r: ShoppingRow, locale: string) =>
+/// "1,5 kg"; empty without a quantity.
+const amount = (r: ShoppingRow, locale: string) =>
 	r.quantity
-		? `${r.name} ${formatQuantity(Number(r.quantity), r.product?.baseUnit ?? r.unit ?? '', locale).trimEnd()}`
-		: r.name;
+		? formatQuantity(
+				Number(r.quantity),
+				r.product?.baseUnit ?? r.unit ?? '',
+				locale
+			).trimEnd()
+		: '';
 
 /// The open items of the space's shopping list; the checked ones collapse.
 export default function ShoppingScreen() {
@@ -42,31 +57,32 @@ export default function ShoppingScreen() {
 	const locations = useLocations(id).data ?? [];
 	const writable = canCreate(space);
 	const [name, setName] = useState('');
-	const [quantity, setQuantity] = useState('');
+	const [quantity, setQuantity] = useState<number | null>(null);
 	const [unit, setUnit] = useState('');
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [checking, setChecking] = useState<ShoppingRow>();
 	const [showDone, setShowDone] = useState(false);
 	const { open, done } = splitItems(list.data ?? []);
-	const q = quantity.trim() ? parseQuantity(quantity) : null;
-	const quantityBad = !!quantity.trim() && (q === null || Number(q) <= 0);
+	const onSuccess = useResolveClassNames('text-on-success').color as string;
 
 	function add() {
 		setTouched(true);
-		if (!name.trim() || quantityBad) return;
+		if (!name.trim()) return;
+		// Empty or 0: a line without a quantity.
+		const q = toQuantity(quantity);
 		try {
 			addItem(id, {
 				name: name.trim(),
 				...(q && { quantity: q }),
-				...(unit.trim() && { unit: unit.trim() }),
+				...(unit && { unit }),
 			});
 		} catch {
 			return setFailed(true);
 		}
 		setFailed(false);
 		setName('');
-		setQuantity('');
+		setQuantity(null);
 		setUnit('');
 		setTouched(false);
 	}
@@ -74,10 +90,13 @@ export default function ShoppingScreen() {
 	return (
 		<View className="flex-1">
 			<SpaceHeader title={t('shopping.title')} />
-			<ScrollView contentContainerClassName="gap-3 p-4">
+			<ScrollView
+				contentContainerClassName="grow gap-3 p-4"
+				keyboardShouldPersistTaps="handled"
+			>
 				<QueueStatus spaceId={id} />
 				{writable && (
-					<View className="gap-3">
+					<View className="gap-2">
 						<Field
 							label={t('shopping.name')}
 							error={
@@ -86,42 +105,56 @@ export default function ShoppingScreen() {
 									: undefined
 							}
 						>
-							<Input value={name} onChangeText={setName} />
-						</Field>
-						<Field
-							label={t('shopping.quantity')}
-							error={
-								touched && quantityBad
-									? t('shopping.quantityInvalid')
-									: undefined
-							}
-						>
 							<Input
-								value={quantity}
-								onChangeText={setQuantity}
-								keyboardType="decimal-pad"
+								value={name}
+								onChangeText={setName}
+								size="lg"
+								returnKeyType="done"
+								onSubmitEditing={add}
 							/>
 						</Field>
-						<Field label={t('shopping.unit')}>
-							<Select
-								items={[
-									{ value: '', label: t('shopping.noUnit') },
-									...UNITS.map((u) => ({
-										value: u,
-										label: u,
-									})),
-								]}
-								value={unit}
-								onValueChange={(v) => setUnit(v ?? '')}
-								title={t('shopping.unit')}
+						<View className="flex-row items-end gap-2">
+							<Field
+								label={t('shopping.quantity')}
+								className="flex-1"
+							>
+								<NumberInput
+									value={quantity}
+									onValueChange={setQuantity}
+									size="lg"
+									stepper={false}
+									allowNegative={false}
+								/>
+							</Field>
+							<Field
+								label={t('shopping.unit')}
+								className="flex-1"
+							>
+								<Select
+									items={[
+										{
+											value: '',
+											label: t('shopping.noUnit'),
+										},
+										...UNITS.map((u) => ({
+											value: u,
+											label: u,
+										})),
+									]}
+									value={unit}
+									onValueChange={(v) => setUnit(v ?? '')}
+									title={t('shopping.unit')}
+									size="lg"
+								/>
+							</Field>
+							<IconButton
+								icon={Plus}
+								label={t('shopping.add')}
+								variant="primary"
+								size="lg"
+								onPress={add}
 							/>
-						</Field>
-						<Button
-							onPress={add}
-							accessibilityLabel={t('shopping.add')}
-						>
-							{t('shopping.add')}
-						</Button>
+						</View>
 						{failed && (
 							<Alert status="danger">{t('errors.generic')}</Alert>
 						)}
@@ -138,44 +171,103 @@ export default function ShoppingScreen() {
 				)}
 				{list.data && !open.length && (
 					<EmptyState
+						className="flex-1 justify-center"
+						icon={ShoppingCart}
+						headingLevel={2}
 						title={t('shopping.none')}
 						description={t('shopping.noneText')}
 					/>
 				)}
-				{open.map((row) => (
-					<Card key={row.id} title={line(row, locale)}>
-						{writable && (
-							<Button
-								size="sm"
-								variant="outline"
-								onPress={() => setChecking(row)}
-								accessibilityLabel={`${t('shopping.checkOff')}: ${row.name}`}
-							>
-								{t('shopping.checkOff')}
-							</Button>
-						)}
-					</Card>
-				))}
+				{open.length > 0 && (
+					<View>
+						{open.map((row) => {
+							const qty = amount(row, locale);
+							const content = (
+								<>
+									<View className="size-6 rounded-full border-[1.5px] border-line-strong" />
+									<Text className="flex-1 font-sans-semibold text-base">
+										{row.name}
+									</Text>
+									<Text className="text-[15px] text-muted tabular-nums">
+										{qty}
+									</Text>
+								</>
+							);
+							const line =
+								'min-h-14 flex-row items-center gap-3.5 border-b border-line';
+							const label = [row.name, qty]
+								.filter(Boolean)
+								.join(' ');
+							return writable ? (
+								<Pressable
+									key={row.id}
+									onPress={() => setChecking(row)}
+									accessibilityRole="button"
+									accessibilityLabel={`${t('shopping.checkOff')}: ${label}`}
+									className={line}
+								>
+									{content}
+								</Pressable>
+							) : (
+								<View
+									key={row.id}
+									accessible
+									accessibilityLabel={label}
+									className={line}
+								>
+									{content}
+								</View>
+							);
+						})}
+					</View>
+				)}
 				{done.length > 0 && (
-					<>
+					<View>
 						<Button
-							variant="outline"
+							variant="text"
+							leadingIcon={showDone ? ChevronDown : ChevronRight}
+							className="-ml-3 min-h-11 self-start"
 							onPress={() => setShowDone(!showDone)}
 							aria-expanded={showDone}
-							accessibilityLabel={t('shopping.checked', {
-								count: String(done.length),
-							})}
 						>
 							{t('shopping.checked', {
 								count: String(done.length),
 							})}
 						</Button>
 						<Collapse open={showDone}>
-							{done.map((row) => (
-								<Text key={row.id}>{line(row, locale)}</Text>
-							))}
+							{done.map((row) => {
+								const qty = amount(row, locale);
+								return (
+									<View
+										key={row.id}
+										accessible
+										accessibilityLabel={t(
+											'shopping.doneItem',
+											{
+												name: [row.name, qty]
+													.filter(Boolean)
+													.join(' '),
+											}
+										)}
+										className="min-h-12 flex-row items-center gap-3.5"
+									>
+										<View className="size-6 items-center justify-center rounded-full bg-success">
+											<Check
+												size={14}
+												color={onSuccess}
+											/>
+										</View>
+										<Text className="flex-1 text-base text-muted line-through">
+											{row.name}
+										</Text>
+										<Text className="text-[15px] text-muted tabular-nums">
+											{qty}
+										</Text>
+									</View>
+								);
+							})}
 						</Collapse>
-					</>
+					</View>
 				)}
 				{checking && (
 					<CheckSheet

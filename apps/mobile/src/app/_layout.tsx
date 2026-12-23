@@ -20,6 +20,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useResolveClassNames } from 'uniwind';
 import '../../global.css';
+import { PromptDrawer } from '../components/ui/PromptDrawer';
 import { pickLocale, setLocale, t, useLocale } from '../i18n';
 import { setAccount, useSession, loadSession } from '../lib/auth';
 import { serverTooNew, serverUrl } from '../lib/config';
@@ -125,6 +126,7 @@ function Root() {
 						options={{ title: t('settings.title') }}
 					/>
 				</Stack>
+				<PromptDrawer />
 			</ThemeProvider>
 		</LocaleProvider>
 	);
