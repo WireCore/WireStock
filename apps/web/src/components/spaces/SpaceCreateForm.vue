@@ -2,25 +2,35 @@
 	import { ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQueryClient } from '@tanstack/vue-query';
+	import { House, Warehouse } from '@lucide/vue';
 	import {
 		Alert,
 		Button,
+		Card,
 		Field,
 		Input,
-		NativeSelect,
+		RadioCard,
+		RadioGroup,
 	} from '@wirecore/wirelayer-vue';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { createSpaceMutation } from '../../lib/spaces';
 
 	const props = defineProps<{ organizationId?: string }>();
-	const emit = defineEmits<{ done: [] }>();
 	const { t } = useI18n();
 	const queryClient = useQueryClient();
 
 	const name = ref('');
 	const mode = ref<'household' | 'business'>('household');
 	const error = ref('');
+	// A full WireCloud plan is a warning with its own title, not a failure.
+	const limited = ref(false);
+
+	function reset() {
+		name.value = '';
+		mode.value = 'household';
+		error.value = '';
+	}
 
 	const create = useMutation({
 		mutationFn: () =>
@@ -32,39 +42,61 @@
 				},
 			}),
 		onSuccess: async () => {
+			reset();
 			await queryClient.invalidateQueries({ queryKey: ['spaces'] });
-			emit('done');
 		},
-		onError: (e) => (error.value = errorText(e)),
+		onError: (e) => {
+			limited.value = (e as { code?: string }).code === 'WC-LIM';
+			error.value = errorText(e);
+		},
 	});
 </script>
 
 <template>
-	<form
-		data-testid="space-form"
-		class="flex max-w-md flex-col gap-4"
-		@submit.prevent="create.mutate()"
-	>
-		<Alert v-if="error" status="danger">{{ error }}</Alert>
-		<Field :label="t('spaces.name')">
-			<Input v-model="name" required />
-		</Field>
-		<Field :label="t('spaces.mode')">
-			<NativeSelect
-				v-model="mode"
-				:items="[
-					{ value: 'household', label: t('spaces.household') },
-					{ value: 'business', label: t('spaces.business') },
-				]"
-			/>
-		</Field>
-		<div class="flex gap-2">
-			<Button type="submit" :disabled="create.isPending.value">{{
-				t('spaces.create')
-			}}</Button>
-			<Button variant="secondary" type="button" @click="emit('done')">{{
-				t('common.cancel')
-			}}</Button>
-		</div>
-	</form>
+	<Card :title="t('spaces.new')" title-tag="h2" data-testid="new-space">
+		<form
+			data-testid="space-form"
+			class="flex flex-col gap-4"
+			@submit.prevent="create.mutate()"
+		>
+			<Alert
+				v-if="error"
+				:status="limited ? 'warn' : 'danger'"
+				:title="limited ? t('spaces.limitTitle') : undefined"
+				data-testid="space-form-error"
+				>{{ error }}</Alert
+			>
+			<Field :label="t('spaces.name')">
+				<Input
+					v-model="name"
+					required
+					:placeholder="t('spaces.namePlaceholder')"
+				/>
+			</Field>
+			<Field :label="t('spaces.mode')">
+				<RadioGroup v-model="mode" required :columns="1">
+					<RadioCard
+						value="household"
+						:title="t('spaces.household')"
+						:description="t('spaces.householdHint')"
+						:icon="House"
+					/>
+					<RadioCard
+						value="business"
+						:title="t('spaces.business')"
+						:description="t('spaces.businessHint')"
+						:icon="Warehouse"
+					/>
+				</RadioGroup>
+			</Field>
+			<div class="flex flex-wrap gap-2">
+				<Button type="submit" :disabled="create.isPending.value">{{
+					t('spaces.create')
+				}}</Button>
+				<Button variant="outline" type="button" @click="reset">{{
+					t('common.cancel')
+				}}</Button>
+			</div>
+		</form>
+	</Card>
 </template>

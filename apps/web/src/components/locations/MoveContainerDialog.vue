@@ -55,7 +55,8 @@
 			.map((l) => ({ value: l.id, label: locationLabel(l) })),
 	]);
 
-	// The stock rows inside it (with sub-locations) move along.
+	// The stock inside it (with sub-locations) moves along; counted as
+	// distinct products.
 	const { data: stock } = useQuery({
 		queryKey: ['stock', props.spaceId, props.container.id, 'move'],
 		queryFn: () =>
@@ -64,6 +65,12 @@
 				locationId: props.container.id,
 			}),
 	});
+
+	const productCount = computed(() =>
+		stock.value
+			? new Set(stock.value.stock.map((r) => r.product.id)).size
+			: undefined
+	);
 
 	const move = useMutation({
 		mutationFn: () =>
@@ -89,7 +96,9 @@
 		<DialogContent
 			:title="t('locations.moveTitle', { name: container.name })"
 			:description="
-				stock ? t('locations.moveCount', stock.stock.length) : undefined
+				productCount === undefined
+					? undefined
+					: t('locations.moveCount', productCount)
 			"
 			:icon="Move"
 			size="lg"

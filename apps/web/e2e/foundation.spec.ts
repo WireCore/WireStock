@@ -4,16 +4,15 @@ import { ensureAdminSignedIn, PASSWORD } from './helpers';
 test('setup, share a space and sign in as the invitee', async ({ page }) => {
 	await ensureAdminSignedIn(page);
 
-	await page.getByRole('button', { name: 'Neuer Bereich' }).click();
 	await page.getByLabel('Name').fill('Zuhause');
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
-	// Other specs may have created spaces; use the card of this one.
+	// Other specs may have created spaces; the card of this one is a link.
 	const card = page
-		.getByRole('main')
-		.getByText('Zuhause')
-		.locator('xpath=ancestor::*[.//a[normalize-space()="Mitglieder"]][1]');
-	await expect(card).toContainText('Haushalt');
-	await card.getByRole('link', { name: 'Mitglieder' }).click();
+		.getByTestId('spaces-mine')
+		.getByRole('link', { name: /^Zuhause Haushalt/ });
+	await expect(card).toContainText('Verwalter');
+	await card.click();
+	await page.getByRole('link', { name: 'Mitglieder', exact: true }).click();
 	await page.getByLabel('E-Mail').fill('anna@example.test');
 	await page.getByLabel('Rolle').selectOption('member');
 	await page.getByTestId('share').click();

@@ -43,16 +43,10 @@ test('household stock flow', async ({ page }) => {
 
 	// Unique, so reruns on the same database open this run's space.
 	const space = `Zuhause ${Date.now()}`;
-	await page.getByRole('button', { name: 'Neuer Bereich' }).click();
 	await page.getByLabel('Name').fill(space);
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
-	// The card of this space: nearest ancestor holding an "Öffnen" link.
-	await page
-		.getByRole('main')
-		.getByText(space)
-		.locator('xpath=ancestor::*[.//a[normalize-space()="Öffnen"]][1]')
-		.getByRole('link', { name: 'Öffnen' })
-		.click();
+	// The card of this space is a link.
+	await page.getByRole('main').getByRole('link', { name: space }).click();
 
 	await createLocation(page, 'Küche', '');
 	await createLocation(page, 'Kühlschrank', 'Küche');

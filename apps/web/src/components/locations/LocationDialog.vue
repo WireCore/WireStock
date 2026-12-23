@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, useId } from 'vue';
+	import { computed, ref, useId, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { MapPin, MapPinPlus, Trash2 } from '@lucide/vue';
@@ -56,6 +56,7 @@
 	const { t } = useI18n();
 	const queryClient = useQueryClient();
 	const formId = useId();
+	const photoId = useId();
 
 	const editing = props.location;
 	const name = ref(editing?.name ?? '');
@@ -86,11 +87,15 @@
 			)
 			.map((l) => ({ value: l.id, label: locationLabel(l) })),
 	]);
-	// Only a container moves (the server refuses the rest).
-	const parentFixed = !!editing && !editing.movable;
+	// Only a container moves (the server refuses the rest); switching
+	// "movable" on unlocks the parent, switching it off puts it back.
+	const parentFixed = computed(() => !!editing && !movable.value);
+	watch(parentFixed, (fixed) => {
+		if (fixed) parent.value = savedParent.value;
+	});
 
 	// The stock below it (with sub-locations) blocks deleting.
-	const { data: stock } = useQuery({
+	const { data: stock, isError: stockFailed } = useQuery({
 		queryKey: ['stock', props.spaceId, editing?.id, 'delete'],
 		queryFn: () =>
 			gql(stockQuery, {
@@ -121,22 +126,22 @@
 						...fields,
 					},
 				});
-			if (parent.value !== savedParent.value) {
-				const { moveLocation } = await gql(moveLocationMutation, {
-					input: {
-						id: editing.id,
-						movementId,
-						toParentId: parent.value || null,
-					},
-				});
-				savedParent.value = parent.value;
-				movementId = newMovementId();
-				stepped(moveLocation.revision);
-			}
-			return gql(updateLocationMutation, {
+			// Save first: a location made movable here can only move after that.
+			const { updateLocation } = await gql(updateLocationMutation, {
 				id: editing.id,
 				input: { ...fields, revision: revision.value },
 			});
+			stepped(updateLocation.revision);
+			if (parent.value === savedParent.value) return;
+			await gql(moveLocationMutation, {
+				input: {
+					id: editing.id,
+					movementId,
+					toParentId: parent.value || null,
+				},
+			});
+			savedParent.value = parent.value;
+			movementId = newMovementId();
 		},
 		onSuccess: finish,
 		onError,
@@ -155,6 +160,7 @@
 		},
 		onSuccess: async ({ setLocationImage }) => {
 			imageUrl.value = setLocationImage.imageUrl ?? null;
+			conflict.value = '';
 			stepped(setLocationImage.revision);
 			await queryClient.invalidateQueries({ queryKey: ['locations'] });
 		},
@@ -251,8 +257,20 @@
 					:title="t('locations.saveFailed')"
 					>{{ error }}</Alert
 				>
-				<div v-if="editing" class="flex flex-col gap-1.5">
-					<span class="text-sm font-medium">{{
+				<Alert
+					v-if="stockFailed"
+					status="danger"
+					variant="simple"
+					data-testid="location-stock-failed"
+					>{{ t('locations.stockCheckFailed') }}</Alert
+				>
+				<div
+					v-if="editing"
+					role="group"
+					:aria-labelledby="photoId"
+					class="flex flex-col gap-1.5"
+				>
+					<span :id="photoId" class="text-sm font-medium">{{
 						t('locations.photo')
 					}}</span>
 					<div class="flex items-center gap-3">

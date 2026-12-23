@@ -130,11 +130,23 @@ it('lists the spaces of the chosen context', async () => {
 		kind: 'organization',
 		id: 'o1',
 		name: 'Acme',
-		role: 'member',
+		role: 'admin',
 	});
 	await flushPromises();
 	expect(state.spaceCalls).toEqual([undefined, 'o1']);
 	expect(linkTexts(wrapper).slice(0, 2)).toEqual(['Warehouse', 'New space']);
+});
+
+it('no "New space" for a plain organisation member', async () => {
+	const { wrapper } = await mountNav('/');
+	useContextStore().select({
+		kind: 'organization',
+		id: 'o1',
+		name: 'Acme',
+		role: 'member',
+	});
+	await flushPromises();
+	expect(linkTexts(wrapper)).not.toContain('New space');
 });
 
 it('the current space expands into its location tree', async () => {

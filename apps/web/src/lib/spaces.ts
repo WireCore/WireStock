@@ -2,7 +2,9 @@ import { computed } from 'vue';
 import { useQuery } from '@tanstack/vue-query';
 import { graphql } from '@wirestock/api-types';
 import { useContextStore } from '../stores/context';
+import { useSessionStore } from '../stores/session';
 import { gql } from './graphql';
+import { meDocument } from './me';
 
 export const spacesQuery = graphql(`
 	query Spaces($organizationId: ID) {
@@ -29,6 +31,44 @@ export const effectiveRole = (space: {
 	myRole: string;
 	readOnlyReason?: string | null;
 }) => (space.readOnlyReason ? 'viewer' : space.myRole);
+
+/// Whether the user owns the space: privately, or as owner/admin of its
+/// organisation. Only the owner deletes it.
+export function ownsSpace(
+	space: { owner: { kind: string; id: string } },
+	me: {
+		id: string;
+		organizations: { role: string; organization: { id: string } }[];
+	}
+) {
+	if (space.owner.kind === 'user') return space.owner.id === me.id;
+	return me.organizations.some(
+		(m) => m.organization.id === space.owner.id && m.role !== 'member'
+	);
+}
+
+/// Whether the chosen context may create a space: plain organisation members
+/// cannot, and in WireCloud a personal space needs private access (`noPrivate`).
+export function useCanCreateSpace() {
+	const context = useContextStore();
+	const session = useSessionStore();
+	const { data: me } = useQuery({
+		queryKey: ['me'],
+		queryFn: () => gql(meDocument),
+	});
+	const noPrivate = computed(
+		() =>
+			session.wirecloud &&
+			context.current.kind === 'personal' &&
+			me.value?.me.privateAccess === false
+	);
+	const canCreate = computed(() =>
+		context.current.kind === 'personal'
+			? !noPrivate.value
+			: ['owner', 'admin'].includes(context.current.role)
+	);
+	return { me, noPrivate, canCreate };
+}
 
 /// The spaces of the chosen context (personal or one organisation).
 export function useContextSpaces() {

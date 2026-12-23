@@ -3,6 +3,7 @@
 	import { useI18n } from 'vue-i18n';
 	import { useRoute, useRouter } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+	import { Trash2 } from '@lucide/vue';
 	import {
 		Alert,
 		Button,
@@ -10,6 +11,7 @@
 		Input,
 		NativeSelect,
 		Switch,
+		confirm,
 	} from '@wirecore/wirelayer-vue';
 	import { errorText } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
@@ -17,6 +19,7 @@
 	import {
 		effectiveRole,
 		deleteSpaceMutation,
+		ownsSpace,
 		spaceQuery,
 		updateSpaceMutation,
 	} from '../lib/spaces';
@@ -56,14 +59,9 @@
 		() => !!space.value && effectiveRole(space.value) === 'manager'
 	);
 	// Only the owner deletes: the private owner or an organisation owner/admin.
-	const isOwner = computed(() => {
-		const s = space.value;
-		if (!s || !me.value) return false;
-		if (s.owner.kind === 'user') return s.owner.id === me.value.me.id;
-		return me.value.me.organizations.some(
-			(m) => m.organization.id === s.owner.id && m.role !== 'member'
-		);
-	});
+	const isOwner = computed(
+		() => !!space.value && !!me.value && ownsSpace(space.value, me.value.me)
+	);
 
 	const name = ref('');
 	const mode = ref<'household' | 'business'>('household');
@@ -117,80 +115,121 @@
 		onError: (e) => (error.value = errorText(e)),
 	});
 
-	function confirmDelete() {
-		if (confirm(t('spaces.deleteConfirm', { name: name.value })))
-			remove.mutate();
+	async function confirmDelete() {
+		const ok = await confirm({
+			title: t('spaces.deleteTitle', { name: space.value!.name }),
+			description: t('spaces.deleteConfirm'),
+			status: 'danger',
+			confirmLabel: t('spaces.delete'),
+			cancelLabel: t('common.cancel'),
+		});
+		if (ok) remove.mutate();
 	}
 </script>
 
 <template>
-	<section class="flex max-w-xl flex-col gap-4">
+	<section class="flex flex-col gap-4">
 		<Alert v-if="loadError || (data && !space)" status="danger">{{
 			t('errors.NOT_FOUND')
 		}}</Alert>
 		<Alert v-else-if="space && !manager" status="info">{{
 			t('spaces.managersOnly')
 		}}</Alert>
-		<form
-			v-else-if="space"
-			class="flex flex-col gap-4"
-			@submit.prevent="save.mutate()"
-		>
-			<h2 class="text-lg font-semibold">
-				{{ t('spaces.settingsOf', { name: space.name }) }}
-			</h2>
+		<template v-else-if="space">
 			<Alert v-if="error" status="danger">{{ error }}</Alert>
 			<Alert v-if="saved" status="success">{{ t('spaces.saved') }}</Alert>
 			<!-- Read-only space: the values stay visible, the controls are disabled. -->
-			<fieldset :disabled="!canEdit" class="contents">
-				<Field :label="t('spaces.name')"
-					><Input v-model="name" required
-				/></Field>
-				<Field :label="t('spaces.mode')">
-					<NativeSelect
-						v-model="mode"
-						:items="[
-							{
-								value: 'household',
-								label: t('spaces.household'),
-							},
-							{ value: 'business', label: t('spaces.business') },
-						]"
-					/>
-				</Field>
-				<Field :label="t('spaces.timezone')"
-					><Input v-model="timezone" required
-				/></Field>
-				<fieldset class="flex flex-col gap-2">
-					<legend class="font-semibold">
+			<form
+				class="grid gap-7 md:grid-cols-2"
+				@submit.prevent="save.mutate()"
+			>
+				<div class="flex min-w-0 flex-col gap-9">
+					<fieldset
+						:disabled="!canEdit"
+						class="flex flex-col gap-4"
+						data-testid="space-general"
+					>
+						<legend class="mb-3 text-base font-semibold">
+							{{ t('spaces.general') }}
+						</legend>
+						<Field :label="t('spaces.name')"
+							><Input v-model="name" required
+						/></Field>
+						<Field
+							:label="t('spaces.mode')"
+							:helper-text="t('spaces.modeHint')"
+						>
+							<NativeSelect
+								v-model="mode"
+								:items="[
+									{
+										value: 'household',
+										label: t('spaces.household'),
+									},
+									{
+										value: 'business',
+										label: t('spaces.business'),
+									},
+								]"
+							/>
+						</Field>
+						<Field :label="t('spaces.timezone')"
+							><Input v-model="timezone" required
+						/></Field>
+						<div v-if="canEdit">
+							<Button
+								type="submit"
+								:disabled="save.isPending.value"
+								>{{ t('common.save') }}</Button
+							>
+						</div>
+					</fieldset>
+					<section class="flex flex-col items-start gap-3">
+						<h2 class="text-base font-semibold">
+							{{ t('spaces.delete') }}
+						</h2>
+						<p class="text-muted text-sm">
+							{{ t('spaces.deleteHint', { name: space.name }) }}
+						</p>
+						<Button
+							v-if="canEdit && isOwner"
+							variant="outline"
+							color="danger"
+							type="button"
+							:leading-icon="Trash2"
+							data-testid="delete-space"
+							@click="confirmDelete"
+							>{{ t('spaces.delete') }}</Button
+						>
+					</section>
+				</div>
+				<fieldset :disabled="!canEdit" class="flex min-w-0 flex-col">
+					<legend class="mb-3 text-base font-semibold">
 						{{ t('spaces.modules') }}
 					</legend>
-					<Switch
-						v-for="[key, available] in MODULES"
-						:key="key"
-						:checked="modules.includes(key)"
-						:disabled="!available"
-						:description="
-							available ? undefined : t('spaces.comingLater')
-						"
-						@update:checked="(on: boolean) => toggle(key, on)"
-						>{{ t(`modules.${key}`) }}</Switch
-					>
+					<ul class="ws-list">
+						<li
+							v-for="[key, available] in MODULES"
+							:key="key"
+							class="py-3"
+						>
+							<Switch
+								:checked="modules.includes(key)"
+								:disabled="!available"
+								:description="
+									available
+										? undefined
+										: t('spaces.comingLater')
+								"
+								@update:checked="
+									(on: boolean) => toggle(key, on)
+								"
+								>{{ t(`modules.${key}`) }}</Switch
+							>
+						</li>
+					</ul>
 				</fieldset>
-			</fieldset>
-			<div v-if="canEdit" class="flex gap-2">
-				<Button type="submit" :disabled="save.isPending.value">{{
-					t('common.save')
-				}}</Button>
-				<Button
-					v-if="isOwner"
-					variant="danger"
-					type="button"
-					data-testid="delete-space"
-					@click="confirmDelete"
-					>{{ t('spaces.delete') }}</Button
-				>
-			</div>
-		</form>
+			</form>
+		</template>
 	</section>
 </template>

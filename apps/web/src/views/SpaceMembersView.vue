@@ -3,12 +3,20 @@
 	import { useI18n } from 'vue-i18n';
 	import { useRoute } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+	import { Mail, Users } from '@lucide/vue';
 	import {
 		Alert,
+		Avatar,
+		Badge,
 		Button,
+		Card,
+		DataList,
+		DataListItem,
 		Field,
 		Input,
 		NativeSelect,
+		SegmentedControl,
+		SegmentedControlItem,
 	} from '@wirecore/wirelayer-vue';
 	import CopyLink from '../components/CopyLink.vue';
 	import { authClient } from '../lib/authClient';
@@ -66,8 +74,12 @@
 		),
 	});
 
+	const orgSpace = computed(
+		() => space.value?.space?.owner.kind === 'organization'
+	);
+	const ROLES = ['viewer', 'member', 'manager'] as const;
 	const roleItems = computed(() =>
-		(['viewer', 'member', 'manager'] as const).map((r) => ({
+		ROLES.map((r) => ({
 			value: r,
 			label: t(`roles.${r}`),
 		}))
@@ -142,133 +154,227 @@
 </script>
 
 <template>
-	<section class="flex max-w-3xl flex-col gap-6">
+	<section class="flex flex-col gap-6">
 		<Alert v-if="spaceError || (space && !space.space)" status="danger">{{
 			t('errors.NOT_FOUND')
 		}}</Alert>
 		<template v-else-if="space?.space">
-			<h2 class="text-lg font-semibold">
-				{{ t('spaces.membersOf', { name: space.space.name }) }}
-			</h2>
 			<!-- A read-only space: the layout's alert says why there is nothing here. -->
 			<Alert v-if="space.space.myRole !== 'manager'" status="info">{{
 				t('spaces.managersOnly')
 			}}</Alert>
 			<template v-else-if="manager">
 				<Alert v-if="error" status="danger">{{ error }}</Alert>
-				<form
-					class="flex flex-col gap-4"
-					@submit.prevent="share.mutate()"
-				>
-					<Field v-if="teams?.length" :label="t('spaces.shareWith')">
-						<NativeSelect
-							v-model="target"
-							:items="[
-								{ value: 'email', label: t('spaces.byEmail') },
-								{ value: 'team', label: t('spaces.byTeam') },
-							]"
-						/>
-					</Field>
-					<Field v-if="target === 'email'" :label="t('auth.email')">
-						<Input v-model="email" type="email" required />
-					</Field>
-					<Field v-else :label="t('spaces.team')">
-						<NativeSelect
-							v-model="teamId"
-							:items="
-								(teams ?? []).map((x) => ({
-									value: x.id,
-									label: x.name,
-								}))
-							"
-						/>
-					</Field>
-					<Field :label="t('spaces.role')">
-						<NativeSelect v-model="role" :items="roleItems" />
-					</Field>
-					<div>
-						<Button
-							type="submit"
-							data-testid="share"
-							:disabled="target === 'team' && !teamId"
-							>{{ t('spaces.share') }}</Button
-						>
+				<div class="ws-two">
+					<div class="flex min-w-0 flex-col gap-9">
+						<section class="flex flex-col gap-3">
+							<h2 class="text-base font-semibold">
+								{{ t('spaces.grants') }}
+							</h2>
+							<p
+								v-if="grants && !grants.spaceGrants.length"
+								class="text-muted"
+							>
+								{{ t('spaces.noGrants') }}
+							</p>
+							<ul class="ws-list">
+								<li
+									v-for="grant in grants?.spaceGrants"
+									:key="grant.id"
+									class="flex items-center gap-3 py-3"
+									data-testid="grant"
+								>
+									<Avatar
+										v-if="grant.user"
+										:name="grant.user.name"
+										size="md"
+										aria-hidden="true"
+									/>
+									<span v-else class="ws-tile">
+										<Users
+											class="size-5"
+											aria-hidden="true"
+										/>
+									</span>
+									<span class="flex min-w-0 grow flex-col">
+										<span class="truncate">{{
+											grant.user?.name ?? grant.team?.name
+										}}</span>
+										<span
+											class="text-muted truncate text-sm"
+											>{{
+												grant.user?.email ??
+												t('spaces.team')
+											}}</span
+										>
+									</span>
+									<div class="w-36 shrink-0">
+										<NativeSelect
+											:model-value="grant.role"
+											:items="roleItems"
+											:aria-label="
+												t('spaces.roleOf', {
+													name:
+														grant.user?.name ??
+														grant.team?.name,
+												})
+											"
+											@update:model-value="
+												(r: string) =>
+													setRole.mutate({
+														id: grant.id,
+														role: r as
+															| 'viewer'
+															| 'member'
+															| 'manager',
+													})
+											"
+										/>
+									</div>
+									<Button
+										variant="text"
+										size="sm"
+										@click="revokeGrant.mutate(grant.id)"
+										>{{ t('spaces.revoke') }}</Button
+									>
+								</li>
+							</ul>
+							<p v-if="orgSpace" class="text-muted text-sm">
+								{{ t('spaces.orgAdminsSeeAll') }}
+							</p>
+						</section>
+
+						<section class="flex flex-col gap-3">
+							<h2 class="text-base font-semibold">
+								{{ t('spaces.invites') }}
+							</h2>
+							<p
+								v-if="invites && !invites.spaceInvites.length"
+								class="text-muted"
+							>
+								{{ t('spaces.noInvites') }}
+							</p>
+							<ul class="ws-list">
+								<li
+									v-for="invite in invites?.spaceInvites"
+									:key="invite.id"
+									class="flex flex-col gap-2 py-3"
+								>
+									<div class="flex items-center gap-3">
+										<span class="ws-tile">
+											<Mail
+												class="size-5"
+												aria-hidden="true"
+											/>
+										</span>
+										<span class="min-w-0 grow truncate">{{
+											invite.email
+										}}</span>
+										<Badge variant="outline">{{
+											t(`roles.${invite.role}`)
+										}}</Badge>
+										<Button
+											variant="text"
+											size="sm"
+											@click="
+												revokeInvite.mutate(invite.id)
+											"
+											>{{ t('spaces.revoke') }}</Button
+										>
+									</div>
+									<CopyLink
+										v-if="invite.link"
+										:link="invite.link"
+										testid="invite-link"
+										:label="t('common.copy')"
+									/>
+								</li>
+							</ul>
+							<div v-if="newLink" class="flex flex-col gap-2">
+								<p class="text-muted text-sm">
+									{{ t('spaces.inviteLinkHint') }}
+								</p>
+								<CopyLink
+									:link="newLink"
+									testid="new-invite-link"
+									:label="t('common.copy')"
+								/>
+							</div>
+						</section>
 					</div>
-				</form>
-				<div v-if="newLink" class="flex flex-col gap-2">
-					<p>{{ t('spaces.inviteLinkHint') }}</p>
-					<CopyLink
-						:link="newLink"
-						testid="new-invite-link"
-						:label="t('common.copy')"
-					/>
-				</div>
 
-				<h2 class="text-lg font-semibold">{{ t('spaces.grants') }}</h2>
-				<p v-if="grants && !grants.spaceGrants.length">
-					{{ t('spaces.noGrants') }}
-				</p>
-				<ul class="flex flex-col gap-2">
-					<li
-						v-for="grant in grants?.spaceGrants"
-						:key="grant.id"
-						class="flex items-center gap-2"
-					>
-						<span class="grow">{{
-							grant.user
-								? `${grant.user.name} (${grant.user.email})`
-								: t('spaces.teamName', {
-										name: grant.team?.name,
-									})
-						}}</span>
-						<NativeSelect
-							:model-value="grant.role"
-							:items="roleItems"
-							@update:model-value="
-								(r: string) =>
-									setRole.mutate({
-										id: grant.id,
-										role: r as
-											'viewer' | 'member' | 'manager',
-									})
-							"
-						/>
-						<Button
-							variant="secondary"
-							@click="revokeGrant.mutate(grant.id)"
-							>{{ t('spaces.revoke') }}</Button
+					<Card :title="t('spaces.share')" title-tag="h2">
+						<form
+							class="flex flex-col gap-4"
+							@submit.prevent="share.mutate()"
 						>
-					</li>
-				</ul>
-
-				<h2 class="text-lg font-semibold">{{ t('spaces.invites') }}</h2>
-				<p v-if="invites && !invites.spaceInvites.length">
-					{{ t('spaces.noInvites') }}
-				</p>
-				<ul class="flex flex-col gap-3">
-					<li
-						v-for="invite in invites?.spaceInvites"
-						:key="invite.id"
-					>
-						<div class="flex items-center gap-2">
-							<span class="grow"
-								>{{ invite.email }} ·
-								{{ t(`roles.${invite.role}`) }}</span
+							<Field
+								v-if="teams?.length"
+								:label="t('spaces.shareWith')"
 							>
-							<Button
-								variant="secondary"
-								@click="revokeInvite.mutate(invite.id)"
-								>{{ t('spaces.revoke') }}</Button
+								<SegmentedControl v-model="target" required>
+									<SegmentedControlItem
+										value="email"
+										:label="t('spaces.byEmail')"
+									/>
+									<SegmentedControlItem
+										value="team"
+										:label="t('spaces.byTeam')"
+									/>
+								</SegmentedControl>
+							</Field>
+							<Field
+								v-if="target === 'email'"
+								:label="t('spaces.byEmail')"
 							>
-						</div>
-						<CopyLink
-							v-if="invite.link"
-							:link="invite.link"
-							testid="invite-link"
-							:label="t('common.copy')"
-						/>
-					</li>
-				</ul>
+								<Input
+									v-model="email"
+									type="email"
+									required
+									placeholder="name@example.com"
+								/>
+							</Field>
+							<Field v-else :label="t('spaces.team')">
+								<NativeSelect
+									v-model="teamId"
+									:items="
+										(teams ?? []).map((x) => ({
+											value: x.id,
+											label: x.name,
+										}))
+									"
+								/>
+							</Field>
+							<Field :label="t('spaces.role')">
+								<NativeSelect
+									v-model="role"
+									:items="roleItems"
+								/>
+							</Field>
+							<DataList>
+								<DataListItem
+									v-for="r in ROLES"
+									:key="r"
+									:label="t(`roles.${r}`)"
+									><span class="text-muted">{{
+										t(`spaces.roleHints.${r}`)
+									}}</span></DataListItem
+								>
+							</DataList>
+							<p v-if="orgSpace" class="text-muted text-sm">
+								{{ t('spaces.orgMembersHint') }}
+							</p>
+							<div>
+								<Button
+									type="submit"
+									data-testid="share"
+									:disabled="target === 'team' && !teamId"
+									>{{ t('spaces.share') }}</Button
+								>
+							</div>
+						</form>
+					</Card>
+				</div>
 			</template>
 		</template>
 	</section>

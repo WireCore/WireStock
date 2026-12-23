@@ -56,7 +56,7 @@ type Documents = {
     "\n\tmutation RevokeSpaceInvite($id: ID!) {\n\t\trevokeSpaceInvite(id: $id)\n\t}\n": typeof types.RevokeSpaceInviteDocument,
     "\n\tquery Locations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\ttype\n\t\t\tmovable\n\t\t\timageUrl\n\t\t\trevision\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t\tpath {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.LocationsDocument,
     "\n\tmutation CreateLocation($input: CreateLocationInput!) {\n\t\tcreateLocation(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.CreateLocationDocument,
-    "\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.UpdateLocationDocument,
+    "\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.UpdateLocationDocument,
     "\n\tmutation DeleteLocation($id: ID!, $revision: Int!) {\n\t\tdeleteLocation(id: $id, revision: $revision)\n\t}\n": typeof types.DeleteLocationDocument,
     "\n\tmutation MoveLocation($input: MoveLocationInput!) {\n\t\tmoveLocation(input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.MoveLocationDocument,
     "\n\tmutation SetLocationImage($id: ID!, $fileId: ID!) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.SetLocationImageDocument,
@@ -111,7 +111,7 @@ const documents: Documents = {
     "\n\tmutation RevokeSpaceInvite($id: ID!) {\n\t\trevokeSpaceInvite(id: $id)\n\t}\n": types.RevokeSpaceInviteDocument,
     "\n\tquery Locations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\ttype\n\t\t\tmovable\n\t\t\timageUrl\n\t\t\trevision\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t\tpath {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.LocationsDocument,
     "\n\tmutation CreateLocation($input: CreateLocationInput!) {\n\t\tcreateLocation(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.CreateLocationDocument,
-    "\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.UpdateLocationDocument,
+    "\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n": types.UpdateLocationDocument,
     "\n\tmutation DeleteLocation($id: ID!, $revision: Int!) {\n\t\tdeleteLocation(id: $id, revision: $revision)\n\t}\n": types.DeleteLocationDocument,
     "\n\tmutation MoveLocation($input: MoveLocationInput!) {\n\t\tmoveLocation(input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n": types.MoveLocationDocument,
     "\n\tmutation SetLocationImage($id: ID!, $fileId: ID!) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": types.SetLocationImageDocument,
@@ -309,7 +309,7 @@ export function graphql(source: "\n\tmutation CreateLocation($input: CreateLocat
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n"];
+export function graphql(source: "\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

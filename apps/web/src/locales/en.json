@@ -137,19 +137,16 @@
 		"timezone": "Time zone",
 		"settings": "Settings",
 		"members": "Members",
-		"settingsOf": "Settings of {name}",
-		"membersOf": "Members of {name}",
 		"managersOnly": "Only managers of this space can open this page.",
 		"saved": "Saved.",
 		"delete": "Delete space",
-		"deleteConfirm": "Delete the space \"{name}\" with all its data?",
+		"deleteConfirm": "All locations, stock and bookings of this space will be deleted. Export them first if you still need them.",
 		"modules": "Modules",
 		"comingLater": "Coming later",
 		"shareWith": "Share with",
 		"byEmail": "E-mail address",
 		"byTeam": "Team",
 		"team": "Team",
-		"teamName": "Team: {name}",
 		"role": "Role",
 		"share": "Share",
 		"orgMembersOnly": "Only members of the organization can be added. Invite the person to the organization first.",
@@ -159,11 +156,29 @@
 		"invites": "Open invitations",
 		"noInvites": "No open invitations.",
 		"revoke": "Revoke",
-		"open": "Open",
 		"export": "Export",
 		"scan": "Scan",
 		"readOnly": "Read only",
-		"tabsOf": "Space {name}"
+		"tabsOf": "Space {name}",
+		"mine": "Your spaces",
+		"shared": "Shared with you",
+		"modeBy": "{mode}, by {owner}",
+		"namePlaceholder": "For example Garage",
+		"householdHint": "Name, quantity, location and shelf life",
+		"businessHint": "Storage places, vehicles and modules",
+		"limitTitle": "Limit reached",
+		"general": "General",
+		"modeHint": "The mode only sets the default modules.",
+		"deleteHint": "Deletes “{name}” with all locations, stock and bookings. Only the owner can do this.",
+		"deleteTitle": "Delete space “{name}”?",
+		"roleOf": "Role of {name}",
+		"roleHints": {
+			"viewer": "Sees the stock.",
+			"member": "Books and keeps the shopping list.",
+			"manager": "Maintains locations, catalog, modules and access."
+		},
+		"orgAdminsSeeAll": "Owners and admins of the organisation see all spaces.",
+		"orgMembersHint": "Only members of the organisation can be added."
 	},
 	"modules": {
 		"expiry": "Expiry dates and reminders",
@@ -250,7 +265,8 @@
 		"conflictTitle": "Someone changed this location",
 		"saveFailed": "Saving failed",
 		"moveFailed": "Moving failed",
-		"moveCount": "The container moves with all its contents: {count} item. | The container moves with all its contents: {count} items."
+		"moveCount": "The container moves with all its contents: {count} item. | The container moves with all its contents: {count} items.",
+		"stockCheckFailed": "The stock could not be checked, so deleting is blocked."
 	},
 	"stock": {
 		"tab": "Stock",
@@ -416,7 +432,7 @@
 		"signIn": "Sign in with WireCloud",
 		"manage": "Manage in WireCloud",
 		"managedHint": "Organisations, members and teams are managed in WireCloud.",
-		"noPrivate": "Personal spaces need private access in WireCloud.",
+		"noPrivate": "Existing spaces stay readable and can be exported.",
 		"readOnlySuspended": "The WireCloud organisation is suspended. You can still read and export.",
 		"readOnlyPrivate": "Your account has no private access in WireCloud. You can still read and export.",
 		"ssoErrors": {
@@ -430,6 +446,7 @@
 			"invalid_contract": "WireCloud sent data WireStock cannot read.",
 			"generic": "The WireCloud sign-in failed. Please try again."
 		},
-		"readOnlyTitle": "This space is read-only"
+		"readOnlyTitle": "This space is read-only",
+		"noPrivateTitle": "Personal spaces need private access in WireCloud"
 	}
 }

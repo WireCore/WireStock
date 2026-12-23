@@ -6,15 +6,10 @@ test('shopping list and export', async ({ page }) => {
 
 	// Unique, so the spec does not depend on the other specs or earlier runs.
 	const space = `Alltag ${Date.now()}`;
-	await page.getByRole('button', { name: 'Neuer Bereich' }).click();
 	await page.getByLabel('Name').fill(space);
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
-	await page
-		.getByRole('main')
-		.getByText(space)
-		.locator('xpath=ancestor::*[.//a[normalize-space()="Öffnen"]][1]')
-		.getByRole('link', { name: 'Öffnen' })
-		.click();
+	// The card of this space is a link.
+	await page.getByRole('main').getByRole('link', { name: space }).click();
 
 	await page.getByTestId('new-location').click();
 	const dialog = page.getByRole('dialog');

@@ -10,9 +10,15 @@ import SpaceSettingsView from './SpaceSettingsView.vue';
 
 let ownerId = 'u1';
 let readOnlyReason: string | null = null;
+const state = vi.hoisted(() => ({ confirmed: false, calls: [] as string[] }));
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
+	confirm: vi.fn(() => Promise.resolve(state.confirmed)),
+}));
 vi.mock('../lib/graphql', () => ({
-	gql: vi.fn((document: TypedDocumentNode) =>
-		Promise.resolve(
+	gql: vi.fn((document: TypedDocumentNode) => {
+		state.calls.push(operationName(document));
+		return Promise.resolve(
 			operationName(document) === 'Me'
 				? {
 						me: {
@@ -36,8 +42,8 @@ vi.mock('../lib/graphql', () => ({
 							readOnlyReason,
 						},
 					}
-		)
-	),
+		);
+	}),
 }));
 
 async function mountView() {
@@ -45,6 +51,7 @@ async function mountView() {
 		history: createMemoryHistory(),
 		routes: [
 			{ path: '/spaces/:id/settings', component: SpaceSettingsView },
+			{ path: '/', name: 'home', component: { template: '<i />' } },
 		],
 	});
 	await router.push('/spaces/s1/settings');
@@ -75,4 +82,39 @@ it('a read-only space shows its settings without save or delete', async () => {
 	expect(wrapper.find('button[type="submit"]').exists()).toBe(false);
 	expect(wrapper.find('[data-testid="delete-space"]').exists()).toBe(false);
 	readOnlyReason = null;
+});
+
+it('the owner deletes after a danger confirmation with the export hint', async () => {
+	ownerId = 'u1';
+	const { confirm } = await import('@wirecore/wirelayer-vue');
+	const wrapper = await mountView();
+	expect(wrapper.text()).toContain(
+		'Deletes “Kitchen” with all locations, stock and bookings. Only the owner can do this.'
+	);
+	state.calls.length = 0;
+	state.confirmed = false;
+	await wrapper.find('[data-testid="delete-space"]').trigger('click');
+	await flushPromises();
+	expect(confirm).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: 'Delete space “Kitchen”?',
+			description: expect.stringContaining('Export them first') as string,
+			status: 'danger',
+			confirmLabel: 'Delete space',
+		})
+	);
+	expect(state.calls).not.toContain('DeleteSpace');
+	state.confirmed = true;
+	await wrapper.find('[data-testid="delete-space"]').trigger('click');
+	await flushPromises();
+	expect(state.calls).toContain('DeleteSpace');
+});
+
+it('modules beyond release 1 are switched off with "Coming later"', async () => {
+	const wrapper = await mountView();
+	const switches = wrapper.findAll('input[role="switch"], [role="switch"]');
+	expect(switches.length).toBeGreaterThan(0);
+	expect(wrapper.text()).toContain('General');
+	expect(wrapper.text()).toContain('The mode only sets the default modules.');
+	expect(wrapper.text()).toContain('Coming later');
 });

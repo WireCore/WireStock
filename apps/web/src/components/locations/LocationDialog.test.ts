@@ -5,7 +5,7 @@ import {
 	type VueWrapper,
 } from '@vue/test-utils';
 import type { Component } from 'vue';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { FileUpload } from '@wirecore/wirelayer-vue';
@@ -89,7 +89,19 @@ async function open(location: LocationRow | null, parentId: string | null) {
 			location,
 			parentId,
 		},
-		global: { plugins: [VueQueryPlugin, i18n] },
+		global: {
+			plugins: [
+				[
+					VueQueryPlugin,
+					{
+						queryClient: new QueryClient({
+							defaultOptions: { queries: { retry: false } },
+						}),
+					},
+				],
+				i18n,
+			],
+		},
 		attachTo: document.body,
 	});
 	await flushPromises();
@@ -113,6 +125,9 @@ async function save() {
 beforeEach(() => {
 	state.calls.length = 0;
 	state.answers.clear();
+	state.answers.set('UpdateLocation', () => ({
+		updateLocation: { id: 'x', revision: 2 },
+	}));
 	state.confirmed = true;
 });
 afterEach(() => {
@@ -154,9 +169,9 @@ it('create: titled with the space, the parent preset, no photo or delete', async
 	expect(wrapper.emitted('done')).toHaveLength(1);
 });
 
-it('edit: a container cannot go below itself; a new parent moves it, then saves', async () => {
+it('edit: a container cannot go below itself; a new parent saves it, then moves it', async () => {
 	state.answers.set('MoveLocation', () => ({
-		moveLocation: { id: 'b', revision: 2 },
+		moveLocation: { id: 'b', revision: 3 },
 	}));
 	const wrapper = await open(box, null);
 	expect(body.get('[role="dialog"]').text()).toContain('Edit location');
@@ -169,16 +184,48 @@ it('edit: a container cannot go below itself; a new parent moves it, then saves'
 	await field('location-parent').setValue('g');
 	await field('location-name').setValue('Red box');
 	await save();
+	expect(ops('UpdateLocation')[0]!.vars).toMatchObject({
+		id: 'b',
+		input: { name: 'Red box', movable: true, revision: 1 },
+	});
 	expect(ops('MoveLocation')[0]!.vars.input).toMatchObject({
 		id: 'b',
 		toParentId: 'g',
 	});
-	// The move was this dialog's own step, so the save goes against it.
-	expect(ops('UpdateLocation')[0]!.vars).toMatchObject({
-		id: 'b',
-		input: { name: 'Red box', movable: true, revision: 2 },
-	});
+	expect(
+		state.calls.findIndex((c) => c.name === 'UpdateLocation')
+	).toBeLessThan(state.calls.findIndex((c) => c.name === 'MoveLocation'));
 	expect(wrapper.emitted('done')).toHaveLength(1);
+});
+
+it('edit: switching "movable" on unlocks the parent and moves in the same save', async () => {
+	await open(kitchen, null);
+	const parent = () => field('location-parent').element as HTMLSelectElement;
+	expect(parent().disabled).toBe(true);
+	await body.get('input[type="checkbox"]').trigger('click');
+	await flushPromises();
+	expect(parent().disabled).toBe(false);
+	await field('location-parent').setValue('g');
+	await save();
+	expect(ops('UpdateLocation')[0]!.vars).toMatchObject({
+		input: { movable: true },
+	});
+	expect(ops('MoveLocation')[0]!.vars.input).toMatchObject({
+		id: 'k',
+		toParentId: 'g',
+	});
+});
+
+it('edit: switching "movable" off again locks the parent back to the saved one', async () => {
+	await open(box, null);
+	await field('location-parent').setValue('g');
+	await body.get('input[type="checkbox"]').trigger('click');
+	await flushPromises();
+	const parent = field('location-parent').element as HTMLSelectElement;
+	expect(parent.disabled).toBe(true);
+	expect(parent.value).toBe('k');
+	await save();
+	expect(ops('MoveLocation')).toHaveLength(0);
 });
 
 it('edit: a fixed location keeps its parent', async () => {
@@ -250,6 +297,38 @@ it('photo: shows the current one and replaces it through the upload', async () =
 	});
 });
 
+it('photo: the label names the upload; a successful upload clears an old conflict', async () => {
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(() =>
+			Promise.resolve(
+				new Response(JSON.stringify({ id: 'f1' }), { status: 200 })
+			)
+		)
+	);
+	state.answers.set('UpdateLocation', () => {
+		throw Object.assign(new Error('x'), {
+			code: 'CONFLICT',
+			current: { name: 'Server name', revision: 5 },
+		});
+	});
+	state.answers.set('SetLocationImage', () => ({
+		setLocationImage: { id: 'k', imageUrl: '/new.png', revision: 6 },
+	}));
+	const wrapper = await open(kitchen, null);
+	const group = body.get('[role="group"][aria-labelledby]');
+	expect(body.get(`#${group.attributes('aria-labelledby')!}`).text()).toBe(
+		'Photo'
+	);
+	expect(group.text()).toContain('Upload photo');
+	await save();
+	expect(body.text()).toContain('Someone changed this location');
+	await pick(wrapper, 'filesChange', [
+		new File(['x'], 'a.png', { type: 'image/png' }),
+	]);
+	expect(body.text()).not.toContain('Someone changed this location');
+});
+
 it('photo: a HEIC file is refused before uploading', async () => {
 	const fetchMock = vi.fn();
 	vi.stubGlobal('fetch', fetchMock);
@@ -316,4 +395,17 @@ it('a HAS_STOCK answer from the server shows the same alert', async () => {
 	expect(field('location-has-stock').text()).toContain(
 		'The location still holds stock'
 	);
+});
+
+it('a failed stock check says so instead of a silently disabled delete', async () => {
+	state.answers.set('Stock', () => {
+		throw Object.assign(new Error('x'), { code: 'INTERNAL' });
+	});
+	await open(kitchen, null);
+	expect(field('location-stock-failed').text()).toContain(
+		'The stock could not be checked'
+	);
+	expect(
+		(field('location-delete').element as HTMLButtonElement).disabled
+	).toBe(true);
 });

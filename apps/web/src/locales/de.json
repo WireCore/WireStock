@@ -137,19 +137,16 @@
 		"timezone": "Zeitzone",
 		"settings": "Einstellungen",
 		"members": "Mitglieder",
-		"settingsOf": "Einstellungen von {name}",
-		"membersOf": "Mitglieder von {name}",
 		"managersOnly": "Nur Verwalter dieses Bereichs können diese Seite öffnen.",
 		"saved": "Gespeichert.",
 		"delete": "Bereich löschen",
-		"deleteConfirm": "Den Bereich „{name}“ mit allen Daten löschen?",
+		"deleteConfirm": "Alle Orte, Bestände und Buchungen dieses Bereichs werden gelöscht. Exportiere sie vorher, wenn du sie noch brauchst.",
 		"modules": "Module",
 		"comingLater": "Kommt später",
 		"shareWith": "Teilen mit",
 		"byEmail": "E-Mail-Adresse",
 		"byTeam": "Team",
 		"team": "Team",
-		"teamName": "Team: {name}",
 		"role": "Rolle",
 		"share": "Teilen",
 		"orgMembersOnly": "Nur Mitglieder der Organisation können hinzugefügt werden. Lade die Person zuerst in die Organisation ein.",
@@ -159,11 +156,29 @@
 		"invites": "Offene Einladungen",
 		"noInvites": "Keine offenen Einladungen.",
 		"revoke": "Entziehen",
-		"open": "Öffnen",
 		"export": "Export",
 		"scan": "Scannen",
 		"readOnly": "Nur lesen",
-		"tabsOf": "Bereich {name}"
+		"tabsOf": "Bereich {name}",
+		"mine": "Deine Bereiche",
+		"shared": "Mit dir geteilt",
+		"modeBy": "{mode}, von {owner}",
+		"namePlaceholder": "Zum Beispiel Garage",
+		"householdHint": "Name, Menge, Ort und Haltbarkeit",
+		"businessHint": "Lagerplätze, Fahrzeuge und Module",
+		"limitTitle": "Limit erreicht",
+		"general": "Allgemein",
+		"modeHint": "Der Modus setzt nur die Standardwerte der Module.",
+		"deleteHint": "Löscht „{name}“ mit allen Orten, Beständen und Buchungen. Das kann nur der Eigentümer.",
+		"deleteTitle": "Bereich „{name}“ löschen?",
+		"roleOf": "Rolle von {name}",
+		"roleHints": {
+			"viewer": "Sieht den Bestand.",
+			"member": "Bucht und führt die Einkaufsliste.",
+			"manager": "Pflegt Orte, Katalog, Module und Zugriff."
+		},
+		"orgAdminsSeeAll": "Eigentümer und Admins der Organisation sehen alle Bereiche.",
+		"orgMembersHint": "Nur Mitglieder der Organisation können hinzugefügt werden."
 	},
 	"modules": {
 		"expiry": "MHD und Erinnerungen",
@@ -250,7 +265,8 @@
 		"conflictTitle": "Jemand hat diesen Ort geändert",
 		"saveFailed": "Speichern fehlgeschlagen",
 		"moveFailed": "Verschieben fehlgeschlagen",
-		"moveCount": "Der Behälter zieht mit seinem ganzen Inhalt um: {count} Artikel."
+		"moveCount": "Der Behälter zieht mit seinem ganzen Inhalt um: {count} Artikel.",
+		"stockCheckFailed": "Der Bestand ließ sich nicht prüfen, darum ist Löschen gesperrt."
 	},
 	"stock": {
 		"tab": "Bestand",
@@ -416,7 +432,7 @@
 		"signIn": "Mit WireCloud anmelden",
 		"manage": "In WireCloud verwalten",
 		"managedHint": "Organisationen, Mitglieder und Teams werden in WireCloud verwaltet.",
-		"noPrivate": "Persönliche Bereiche brauchen privaten Zugang in WireCloud.",
+		"noPrivate": "Bestehende Bereiche bleiben lesbar und lassen sich exportieren.",
 		"readOnlySuspended": "Die WireCloud-Organisation ist gesperrt. Lesen und Exportieren geht weiterhin.",
 		"readOnlyPrivate": "Dein Konto hat keinen privaten Zugang in WireCloud. Lesen und Exportieren geht weiterhin.",
 		"ssoErrors": {
@@ -430,6 +446,7 @@
 			"invalid_contract": "WireCloud hat Daten gesendet, die WireStock nicht lesen kann.",
 			"generic": "Die Anmeldung über WireCloud ist fehlgeschlagen. Bitte versuche es erneut."
 		},
-		"readOnlyTitle": "Dieser Bereich ist nur lesbar"
+		"readOnlyTitle": "Dieser Bereich ist nur lesbar",
+		"noPrivateTitle": "Persönliche Bereiche brauchen privaten Zugang in WireCloud"
 	}
 }

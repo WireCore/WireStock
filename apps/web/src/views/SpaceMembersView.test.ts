@@ -11,6 +11,7 @@ import SpaceMembersView from './SpaceMembersView.vue';
 let role = 'manager';
 let ownerKind = 'user';
 let readOnlyReason: string | null = null;
+let grants: unknown[] = [];
 const gql = vi.fn<(d: TypedDocumentNode, v?: unknown) => Promise<unknown>>(
 	(document) => {
 		switch (operationName(document)) {
@@ -28,7 +29,7 @@ const gql = vi.fn<(d: TypedDocumentNode, v?: unknown) => Promise<unknown>>(
 					},
 				});
 			case 'SpaceGrants':
-				return Promise.resolve({ spaceGrants: [] });
+				return Promise.resolve({ spaceGrants: grants });
 			case 'SpaceInvites':
 				return Promise.resolve({
 					spaceInvites: [
@@ -85,6 +86,86 @@ async function mountView(queryClient?: QueryClient) {
 	return wrapper;
 }
 
+// "Share with" is a segmented control: E-mail address | Team.
+async function chooseTeam(wrapper: Awaited<ReturnType<typeof mountView>>) {
+	await wrapper.find('input[value="team"]').trigger('click');
+	await flushPromises();
+}
+
+it('lists people with avatar, e-mail and a named role select, and teams with a tile', async () => {
+	role = 'manager';
+	grants = [
+		{
+			id: 'g1',
+			role: 'member',
+			user: { id: 'u2', name: 'Paul Brandt', email: 'paul@example.org' },
+			team: null,
+		},
+		{
+			id: 'g2',
+			role: 'viewer',
+			user: null,
+			team: { id: 't1', name: 'Crew' },
+		},
+	];
+	const wrapper = await mountView();
+	const [paul, crew] = wrapper.findAll('[data-testid="grant"]');
+	expect(paul!.text()).toContain('PB');
+	expect(paul!.text()).toContain('Paul Brandt');
+	expect(paul!.text()).toContain('paul@example.org');
+	expect(paul!.find('select').attributes('aria-label')).toBe(
+		'Role of Paul Brandt'
+	);
+	expect(crew!.text()).toContain('Crew');
+	expect(crew!.text()).toContain('Team');
+	gql.mockClear();
+	await paul!.find('select').setValue('manager');
+	await flushPromises();
+	expect(
+		gql.mock.calls.find(
+			([d]) => operationName(d) === 'UpdateSpaceGrant'
+		)?.[1]
+	).toEqual({ id: 'g1', role: 'manager' });
+	await crew!.find('button').trigger('click');
+	await flushPromises();
+	expect(
+		gql.mock.calls.find(
+			([d]) => operationName(d) === 'RevokeSpaceGrant'
+		)?.[1]
+	).toEqual({ id: 'g2' });
+	grants = [];
+});
+
+it('the share form explains the roles', async () => {
+	role = 'manager';
+	const wrapper = await mountView();
+	const text = wrapper.find('form').text();
+	expect(text).toContain('Sees the stock.');
+	expect(text).toContain('Books and keeps the shopping list.');
+	expect(text).toContain('Maintains locations, catalog, modules and access.');
+});
+
+it('a member of the space gets neither the list nor role or revoke controls', async () => {
+	role = 'member';
+	grants = [
+		{
+			id: 'g1',
+			role: 'member',
+			user: { id: 'u2', name: 'Paul', email: 'paul@example.org' },
+			team: null,
+		},
+	];
+	gql.mockClear();
+	const wrapper = await mountView();
+	expect(wrapper.find('[data-testid="grant"]').exists()).toBe(false);
+	expect(wrapper.find('select').exists()).toBe(false);
+	expect(wrapper.text()).toContain('Only managers');
+	expect(
+		gql.mock.calls.some(([d]) => operationName(d) === 'SpaceGrants')
+	).toBe(false);
+	grants = [];
+});
+
 it('shows a copy link for an invite without SMTP', async () => {
 	role = 'manager';
 	const wrapper = await mountView();
@@ -113,7 +194,7 @@ it('sharing with a team sends the preselected team', async () => {
 	role = 'manager';
 	ownerKind = 'organization';
 	const wrapper = await mountView();
-	await wrapper.find('select').setValue('team');
+	await chooseTeam(wrapper);
 	gql.mockClear();
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();
@@ -147,7 +228,7 @@ it('preselects the first team when teams are already cached', async () => {
 		[{ id: 't1', name: 'Crew' }]
 	);
 	const wrapper = await mountView(queryClient);
-	await wrapper.find('select').setValue('team');
+	await chooseTeam(wrapper);
 	gql.mockClear();
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();

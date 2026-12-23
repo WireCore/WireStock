@@ -32,6 +32,7 @@ export const updateLocationMutation = graphql(`
 	mutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {
 		updateLocation(id: $id, input: $input) {
 			id
+			revision
 		}
 	}
 `);

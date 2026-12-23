@@ -15,7 +15,14 @@ vi.mock('../../lib/graphql', () => ({
 		const name = operationName(document);
 		calls.push({ name, vars });
 		if (name === 'Stock')
-			return Promise.resolve({ stock: [{ id: '1' }, { id: '2' }] });
+			// Three stock rows of two products.
+			return Promise.resolve({
+				stock: [
+					{ id: '1', product: { id: 'p1' } },
+					{ id: '2', product: { id: 'p1' } },
+					{ id: '3', product: { id: 'p2' } },
+				],
+			});
 		if (
 			name === 'MoveLocation' &&
 			failFirst &&
@@ -73,7 +80,7 @@ afterEach(() => {
 	document.body.innerHTML = '';
 });
 
-it('names the container and how many items move along', async () => {
+it('names the container and how many products move along', async () => {
 	await open();
 	const dialog = body.get('[role="dialog"]');
 	expect(dialog.text()).toContain('Move Toolbox 3');

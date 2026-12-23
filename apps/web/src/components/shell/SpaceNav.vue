@@ -16,10 +16,10 @@
 	import { sidebarNav } from '@wirecore/wirelayer-recipes';
 	import LocationTree from '../locations/LocationTree.vue';
 	import { gql } from '../../lib/graphql';
-	import { meDocument } from '../../lib/me';
 	import {
 		effectiveRole,
 		spaceQuery,
+		useCanCreateSpace,
 		useContextSpaces,
 	} from '../../lib/spaces';
 	import { locationsQuery } from '../../lib/stock';
@@ -29,10 +29,7 @@
 	// SidebarNav has no rows that link and expand, so own rows in its look.
 	const nav = sidebarNav();
 
-	const { data: me } = useQuery({
-		queryKey: ['me'],
-		queryFn: () => gql(meDocument),
-	});
+	const { me, canCreate } = useCanCreateSpace();
 	const { data } = useContextSpaces();
 
 	// The space whose pages are open; its locations show below it.
@@ -123,7 +120,7 @@
 						:selected="selected"
 					/>
 				</li>
-				<li>
+				<li v-if="canCreate">
 					<RouterLink
 						:to="{ name: 'home' }"
 						:class="nav.link()"

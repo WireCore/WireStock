@@ -199,7 +199,13 @@ describe('spaces', () => {
 		privateAccess = false;
 		const w = await mountView(SpacesView, '/');
 		expect(w.find('[data-testid="new-space"]').exists()).toBe(false);
-		expect(w.text()).toContain('need private access');
+		expect(w.text()).toContain(
+			'Personal spaces need private access in WireCloud'
+		);
+		expect(w.text()).toContain('Existing spaces stay readable');
+		expect(w.find('a[href="https://wirecloud.test"]').text()).toBe(
+			'Manage in WireCloud'
+		);
 	});
 
 	it('creation stays with private access', async () => {
