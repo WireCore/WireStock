@@ -7,6 +7,7 @@
 	import AuthForm from '../components/AuthForm.vue';
 	import AuthLayout from '../components/AuthLayout.vue';
 	import { authClient } from '../lib/authClient';
+	import { connectState, markConnectSignIn } from '../lib/connectSignIn';
 	import { returnTo } from '../lib/returnTo';
 	import { useSessionStore } from '../stores/session';
 
@@ -48,6 +49,17 @@
 		} catch {
 			error.value = t('errors.generic');
 		}
+	}
+
+	// From the app's connect link straight on to WireCloud, unless that just
+	// failed: then this page shows why.
+	const appState =
+		session.wirecloud && !query.sso_error
+			? connectState(returnTo(query))
+			: null;
+	if (appState) {
+		markConnectSignIn(appState);
+		void wirecloud();
 	}
 
 	async function passkey() {

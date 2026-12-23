@@ -5,6 +5,7 @@
 	import { CircleCheck, Smartphone } from '@lucide/vue';
 	import { Alert, Button } from '@wirecore/wirelayer-vue';
 	import { api } from '../lib/api';
+	import { takeConnectSignIn } from '../lib/connectSignIn';
 	import { errorText } from '../lib/errorText';
 
 	const { t } = useI18n();
@@ -32,6 +33,9 @@
 			pending.value = false;
 		}
 	}
+
+	// Signed in for this link in this tab just now: no second confirmation.
+	if (complete && takeConnectSignIn(state as string)) void confirm();
 </script>
 
 <template>

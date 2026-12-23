@@ -61,6 +61,26 @@ it('connect page confirms and redirects', async () => {
 	expect(devices.attributes('href')).toBe('/settings');
 });
 
+it('connects without a click right after signing in for this link', async () => {
+	const fetch = vi.fn(() => Promise.resolve(Response.json({ redirectTo })));
+	vi.stubGlobal('fetch', fetch);
+	const open = vi.spyOn(window, 'open').mockReturnValue(null);
+	const url = `/connect-mobile?challenge=${challenge}&state=s1&redirect=${encodeURIComponent('wirestock://connect')}`;
+	sessionStorage.setItem('wirestock.connectSignIn', 'other');
+	let wrapper = await mountAt(url);
+	expect(fetch).not.toHaveBeenCalled();
+	expect(wrapper.find('[data-testid="connect-confirm"]').exists()).toBe(true);
+	sessionStorage.setItem('wirestock.connectSignIn', 's1');
+	wrapper = await mountAt(url);
+	expect(fetch).toHaveBeenCalledTimes(1);
+	expect(open).toHaveBeenCalledWith(redirectTo, '_self');
+	expect(wrapper.find('[data-testid="connect-open"]').exists()).toBe(true);
+	// Used up: a reload asks again.
+	expect(sessionStorage.getItem('wirestock.connectSignIn')).toBeNull();
+	vi.unstubAllGlobals();
+	open.mockRestore();
+});
+
 it('connect page without the app parameters shows an error', async () => {
 	const wrapper = await mountAt('/connect-mobile');
 	expect(wrapper.find('[data-testid="connect-confirm"]').exists()).toBe(

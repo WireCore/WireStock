@@ -155,6 +155,26 @@ describe('login', () => {
 		});
 	});
 
+	it('goes straight on to WireCloud from the app connect link', async () => {
+		const to = '/connect-mobile?challenge=c&state=s1&redirect=x';
+		await mountView(LoginView, `/login?to=${encodeURIComponent(to)}`);
+		expect(sso).toHaveBeenCalledWith({
+			providerId: 'wirecloud',
+			callbackURL: to,
+		});
+		expect(sessionStorage.getItem('wirestock.connectSignIn')).toBe('s1');
+	});
+
+	it('stays on the page when that sign-in failed', async () => {
+		const to = '/connect-mobile?challenge=c&state=s1&redirect=x';
+		const w = await mountView(
+			LoginView,
+			`/login?sso_error=no_grant&to=${encodeURIComponent(to)}`
+		);
+		expect(sso).not.toHaveBeenCalled();
+		expect(w.text()).toContain('no access to WireStock');
+	});
+
 	it('shows a text per known reason and never the raw value', async () => {
 		let w = await mountView(LoginView, '/login?sso_error=no_grant');
 		expect(w.text()).toContain('no access to WireStock');
