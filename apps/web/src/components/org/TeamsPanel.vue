@@ -12,6 +12,7 @@
 		Input,
 		NativeSelect,
 		Panel,
+		confirm,
 	} from '@wirecore/wirelayer-vue';
 	import { authClient } from '../../lib/authClient';
 	import { errorText, ok } from '../../lib/errorText';
@@ -86,6 +87,16 @@
 		onSuccess: refresh,
 		onError,
 	});
+	async function deleteTeam(team: { id: string; name: string }) {
+		const yes = await confirm({
+			title: t('orgs.deleteTeamTitle', { name: team.name }),
+			description: t('orgs.deleteTeamText'),
+			status: 'danger',
+			confirmLabel: t('orgs.deleteTeam'),
+			cancelLabel: t('common.cancel'),
+		});
+		if (yes) remove.mutate(team.id);
+	}
 	const add = useMutation({
 		mutationFn: (v: { teamId: string; userId: string }) =>
 			ok(authClient.organization.addTeamMember(v)),
@@ -126,7 +137,7 @@
 					variant="text"
 					size="sm"
 					:label="t('orgs.deleteTeamOf', { name: team.name })"
-					@click="remove.mutate(team.id)"
+					@click="deleteTeam(team)"
 				/>
 			</template>
 			<div class="flex flex-col gap-2">

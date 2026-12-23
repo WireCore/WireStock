@@ -16,6 +16,11 @@ const org = vi.hoisted(() => {
 	};
 });
 vi.mock('../../lib/authClient', () => ({ authClient: { organization: org } }));
+const state = vi.hoisted(() => ({ confirmed: true }));
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
+	confirm: vi.fn(() => Promise.resolve(state.confirmed)),
+}));
 
 async function mountPanel() {
 	const wrapper = mount(TeamsPanel, {
@@ -72,10 +77,28 @@ it('a team is a panel with its members and named icon actions', async () => {
 	});
 	await team.get('[aria-label="Delete team Crew"]').trigger('click');
 	await flushPromises();
+	const { confirm } = await import('@wirecore/wirelayer-vue');
+	expect(confirm).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: 'Delete team Crew?',
+			description: 'Members lose access to spaces shared with the team.',
+			status: 'danger',
+		})
+	);
 	expect(org.removeTeam).toHaveBeenCalledWith({
 		teamId: 't1',
 		organizationId: 'o1',
 	});
+});
+
+it('cancelling the team delete confirm keeps the team', async () => {
+	org.removeTeam.mockClear();
+	state.confirmed = false;
+	const wrapper = await mountPanel();
+	await wrapper.get('[aria-label="Delete team Crew"]').trigger('click');
+	await flushPromises();
+	expect(org.removeTeam).not.toHaveBeenCalled();
+	state.confirmed = true;
 });
 
 it('a team whose members the caller may not see still shows, with a note', async () => {
