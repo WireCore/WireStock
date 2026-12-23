@@ -36,14 +36,27 @@ it('lists organisations and creates one', async () => {
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
-			{ path: '/:p(.*)*', name: 'org', component: { template: '<i />' } },
+			{
+				path: '/orgs/:id',
+				name: 'org',
+				component: { template: '<i />' },
+			},
+			{ path: '/:p(.*)*', component: { template: '<i />' } },
 		],
 	});
 	const wrapper = mount(OrgsView, {
 		global: { plugins: [createPinia(), router, VueQueryPlugin, i18n] },
 	});
 	await flushPromises();
-	expect(wrapper.text()).toContain('Acme');
+	const row = wrapper.get('a[href="/orgs/o1"]');
+	expect(row.text()).toContain('Acme');
+	expect(row.text()).toContain('Owner');
+	expect(wrapper.get('[data-testid="new-org"] h2').text()).toBe(
+		'New organisation'
+	);
+	expect(wrapper.find('form input').attributes('placeholder')).toBe(
+		'For example your company'
+	);
 	await wrapper.find('form input').setValue('Globex Inc');
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();

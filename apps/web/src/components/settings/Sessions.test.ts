@@ -1,8 +1,14 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../../i18n';
 import Sessions from './Sessions.vue';
+
+const state = vi.hoisted(() => ({ confirmed: true }));
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
+	confirm: vi.fn(() => Promise.resolve(state.confirmed)),
+}));
 
 const rows = [
 	{
@@ -22,31 +28,65 @@ const rows = [
 		current: false,
 	},
 ];
+const fetch = vi.fn((_url: string, init?: RequestInit) =>
+	Promise.resolve(
+		init?.method === 'DELETE'
+			? new Response(null, { status: 204 })
+			: Response.json(rows)
+	)
+);
 
-it('connected devices lists the sessions and revokes one after confirming', async () => {
-	const fetch = vi.fn((_url: string, init?: RequestInit) =>
-		Promise.resolve(
-			init?.method === 'DELETE'
-				? new Response(null, { status: 204 })
-				: Response.json(rows)
-		)
-	);
+beforeEach(() => {
+	fetch.mockClear();
 	vi.stubGlobal('fetch', fetch);
-	vi.stubGlobal(
-		'confirm',
-		vi.fn(() => true)
-	);
+});
+
+async function mountList() {
 	const wrapper = mount(Sessions, {
 		global: { plugins: [VueQueryPlugin, i18n] },
 	});
 	await flushPromises();
-	expect(wrapper.text()).toContain('Pixel 9');
-	expect(wrapper.text()).toContain(i18n.global.t('sessions.current'));
-	// The current session is not revocable here (signing out is elsewhere).
+	return wrapper;
+}
+const deletes = () =>
+	fetch.mock.calls.filter(([, init]) => init?.method === 'DELETE');
+
+it('lists the devices with their kind, last use and this device', async () => {
+	const wrapper = await mountList();
+	const [web, app] = wrapper.findAll('li');
+	expect(web!.find('[role="img"]').attributes('aria-label')).toBe('Browser');
+	expect(web!.text()).toContain('Firefox');
+	expect(web!.text()).toContain('This device');
+	expect(web!.text()).toContain('Signed in 12/01/2026');
+	expect(app!.find('[role="img"]').attributes('aria-label')).toBe('App');
+	expect(app!.text()).toContain('Last used 12/16/2026');
+	// The current session is not revocable here (signing out is in the avatar menu).
 	expect(wrapper.find('[data-testid="revoke-web1"]').exists()).toBe(false);
+	expect(
+		wrapper.find('[data-testid="revoke-app1"]').attributes('aria-label')
+	).toBe('Sign out Pixel 9');
+});
+
+it('signs a device out only after the danger confirmation', async () => {
+	const { confirm } = await import('@wirecore/wirelayer-vue');
+	const wrapper = await mountList();
+	state.confirmed = false;
 	await wrapper.find('[data-testid="revoke-app1"]').trigger('click');
 	await flushPromises();
-	expect(confirm).toHaveBeenCalled();
+	expect(confirm).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: 'Sign out Pixel 9?',
+			description: 'The device needs to connect again.',
+			status: 'danger',
+			confirmLabel: 'Sign out',
+			cancelLabel: 'Cancel',
+		})
+	);
+	expect(deletes()).toHaveLength(0);
+
+	state.confirmed = true;
+	await wrapper.find('[data-testid="revoke-app1"]').trigger('click');
+	await flushPromises();
 	expect(fetch).toHaveBeenCalledWith(
 		'/api/v1/sessions/app1',
 		expect.objectContaining({ method: 'DELETE' })

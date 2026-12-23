@@ -1,4 +1,6 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import type { Component } from 'vue';
+import { NumberInput } from '@wirecore/wirelayer-vue';
 import { createPinia } from 'pinia';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
@@ -24,6 +26,11 @@ vi.mock('../lib/graphql', () => ({
 vi.mock('../lib/authClient', () => ({
 	authClient: { updateUser: vi.fn(() => Promise.resolve({ data: {} })) },
 }));
+// The connected devices (REST).
+vi.stubGlobal(
+	'fetch',
+	vi.fn(() => Promise.resolve(Response.json([])))
+);
 
 async function mountView() {
 	const wrapper = mount(SettingsView, {
@@ -33,16 +40,50 @@ async function mountView() {
 	return wrapper;
 }
 
-it('settings saves the reminder switch', async () => {
-	const wrapper = mount(SettingsView, {
-		global: { plugins: [createPinia(), VueQueryPlugin, i18n] },
+const lastSave = () =>
+	calls.filter((c) => c.name === 'UpdateMySettings').at(-1)?.variables;
+
+it('shows general and reminders beside the connected devices', async () => {
+	const wrapper = await mountView();
+	expect(wrapper.find('h1').text()).toBe('Settings');
+	expect(wrapper.findAll('h2').map((h) => h.text())).toEqual([
+		'General',
+		'Reminders',
+		'Connected devices',
+	]);
+	expect(wrapper.text()).toContain('Once a day, from 7 in the morning.');
+	expect(wrapper.text()).toContain('1 to 30 days');
+});
+
+it('the days ahead are a whole number from 1 to 30', async () => {
+	const wrapper = await mountView();
+	const days = wrapper.findComponent(NumberInput as Component) as VueWrapper;
+	expect(days.props()).toMatchObject({
+		modelValue: 3,
+		min: 1,
+		max: 30,
+		allowDecimal: false,
+		allowNegative: false,
+		suffix: 'days',
 	});
+	// Ark clamps on blur (jsdom typing does not reach it); the value saves as given.
+	days.vm.$emit('update:modelValue', 30);
+	await wrapper.find('form').trigger('submit');
 	await flushPromises();
+	expect(lastSave()).toEqual({
+		input: { expiryDigest: true, expiryDays: 30 },
+	});
+	// Off, the days cannot be changed.
+	await wrapper.find('[data-testid="expiry-digest"]').trigger('click');
+	expect(days.props()).toMatchObject({ disabled: true });
+});
+
+it('settings saves the reminder switch', async () => {
+	const wrapper = await mountView();
 	await wrapper.find('[data-testid="expiry-digest"]').trigger('click');
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();
-	const save = calls.find((c) => c.name === 'UpdateMySettings');
-	expect(save?.variables).toEqual({
+	expect(lastSave()).toEqual({
 		input: { expiryDigest: false, expiryDays: 3 },
 	});
 });

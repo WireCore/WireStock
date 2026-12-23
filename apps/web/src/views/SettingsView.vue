@@ -6,8 +6,9 @@
 		Alert,
 		Button,
 		Field,
-		Input,
 		NativeSelect,
+		NumberInput,
+		PageHeader,
 		Switch,
 	} from '@wirecore/wirelayer-vue';
 	import Sessions from '../components/settings/Sessions.vue';
@@ -32,7 +33,7 @@
 
 	const language = ref<string>(locale.value);
 	const expiryDigest = ref(true);
-	const expiryDays = ref('3');
+	const expiryDays = ref(3);
 	const error = ref('');
 	const saved = ref(false);
 	watch(
@@ -47,7 +48,7 @@
 		(d) => {
 			if (!d) return;
 			expiryDigest.value = d.mySettings.expiryDigest;
-			expiryDays.value = String(d.mySettings.expiryDays);
+			expiryDays.value = d.mySettings.expiryDays;
 		},
 		{ immediate: true }
 	);
@@ -64,7 +65,7 @@
 			return gql(updateMySettingsMutation, {
 				input: {
 					expiryDigest: expiryDigest.value,
-					expiryDays: Number(expiryDays.value),
+					expiryDays: expiryDays.value,
 				},
 			});
 		},
@@ -81,44 +82,71 @@
 </script>
 
 <template>
-	<div class="flex max-w-xl flex-col gap-8 p-6">
-		<form class="flex flex-col gap-4" @submit.prevent="save.mutate()">
-			<h1 class="text-2xl font-semibold">{{ t('settings.title') }}</h1>
-			<Alert v-if="error" status="danger">{{ error }}</Alert>
-			<Alert v-if="saved" status="success">{{
-				t('settings.saved')
-			}}</Alert>
-			<Field :label="t('settings.language')">
-				<NativeSelect
-					v-model="language"
-					:items="[
-						{ value: 'de', label: 'Deutsch' },
-						{ value: 'en', label: 'English' },
-					]"
-				/>
-			</Field>
-			<Switch
-				:checked="expiryDigest"
-				data-testid="expiry-digest"
-				@update:checked="(on: boolean) => (expiryDigest = on)"
-				>{{ t('settings.expiryDigest') }}</Switch
+	<div class="flex flex-col gap-7 p-6">
+		<PageHeader :title="t('settings.title')" />
+		<div class="grid gap-16 md:grid-cols-2">
+			<form
+				class="flex min-w-0 flex-col gap-10"
+				@submit.prevent="save.mutate()"
 			>
-			<Field :label="t('settings.expiryDays')">
-				<Input
-					v-model="expiryDays"
-					type="number"
-					min="1"
-					max="30"
-					:disabled="!expiryDigest"
-					required
-				/>
-			</Field>
-			<div>
-				<Button type="submit" :disabled="save.isPending.value">{{
-					t('common.save')
-				}}</Button>
-			</div>
-		</form>
-		<Sessions />
+				<Alert v-if="error" status="danger">{{ error }}</Alert>
+				<Alert v-if="saved" status="success">{{
+					t('settings.saved')
+				}}</Alert>
+				<section class="flex flex-col gap-4">
+					<h2 class="text-base font-semibold">
+						{{ t('settings.general') }}
+					</h2>
+					<Field :label="t('settings.language')" class="max-w-70">
+						<NativeSelect
+							v-model="language"
+							:items="[
+								{ value: 'de', label: 'Deutsch' },
+								{ value: 'en', label: 'English' },
+							]"
+						/>
+					</Field>
+				</section>
+				<section class="flex flex-col gap-4">
+					<h2 class="text-base font-semibold">
+						{{ t('settings.reminders') }}
+					</h2>
+					<Switch
+						:checked="expiryDigest"
+						:description="t('settings.expiryDigestHint')"
+						data-testid="expiry-digest"
+						@update:checked="(on: boolean) => (expiryDigest = on)"
+						>{{ t('settings.expiryDigest') }}</Switch
+					>
+					<Field
+						:label="t('settings.expiryDays')"
+						:helper-text="t('settings.expiryDaysHint')"
+						class="max-w-70"
+					>
+						<NumberInput
+							v-model="expiryDays"
+							:min="1"
+							:max="30"
+							:allow-negative="false"
+							:allow-decimal="false"
+							empty-fallback="previous"
+							:suffix="t('catalog.days')"
+							:locale="locale"
+							:disabled="!expiryDigest"
+							class="ws-num"
+							data-testid="expiry-days"
+						/>
+					</Field>
+					<div>
+						<Button
+							type="submit"
+							:disabled="save.isPending.value"
+							>{{ t('common.save') }}</Button
+						>
+					</div>
+				</section>
+			</form>
+			<Sessions />
+		</div>
 	</div>
 </template>

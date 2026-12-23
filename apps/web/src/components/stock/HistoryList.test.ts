@@ -89,6 +89,21 @@ it('the quantity is signed with a typographic minus', async () => {
 	expect(second!.text()).toContain(formatQuantity(2, 'l', 'en'));
 });
 
+it('a count reads +n for a gain and ±0 without a change', async () => {
+	state.movements = [
+		{ ...move, id: 'a1', type: 'adjust', quantity: '3', toLocation: null },
+		{ ...move, id: 'a2', type: 'adjust', quantity: '-2', toLocation: null },
+		{ ...move, id: 'a3', type: 'adjust', quantity: '0', toLocation: null },
+		{ ...consume, id: 'e1', type: 'empty', quantity: '0' },
+	];
+	const wrapper = mountList();
+	await flushPromises();
+	const cells = wrapper
+		.findAll('tbody tr')
+		.map((tr) => tr.findAll('td')[3]!.text());
+	expect(cells).toEqual(['+3 l', '\u22122 l', '±0 l', '±0 l']);
+});
+
 it('offers every booking user as filter', async () => {
 	const wrapper = mountList();
 	await flushPromises();

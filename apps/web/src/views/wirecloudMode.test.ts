@@ -185,7 +185,17 @@ describe('organisations are read-only', () => {
 		expect(w.find('form').exists()).toBe(false);
 		expect(w.find('select').exists()).toBe(false);
 		expect(w.text()).not.toContain('Delete team');
-		expect(w.find('a[href="https://wirecloud.test"]').exists()).toBe(true);
+		expect(w.text()).not.toContain('Remove');
+		expect(w.find('h1').text()).toBe('Acme');
+		const managed = w.get('[data-testid="wirecloud-managed"]');
+		expect(managed.text()).toContain('Managed in WireCloud');
+		expect(managed.find('a[href="https://wirecloud.test"]').text()).toBe(
+			'Manage in WireCloud'
+		);
+		// The role as text, the teams as panels without actions.
+		expect(w.get('[data-testid="org-member"]').text()).toContain('Member');
+		expect(w.find('[data-testid="team"]').text()).toContain('Cellar');
+		expect(w.find('[data-testid="team"] button').exists()).toBe(false);
 	});
 
 	it('local mode still shows the create form', async () => {

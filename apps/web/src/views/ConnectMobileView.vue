@@ -1,7 +1,8 @@
 <script setup lang="ts">
 	import { ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { useRoute, useRouter } from 'vue-router';
+	import { RouterLink, useRoute, useRouter } from 'vue-router';
+	import { CircleCheck, Smartphone } from '@lucide/vue';
 	import { Alert, Button } from '@wirecore/wirelayer-vue';
 	import { api } from '../lib/api';
 	import { errorText } from '../lib/errorText';
@@ -34,39 +35,67 @@
 </script>
 
 <template>
-	<section class="flex max-w-xl flex-col gap-4 p-6">
-		<h1 class="text-2xl font-semibold">{{ t('connect.title') }}</h1>
-		<Alert v-if="!complete" status="danger">{{
-			t('connect.invalid')
-		}}</Alert>
-		<template v-else-if="redirectTo">
-			<Alert status="success">{{ t('connect.done') }}</Alert>
-			<div>
-				<a
-					:href="redirectTo"
-					data-testid="connect-open"
-					class="underline"
-					>{{ t('connect.open') }}</a
+	<section
+		class="mx-auto flex max-w-md flex-col items-center gap-6 px-6 py-16 text-center"
+	>
+		<span class="ws-tile size-14 rounded-2xl">
+			<component
+				:is="redirectTo ? CircleCheck : Smartphone"
+				class="size-6.5"
+				aria-hidden="true"
+			/>
+		</span>
+		<template v-if="redirectTo">
+			<div class="flex flex-col gap-2">
+				<h1 class="text-2xl font-semibold">{{ t('connect.done') }}</h1>
+				<p class="text-muted">{{ t('connect.doneText') }}</p>
+			</div>
+			<div class="flex flex-wrap justify-center gap-3">
+				<Button as-child size="lg"
+					><a :href="redirectTo" data-testid="connect-open">{{
+						t('connect.open')
+					}}</a></Button
+				>
+				<Button as-child size="lg" variant="outline"
+					><RouterLink
+						:to="{ name: 'settings' }"
+						data-testid="connect-devices"
+						>{{ t('connect.devices') }}</RouterLink
+					></Button
 				>
 			</div>
 		</template>
 		<template v-else>
-			<p>{{ t('connect.text') }}</p>
-			<Alert v-if="error" status="danger">{{ error }}</Alert>
-			<div class="flex gap-2">
-				<Button
-					data-testid="connect-confirm"
-					:disabled="pending"
-					@click="confirm"
-					>{{ t('connect.confirm') }}</Button
-				>
-				<Button
-					variant="secondary"
-					type="button"
-					@click="router.push({ name: 'home' })"
-					>{{ t('common.cancel') }}</Button
-				>
+			<div class="flex flex-col gap-2">
+				<h1 class="text-2xl font-semibold">{{ t('connect.title') }}</h1>
+				<p v-if="complete" class="text-muted">
+					{{ t('connect.text') }}
+				</p>
 			</div>
+			<Alert v-if="!complete" status="danger" class="text-start">{{
+				t('connect.invalid')
+			}}</Alert>
+			<template v-else>
+				<Alert v-if="error" status="danger" class="text-start">{{
+					error
+				}}</Alert>
+				<div class="flex flex-wrap justify-center gap-3">
+					<Button
+						size="lg"
+						data-testid="connect-confirm"
+						:disabled="pending"
+						@click="confirm"
+						>{{ t('connect.confirm') }}</Button
+					>
+					<Button
+						size="lg"
+						variant="outline"
+						type="button"
+						@click="router.push({ name: 'home' })"
+						>{{ t('common.cancel') }}</Button
+					>
+				</div>
+			</template>
 		</template>
 	</section>
 </template>

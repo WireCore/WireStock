@@ -2,11 +2,15 @@
 	import { ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQuery } from '@tanstack/vue-query';
+	import { KeyRound } from '@lucide/vue';
 	import {
 		Alert,
+		Avatar,
 		Button,
+		Card,
 		Field,
 		Input,
+		PageHeader,
 		Switch,
 	} from '@wirecore/wirelayer-vue';
 	import CopyLink from '../components/CopyLink.vue';
@@ -87,58 +91,103 @@
 </script>
 
 <template>
-	<section class="flex max-w-3xl flex-col gap-6 p-6">
-		<h1 class="text-2xl font-semibold">{{ t('admin.title') }}</h1>
+	<section class="flex flex-col gap-7 p-6">
+		<PageHeader :title="t('admin.title')" />
 		<Alert v-if="isSuccess && !admin()" status="warn">{{
 			t('admin.adminsOnly')
 		}}</Alert>
 		<template v-else-if="admin()">
 			<Alert v-if="error" status="danger">{{ error }}</Alert>
-
-			<Switch
-				:checked="instance?.require2fa ?? false"
-				:description="t('admin.require2faHint')"
-				@update:checked="(on: boolean) => setRequire.mutate(on)"
-				>{{ t('admin.require2fa') }}</Switch
-			>
-
-			<h2 class="text-lg font-semibold">{{ t('admin.invite') }}</h2>
-			<form
-				class="flex items-end gap-2"
-				@submit.prevent="invite.mutate()"
-			>
-				<Field :label="t('admin.inviteEmail')"
-					><Input v-model="inviteEmail" type="email"
-				/></Field>
-				<Button type="submit">{{ t('admin.createInvite') }}</Button>
-			</form>
-			<CopyLink
-				v-if="link"
-				:link="link"
-				testid="admin-invite-link"
-				:label="t('common.copy')"
-			/>
-
-			<h2 class="text-lg font-semibold">{{ t('admin.users') }}</h2>
-			<ul data-testid="admin-users" class="flex flex-col gap-3">
-				<li v-for="user in users" :key="user.id">
-					<div class="flex items-center gap-2">
-						<span class="grow"
-							>{{ user.name }} ({{ user.email }})</span
+			<div class="ws-two">
+				<section class="flex min-w-0 flex-col gap-3">
+					<h2 class="text-base font-semibold">
+						{{ t('admin.users') }}
+					</h2>
+					<ul data-testid="admin-users" class="ws-list">
+						<li
+							v-for="user in users"
+							:key="user.id"
+							class="flex flex-col gap-2 py-3"
 						>
-						<Button
-							variant="secondary"
-							@click="reset.mutate(user.id)"
-							>{{ t('admin.resetLink') }}</Button
+							<div class="flex items-center gap-3">
+								<Avatar
+									:name="user.name"
+									size="md"
+									aria-hidden="true"
+								/>
+								<span class="flex min-w-0 grow flex-col">
+									<span class="truncate">{{
+										user.name
+									}}</span>
+									<span class="text-muted truncate text-sm">{{
+										user.email
+									}}</span>
+								</span>
+								<Button
+									variant="outline"
+									size="sm"
+									:leading-icon="KeyRound"
+									:aria-label="
+										t('admin.resetLinkOf', {
+											name: user.name,
+										})
+									"
+									:disabled="reset.isPending.value"
+									@click="reset.mutate(user.id)"
+									>{{ t('admin.resetLink') }}</Button
+								>
+							</div>
+							<CopyLink
+								v-if="resetLinks[user.id]"
+								:link="resetLinks[user.id]!"
+								:label="t('common.copy')"
+							/>
+						</li>
+					</ul>
+				</section>
+
+				<div class="flex min-w-0 flex-col gap-7">
+					<section class="flex flex-col gap-3">
+						<h2 class="text-base font-semibold">
+							{{ t('admin.security') }}
+						</h2>
+						<Switch
+							:checked="instance?.require2fa ?? false"
+							:description="t('admin.require2faHint')"
+							@update:checked="
+								(on: boolean) => setRequire.mutate(on)
+							"
+							>{{ t('admin.require2fa') }}</Switch
 						>
-					</div>
-					<CopyLink
-						v-if="resetLinks[user.id]"
-						:link="resetLinks[user.id]!"
-						:label="t('common.copy')"
-					/>
-				</li>
-			</ul>
+					</section>
+					<Card :title="t('admin.invite')" title-tag="h2">
+						<form
+							class="flex flex-col gap-4"
+							@submit.prevent="invite.mutate()"
+						>
+							<Field :label="t('auth.email')" optional
+								><Input
+									v-model="inviteEmail"
+									type="email"
+									placeholder="name@example.com"
+							/></Field>
+							<div>
+								<Button
+									type="submit"
+									:disabled="invite.isPending.value"
+									>{{ t('admin.createInvite') }}</Button
+								>
+							</div>
+							<CopyLink
+								v-if="link"
+								:link="link"
+								testid="admin-invite-link"
+								:label="t('common.copy')"
+							/>
+						</form>
+					</Card>
+				</div>
+			</div>
 		</template>
 	</section>
 </template>

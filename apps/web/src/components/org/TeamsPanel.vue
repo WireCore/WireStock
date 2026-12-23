@@ -2,12 +2,16 @@
 	import { ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+	import { Plus, Trash2, X } from '@lucide/vue';
 	import {
 		Alert,
+		Avatar,
 		Button,
 		Field,
+		IconButton,
 		Input,
 		NativeSelect,
+		Panel,
 	} from '@wirecore/wirelayer-vue';
 	import { authClient } from '../../lib/authClient';
 	import { errorText, ok } from '../../lib/errorText';
@@ -97,73 +101,104 @@
 </script>
 
 <template>
-	<div class="flex flex-col gap-4">
-		<h2 class="text-lg font-semibold">{{ t('orgs.teams') }}</h2>
+	<section class="flex min-w-0 flex-col gap-3">
+		<h2 class="text-base font-semibold">{{ t('orgs.teams') }}</h2>
 		<Alert v-if="error" status="danger">{{ error }}</Alert>
-		<p v-if="teams && !teams.length">{{ t('orgs.noTeams') }}</p>
-		<div v-for="team in teams" :key="team.id" class="flex flex-col gap-2">
-			<div class="flex items-center gap-2">
-				<strong class="grow">{{ team.name }}</strong>
-				<Button
-					v-if="canManage"
-					variant="secondary"
+		<p v-if="teams && !teams.length" class="text-muted">
+			{{ t('orgs.noTeams') }}
+		</p>
+		<Panel
+			v-for="team in teams"
+			:key="team.id"
+			:title="team.name"
+			:heading-level="3"
+			data-testid="team"
+		>
+			<template v-if="canManage" #actions>
+				<IconButton
+					:icon="Trash2"
+					variant="text"
+					size="sm"
+					:label="t('orgs.deleteTeamOf', { name: team.name })"
 					@click="remove.mutate(team.id)"
-					>{{ t('orgs.deleteTeam') }}</Button
-				>
-			</div>
-			<ul>
-				<li
+				/>
+			</template>
+			<div class="flex flex-col gap-2">
+				<div
 					v-for="m in team.members"
 					:key="m.userId"
-					class="flex gap-2"
+					class="flex items-center gap-2.5"
 				>
-					<span class="grow">{{ nameOf(m.userId) }}</span>
-					<Button
+					<Avatar
+						:name="nameOf(m.userId)"
+						size="sm"
+						aria-hidden="true"
+					/>
+					<span class="min-w-0 grow truncate">{{
+						nameOf(m.userId)
+					}}</span>
+					<IconButton
 						v-if="canManage"
-						variant="link"
+						:icon="X"
+						variant="text"
+						size="sm"
+						:label="
+							t('orgs.removeFromTeam', { name: nameOf(m.userId) })
+						"
 						@click="
 							removeMember.mutate({
 								teamId: team.id,
 								userId: m.userId,
 							})
 						"
-						>{{ t('orgs.remove') }}</Button
+					/>
+				</div>
+				<div v-if="canManage" class="flex flex-wrap items-center gap-2">
+					<div class="min-w-40 flex-1">
+						<NativeSelect
+							:model-value="pick(team.id)"
+							:aria-label="
+								t('orgs.memberToAdd', { name: team.name })
+							"
+							:items="
+								members.map((m) => ({
+									value: m.userId,
+									label: m.user.name,
+								}))
+							"
+							@update:model-value="
+								(v: string) => (addUser[team.id] = v)
+							"
+						/>
+					</div>
+					<Button
+						variant="text"
+						size="sm"
+						:leading-icon="Plus"
+						:aria-label="t('orgs.addToTeamOf', { name: team.name })"
+						@click="
+							pick(team.id) &&
+							add.mutate({
+								teamId: team.id,
+								userId: pick(team.id)!,
+							})
+						"
+						>{{ t('orgs.addToTeam') }}</Button
 					>
-				</li>
-			</ul>
-			<div v-if="canManage" class="flex items-end gap-2">
-				<NativeSelect
-					:model-value="pick(team.id)"
-					:items="
-						members.map((m) => ({
-							value: m.userId,
-							label: m.user.name,
-						}))
-					"
-					@update:model-value="(v: string) => (addUser[team.id] = v)"
-				/>
-				<Button
-					variant="secondary"
-					@click="
-						pick(team.id) &&
-						add.mutate({
-							teamId: team.id,
-							userId: pick(team.id)!,
-						})
-					"
-					>{{ t('orgs.addToTeam') }}</Button
-				>
+				</div>
 			</div>
-		</div>
+		</Panel>
 		<form
 			v-if="canManage"
-			class="flex items-end gap-2"
+			class="flex flex-wrap items-end gap-2"
 			@submit.prevent="create.mutate()"
 		>
-			<Field :label="t('orgs.teamName')"
+			<Field :label="t('orgs.teamName')" class="min-w-40 flex-1"
 				><Input v-model="name" required
 			/></Field>
-			<Button type="submit">{{ t('orgs.createTeam') }}</Button>
+			<Button type="submit" variant="outline">{{
+				t('orgs.createTeam')
+			}}</Button>
 		</form>
-	</div>
+	</section>
 </template>

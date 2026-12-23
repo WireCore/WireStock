@@ -48,6 +48,10 @@ async function mountAt(path: string) {
 
 it('accepting calls acceptInvitation and opens the organisation', async () => {
 	const { router, wrapper } = await mountAt('/org-invite/inv1');
+	expect(wrapper.find('h1').text()).toBe('Join organisation');
+	expect(wrapper.text()).toContain(
+		'Accept the invitation to join the organisation.'
+	);
 	await wrapper.find('button').trigger('click');
 	await flushPromises();
 	expect(acceptInvitation).toHaveBeenCalledWith({ invitationId: 'inv1' });
@@ -65,4 +69,36 @@ it('the wrong account is told to use the invited address', async () => {
 	expect(wrapper.text()).toContain(
 		i18n.global.t('errors.YOU_ARE_NOT_THE_RECIPIENT_OF_THE_INVITATION')
 	);
+});
+
+it('the button is busy while the invitation is accepted', async () => {
+	let finish!: () => void;
+	acceptInvitation.mockImplementationOnce(
+		() =>
+			new Promise((resolve) => {
+				finish = () =>
+					resolve({
+						data: { member: { organizationId: 'o1' } },
+						error: null,
+					});
+			})
+	);
+	const { wrapper } = await mountAt('/org-invite/inv1');
+	await wrapper.find('button').trigger('click');
+	await flushPromises();
+	expect(wrapper.find('button').attributes('disabled')).toBeDefined();
+	finish();
+	await flushPromises();
+});
+
+it('after an error the invitation can be accepted again', async () => {
+	acceptInvitation.mockResolvedValueOnce({
+		data: null,
+		error: { code: 'INVITATION_NOT_FOUND' },
+	});
+	const { wrapper } = await mountAt('/org-invite/inv1');
+	await wrapper.find('button').trigger('click');
+	await flushPromises();
+	expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+	expect(wrapper.find('button').attributes('disabled')).toBeUndefined();
 });

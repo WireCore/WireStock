@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref } from 'vue';
+	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import {
 		Check,
@@ -148,6 +148,12 @@
 	const receiveQuantity = ref('');
 	const expiresOn = ref<string | null>(null);
 	const receiveError = ref(false);
+
+	// Removed or checked off elsewhere: nothing left to check off here.
+	watch(open, (rows) => {
+		if (checking.value && !rows.some((r) => r.id === checking.value!.id))
+			checking.value = null;
+	});
 
 	function startCheck(row: ShoppingRow) {
 		checking.value = row;

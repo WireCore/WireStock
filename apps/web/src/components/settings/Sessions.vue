@@ -2,7 +2,8 @@
 	import { ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-	import { Alert, Badge, Button } from '@wirecore/wirelayer-vue';
+	import { LogOut, Monitor, Smartphone } from '@lucide/vue';
+	import { Alert, Badge, Button, confirm } from '@wirecore/wirelayer-vue';
 	import { api } from '../../lib/api';
 	import { errorText } from '../../lib/errorText';
 
@@ -36,60 +37,80 @@
 	});
 
 	const labelOf = (s: Session) => s.label || t('sessions.unknown');
+	// dd.mm.yyyy, hh:mm
+	const dateText = (iso: string) =>
+		new Intl.DateTimeFormat(locale.value, {
+			day: '2-digit',
+			month: '2-digit',
+			year: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit',
+		}).format(new Date(iso));
 
-	function confirmRevoke(s: Session) {
-		if (confirm(t('sessions.revokeConfirm', { label: labelOf(s) })))
-			revoke.mutate(s.id);
+	async function confirmRevoke(s: Session) {
+		const ok = await confirm({
+			title: t('sessions.revokeTitle', { label: labelOf(s) }),
+			description: t('sessions.revokeText'),
+			status: 'danger',
+			icon: LogOut,
+			confirmLabel: t('sessions.revoke'),
+			cancelLabel: t('common.cancel'),
+		});
+		if (ok) revoke.mutate(s.id);
 	}
 </script>
 
 <template>
-	<section class="flex flex-col gap-3">
-		<h2 class="text-xl font-semibold">{{ t('sessions.title') }}</h2>
+	<section class="flex min-w-0 flex-col gap-2">
+		<h2 class="text-base font-semibold">{{ t('sessions.title') }}</h2>
 		<Alert v-if="error" status="danger">{{ error }}</Alert>
-		<ul class="flex flex-col gap-2">
+		<ul class="ws-list">
 			<li
 				v-for="s in data ?? []"
 				:key="s.id"
-				class="flex items-center justify-between gap-3"
+				class="flex min-h-18 items-center gap-3 py-2"
 			>
-				<div class="min-w-0">
-					<div class="flex items-center gap-2">
-						<Badge>{{ t(`sessions.${s.kind}`) }}</Badge>
-						<span class="truncate" :title="labelOf(s)">{{
-							labelOf(s)
-						}}</span>
-						<Badge v-if="s.current" variant="success">{{
-							t('sessions.current')
-						}}</Badge>
-					</div>
-					<p class="text-sm opacity-70">
-						{{
-							t('sessions.created', {
-								date: new Date(s.createdAt).toLocaleString(
-									locale
-								),
-							})
-						}},
-						{{
-							t('sessions.lastUsed', {
-								date: new Date(s.lastUsedAt).toLocaleString(
-									locale
-								),
-							})
-						}}
-					</p>
-				</div>
+				<span
+					class="ws-tile"
+					role="img"
+					:aria-label="t(`sessions.${s.kind}`)"
+				>
+					<component
+						:is="s.kind === 'mobile' ? Smartphone : Monitor"
+						class="size-4.5"
+						aria-hidden="true"
+					/>
+				</span>
+				<span class="flex min-w-0 flex-1 flex-col">
+					<span class="truncate font-semibold" :title="labelOf(s)">{{
+						labelOf(s)
+					}}</span>
+					<span class="text-muted ws-num text-sm">{{
+						s.current
+							? t('sessions.created', {
+									date: dateText(s.createdAt),
+								})
+							: t('sessions.lastUsed', {
+									date: dateText(s.lastUsedAt),
+								})
+					}}</span>
+				</span>
+				<Badge v-if="s.current" variant="success">{{
+					t('sessions.current')
+				}}</Badge>
 				<Button
-					v-if="!s.current"
-					variant="secondary"
+					v-else
+					variant="outline"
+					size="sm"
 					type="button"
 					:data-testid="`revoke-${s.id}`"
+					:aria-label="t('sessions.revokeOf', { label: labelOf(s) })"
 					:disabled="revoke.isPending.value"
 					@click="confirmRevoke(s)"
 					>{{ t('sessions.revoke') }}</Button
 				>
 			</li>
 		</ul>
+		<p class="text-muted text-sm">{{ t('sessions.hint') }}</p>
 	</section>
 </template>

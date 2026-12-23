@@ -94,19 +94,21 @@
 			id: 'quantity',
 			header: t('history.quantity'),
 			cellClass: 'ws-num',
-			// Signed as booked; formatQuantity writes the typographic minus.
-			accessor: (m) =>
-				m.quantity && m.product
-					? formatQuantity(
-							Number(m.quantity),
-							m.product.baseUnit,
-							locale.value
-						)
-					: '',
+			accessor: (m) => quantityText(m),
 		},
 		{ id: 'person', header: t('history.person') },
 		{ id: 'time', header: t('history.time') },
 	]);
+	// Signed as booked; formatQuantity writes the typographic minus. A count
+	// books the difference: a gain reads "+3", no change "±0" (as an empty
+	// of nothing does).
+	function quantityText(m: Row) {
+		if (!m.quantity || !m.product) return '';
+		const quantity = Number(m.quantity);
+		const text = formatQuantity(quantity, m.product.baseUnit, locale.value);
+		if (Math.round(quantity * 1000) === 0) return `±${text}`;
+		return m.type === 'adjust' && quantity > 0 ? `+${text}` : text;
+	}
 	const rowId = (m: Row) => m.id;
 	const who = (m: Row) =>
 		m.user.id === props.meId ? t('history.you') : m.user.name;

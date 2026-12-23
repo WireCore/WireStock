@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
+import { defineComponent, h } from 'vue';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { formatQuantity } from '@wirestock/client';
 import { i18n } from '../../i18n';
@@ -207,4 +208,25 @@ it('viewer cannot change the list', async () => {
 	expect(wrapper.text()).toContain('Milk');
 	expect(wrapper.find('[data-testid="check-off"]').exists()).toBe(false);
 	expect(wrapper.find('[data-testid="shopping-name"]').exists()).toBe(false);
+});
+
+it('the check-off card closes when its row disappears', async () => {
+	const { useQueryClient } = await import('@tanstack/vue-query');
+	let client!: ReturnType<typeof useQueryClient>;
+	const wrapper = mount(
+		defineComponent(() => {
+			client = useQueryClient();
+			return () =>
+				h(ShoppingList, { spaceId: 's1', role: 'member', locations });
+		}),
+		{ global: { plugins: [VueQueryPlugin, i18n] } }
+	);
+	await flushPromises();
+	await wrapper.find('[data-testid="check-off"]').trigger('click');
+	expect(wrapper.find('[data-testid="check-form"]').exists()).toBe(true);
+	// Checked off on another device; the list reloads without it.
+	state.rows = [{ ...milk, checkedAt: '2026-12-22T10:00:00Z' }];
+	await client.invalidateQueries({ queryKey: ['shopping'] });
+	await flushPromises();
+	expect(wrapper.find('[data-testid="check-form"]').exists()).toBe(false);
 });

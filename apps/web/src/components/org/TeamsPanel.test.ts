@@ -8,9 +8,11 @@ const org = vi.hoisted(() => {
 	const done = (data: unknown) => Promise.resolve({ data, error: null });
 	return {
 		listTeams: vi.fn(() => done([{ id: 't1', name: 'Crew' }])),
-		listTeamMembers: vi.fn(() => done([])),
+		listTeamMembers: vi.fn(() => done([{ userId: 'u2' }])),
 		createTeam: vi.fn(() => done({})),
 		addTeamMember: vi.fn(() => done({})),
+		removeTeamMember: vi.fn(() => done({})),
+		removeTeam: vi.fn(() => done({})),
 	};
 });
 vi.mock('../../lib/authClient', () => ({ authClient: { organization: org } }));
@@ -54,5 +56,24 @@ it('add to team works without touching the select', async () => {
 	expect(org.addTeamMember).toHaveBeenCalledWith({
 		teamId: 't1',
 		userId: 'u2',
+	});
+});
+
+it('a team is a panel with its members and named icon actions', async () => {
+	const wrapper = await mountPanel();
+	const team = wrapper.get('[data-testid="team"]');
+	expect(team.get('h3').text()).toBe('Crew');
+	expect(team.text()).toContain('Bob');
+	await team.get('[aria-label="Remove Bob"]').trigger('click');
+	await flushPromises();
+	expect(org.removeTeamMember).toHaveBeenCalledWith({
+		teamId: 't1',
+		userId: 'u2',
+	});
+	await team.get('[aria-label="Delete team Crew"]').trigger('click');
+	await flushPromises();
+	expect(org.removeTeam).toHaveBeenCalledWith({
+		teamId: 't1',
+		organizationId: 'o1',
 	});
 });

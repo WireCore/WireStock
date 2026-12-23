@@ -46,8 +46,11 @@
 	// The revision this form saves against; a CONFLICT or a code/image change
 	// replaces it.
 	const revision = ref(props.product.revision);
+	// The name as saved: the delete question names what is really deleted.
+	const savedName = ref(props.product.name);
 	const newCode = ref('');
 	const error = ref('');
+	const codeError = ref('');
 	const conflict = ref('');
 	const scanning = ref(false);
 	const root = ref<HTMLElement>();
@@ -67,6 +70,7 @@
 		codes.value = p.codes ?? codes.value;
 		imageUrl.value = p.imageUrl ?? imageUrl.value;
 		revision.value = p.revision ?? revision.value;
+		conflict.value = '';
 	}
 
 	async function onError(e: unknown) {
@@ -74,10 +78,12 @@
 			.current;
 		if ((e as { code?: string }).code !== 'CONFLICT' || !current) {
 			error.value = errorText(e);
+			conflict.value = '';
 			return;
 		}
 		// Show what is saved now; the next save goes against its revision.
 		error.value = '';
+		savedName.value = current.name ?? savedName.value;
 		name.value = current.name ?? name.value;
 		category.value = current.category ?? '';
 		baseUnit.value = current.baseUnit ?? baseUnit.value;
@@ -89,6 +95,7 @@
 	}
 
 	async function finish() {
+		conflict.value = '';
 		await queryClient.invalidateQueries({ queryKey: ['catalog'] });
 		emit('done');
 	}
@@ -122,7 +129,7 @@
 	});
 	async function confirmDelete() {
 		const ok = await confirm({
-			title: t('catalog.deleteTitle', { name: name.value }),
+			title: t('catalog.deleteTitle', { name: savedName.value }),
 			description: t('catalog.deleteText'),
 			status: 'danger',
 			confirmLabel: t('catalog.delete'),
@@ -137,12 +144,19 @@
 				id: props.product.id,
 				code,
 			}),
+		onMutate: () => (codeError.value = ''),
 		onSuccess: async (d) => {
 			take(d.addProductCode);
 			newCode.value = '';
 			await queryClient.invalidateQueries({ queryKey: ['catalog'] });
 		},
-		onError,
+		// A taken or invalid code shows at the code field, the scanned one in it.
+		onError: (e, code) => {
+			if ((e as { code?: string }).code === 'CONFLICT') return onError(e);
+			codeError.value = errorText(e);
+			conflict.value = '';
+			newCode.value = code;
+		},
 	});
 	const removeCode = useMutation({
 		mutationFn: (code: string) =>
@@ -197,10 +211,10 @@
 	<form
 		ref="root"
 		class="flex flex-col gap-6"
-		:aria-label="t('catalog.edit', { name: product.name })"
+		:aria-label="t('catalog.edit', { name: savedName })"
 		@submit.prevent="save.mutate()"
 	>
-		<h2 class="text-base font-semibold">{{ product.name }}</h2>
+		<h2 class="text-base font-semibold">{{ savedName }}</h2>
 		<Alert v-if="error" status="danger">{{ error }}</Alert>
 		<Alert
 			v-if="conflict"
@@ -290,7 +304,11 @@
 				/>
 			</div>
 			<div v-if="canEdit" class="flex flex-wrap items-end gap-2">
-				<Field :label="t('catalog.newCode')" class="min-w-40 flex-1"
+				<Field
+					:label="t('catalog.newCode')"
+					:error="codeError || undefined"
+					class="min-w-40 flex-1"
+					data-testid="new-code-field"
 					><Input
 						v-model="newCode"
 						mono
@@ -320,7 +338,16 @@
 			<BarcodeScanner v-if="canEdit && scanning" @detected="scanned" />
 		</div>
 
-		<div v-if="canEdit" class="flex flex-wrap items-center gap-2">
+		<div v-if="!canEdit">
+			<Button
+				variant="outline"
+				type="button"
+				data-testid="close"
+				@click="emit('done')"
+				>{{ t('common.close') }}</Button
+			>
+		</div>
+		<div v-else class="flex flex-wrap items-center gap-2">
 			<Button
 				type="submit"
 				:disabled="save.isPending.value"

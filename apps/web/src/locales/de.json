@@ -113,7 +113,8 @@
 	"common": {
 		"cancel": "Abbrechen",
 		"save": "Speichern",
-		"copy": "Link kopieren"
+		"copy": "Link kopieren",
+		"close": "Schließen"
 	},
 	"roles": {
 		"viewer": "Betrachter",
@@ -221,18 +222,28 @@
 		"addToTeam": "Zum Team hinzufügen",
 		"acceptTitle": "Organisation beitreten",
 		"acceptText": "Nimm die Einladung an, um der Organisation beizutreten.",
-		"accept": "Einladung annehmen"
+		"accept": "Einladung annehmen",
+		"newOrg": "Neue Organisation",
+		"namePlaceholder": "Zum Beispiel deine Firma",
+		"inviteTitle": "In die Organisation einladen",
+		"roleOf": "Rolle von {name}",
+		"removeOf": "{name} aus der Organisation entfernen",
+		"removeFromTeam": "{name} entfernen",
+		"deleteTeamOf": "Team {name} löschen",
+		"addToTeamOf": "Zum Team {name} hinzufügen",
+		"memberToAdd": "Person für {name}"
 	},
 	"admin": {
 		"title": "Verwaltung",
 		"adminsOnly": "Nur Instanz-Administratoren können diese Seite öffnen.",
 		"require2fa": "Zwei-Faktor-Anmeldung vorschreiben",
 		"require2faHint": "Jede Person muss einen zweiten Faktor einrichten.",
-		"invite": "Instanz-Einladung",
-		"inviteEmail": "E-Mail (optional)",
+		"invite": "In die Instanz einladen",
 		"createInvite": "Einladungslink erstellen",
 		"users": "Benutzer",
-		"resetLink": "Link zum Zurücksetzen des Passworts"
+		"resetLink": "Passwort zurücksetzen",
+		"security": "Sicherheit",
+		"resetLinkOf": "Passwort von {name} zurücksetzen"
 	},
 	"locations": {
 		"all": "Alle Orte",
@@ -438,17 +449,23 @@
 	"settings": {
 		"title": "Einstellungen",
 		"language": "Sprache",
-		"expiryDigest": "Per E-Mail über bald ablaufende Artikel informieren",
-		"expiryDays": "Tage im Voraus (1 bis 30)",
-		"saved": "Einstellungen gespeichert."
+		"expiryDigest": "E-Mail über bald ablaufende Artikel",
+		"expiryDays": "Tage im Voraus",
+		"saved": "Einstellungen gespeichert.",
+		"general": "Allgemein",
+		"reminders": "Erinnerungen",
+		"expiryDigestHint": "Einmal am Tag, morgens ab 7 Uhr.",
+		"expiryDaysHint": "1 bis 30 Tage"
 	},
 	"connect": {
 		"title": "App verbinden",
 		"text": "Die WireStock-App auf deinem Handy möchte auf dein Konto zugreifen. Bestätige nur, wenn du das selbst in der App gestartet hast.",
 		"confirm": "App verbinden",
 		"open": "App öffnen",
-		"done": "Verbunden. Kehre zur App zurück.",
-		"invalid": "Dieser Link ist unvollständig. Starte das Verbinden erneut in der App."
+		"done": "Verbunden",
+		"invalid": "Dieser Link ist unvollständig. Starte das Verbinden erneut in der App.",
+		"doneText": "Kehre zur App zurück. Dein Handy steht jetzt unter „Verbundene Geräte“.",
+		"devices": "Geräte ansehen"
 	},
 	"sessions": {
 		"title": "Verbundene Geräte",
@@ -456,10 +473,13 @@
 		"mobile": "App",
 		"current": "Dieses Gerät",
 		"created": "Angemeldet {date}",
-		"lastUsed": "zuletzt genutzt {date}",
+		"lastUsed": "Zuletzt genutzt {date}",
 		"revoke": "Abmelden",
-		"revokeConfirm": "{label} abmelden? Das Gerät muss sich danach neu verbinden.",
-		"unknown": "Unbekanntes Gerät"
+		"unknown": "Unbekanntes Gerät",
+		"revokeOf": "{label} abmelden",
+		"revokeTitle": "{label} abmelden?",
+		"revokeText": "Das Gerät muss sich danach neu verbinden.",
+		"hint": "Ein abgemeldetes Gerät muss sich neu verbinden."
 	},
 	"wirecloud": {
 		"signIn": "Mit WireCloud anmelden",
@@ -480,6 +500,7 @@
 			"generic": "Die Anmeldung über WireCloud ist fehlgeschlagen. Bitte versuche es erneut."
 		},
 		"readOnlyTitle": "Dieser Bereich ist nur lesbar",
-		"noPrivateTitle": "Persönliche Bereiche brauchen privaten Zugang in WireCloud"
+		"noPrivateTitle": "Persönliche Bereiche brauchen privaten Zugang in WireCloud",
+		"managedTitle": "In WireCloud verwaltet"
 	}
 }

@@ -13,6 +13,11 @@ async function mountAt(url: string) {
 		routes: [
 			{ path: '/connect-mobile', component: ConnectMobileView },
 			{ path: '/', name: 'home', component: { template: '<i />' } },
+			{
+				path: '/settings',
+				name: 'settings',
+				component: { template: '<i />' },
+			},
 		],
 	});
 	await router.push(url);
@@ -30,6 +35,7 @@ it('connect page confirms and redirects', async () => {
 	const wrapper = await mountAt(
 		`/connect-mobile?challenge=${challenge}&state=s1&redirect=${encodeURIComponent('wirestock://connect')}`
 	);
+	expect(wrapper.find('h1').text()).toBe('Connect the app');
 	expect(fetch).not.toHaveBeenCalled();
 	await wrapper.find('[data-testid="connect-confirm"]').trigger('click');
 	await flushPromises();
@@ -48,6 +54,11 @@ it('connect page confirms and redirects', async () => {
 	expect(
 		wrapper.find('[data-testid="connect-open"]').attributes('href')
 	).toBe(redirectTo);
+	expect(wrapper.find('h1').text()).toBe('Connected');
+	expect(wrapper.text()).toContain('Connected devices');
+	const devices = wrapper.get('[data-testid="connect-devices"]');
+	expect(devices.text()).toBe('View devices');
+	expect(devices.attributes('href')).toBe('/settings');
 });
 
 it('connect page without the app parameters shows an error', async () => {

@@ -3,7 +3,16 @@
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-	import { Alert, Button, Field, Input } from '@wirecore/wirelayer-vue';
+	import { Building2, ChevronRight } from '@lucide/vue';
+	import {
+		Alert,
+		Badge,
+		Button,
+		Card,
+		Field,
+		Input,
+		PageHeader,
+	} from '@wirecore/wirelayer-vue';
 	import { authClient } from '../lib/authClient';
 	import { errorText, ok } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
@@ -46,34 +55,72 @@
 </script>
 
 <template>
-	<section class="flex max-w-xl flex-col gap-4 p-6">
-		<h1 class="text-2xl font-semibold">{{ t('orgs.title') }}</h1>
-		<p v-if="data && !data.me.organizations.length">
-			{{ t('orgs.empty') }}
-		</p>
-		<ul>
-			<li v-for="m in data?.me.organizations" :key="m.organization.id">
-				<RouterLink
-					:to="{ name: 'org', params: { id: m.organization.id } }"
-					class="text-primary underline"
-					>{{ m.organization.name }}</RouterLink
-				>
-				· {{ t(`orgRoles.${m.role}`) }}
-			</li>
-		</ul>
-		<Alert v-if="error" status="danger">{{ error }}</Alert>
+	<section class="flex flex-col gap-7 p-6">
+		<PageHeader :title="t('orgs.title')" />
 		<WireCloudManage v-if="session.wirecloud" />
-		<form
-			v-else
-			class="flex items-end gap-2"
-			@submit.prevent="create.mutate()"
-		>
-			<Field :label="t('orgs.name')"
-				><Input v-model="name" required
-			/></Field>
-			<Button type="submit" :disabled="create.isPending.value">{{
-				t('orgs.create')
-			}}</Button>
-		</form>
+		<div :class="session.wirecloud ? undefined : 'ws-two'">
+			<div class="min-w-0">
+				<p
+					v-if="data && !data.me.organizations.length"
+					class="text-muted"
+				>
+					{{ t('orgs.empty') }}
+				</p>
+				<ul class="ws-list">
+					<li
+						v-for="m in data?.me.organizations"
+						:key="m.organization.id"
+					>
+						<RouterLink
+							:to="{
+								name: 'org',
+								params: { id: m.organization.id },
+							}"
+							class="flex min-h-16 items-center gap-3 py-2 hover:bg-bg-2"
+						>
+							<span class="ws-tile size-11">
+								<Building2 class="size-5" aria-hidden="true" />
+							</span>
+							<span class="min-w-0 grow truncate font-semibold">{{
+								m.organization.name
+							}}</span>
+							<Badge variant="outline">{{
+								t(`orgRoles.${m.role}`)
+							}}</Badge>
+							<ChevronRight
+								class="text-muted size-4"
+								aria-hidden="true"
+							/>
+						</RouterLink>
+					</li>
+				</ul>
+			</div>
+			<Card
+				v-if="!session.wirecloud"
+				:title="t('orgs.newOrg')"
+				title-tag="h2"
+				data-testid="new-org"
+			>
+				<form
+					class="flex flex-col gap-4"
+					@submit.prevent="create.mutate()"
+				>
+					<Alert v-if="error" status="danger">{{ error }}</Alert>
+					<Field :label="t('orgs.name')"
+						><Input
+							v-model="name"
+							required
+							:placeholder="t('orgs.namePlaceholder')"
+					/></Field>
+					<div>
+						<Button
+							type="submit"
+							:disabled="create.isPending.value"
+							>{{ t('orgs.create') }}</Button
+						>
+					</div>
+				</form>
+			</Card>
+		</div>
 	</section>
 </template>

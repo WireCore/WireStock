@@ -113,7 +113,8 @@
 	"common": {
 		"cancel": "Cancel",
 		"save": "Save",
-		"copy": "Copy link"
+		"copy": "Copy link",
+		"close": "Close"
 	},
 	"roles": {
 		"viewer": "Viewer",
@@ -221,18 +222,28 @@
 		"addToTeam": "Add to team",
 		"acceptTitle": "Join organisation",
 		"acceptText": "Accept the invitation to join the organisation.",
-		"accept": "Accept invitation"
+		"accept": "Accept invitation",
+		"newOrg": "New organisation",
+		"namePlaceholder": "For example your company",
+		"inviteTitle": "Invite to the organisation",
+		"roleOf": "Role of {name}",
+		"removeOf": "Remove {name} from the organisation",
+		"removeFromTeam": "Remove {name}",
+		"deleteTeamOf": "Delete team {name}",
+		"addToTeamOf": "Add to team {name}",
+		"memberToAdd": "Person for {name}"
 	},
 	"admin": {
 		"title": "Administration",
 		"adminsOnly": "Only instance administrators can open this page.",
 		"require2fa": "Require two-factor authentication",
 		"require2faHint": "Every user must set up a second factor.",
-		"invite": "Instance invitation",
-		"inviteEmail": "E-mail (optional)",
+		"invite": "Invite to the instance",
 		"createInvite": "Create invitation link",
 		"users": "Users",
-		"resetLink": "Password reset link"
+		"resetLink": "Reset password",
+		"security": "Security",
+		"resetLinkOf": "Reset the password of {name}"
 	},
 	"locations": {
 		"all": "All places",
@@ -438,17 +449,23 @@
 	"settings": {
 		"title": "Settings",
 		"language": "Language",
-		"expiryDigest": "Email me about items that expire soon",
-		"expiryDays": "Days ahead (1 to 30)",
-		"saved": "Settings saved."
+		"expiryDigest": "E-mail about items that expire soon",
+		"expiryDays": "Days ahead",
+		"saved": "Settings saved.",
+		"general": "General",
+		"reminders": "Reminders",
+		"expiryDigestHint": "Once a day, from 7 in the morning.",
+		"expiryDaysHint": "1 to 30 days"
 	},
 	"connect": {
 		"title": "Connect the app",
 		"text": "The WireStock app on your phone asks for access to your account. Only confirm if you started this in the app yourself.",
 		"confirm": "Connect app",
 		"open": "Open the app",
-		"done": "Connected. Return to the app.",
-		"invalid": "This link is incomplete. Start connecting again in the app."
+		"done": "Connected",
+		"invalid": "This link is incomplete. Start connecting again in the app.",
+		"doneText": "Return to the app. Your phone is now listed under “Connected devices”.",
+		"devices": "View devices"
 	},
 	"sessions": {
 		"title": "Connected devices",
@@ -456,10 +473,13 @@
 		"mobile": "App",
 		"current": "This device",
 		"created": "Signed in {date}",
-		"lastUsed": "last used {date}",
+		"lastUsed": "Last used {date}",
 		"revoke": "Sign out",
-		"revokeConfirm": "Sign out {label}? The device needs to connect again.",
-		"unknown": "Unknown device"
+		"unknown": "Unknown device",
+		"revokeOf": "Sign out {label}",
+		"revokeTitle": "Sign out {label}?",
+		"revokeText": "The device needs to connect again.",
+		"hint": "A signed-out device needs to connect again."
 	},
 	"wirecloud": {
 		"signIn": "Sign in with WireCloud",
@@ -480,6 +500,7 @@
 			"generic": "The WireCloud sign-in failed. Please try again."
 		},
 		"readOnlyTitle": "This space is read-only",
-		"noPrivateTitle": "Personal spaces need private access in WireCloud"
+		"noPrivateTitle": "Personal spaces need private access in WireCloud",
+		"managedTitle": "Managed in WireCloud"
 	}
 }

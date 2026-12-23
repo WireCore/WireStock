@@ -38,6 +38,12 @@ vi.mock('../../lib/graphql', () => ({
 					reason: 'HAS_STOCK',
 				})
 			);
+		if (name === 'AddProductCode' && vars.code === 'dup')
+			return Promise.reject(
+				Object.assign(new Error('Code already in this catalog'), {
+					code: 'VALIDATION',
+				})
+			);
 		if (name === 'AddProductCode' || name === 'RemoveProductCode')
 			return Promise.resolve({
 				[name === 'AddProductCode'
@@ -245,4 +251,59 @@ it('the editor scrolls into view and focuses the name', async () => {
 	expect((document.activeElement as HTMLInputElement).value).toBe('Mine');
 	wrapper.unmount();
 	scroll.mockRestore();
+});
+
+it('read-only has a close button', async () => {
+	const wrapper = mountEditor(false);
+	await wrapper.get('[data-testid="close"]').trigger('click');
+	expect(wrapper.emitted('done')).toHaveLength(1);
+	expect(mountEditor(true).find('[data-testid="close"]').exists()).toBe(
+		false
+	);
+});
+
+it('the delete question names the saved product, not the edited name', async () => {
+	const { confirm } = await import('@wirecore/wirelayer-vue');
+	calls.confirmed = false;
+	const wrapper = mountEditor();
+	await wrapper.find('input[required]').setValue('Typed but unsaved');
+	await wrapper.find('[data-testid="delete"]').trigger('click');
+	await flushPromises();
+	expect(confirm).toHaveBeenLastCalledWith(
+		expect.objectContaining({
+			title: i18n.global.t('catalog.deleteTitle', { name: 'Mine' }),
+		})
+	);
+});
+
+it('a taken scanned code shows its error at the codes and keeps the code', async () => {
+	const wrapper = mountEditor();
+	await wrapper.find('[data-testid="scan-code"]').trigger('click');
+	wrapper.findComponent(BarcodeScanner).vm.$emit('detected', 'dup');
+	await flushPromises();
+	const field = wrapper.get('[data-testid="new-code-field"]');
+	expect(field.text()).toContain(i18n.global.t('errors.VALIDATION'));
+	expect(
+		(wrapper.get('[data-testid="new-code"]').element as HTMLInputElement)
+			.value
+	).toBe('dup');
+	// The next add clears it.
+	await wrapper.get('[data-testid="new-code"]').setValue('222');
+	await wrapper.get('[data-testid="add-code"]').trigger('click');
+	await flushPromises();
+	expect(wrapper.get('[data-testid="new-code-field"]').text()).not.toContain(
+		i18n.global.t('errors.VALIDATION')
+	);
+});
+
+it('the conflict note goes away with the next success or error', async () => {
+	const wrapper = mountEditor();
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	const title = i18n.global.t('catalog.conflictTitle');
+	expect(wrapper.text()).toContain(title);
+	await wrapper.get('[data-testid="new-code"]').setValue('222');
+	await wrapper.get('[data-testid="add-code"]').trigger('click');
+	await flushPromises();
+	expect(wrapper.text()).not.toContain(title);
 });
