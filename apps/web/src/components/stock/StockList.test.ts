@@ -76,6 +76,7 @@ async function mountList(
 			locationId: null,
 			role,
 			expiry,
+			spaceName: 'Home',
 			locations: [
 				{
 					id: 'l1',
@@ -201,7 +202,10 @@ it('an empty space shows the empty state with its actions', async () => {
 
 	const manager = await mountList('manager');
 	await manager.find('[data-testid="empty-new-location"]').trigger('click');
-	expect(manager.find('form').exists()).toBe(true);
+	await flushPromises();
+	expect(
+		document.body.querySelector('[role="dialog"]')?.textContent
+	).toContain('New location in Home');
 	manager.unmount();
 
 	const viewer = await mountList('viewer');

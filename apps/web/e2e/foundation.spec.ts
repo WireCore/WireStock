@@ -26,7 +26,7 @@ test('setup, share a space and sign in as the invitee', async ({ page }) => {
 	// Prefilled from the invitation and locked.
 	await expect(page.getByLabel('E-Mail')).toHaveValue('anna@example.test');
 	await expect(page.getByLabel('E-Mail')).toBeDisabled();
-	await page.getByLabel('Passwort').fill(PASSWORD);
+	await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
 	await page.getByRole('button', { name: 'Registrieren' }).click();
 
 	await expect(page.getByRole('main').getByText('Zuhause')).toBeVisible();

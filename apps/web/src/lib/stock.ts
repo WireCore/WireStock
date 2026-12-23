@@ -7,6 +7,7 @@ export const locationsQuery = graphql(`
 			name
 			type
 			movable
+			imageUrl
 			revision
 			parent {
 				id
@@ -45,6 +46,17 @@ export const moveLocationMutation = graphql(`
 	mutation MoveLocation($input: MoveLocationInput!) {
 		moveLocation(input: $input) {
 			id
+			revision
+		}
+	}
+`);
+
+export const setLocationImageMutation = graphql(`
+	mutation SetLocationImage($id: ID!, $fileId: ID!) {
+		setLocationImage(id: $id, fileId: $fileId) {
+			id
+			imageUrl
+			revision
 		}
 	}
 `);
@@ -187,6 +199,7 @@ export type LocationRow = {
 	name: string;
 	type: string;
 	movable: boolean;
+	imageUrl?: string | null;
 	revision: number;
 	parent?: { id: string } | null;
 	path?: { id: string; name: string }[];

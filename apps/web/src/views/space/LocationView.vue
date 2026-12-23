@@ -3,16 +3,17 @@
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink, useRoute, useRouter } from 'vue-router';
 	import { useQuery } from '@tanstack/vue-query';
-	import { List, Pencil } from '@lucide/vue';
+	import { List, Move, Pencil } from '@lucide/vue';
 	import {
 		Breadcrumb,
 		BreadcrumbItem,
 		Button,
 	} from '@wirecore/wirelayer-vue';
-	import LocationForm from '../../components/locations/LocationForm.vue';
+	import LocationDialog from '../../components/locations/LocationDialog.vue';
+	import MoveContainerDialog from '../../components/locations/MoveContainerDialog.vue';
 	import StockList from '../../components/stock/StockList.vue';
 	import { gql } from '../../lib/graphql';
-	import { locationsQuery } from '../../lib/stock';
+	import { canBook, locationsQuery } from '../../lib/stock';
 	import { spaceKey } from './context';
 
 	const { t } = useI18n();
@@ -21,6 +22,7 @@
 	const space = inject(spaceKey)!;
 	const locationId = String(route.params.locationId);
 	const editing = ref(false);
+	const moving = ref(false);
 
 	// Own query (shared cache) to tell "still loading" from "gone".
 	const { data } = useQuery({
@@ -68,6 +70,7 @@
 		:role="space.role.value"
 		:expiry="space.modules.value.includes('expiry')"
 		:locations="space.locations.value"
+		:space-name="space.name.value"
 		@book="space.book"
 	>
 		<div class="flex flex-col gap-4">
@@ -96,6 +99,15 @@
 						@click="editing = true"
 						>{{ t('locations.editThis') }}</Button
 					>
+					<Button
+						v-if="location.movable && canBook(space.role.value)"
+						variant="outline"
+						size="sm"
+						:leading-icon="Move"
+						data-testid="move-location"
+						@click="moving = true"
+						>{{ t('locations.move') }}</Button
+					>
 					<!-- as-child renders no icon prop, so the icon sits in the link. -->
 					<Button as-child variant="text" size="sm"
 						><RouterLink
@@ -107,13 +119,21 @@
 					>
 				</div>
 			</div>
-			<LocationForm
+			<LocationDialog
 				v-if="editing"
 				:space-id="space.id"
+				:space-name="space.name.value"
 				:locations="data?.locations ?? []"
 				:location="location"
 				:parent-id="null"
 				@done="editing = false"
+			/>
+			<MoveContainerDialog
+				v-if="moving"
+				:space-id="space.id"
+				:locations="data?.locations ?? []"
+				:container="location"
+				@done="moving = false"
 			/>
 		</div>
 	</StockList>

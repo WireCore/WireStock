@@ -29,7 +29,7 @@
 		DataTable,
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
-	import LocationForm from '../locations/LocationForm.vue';
+	import LocationDialog from '../locations/LocationDialog.vue';
 	import { gql } from '../../lib/graphql';
 	import { mySettingsQuery } from '../../lib/settings';
 	import {
@@ -49,6 +49,8 @@
 		/// The space has the expiry module (best-before dates).
 		expiry: boolean;
 		locations: LocationRow[];
+		/// Names the space in the "New location" dialog.
+		spaceName: string;
 	}>();
 	const emit = defineEmits<{ book: [type: BookingKind, item?: StockRow] }>();
 	const { t, locale } = useI18n();
@@ -224,9 +226,10 @@
 				>
 			</template>
 		</EmptyState>
-		<LocationForm
+		<LocationDialog
 			v-if="creating"
 			:space-id="spaceId"
+			:space-name="spaceName"
 			:locations="locations"
 			:location="null"
 			:parent-id="locationId"

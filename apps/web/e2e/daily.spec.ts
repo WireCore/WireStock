@@ -17,9 +17,9 @@ test('shopping list and export', async ({ page }) => {
 		.click();
 
 	await page.getByTestId('new-location').click();
-	const form = page.locator('form');
-	await form.getByLabel('Name').fill('Regal');
-	await form.getByRole('button', { name: 'Speichern' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Name').fill('Regal');
+	await dialog.getByRole('button', { name: 'Ort anlegen' }).click();
 	await expect(
 		page.getByRole('link', { name: 'Regal', exact: true })
 	).toBeVisible();

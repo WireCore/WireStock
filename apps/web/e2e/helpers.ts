@@ -11,6 +11,6 @@ export async function ensureAdminSignedIn(page: Page) {
 	});
 	await submit.waitFor();
 	await page.getByLabel('E-Mail').fill(ADMIN_EMAIL);
-	await page.getByLabel('Passwort').fill(PASSWORD);
+	await page.getByLabel('Passwort', { exact: true }).fill(PASSWORD);
 	await submit.click();
 }

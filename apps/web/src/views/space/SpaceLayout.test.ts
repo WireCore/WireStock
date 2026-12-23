@@ -390,10 +390,15 @@ it('the location page: path, stock of the location, edit for managers', async ()
 
 	role = 'manager';
 	({ wrapper } = await mountView('/spaces/s1/locations/f'));
+	// Not a container: no move action.
+	expect(wrapper.find('[data-testid="move-location"]').exists()).toBe(false);
 	await wrapper.get('[data-testid="edit-location"]').trigger('click');
-	expect((wrapper.get('form input').element as HTMLInputElement).value).toBe(
-		'Fridge'
-	);
+	await flushPromises();
+	expect(body.get('[role="dialog"]').text()).toContain('Edit location');
+	expect(
+		(body.get('[data-testid="location-name"]').element as HTMLInputElement)
+			.value
+	).toBe('Fridge');
 	wrapper.unmount();
 });
 

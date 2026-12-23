@@ -222,7 +222,7 @@
 		"movable": "Movable container",
 		"delete": "Delete",
 		"deleteConfirm": "Delete {name} and all its sub-locations?",
-		"hasStock": "This location or one of its sub-locations still holds stock and cannot be deleted. Empty it first.",
+		"hasStock": "This location or one of its sub-locations is not empty. Book it out first.",
 		"types": {
 			"room": "Room",
 			"fridge": "Fridge",
@@ -234,12 +234,23 @@
 			"container": "Container",
 			"other": "Other"
 		},
-		"conflict": "Someone else changed this location. The form now shows the current values ({name}); check them and save again.",
+		"conflict": "The form now shows the current values ({name}); check them and save again.",
 		"places": "Locations",
 		"moveWith": "Move {name} with its contents",
-		"editNamed": "Edit {name}",
 		"path": "Path",
-		"editThis": "Edit location"
+		"editThis": "Edit location",
+		"newIn": "New location in {space}",
+		"create": "Create location",
+		"movableHint": "Can be moved to another place with its contents.",
+		"parentFixed": "Only movable containers can be moved.",
+		"photo": "Photo",
+		"photoUpload": "Upload photo",
+		"photoReplace": "Replace photo",
+		"hasStockTitle": "The location still holds stock",
+		"conflictTitle": "Someone changed this location",
+		"saveFailed": "Saving failed",
+		"moveFailed": "Moving failed",
+		"moveCount": "The container moves with all its contents: {count} item. | The container moves with all its contents: {count} items."
 	},
 	"stock": {
 		"tab": "Stock",

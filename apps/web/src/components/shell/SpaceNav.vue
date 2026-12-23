@@ -117,6 +117,7 @@
 					<LocationTree
 						v-if="space.id === currentSpace?.id"
 						:space-id="space.id"
+						:space-name="space.name"
 						:locations="locationData?.locations ?? []"
 						:role="effectiveRole(currentSpace)"
 						:selected="selected"

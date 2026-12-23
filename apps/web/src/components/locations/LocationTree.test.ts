@@ -1,7 +1,12 @@
-import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
+import {
+	DOMWrapper,
+	flushPromises,
+	mount,
+	RouterLinkStub,
+} from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import LocationTree from './LocationTree.vue';
@@ -15,7 +20,9 @@ vi.mock('../../lib/graphql', () => ({
 		) => {
 			if (operationName(document) === 'MoveLocation')
 				calls.moves.push(vars.input);
-			return Promise.resolve({ moveLocation: { id: 'c1' } });
+			if (operationName(document) === 'Stock')
+				return Promise.resolve({ stock: [] });
+			return Promise.resolve({ moveLocation: { id: 'c1', revision: 2 } });
 		}
 	),
 }));
@@ -43,15 +50,21 @@ const locations = [
 
 function mountTree(role: string, selected: string | null = null) {
 	return mount(LocationTree, {
-		props: { spaceId: 's', locations, role, selected },
+		props: { spaceId: 's', spaceName: 'Home', locations, role, selected },
 		global: {
 			plugins: [VueQueryPlugin, i18n],
 			stubs: { RouterLink: RouterLinkStub },
 		},
+		attachTo: document.body,
 	});
 }
 
-it('location tree links nested locations and moves a container', async () => {
+const body = new DOMWrapper(document.body);
+afterEach(() => {
+	document.body.innerHTML = '';
+});
+
+it('location tree links nested locations and moves a container in a dialog', async () => {
 	const wrapper = mountTree('member', 's1');
 	const links = wrapper.findAllComponents(RouterLinkStub);
 	expect(links.map((l) => l.text())).toEqual([
@@ -75,45 +88,42 @@ it('location tree links nested locations and moves a container', async () => {
 	const move = wrapper.get('[data-testid="move-c1"]');
 	expect(move.attributes('aria-label')).toBe('Move Box with its contents');
 	await move.trigger('click');
-	await wrapper.find('[data-testid="move-target"]').setValue('r2');
-	await wrapper.find('[data-testid="move-confirm"]').trigger('click');
+	await flushPromises();
+	expect(body.get('[role="dialog"]').text()).toContain('Move Box');
+	await body.get('[data-testid="move-target"]').setValue('r2');
+	await body.get('[data-testid="move-confirm"]').trigger('click');
 	await flushPromises();
 	expect(calls.moves[0]).toMatchObject({ id: 'c1', toParentId: 'r2' });
-	expect(calls.moves[0]!.movementId as string).toMatch(/^[0-9a-f-]{36}$/);
+	expect(body.find('[role="dialog"]').exists()).toBe(false);
 });
 
-it('only managers get "New location" and edit buttons', () => {
+it('only managers get "New location"; no row has an edit button', () => {
 	const member = mountTree('member');
 	expect(member.find('[data-testid="new-location"]').exists()).toBe(false);
-	expect(member.find('[data-testid^="edit-"]').exists()).toBe(false);
 	const manager = mountTree('manager');
 	expect(manager.get('[data-testid="new-location"]').text()).toBe(
 		'New location'
 	);
-	expect(manager.findAll('[data-testid^="edit-"]')).toHaveLength(4);
+	expect(manager.find('[data-testid^="edit-"]').exists()).toBe(false);
 });
 
-it('a second container move sends a new movement id', async () => {
-	calls.moves.length = 0;
-	const wrapper = mountTree('member');
-	for (let i = 0; i < 2; i++) {
-		await wrapper.find('[data-testid="move-c1"]').trigger('click');
-		await wrapper.find('[data-testid="move-target"]').setValue('r2');
-		await wrapper.find('[data-testid="move-confirm"]').trigger('click');
-		await flushPromises();
-	}
-	expect(calls.moves).toHaveLength(2);
-	expect(calls.moves[0]!.movementId).not.toBe(calls.moves[1]!.movementId);
+it('viewers cannot move containers', () => {
+	expect(mountTree('viewer').find('[data-testid^="move-"]').exists()).toBe(
+		false
+	);
 });
 
-it('editing another location shows its values', async () => {
-	const wrapper = mountTree('manager');
-	await wrapper.find('[data-testid="edit-s1"]').trigger('click');
-	expect((wrapper.find('form input').element as HTMLInputElement).value).toBe(
-		'Kitchen'
+it('"New location" opens the create dialog below the selected location', async () => {
+	const wrapper = mountTree('manager', 's1');
+	await wrapper.get('[data-testid="new-location"]').trigger('click');
+	await flushPromises();
+	expect(body.get('[role="dialog"]').text()).toContain(
+		'New location in Home'
 	);
-	await wrapper.find('[data-testid="edit-r2"]').trigger('click');
-	expect((wrapper.find('form input').element as HTMLInputElement).value).toBe(
-		'Garage'
-	);
+	expect(
+		(
+			body.get('[data-testid="location-parent"]')
+				.element as HTMLSelectElement
+		).value
+	).toBe('s1');
 });

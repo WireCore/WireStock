@@ -222,7 +222,7 @@
 		"movable": "Beweglicher Behälter",
 		"delete": "Löschen",
 		"deleteConfirm": "{name} mit allen Unterorten löschen?",
-		"hasStock": "Dieser Ort oder einer seiner Unterorte hat noch Bestand und kann nicht gelöscht werden. Buche ihn zuerst aus.",
+		"hasStock": "Dieser Ort oder einer seiner Unterorte ist nicht leer. Buche ihn zuerst aus.",
 		"types": {
 			"room": "Raum",
 			"fridge": "Kühlschrank",
@@ -234,12 +234,23 @@
 			"container": "Behälter",
 			"other": "Sonstiges"
 		},
-		"conflict": "Jemand hat diesen Ort geändert. Das Formular zeigt jetzt die aktuellen Werte ({name}); prüfen und erneut speichern.",
+		"conflict": "Das Formular zeigt jetzt die aktuellen Werte ({name}); prüfen und erneut speichern.",
 		"places": "Orte",
 		"moveWith": "{name} samt Inhalt verschieben",
-		"editNamed": "{name} bearbeiten",
 		"path": "Pfad",
-		"editThis": "Ort bearbeiten"
+		"editThis": "Ort bearbeiten",
+		"newIn": "Neuer Ort in {space}",
+		"create": "Ort anlegen",
+		"movableHint": "Lässt sich samt Inhalt an einen anderen Ort verschieben.",
+		"parentFixed": "Nur bewegliche Behälter lassen sich verschieben.",
+		"photo": "Foto",
+		"photoUpload": "Foto hochladen",
+		"photoReplace": "Foto ersetzen",
+		"hasStockTitle": "Der Ort hat noch Bestand",
+		"conflictTitle": "Jemand hat diesen Ort geändert",
+		"saveFailed": "Speichern fehlgeschlagen",
+		"moveFailed": "Verschieben fehlgeschlagen",
+		"moveCount": "Der Behälter zieht mit seinem ganzen Inhalt um: {count} Artikel."
 	},
 	"stock": {
 		"tab": "Bestand",

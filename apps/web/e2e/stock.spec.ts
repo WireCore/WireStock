@@ -25,12 +25,16 @@ async function createLocation(
 	movable = false
 ) {
 	await page.getByTestId('new-location').click();
-	const form = page.locator('form');
-	await form.getByLabel('Name').fill(name);
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Name').fill(name);
 	if (parent)
-		await form.getByLabel('Innerhalb von').selectOption({ label: parent });
-	if (movable) await form.getByText('Beweglicher Behälter').click();
-	await form.getByRole('button', { name: 'Speichern' }).click();
+		await dialog
+			.getByLabel('Innerhalb von')
+			.selectOption({ label: parent });
+	if (movable)
+		await dialog.getByText('Beweglicher Behälter', { exact: true }).click();
+	await dialog.getByRole('button', { name: 'Ort anlegen' }).click();
+	await expect(dialog).toHaveCount(0);
 	await expect(page.getByRole('link', { name, exact: true })).toBeVisible();
 }
 
@@ -166,6 +170,26 @@ test('household stock flow', async ({ page }) => {
 	// The bag is no longer below the kitchen.
 	const inBag = row.filter({ hasText: 'Kühltasche' });
 	await expect(inBag).toHaveCount(0);
+	// A place with stock cannot be deleted.
+	await page.getByTestId('edit-location').click();
+	const edit = page.getByRole('dialog');
+	await edit.getByRole('button', { name: 'Löschen' }).click();
+	await expect(edit.getByText('Der Ort hat noch Bestand')).toBeVisible();
+	await edit.getByRole('button', { name: 'Abbrechen' }).click();
 	await page.getByRole('link', { name: 'Alle Orte' }).click();
 	await expect(inBag).toBeVisible();
+
+	// An empty one is deleted after a confirmation.
+	await createLocation(page, 'Abstellraum', '');
+	await page.getByRole('link', { name: 'Abstellraum', exact: true }).click();
+	await page.getByTestId('edit-location').click();
+	await page.getByRole('button', { name: 'Löschen' }).click();
+	const confirm = page.getByRole('alertdialog');
+	await expect(confirm).toContainText(
+		'Abstellraum mit allen Unterorten löschen?'
+	);
+	await confirm.getByRole('button', { name: 'Löschen' }).click();
+	await expect(
+		page.getByRole('link', { name: 'Abstellraum', exact: true })
+	).toHaveCount(0);
 });

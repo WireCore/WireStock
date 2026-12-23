@@ -13,6 +13,7 @@
 		:role="space.role.value"
 		:expiry="space.modules.value.includes('expiry')"
 		:locations="space.locations.value"
+		:space-name="space.name.value"
 		@book="space.book"
 	/>
 </template>
