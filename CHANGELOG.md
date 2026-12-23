@@ -4,6 +4,21 @@ All notable changes to WireStock. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+
+- Web: "Neuer Bereich" is a button that opens the form in a dialog.
+- Connecting the app with WireCloud goes straight to the WireCloud sign-in and
+  back into the app, without the WireStock login page and the extra
+  "App verbinden" click.
+
+### Fixed
+
+- Web: the "Suchen" and "Code" labels in the booking drawer are centred.
+- App: screens and sheets keep clear of the Android navigation bar (three
+  buttons), so nothing at the bottom is hidden behind it.
+
 ## [0.2.0] - 2026-12-23
 
 ### Changed
