@@ -1,63 +1,107 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { formatQuantity } from '@wirestock/client';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import HistoryList from './HistoryList.vue';
 
+const state = vi.hoisted(() => ({ movements: [] as unknown[] }));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode) =>
 		Promise.resolve(
 			operationName(document) === 'MovementUsers'
 				? {
 						movementUsers: [
-							{ id: 'u1', name: 'Ada' },
+							{ id: 'u1', name: 'Ada Lovelace' },
 							{ id: 'u2', name: 'Bob' },
 						],
 					}
-				: {
-						movements: [
-							{
-								id: 'm1',
-								type: 'consume',
-								quantity: '-1',
-								userId: 'u2',
-								user: { id: 'u2', name: 'Bob' },
-								occurredAt: '2026-12-17T10:00:00Z',
-								product: {
-									id: 'p',
-									name: 'Milk',
-									baseUnit: 'l',
-								},
-							},
-						],
-					}
+				: { movements: state.movements }
 		)
 	),
 }));
 
-it('history shows user names and offers every booking user as filter', async () => {
-	const wrapper = mount(HistoryList, {
-		props: { spaceId: 's', locations: [] },
+const consume = {
+	id: 'm1',
+	type: 'consume',
+	quantity: '-1',
+	note: 'for the cake',
+	userId: 'u2',
+	user: { id: 'u2', name: 'Bob' },
+	occurredAt: '2026-12-17T10:00:00Z',
+	product: { id: 'p', name: 'Milk', baseUnit: 'l' },
+	fromLocation: { id: 'l1', name: 'Fridge' },
+	toLocation: null,
+};
+const move = {
+	...consume,
+	id: 'm2',
+	type: 'move',
+	quantity: '2',
+	note: null,
+	user: { id: 'u1', name: 'Ada Lovelace' },
+	toLocation: { id: 'l2', name: 'Cellar' },
+};
+
+const mountList = () =>
+	mount(HistoryList, {
+		props: { spaceId: 's', locations: [], meId: 'u1' },
 		global: { plugins: [VueQueryPlugin, i18n] },
 	});
+
+beforeEach(() => {
+	state.movements = [consume, move];
+});
+
+it('history is a table with booking, item, place, quantity, person, time', async () => {
+	const wrapper = mountList();
 	await flushPromises();
-	expect(wrapper.text()).toContain('Bob');
+	const t = i18n.global.t;
+	expect(wrapper.findAll('thead th').map((th) => th.text())).toEqual([
+		t('history.type'),
+		t('history.product'),
+		t('history.location'),
+		t('history.quantity'),
+		t('history.person'),
+		t('history.time'),
+	]);
+	const [first, second] = wrapper.findAll('tbody tr');
+	expect(first!.text()).toContain(t('history.types.consume'));
+	expect(first!.text()).toContain('Milk');
+	expect(first!.text()).toContain('Fridge');
+	expect(first!.text()).toContain('Bob');
+	expect(first!.text()).toContain('for the cake');
+	expect(second!.text()).toContain('Fridge → Cellar');
+	// Own bookings read "You", with the avatar initials.
+	expect(second!.text()).toContain(t('history.you'));
+	expect(second!.text()).toContain('AL');
+});
+
+it('the quantity is signed with a typographic minus', async () => {
+	const wrapper = mountList();
+	await flushPromises();
+	const [first, second] = wrapper.findAll('tbody tr');
+	expect(first!.text()).toContain(formatQuantity(-1, 'l', 'en'));
+	expect(first!.text()).toContain('\u22121');
+	expect(first!.text()).not.toContain('-1');
+	expect(second!.text()).toContain(formatQuantity(2, 'l', 'en'));
+});
+
+it('offers every booking user as filter', async () => {
+	const wrapper = mountList();
+	await flushPromises();
 	const options = wrapper.find('[data-testid="filter-user"]').text();
-	expect(options).toContain('Ada');
+	expect(options).toContain(i18n.global.t('history.you'));
 	expect(options).toContain('Bob');
 });
 
-it('a consume shows the amount without a minus', async () => {
-	const wrapper = mount(HistoryList, {
-		props: { spaceId: 's', locations: [] },
-		global: { plugins: [VueQueryPlugin, i18n] },
-	});
+it('no bookings show the dashed empty state', async () => {
+	state.movements = [];
+	const wrapper = mountList();
 	await flushPromises();
-	expect(wrapper.text()).toContain(
-		`${i18n.global.t('history.types.consume')} · Milk · ${formatQuantity(1, 'l', 'en')}`
-	);
-	expect(wrapper.text()).not.toContain('-1');
+	expect(wrapper.text()).toContain(i18n.global.t('history.empty'));
+	expect(wrapper.text()).toContain(i18n.global.t('history.emptyText'));
+	expect(wrapper.find('table').exists()).toBe(false);
 });

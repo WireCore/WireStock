@@ -347,7 +347,7 @@
 	},
 	"history": {
 		"tab": "History",
-		"empty": "No bookings yet.",
+		"empty": "No bookings yet",
 		"any": "All",
 		"you": "You",
 		"types": {
@@ -358,7 +358,14 @@
 			"empty": "Emptied",
 			"container_move": "Container moved",
 			"migration": "Imported"
-		}
+		},
+		"emptyText": "This shows who received, used or moved what, and when.",
+		"type": "Booking",
+		"product": "Item",
+		"location": "Location",
+		"quantity": "Quantity",
+		"person": "Person",
+		"time": "Time"
 	},
 	"export": {
 		"stock": "Stock (CSV)",
@@ -368,21 +375,30 @@
 	"catalog": {
 		"title": "Catalog",
 		"search": "Search products",
-		"none": "No products yet.",
-		"image": "Image",
+		"none": "No products yet",
 		"uploading": "Uploading…",
 		"category": "Category",
 		"baseUnit": "Unit",
 		"manufacturer": "Manufacturer",
-		"shelfLifeDays": "Shelf life (days)",
+		"shelfLifeDays": "Shelf life",
 		"codes": "Codes",
 		"newCode": "New code",
 		"addCode": "Add code",
 		"removeCode": "Remove code {code}",
 		"delete": "Delete",
 		"open": "Catalog",
-		"conflict": "Someone else changed this product. The form now shows the current values ({name}); check them and save again.",
-		"deleteConfirm": "Delete {name}? This cannot be undone."
+		"conflict": "The form now shows the current values. Check them and save again.",
+		"emptyText": "Products are created by themselves when you receive something.",
+		"edit": "Edit {name}",
+		"imagePlaceholder": "Product image",
+		"imageUpload": "Upload image",
+		"imageHint": "JPEG, PNG or WebP, at most 10 MB",
+		"days": "days",
+		"shelfLifeHint": "WireStock suggests the best-before date from this when receiving.",
+		"scan": "Scan",
+		"conflictTitle": "Someone else changed this product",
+		"deleteTitle": "Delete {name}?",
+		"deleteText": "This cannot be undone. Items with stock cannot be deleted."
 	},
 	"scan": {
 		"noCamera": "Type the code instead.",
@@ -402,16 +418,22 @@
 		"quantity": "Quantity",
 		"noProduct": "No catalog product",
 		"add": "Add",
-		"none": "The shopping list is empty.",
+		"none": "The shopping list is empty",
 		"checkOff": "Check off",
 		"receive": "Add to stock",
 		"receiveInvalid": "Choose a location and enter a quantity greater than 0.",
-		"remove": "Remove",
 		"checked": "Checked",
 		"clear": "Clear checked",
 		"uncheck": "Uncheck",
 		"addEmptied": "Add to shopping list",
-		"added": "Added to the shopping list."
+		"added": "Added to the shopping list.",
+		"namePlaceholder": "What's missing?",
+		"unit": "Unit",
+		"noUnit": "No unit",
+		"emptyText": "Enter above what is missing. Emptied items can be added with one click.",
+		"removeItem": "Remove {name}",
+		"checkTitle": "Check off {name}",
+		"receiveHint": "Book the goods into stock right away."
 	},
 	"settings": {
 		"title": "Settings",

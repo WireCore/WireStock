@@ -1,14 +1,31 @@
 <script setup lang="ts">
 	import { computed, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { newMovementId, parseQuantity } from '@wirestock/client';
+	import {
+		Check,
+		ChevronDown,
+		ChevronUp,
+		Plus,
+		ShoppingCart,
+		X,
+	} from '@lucide/vue';
+	import {
+		formatQuantity,
+		newMovementId,
+		parseQuantity,
+	} from '@wirestock/client';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		Alert,
 		Button,
+		Card,
+		DatePicker,
+		EmptyState,
 		Field,
+		IconButton,
 		Input,
 		NativeSelect,
+		Switch,
 	} from '@wirecore/wirelayer-vue';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
@@ -17,6 +34,7 @@
 		checkShoppingItemMutation,
 		clearCheckedShoppingItemsMutation,
 		removeShoppingItemMutation,
+		SHOPPING_UNITS,
 		shoppingListQuery,
 		uncheckShoppingItemMutation,
 		type ShoppingRow,
@@ -33,7 +51,7 @@
 		role: string;
 		locations: LocationRow[];
 	}>();
-	const { t } = useI18n();
+	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
 	const editable = computed(() => canBook(props.role));
 
@@ -41,6 +59,8 @@
 	const name = ref('');
 	const quantity = ref('');
 	const productId = ref('');
+	const unit = ref('');
+	const showDone = ref(true);
 
 	const { data } = useQuery({
 		queryKey: computed(() => ['shopping', props.spaceId]),
@@ -86,7 +106,10 @@
 					spaceId: props.spaceId,
 					...(productId.value
 						? { productId: productId.value }
-						: { name: name.value }),
+						: {
+								name: name.value,
+								...(unit.value && { unit: unit.value }),
+							}),
 					...(q && { quantity: q }),
 				},
 			});
@@ -95,6 +118,7 @@
 			name.value = '';
 			quantity.value = '';
 			productId.value = '';
+			unit.value = '';
 			error.value = '';
 			await refresh();
 		},
@@ -122,7 +146,7 @@
 	const receive = ref(true);
 	const location = ref('');
 	const receiveQuantity = ref('');
-	const expiresOn = ref('');
+	const expiresOn = ref<string | null>(null);
 	const receiveError = ref(false);
 
 	function startCheck(row: ShoppingRow) {
@@ -130,8 +154,14 @@
 		movementId.value = newMovementId();
 		receive.value = true;
 		location.value = '';
-		receiveQuantity.value = row.quantity ?? '';
-		expiresOn.value = '';
+		// Typed form ("1,5" in German); no grouping, which would parse as decimals.
+		receiveQuantity.value = row.quantity
+			? new Intl.NumberFormat(locale.value, {
+					useGrouping: false,
+					maximumFractionDigits: 3,
+				}).format(Number(row.quantity))
+			: '';
+		expiresOn.value = null;
 		receiveError.value = false;
 	}
 
@@ -174,24 +204,30 @@
 			label: locationLabel(l),
 		})),
 	]);
-	const line = (r: ShoppingRow) =>
+	const unitOf = (r: ShoppingRow) => r.product?.baseUnit ?? r.unit ?? '';
+	// "1,5 kg", or just "2" for a line without a unit.
+	const amount = (r: ShoppingRow) =>
 		r.quantity
-			? `${r.name} (${r.quantity}${r.product ? ` ${r.product.baseUnit}` : ''})`
-			: r.name;
+			? formatQuantity(Number(r.quantity), unitOf(r), locale.value).trim()
+			: '';
 </script>
 
 <template>
-	<div class="flex flex-col gap-3">
+	<div class="flex flex-col gap-6">
 		<Alert v-if="error" status="danger">{{ error }}</Alert>
 		<form
 			v-if="editable"
-			class="flex flex-wrap items-end gap-2"
+			class="flex flex-wrap items-end gap-3"
 			@submit.prevent="add.mutate()"
 		>
-			<Field :label="t('shopping.name')" class="min-w-40 flex-1">
+			<Field
+				:label="t('shopping.name')"
+				class="min-w-40 flex-[1_1_13rem]"
+			>
 				<Input
 					v-model="name"
 					required
+					:placeholder="t('shopping.namePlaceholder')"
 					data-testid="shopping-name"
 					@update:model-value="productId = ''"
 				/>
@@ -200,135 +236,211 @@
 				<Input
 					v-model="quantity"
 					inputmode="decimal"
+					class="ws-num"
 					data-testid="shopping-quantity"
+				/>
+			</Field>
+			<!-- A catalog product brings its own unit. -->
+			<Field v-if="!productId" :label="t('shopping.unit')" class="w-36">
+				<NativeSelect
+					v-model="unit"
+					data-testid="shopping-unit"
+					:items="[
+						{ value: '', label: t('shopping.noUnit') },
+						...SHOPPING_UNITS.map((u) => ({ value: u, label: u })),
+					]"
 				/>
 			</Field>
 			<NativeSelect
 				v-if="products.length"
 				v-model="productId"
+				:aria-label="t('shopping.noProduct')"
 				data-testid="shopping-product"
 				:items="[
 					{ value: '', label: t('shopping.noProduct') },
 					...products.map((p) => ({ value: p.id, label: p.name })),
 				]"
 			/>
-			<Button type="submit" :disabled="add.isPending.value">{{
-				t('shopping.add')
-			}}</Button>
-		</form>
-
-		<form
-			v-if="checking"
-			class="flex flex-col gap-3 rounded border p-3"
-			role="dialog"
-			data-testid="check-form"
-			@submit.prevent="submitCheck"
-		>
-			<h2 class="text-lg font-semibold">{{ checking.name }}</h2>
-			<label class="flex items-center gap-1">
-				<input
-					v-model="receive"
-					type="checkbox"
-					data-testid="check-receive"
-				/>
-				{{ t('shopping.receive') }}
-			</label>
-			<template v-if="receive">
-				<Field :label="t('stock.location')">
-					<NativeSelect
-						v-model="location"
-						data-testid="check-location"
-						:items="locationItems"
-					/>
-				</Field>
-				<Field :label="t('stock.quantity')">
-					<Input
-						v-model="receiveQuantity"
-						inputmode="decimal"
-						data-testid="check-quantity"
-					/>
-				</Field>
-				<Field :label="t('stock.bestBefore')">
-					<Input
-						v-model="expiresOn"
-						type="date"
-						data-testid="check-expires-on"
-					/>
-				</Field>
-				<p v-if="receiveError" role="alert" class="text-danger">
-					{{ t('shopping.receiveInvalid') }}
-				</p>
-			</template>
-			<div class="flex gap-2">
-				<Button type="submit" :disabled="check.isPending.value">{{
-					t('shopping.checkOff')
-				}}</Button>
-				<Button
-					type="button"
-					variant="secondary"
-					@click="checking = null"
-					>{{ t('common.cancel') }}</Button
-				>
-			</div>
-		</form>
-
-		<p v-if="data && !rows.length">{{ t('shopping.none') }}</p>
-		<ul class="flex flex-col divide-y">
-			<li
-				v-for="row in open"
-				:key="row.id"
-				class="flex flex-wrap items-center gap-2 py-2"
-				data-testid="shopping-item"
+			<Button
+				type="submit"
+				:leading-icon="Plus"
+				:disabled="add.isPending.value"
+				>{{ t('shopping.add') }}</Button
 			>
-				<span class="min-w-40 flex-1 font-semibold">{{
-					line(row)
-				}}</span>
-				<template v-if="editable">
-					<Button
-						size="sm"
-						data-testid="check-off"
-						@click="startCheck(row)"
-						>{{ t('shopping.checkOff') }}</Button
+		</form>
+
+		<EmptyState
+			v-if="data && !rows.length"
+			variant="dashed"
+			:icon="ShoppingCart"
+			:heading-level="2"
+			:title="t('shopping.none')"
+			:description="editable ? t('shopping.emptyText') : undefined"
+		/>
+		<div v-else-if="rows.length" class="ws-two">
+			<div class="flex min-w-0 flex-col gap-6">
+				<ul v-if="open.length" class="ws-list">
+					<li
+						v-for="row in open"
+						:key="row.id"
+						class="flex min-h-14 items-center gap-3 py-2"
+						data-testid="shopping-item"
 					>
-					<Button
-						size="sm"
-						variant="secondary"
-						@click="remove(row.id)"
-						>{{ t('shopping.remove') }}</Button
+						<span class="min-w-0 flex-1 font-semibold">{{
+							row.name
+						}}</span>
+						{{ ' ' }}
+						<span class="ws-num text-muted">{{ amount(row) }}</span>
+						<template v-if="editable">
+							<Button
+								size="sm"
+								:variant="
+									checking?.id === row.id
+										? undefined
+										: 'outline'
+								"
+								:leading-icon="Check"
+								data-testid="check-off"
+								@click="startCheck(row)"
+								>{{ t('shopping.checkOff') }}</Button
+							>
+							<IconButton
+								:icon="X"
+								variant="text"
+								size="sm"
+								:label="
+									t('shopping.removeItem', { name: row.name })
+								"
+								@click="remove(row.id)"
+							/>
+						</template>
+					</li>
+				</ul>
+				<section v-if="done.length" class="flex flex-col gap-1">
+					<div
+						class="flex flex-wrap items-center justify-between gap-3"
 					>
-				</template>
-			</li>
-		</ul>
-		<template v-if="done.length">
-			<div class="flex items-center justify-between">
-				<h2 class="font-semibold">{{ t('shopping.checked') }}</h2>
-				<Button
-					v-if="editable"
-					size="sm"
-					variant="secondary"
-					data-testid="clear-checked"
-					@click="clear()"
-					>{{ t('shopping.clear') }}</Button
-				>
+						<h2 class="text-base font-semibold">
+							<Button
+								variant="text"
+								size="sm"
+								:trailing-icon="
+									showDone ? ChevronUp : ChevronDown
+								"
+								:aria-expanded="showDone"
+								data-testid="toggle-checked"
+								@click="showDone = !showDone"
+								>{{ t('shopping.checked') }}</Button
+							>
+						</h2>
+						<Button
+							v-if="editable"
+							size="sm"
+							variant="text"
+							data-testid="clear-checked"
+							@click="clear()"
+							>{{ t('shopping.clear') }}</Button
+						>
+					</div>
+					<ul v-if="showDone" class="ws-list">
+						<li
+							v-for="row in done"
+							:key="row.id"
+							class="flex min-h-14 items-center gap-3 py-2"
+						>
+							<Check
+								class="size-4 text-muted"
+								aria-hidden="true"
+							/>
+							<span
+								class="min-w-0 flex-1 text-muted line-through"
+								>{{ row.name }}</span
+							>
+							{{ ' ' }}
+							<span class="ws-num text-muted">{{
+								amount(row)
+							}}</span>
+							<Button
+								v-if="editable"
+								size="sm"
+								variant="text"
+								@click="uncheck(row.id)"
+								>{{ t('shopping.uncheck') }}</Button
+							>
+						</li>
+					</ul>
+				</section>
 			</div>
-			<ul class="flex flex-col divide-y opacity-70">
-				<li
-					v-for="row in done"
-					:key="row.id"
-					class="flex flex-wrap items-center gap-2 py-2"
+
+			<form
+				v-if="checking"
+				class="self-start"
+				:aria-label="t('shopping.checkTitle', { name: checking.name })"
+				data-testid="check-form"
+				@submit.prevent="submitCheck"
+			>
+				<Card
+					:title="t('shopping.checkTitle', { name: checking.name })"
+					title-tag="h2"
 				>
-					<span class="min-w-40 flex-1 line-through">{{
-						line(row)
-					}}</span>
-					<Button
-						v-if="editable"
-						size="sm"
-						variant="secondary"
-						@click="uncheck(row.id)"
-						>{{ t('shopping.uncheck') }}</Button
-					>
-				</li>
-			</ul>
-		</template>
+					<div class="flex flex-col gap-4">
+						<Switch
+							v-model:checked="receive"
+							:description="t('shopping.receiveHint')"
+							data-testid="check-receive"
+							>{{ t('shopping.receive') }}</Switch
+						>
+						<template v-if="receive">
+							<Field :label="t('stock.location')">
+								<NativeSelect
+									v-model="location"
+									data-testid="check-location"
+									:items="locationItems"
+								/>
+							</Field>
+							<Field :label="t('stock.quantity')">
+								<Input
+									v-model="receiveQuantity"
+									inputmode="decimal"
+									:suffix="unitOf(checking) || undefined"
+									class="ws-num"
+									data-testid="check-quantity"
+								/>
+							</Field>
+							<Field :label="t('stock.bestBefore')">
+								<DatePicker
+									v-model="expiresOn"
+									:locale="locale"
+									clearable
+								/>
+							</Field>
+							<p
+								v-if="receiveError"
+								role="alert"
+								class="text-danger"
+							>
+								{{ t('shopping.receiveInvalid') }}
+							</p>
+						</template>
+					</div>
+					<template #footer>
+						<div class="flex flex-wrap gap-2">
+							<Button
+								type="submit"
+								:leading-icon="Check"
+								:disabled="check.isPending.value"
+								>{{ t('shopping.checkOff') }}</Button
+							>
+							<Button
+								type="button"
+								variant="outline"
+								@click="checking = null"
+								>{{ t('common.cancel') }}</Button
+							>
+						</div>
+					</template>
+				</Card>
+			</form>
+		</div>
 	</div>
 </template>

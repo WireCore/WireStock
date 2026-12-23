@@ -1,46 +1,33 @@
 <script setup lang="ts">
-	import { computed, ref } from 'vue';
-	import { useI18n } from 'vue-i18n';
-	import { useRoute } from 'vue-router';
-	import { useQuery } from '@tanstack/vue-query';
-	import { Alert } from '@wirecore/wirelayer-vue';
+	import { computed, inject, ref } from 'vue';
 	import ProductEditor from '../components/catalog/ProductEditor.vue';
 	import ProductList from '../components/catalog/ProductList.vue';
 	import type { ProductRow } from '../lib/catalog';
-	import { gql } from '../lib/graphql';
-	import { effectiveRole, spaceQuery } from '../lib/spaces';
+	import { canBook } from '../lib/stock';
+	import { spaceKey } from './space/context';
 
-	const { t } = useI18n();
-	const id = String(useRoute().params.id);
-	const { data, error } = useQuery({
-		queryKey: ['space', id],
-		queryFn: () => gql(spaceQuery, { id }),
-	});
-	const space = computed(() => data.value?.space);
+	// The role is the effective one: a read-only space counts as viewer.
+	const space = inject(spaceKey)!;
 	const selected = ref<ProductRow | null>(null);
+	const canEdit = computed(() => space.role.value === 'manager');
 </script>
 
 <template>
-	<section class="flex flex-col gap-4">
-		<Alert v-if="error || (data && !space)" status="danger">{{
-			t('errors.NOT_FOUND')
-		}}</Alert>
-		<template v-else-if="space">
-			<div class="grid gap-4 md:grid-cols-2">
-				<ProductList
-					:space-id="id"
-					:selected="selected?.id ?? null"
-					@select="selected = $event"
-				/>
-				<ProductEditor
-					v-if="selected"
-					:key="selected.id"
-					:space-id="id"
-					:product="selected"
-					:can-edit="effectiveRole(space) === 'manager'"
-					@done="selected = null"
-				/>
-			</div>
-		</template>
-	</section>
+	<div class="grid gap-7 lg:grid-cols-[18rem_minmax(0,1fr)]">
+		<ProductList
+			:space-id="space.id"
+			:selected="selected?.id ?? null"
+			:can-receive="canBook(space.role.value)"
+			@select="selected = $event"
+			@receive="space.book('receive')"
+		/>
+		<ProductEditor
+			v-if="selected"
+			:key="selected.id"
+			:space-id="space.id"
+			:product="selected"
+			:can-edit="canEdit"
+			@done="selected = null"
+		/>
+	</div>
 </template>

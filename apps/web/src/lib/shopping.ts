@@ -7,6 +7,7 @@ export const shoppingListQuery = graphql(`
 			name
 			quantity
 			note
+			unit
 			checkedAt
 			revision
 			product {
@@ -60,6 +61,8 @@ export type ShoppingRow = {
 	name: string;
 	quantity?: string | null;
 	note?: string | null;
+	/// Free-text lines only; a product line uses the product's baseUnit.
+	unit?: string | null;
 	checkedAt?: string | null;
 	revision: number;
 	product?: {
@@ -69,3 +72,7 @@ export type ShoppingRow = {
 		shelfLifeDays?: number | null;
 	} | null;
 };
+
+/// Units of a free-text line; the server accepts only these. Keep in step with
+/// `KNOWN_UNITS` in apps/server/src/services/ShoppingService.ts.
+export const SHOPPING_UNITS = ['Stück', 'Packung', 'kg', 'g', 'l', 'ml', 'm'];

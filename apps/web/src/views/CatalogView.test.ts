@@ -1,61 +1,80 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia } from 'pinia';
 import { VueQueryPlugin } from '@tanstack/vue-query';
-import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
-import { createMemoryHistory, createRouter } from 'vue-router';
-import { expect, it, vi } from 'vitest';
+import { computed } from 'vue';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
-import { operationName } from '../lib/testGql';
+import { spaceKey } from './space/context';
 import CatalogView from './CatalogView.vue';
 
-let readOnlyReason: string | null = null;
+const state = vi.hoisted(() => ({ products: [] as unknown[] }));
 vi.mock('../lib/graphql', () => ({
-	gql: vi.fn((document: TypedDocumentNode) =>
-		Promise.resolve(
-			operationName(document) === 'Space'
-				? {
-						space: {
-							id: 's1',
-							name: 'Kitchen',
-							myRole: 'manager',
-							readOnlyReason,
-						},
-					}
-				: {
-						products: [
-							{
-								id: 'p1',
-								name: 'Milk',
-								baseUnit: 'l',
-								codes: [],
-								revision: 1,
-							},
-						],
-					}
-		)
-	),
+	gql: vi.fn(() => Promise.resolve({ products: state.products })),
 }));
 
-async function mountView() {
-	const router = createRouter({
-		history: createMemoryHistory(),
-		routes: [{ path: '/spaces/:id/catalog', component: CatalogView }],
-	});
-	await router.push('/spaces/s1/catalog');
+const milk = {
+	id: 'p1',
+	name: 'Milk',
+	category: 'Dairy',
+	baseUnit: 'l',
+	codes: [],
+	revision: 1,
+};
+const book = vi.fn();
+
+async function mountView(role: string) {
 	const wrapper = mount(CatalogView, {
-		global: { plugins: [createPinia(), router, VueQueryPlugin, i18n] },
+		global: {
+			plugins: [VueQueryPlugin, i18n],
+			provide: {
+				[spaceKey as symbol]: {
+					id: 's1',
+					name: computed(() => 'Kitchen'),
+					role: computed(() => role),
+					modules: computed(() => []),
+					locations: computed(() => []),
+					book,
+				},
+			},
+		},
 	});
 	await flushPromises();
-	await wrapper.get('li button').trigger('click');
 	return wrapper;
 }
 
-it('a manager edits products, but not in a read-only space', async () => {
-	let wrapper = await mountView();
+beforeEach(() => {
+	state.products = [milk];
+	book.mockClear();
+});
+
+it('a manager edits products', async () => {
+	const wrapper = await mountView('manager');
+	expect(wrapper.text()).toContain('Dairy');
+	await wrapper.get('li button').trigger('click');
 	expect(wrapper.find('input[type="file"]').exists()).toBe(true);
-	readOnlyReason = 'SUSPENDED';
-	wrapper = await mountView();
+	expect(wrapper.find('form input').attributes('disabled')).toBeUndefined();
+});
+
+it('a viewer (or a read-only space) sees the catalog read-only', async () => {
+	const wrapper = await mountView('viewer');
+	await wrapper.get('li button').trigger('click');
 	expect(wrapper.find('input[type="file"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid="delete"]').exists()).toBe(false);
+	expect(wrapper.find('[data-testid="scan-code"]').exists()).toBe(false);
 	expect(wrapper.find('form input').attributes('disabled')).toBeDefined();
-	readOnlyReason = null;
+});
+
+it('an empty catalog shows the dashed empty state with "receive"', async () => {
+	state.products = [];
+	const wrapper = await mountView('member');
+	expect(wrapper.text()).toContain(i18n.global.t('catalog.none'));
+	expect(wrapper.text()).toContain(i18n.global.t('catalog.emptyText'));
+	await wrapper.get('[data-testid="empty-receive"]').trigger('click');
+	expect(book).toHaveBeenCalledWith('receive');
+});
+
+it('a viewer gets the empty state without the receive action', async () => {
+	state.products = [];
+	const wrapper = await mountView('viewer');
+	expect(wrapper.text()).toContain(i18n.global.t('catalog.none'));
+	expect(wrapper.find('[data-testid="empty-receive"]').exists()).toBe(false);
 });

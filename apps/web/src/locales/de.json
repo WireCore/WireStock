@@ -347,7 +347,7 @@
 	},
 	"history": {
 		"tab": "Verlauf",
-		"empty": "Noch keine Buchungen.",
+		"empty": "Noch keine Buchungen",
 		"any": "Alle",
 		"you": "Du",
 		"types": {
@@ -358,7 +358,14 @@
 			"empty": "Geleert",
 			"container_move": "Behälter verschoben",
 			"migration": "Importiert"
-		}
+		},
+		"emptyText": "Hier steht, wer wann was eingelagert, verbraucht oder verschoben hat.",
+		"type": "Buchung",
+		"product": "Artikel",
+		"location": "Ort",
+		"quantity": "Menge",
+		"person": "Person",
+		"time": "Zeitpunkt"
 	},
 	"export": {
 		"stock": "Bestand (CSV)",
@@ -368,21 +375,30 @@
 	"catalog": {
 		"title": "Katalog",
 		"search": "Produkte suchen",
-		"none": "Noch keine Produkte.",
-		"image": "Bild",
+		"none": "Noch keine Produkte",
 		"uploading": "Lädt hoch…",
 		"category": "Kategorie",
 		"baseUnit": "Einheit",
 		"manufacturer": "Hersteller",
-		"shelfLifeDays": "Haltbarkeit (Tage)",
+		"shelfLifeDays": "Haltbarkeit",
 		"codes": "Codes",
 		"newCode": "Neuer Code",
 		"addCode": "Code hinzufügen",
 		"removeCode": "Code {code} entfernen",
 		"delete": "Löschen",
 		"open": "Katalog",
-		"conflict": "Jemand anderes hat dieses Produkt geändert. Das Formular zeigt jetzt die aktuellen Werte ({name}); bitte prüfen und erneut speichern.",
-		"deleteConfirm": "{name} löschen? Das lässt sich nicht rückgängig machen."
+		"conflict": "Das Formular zeigt jetzt die aktuellen Werte. Bitte prüfen und erneut speichern.",
+		"emptyText": "Produkte entstehen von selbst, wenn du etwas einlagerst.",
+		"edit": "{name} bearbeiten",
+		"imagePlaceholder": "Produktbild",
+		"imageUpload": "Bild hochladen",
+		"imageHint": "JPEG, PNG oder WebP, höchstens 10 MB",
+		"days": "Tage",
+		"shelfLifeHint": "Daraus schlägt WireStock beim Einlagern das Datum vor.",
+		"scan": "Scannen",
+		"conflictTitle": "Jemand anderes hat dieses Produkt geändert",
+		"deleteTitle": "{name} löschen?",
+		"deleteText": "Das lässt sich nicht rückgängig machen. Artikel mit Bestand können nicht gelöscht werden."
 	},
 	"scan": {
 		"noCamera": "Gib den Code stattdessen ein.",
@@ -402,16 +418,22 @@
 		"quantity": "Menge",
 		"noProduct": "Kein Katalogprodukt",
 		"add": "Hinzufügen",
-		"none": "Die Einkaufsliste ist leer.",
+		"none": "Die Einkaufsliste ist leer",
 		"checkOff": "Abhaken",
 		"receive": "Einbuchen",
 		"receiveInvalid": "Lagerort wählen und eine Menge größer 0 eingeben.",
-		"remove": "Entfernen",
 		"checked": "Erledigt",
 		"clear": "Erledigte entfernen",
 		"uncheck": "Wieder öffnen",
 		"addEmptied": "Auf die Einkaufsliste",
-		"added": "Auf die Einkaufsliste gesetzt."
+		"added": "Auf die Einkaufsliste gesetzt.",
+		"namePlaceholder": "Was fehlt?",
+		"unit": "Einheit",
+		"noUnit": "Keine Einheit",
+		"emptyText": "Trage oben ein, was fehlt. Leere Artikel kannst du mit einem Klick übernehmen.",
+		"removeItem": "{name} entfernen",
+		"checkTitle": "{name} abhaken",
+		"receiveHint": "Die Ware gleich im Bestand verbuchen."
 	},
 	"settings": {
 		"title": "Einstellungen",

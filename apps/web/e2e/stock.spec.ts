@@ -118,12 +118,13 @@ test('household stock flow', async ({ page }) => {
 
 	// History lists both movements.
 	await page.getByRole('link', { name: 'Verlauf', exact: true }).click();
+	const history = page.locator('tbody tr');
 	await expect(
-		page.locator('li', { hasText: 'Eingelagert · Milch · 2 Stück' })
-	).toBeVisible();
+		history.filter({ hasText: 'Eingelagert' }).filter({ hasText: 'Milch' })
+	).toContainText('2 Stück');
 	await expect(
-		page.locator('li', { hasText: 'Verbraucht · Milch · 1 Stück' })
-	).toBeVisible();
+		history.filter({ hasText: 'Verbraucht' }).filter({ hasText: 'Milch' })
+	).toContainText('\u22121 Stück');
 	await page.getByRole('link', { name: 'Bestand', exact: true }).click();
 
 	// Move 1 Milch into the bag.

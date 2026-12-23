@@ -4,10 +4,16 @@ import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
+import BarcodeScanner from '../scan/BarcodeScanner.vue';
 import ProductEditor from './ProductEditor.vue';
 
 const calls = vi.hoisted(() => ({
 	ops: [] as { name: string; vars: Record<string, unknown> }[],
+	confirmed: true,
+}));
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
+	confirm: vi.fn(() => Promise.resolve(calls.confirmed)),
 }));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode, vars: Record<string, unknown>) => {
@@ -32,6 +38,15 @@ vi.mock('../../lib/graphql', () => ({
 					reason: 'HAS_STOCK',
 				})
 			);
+		if (name === 'AddProductCode' || name === 'RemoveProductCode')
+			return Promise.resolve({
+				[name === 'AddProductCode'
+					? 'addProductCode'
+					: 'removeProductCode']: {
+					codes: name === 'AddProductCode' ? ['111', '222'] : [],
+					revision: 2,
+				},
+			});
 		if (name === 'SetProductImage')
 			return Promise.resolve({
 				setProductImage: { revision: 3, imageUrl: '/i/thumb' },
@@ -44,25 +59,29 @@ const product = {
 	id: 'p',
 	name: 'Mine',
 	baseUnit: 'Stück',
-	codes: [],
+	codes: ['111'],
 	revision: 1,
 };
-const mountEditor = () =>
+const mountEditor = (canEdit = true) =>
 	mount(ProductEditor, {
-		props: { spaceId: 's', product, canEdit: true },
+		props: { spaceId: 's', product, canEdit },
 		global: { plugins: [VueQueryPlugin, i18n] },
 	});
 
 beforeEach(() => {
 	calls.ops.length = 0;
+	calls.confirmed = true;
 });
 
 it('a CONFLICT on save shows the current values', async () => {
 	const wrapper = mountEditor();
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();
-	expect(wrapper.text()).toContain('Server name');
-	expect(wrapper.text()).toContain(i18n.global.t('errors.CONFLICT'));
+	expect(
+		(wrapper.find('input[required]').element as HTMLInputElement).value
+	).toBe('Server name');
+	expect(wrapper.text()).toContain(i18n.global.t('catalog.conflictTitle'));
+	expect(wrapper.text()).toContain(i18n.global.t('catalog.conflict'));
 	await wrapper.find('form').trigger('submit');
 	await flushPromises();
 	expect(calls.ops[1]!.vars.input).toMatchObject({
@@ -112,11 +131,22 @@ it('refuses a HEIC file before uploading', async () => {
 	vi.unstubAllGlobals();
 });
 
-it('deleting asks for confirmation', async () => {
+it('deleting asks in a danger dialog', async () => {
+	const { confirm } = await import('@wirecore/wirelayer-vue');
+	calls.confirmed = false;
 	const wrapper = mountEditor();
 	await wrapper.find('[data-testid="delete"]').trigger('click');
+	await flushPromises();
+	expect(confirm).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: i18n.global.t('catalog.deleteTitle', { name: 'Mine' }),
+			description: i18n.global.t('catalog.deleteText'),
+			status: 'danger',
+		})
+	);
 	expect(calls.ops).toHaveLength(0);
-	await wrapper.find('[data-testid="delete-confirm"]').trigger('click');
+	calls.confirmed = true;
+	await wrapper.find('[data-testid="delete"]').trigger('click');
 	await flushPromises();
 	expect(calls.ops[0]).toMatchObject({
 		name: 'DeleteProduct',
@@ -127,9 +157,66 @@ it('deleting asks for confirmation', async () => {
 it('a product with stock shows why it cannot be deleted', async () => {
 	const wrapper = mountEditor();
 	await wrapper.find('[data-testid="delete"]').trigger('click');
-	await wrapper.find('[data-testid="delete-confirm"]').trigger('click');
 	await flushPromises();
 	expect(wrapper.text()).toContain('still has stock');
+});
+
+it('codes are chips: typed or scanned codes are added, chips removed', async () => {
+	const wrapper = mountEditor();
+	expect(wrapper.text()).toContain('111');
+	await wrapper.find('[data-testid="new-code"]').setValue('222');
+	await wrapper.find('[data-testid="add-code"]').trigger('click');
+	await flushPromises();
+	expect(calls.ops[0]).toMatchObject({
+		name: 'AddProductCode',
+		vars: { code: '222' },
+	});
+	expect(wrapper.text()).toContain('222');
+
+	await wrapper.find('[data-testid="scan-code"]').trigger('click');
+	const scanner = wrapper.findComponent(BarcodeScanner);
+	expect(scanner.exists()).toBe(true);
+	scanner.vm.$emit('detected', '333');
+	await flushPromises();
+	expect(calls.ops[1]).toMatchObject({
+		name: 'AddProductCode',
+		vars: { code: '333' },
+	});
+	expect(wrapper.findComponent(BarcodeScanner).exists()).toBe(false);
+
+	await wrapper
+		.find(
+			`button[aria-label="${i18n.global.t('catalog.removeCode', { code: '111' })}"]`
+		)
+		.trigger('click');
+	await flushPromises();
+	expect(calls.ops[2]).toMatchObject({
+		name: 'RemoveProductCode',
+		vars: { code: '111' },
+	});
+});
+
+it('read-only: no upload, scan, code, save or delete controls', async () => {
+	const wrapper = mountEditor(false);
+	expect(wrapper.text()).toContain('111');
+	for (const id of [
+		'image-file',
+		'image-upload',
+		'new-code',
+		'add-code',
+		'scan-code',
+		'delete',
+		'save',
+	])
+		expect(wrapper.find(`[data-testid="${id}"]`).exists()).toBe(false);
+	expect(
+		wrapper
+			.find(
+				`button[aria-label="${i18n.global.t('catalog.removeCode', { code: '111' })}"]`
+			)
+			.exists()
+	).toBe(false);
+	expect(wrapper.find('form input').attributes('disabled')).toBeDefined();
 });
 
 it('refuses a too large image with the limit', async () => {

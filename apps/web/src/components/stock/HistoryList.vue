@@ -1,9 +1,29 @@
 <script setup lang="ts">
-	import { computed, ref } from 'vue';
+	import { computed, ref, type Component } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useQuery } from '@tanstack/vue-query';
+	import {
+		ArrowRightLeft,
+		ClipboardList,
+		History,
+		Import,
+		PackageMinus,
+		PackagePlus,
+		PackageX,
+		Truck,
+	} from '@lucide/vue';
 	import { formatQuantity } from '@wirestock/client';
-	import { Alert, NativeSelect } from '@wirecore/wirelayer-vue';
+	import {
+		Alert,
+		Avatar,
+		EmptyState,
+		Field,
+		NativeSelect,
+	} from '@wirecore/wirelayer-vue';
+	import {
+		DataTable,
+		type DataTableColumn,
+	} from '@wirecore/wirelayer-vue/data-table';
 	import { gql } from '../../lib/graphql';
 	import {
 		locationLabel,
@@ -41,11 +61,64 @@
 			}),
 	});
 	const movements = computed(() => data.value?.movements ?? []);
-	// "Used · 1 l" reads better than "-1 l"; adjust keeps its sign (a delta).
-	const amount = (type: string, quantity: string) =>
-		type === 'consume' || type === 'empty'
-			? Math.abs(Number(quantity))
-			: Number(quantity);
+	const filtered = computed(
+		() => !!(productId.value || locationId.value || userId.value)
+	);
+	type Row = (typeof movements.value)[number];
+
+	const icons: Record<string, Component> = {
+		receive: PackagePlus,
+		consume: PackageMinus,
+		move: ArrowRightLeft,
+		adjust: ClipboardList,
+		empty: PackageX,
+		container_move: Truck,
+		migration: Import,
+	};
+	const columns = computed<DataTableColumn<Row>[]>(() => [
+		{ id: 'type', header: t('history.type') },
+		{
+			id: 'product',
+			header: t('history.product'),
+			accessor: (m) => m.product?.name ?? m.movedLocation?.name ?? '',
+		},
+		{
+			id: 'location',
+			header: t('history.location'),
+			accessor: (m) =>
+				[m.fromLocation?.name, m.toLocation?.name]
+					.filter(Boolean)
+					.join(' → '),
+		},
+		{
+			id: 'quantity',
+			header: t('history.quantity'),
+			cellClass: 'ws-num',
+			// Signed as booked; formatQuantity writes the typographic minus.
+			accessor: (m) =>
+				m.quantity && m.product
+					? formatQuantity(
+							Number(m.quantity),
+							m.product.baseUnit,
+							locale.value
+						)
+					: '',
+		},
+		{ id: 'person', header: t('history.person') },
+		{ id: 'time', header: t('history.time') },
+	]);
+	const rowId = (m: Row) => m.id;
+	const who = (m: Row) =>
+		m.user.id === props.meId ? t('history.you') : m.user.name;
+	// dd.mm.yyyy, hh:mm in the user's time zone.
+	const timeText = (iso: string) =>
+		new Intl.DateTimeFormat(locale.value, {
+			day: '2-digit',
+			month: '2-digit',
+			year: 'numeric',
+			hour: '2-digit',
+			minute: '2-digit',
+		}).format(new Date(iso));
 
 	const { data: userData } = useQuery({
 		queryKey: computed(() => ['movements', props.spaceId, 'users']),
@@ -67,85 +140,104 @@
 </script>
 
 <template>
-	<div class="flex flex-col gap-3">
-		<div class="flex flex-wrap gap-2">
-			<NativeSelect
-				v-model="productId"
-				data-testid="filter-product"
-				:items="
-					withAll(
-						[...products].map(([value, label]) => ({
-							value,
-							label,
-						}))
-					)
-				"
-			/>
-			<NativeSelect
-				v-model="locationId"
-				data-testid="filter-location"
-				:items="
-					withAll(
-						locations.map((l) => ({
-							value: l.id,
-							label: locationLabel(l),
-						}))
-					)
-				"
-			/>
-			<NativeSelect
-				v-model="userId"
-				data-testid="filter-user"
-				:items="
-					withAll(
-						(userData?.movementUsers ?? []).map((u) => ({
-							value: u.id,
-							label: u.id === meId ? t('history.you') : u.name,
-						}))
-					)
-				"
-			/>
-		</div>
-		<Alert v-if="error" status="danger">{{ t('errors.generic') }}</Alert>
-		<p v-else-if="data && !movements.length">{{ t('history.empty') }}</p>
-		<ul class="flex flex-col divide-y">
-			<li v-for="m in movements" :key="m.id" class="py-2">
-				<p>
-					<span class="font-semibold">{{
-						t(`history.types.${m.type}`)
-					}}</span>
-					<template v-if="m.product">
-						· {{ m.product.name }}</template
-					>
-					<template v-if="m.movedLocation">
-						· {{ m.movedLocation.name }}
-					</template>
-					<template v-if="m.quantity && m.product">
-						·
-						{{
-							formatQuantity(
-								amount(m.type, m.quantity),
-								m.product.baseUnit,
-								locale
+	<div class="flex flex-col gap-6">
+		<EmptyState
+			v-if="data && !movements.length && !filtered"
+			variant="dashed"
+			:icon="History"
+			:heading-level="2"
+			:title="t('history.empty')"
+			:description="t('history.emptyText')"
+		/>
+		<template v-else>
+			<div class="flex flex-wrap gap-3">
+				<Field :label="t('history.product')" class="w-full sm:w-56">
+					<NativeSelect
+						v-model="productId"
+						data-testid="filter-product"
+						:items="
+							withAll(
+								[...products].map(([value, label]) => ({
+									value,
+									label,
+								}))
 							)
-						}}
+						"
+					/>
+				</Field>
+				<Field :label="t('history.location')" class="w-full sm:w-56">
+					<NativeSelect
+						v-model="locationId"
+						data-testid="filter-location"
+						:items="
+							withAll(
+								locations.map((l) => ({
+									value: l.id,
+									label: locationLabel(l),
+								}))
+							)
+						"
+					/>
+				</Field>
+				<Field :label="t('history.person')" class="w-full sm:w-56">
+					<NativeSelect
+						v-model="userId"
+						data-testid="filter-user"
+						:items="
+							withAll(
+								(userData?.movementUsers ?? []).map((u) => ({
+									value: u.id,
+									label:
+										u.id === meId
+											? t('history.you')
+											: u.name,
+								}))
+							)
+						"
+					/>
+				</Field>
+			</div>
+			<Alert v-if="error" status="danger">{{
+				t('errors.generic')
+			}}</Alert>
+			<p v-else-if="data && !movements.length" class="text-muted">
+				{{ t('stock.noMatch') }}
+			</p>
+			<DataTable
+				v-else-if="movements.length"
+				:data="movements"
+				:columns="columns"
+				:caption="t('history.tab')"
+				:get-row-id="rowId"
+			>
+				<template #cell-type="{ row }">
+					<div class="flex items-center gap-3">
+						<span class="ws-tile" aria-hidden="true">
+							<component :is="icons[row.type]" class="size-5" />
+						</span>
+						<span class="font-semibold">{{
+							t(`history.types.${row.type}`)
+						}}</span>
+					</div>
+				</template>
+				<template #cell-person="{ row }">
+					<div class="flex items-center gap-2">
+						<Avatar
+							:name="row.user.name"
+							size="sm"
+							aria-hidden="true"
+						/>
+						{{ who(row) }}
+					</div>
+				</template>
+				<template #cell-time="{ row }">
+					<span class="ws-num">{{ timeText(row.occurredAt) }}</span>
+					<template v-if="row.note">
+						<br />
+						<span class="text-muted">{{ row.note }}</span>
 					</template>
-				</p>
-				<p class="text-sm opacity-70">
-					<template v-if="m.fromLocation">{{
-						m.fromLocation.name
-					}}</template>
-					<template v-if="m.fromLocation && m.toLocation">
-						→
-					</template>
-					<template v-if="m.toLocation">{{
-						m.toLocation.name
-					}}</template>
-					· {{ new Date(m.occurredAt).toLocaleString(locale) }} ·
-					{{ m.user.id === meId ? t('history.you') : m.user.name }}
-					<template v-if="m.note"> · {{ m.note }}</template>
-				</p>
-			</li>
-		</ul>
+				</template>
+			</DataTable>
+		</template>
 	</div>
 </template>
