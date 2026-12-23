@@ -1,9 +1,17 @@
 import Fastify from 'fastify';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from 'vitest';
 import prisma from '../src/database.js';
 import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
-import { clearWcpdCache } from '../src/services/WcpdClient.js';
+import { clearWcpdCache, searchByGtin } from '../src/services/WcpdClient.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
 
@@ -183,6 +191,26 @@ describe('lookupCode', () => {
 		const again = await lookup(alice, home);
 		expect(again.data!.lookupCode.suggestion?.name).toBe('Nutella');
 		expect(calls).toBe(1);
+	});
+
+	it('keeps "nothing found" for an hour, a hit for a day', async () => {
+		const now = Date.now();
+		const at = vi.spyOn(Date, 'now');
+		try {
+			at.mockReturnValue(now);
+			await searchByGtin('123');
+			await searchByGtin(GTIN);
+			expect(calls).toBe(2);
+			at.mockReturnValue(now + 30 * 60 * 1000);
+			await searchByGtin('123');
+			expect(calls).toBe(2);
+			at.mockReturnValue(now + 61 * 60 * 1000);
+			await searchByGtin('123');
+			expect((await searchByGtin(GTIN))[0]?.name).toBe('Nutella');
+			expect(calls).toBe(3);
+		} finally {
+			at.mockRestore();
+		}
 	});
 
 	it('a code of an invisible product exists in the catalog without a suggestion', async () => {
