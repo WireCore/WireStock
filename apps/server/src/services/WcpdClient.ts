@@ -39,14 +39,15 @@ export async function searchByGtin(gtin: string): Promise<WcpdHit[]> {
 		);
 		if (!res.ok) throw new Error(`WCPD answered ${res.status}`);
 		const raw = (await res.json()) as Raw[];
+		// WCPD names can carry stray spaces (" 2USB UP-…").
 		const hits = raw
-			.filter((p) => p.gtin === gtin && p.name)
 			.map((p) => ({
 				id: p.id,
 				gtin: p.gtin,
-				name: p.name as string,
-				manufacturer: p.Manufacturer?.name || null,
-			}));
+				name: p.name?.trim() ?? '',
+				manufacturer: p.Manufacturer?.name?.trim() || null,
+			}))
+			.filter((p) => p.gtin === gtin && p.name);
 		// Oldest first: a Map iterates in insertion order.
 		if (cache.size >= MAX_ENTRIES) {
 			cache.delete(cache.keys().next().value as string);

@@ -343,6 +343,10 @@
 			"code": "Code",
 			"name": "New name"
 		},
+		"noMatchTitle": "Not in the catalog",
+		"noMatch": "Create the product under “New name”.",
+		"noMatchCode": "This looks like a barcode. Look it up in the product database.",
+		"lookUpCode": "Look up code",
 		"productSearch": "Search product",
 		"code": "Code",
 		"name": "Name",

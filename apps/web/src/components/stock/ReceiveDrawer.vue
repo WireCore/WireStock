@@ -138,6 +138,18 @@
 		enabled: searching,
 	});
 	const products = computed(() => found.value?.products ?? []);
+	// Nothing in the own catalog; a barcode can still be looked up.
+	const noMatch = computed(
+		() => searching.value && !!found.value && !products.value.length
+	);
+	const searchCode = computed(() => {
+		const clean = search.value.replace(/\s+/g, '');
+		return /^\d{8,14}$/.test(clean) ? clean : '';
+	});
+	function lookUpSearch() {
+		mode.value = 'code';
+		void lookUp(searchCode.value);
+	}
 	const productLine = (p: (typeof products.value)[number]) => {
 		const total = totals.value?.stockTotals.find(
 			(s) => s.product.id === p.id
@@ -321,6 +333,27 @@
 							</button>
 						</li>
 					</ul>
+					<Alert
+						v-else-if="noMatch"
+						status="info"
+						:title="t('stock.noMatchTitle')"
+						data-testid="search-none"
+						>{{
+							searchCode
+								? t('stock.noMatchCode')
+								: t('stock.noMatch')
+						}}
+						<template v-if="searchCode" #actions>
+							<Button
+								type="button"
+								variant="outline"
+								size="sm"
+								data-testid="search-lookup"
+								@click="lookUpSearch"
+								>{{ t('stock.lookUpCode') }}</Button
+							>
+						</template>
+					</Alert>
 				</template>
 
 				<template v-else-if="mode === 'code'">

@@ -14,6 +14,10 @@ All notable changes to WireStock. The format follows
 
 ### Fixed
 
+- Web: a barcode typed into the product search, when it is not in the
+  catalog, offers "Code nachschlagen" in the product database instead of
+  showing nothing.
+- Names and manufacturers from the product database are trimmed.
 - Web: the "Suchen" and "Code" labels in the booking drawer are centred.
 - App: screens and sheets keep clear of the Android navigation bar (three
   buttons), so nothing at the bottom is hidden behind it.

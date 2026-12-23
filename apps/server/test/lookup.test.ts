@@ -84,8 +84,18 @@ wcpd.post('/products/search', async (req) => {
 					Manufacturer: { name: 'Ferrero' },
 				},
 			]
-		: [];
+		: gtin === SPACED
+			? [
+					{
+						id: 'w-2',
+						gtin,
+						name: '  Drehtabak 30g ',
+						Manufacturer: { name: ' Pöschl ' },
+					},
+				]
+			: [];
 });
+const SPACED = '42487661';
 
 const originalUrl = env.WCPD_URL;
 
@@ -135,6 +145,16 @@ describe('lookupCode', () => {
 		});
 		const none = await lookup(alice, home, '123');
 		expect(none.data!.lookupCode.suggestion).toBeNull();
+	});
+
+	it('trims the WCPD name and manufacturer', async () => {
+		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
+		const home = await space(alice);
+		const res = await lookup(alice, home, SPACED);
+		expect(res.data!.lookupCode.suggestion).toMatchObject({
+			name: 'Drehtabak 30g',
+			manufacturer: 'Pöschl',
+		});
 	});
 
 	it('WCPD timeout returns no suggestion within 5 s', async () => {

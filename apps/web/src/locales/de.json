@@ -343,6 +343,10 @@
 			"code": "Code",
 			"name": "Neuer Name"
 		},
+		"noMatchTitle": "Nicht im Katalog",
+		"noMatch": "Lege den Artikel unter „Neuer Name“ an.",
+		"noMatchCode": "Das sieht nach einem Barcode aus. Schlag ihn in der Produktdatenbank nach.",
+		"lookUpCode": "Code nachschlagen",
 		"productSearch": "Produkt suchen",
 		"code": "Code",
 		"name": "Name",

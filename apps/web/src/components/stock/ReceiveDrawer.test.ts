@@ -10,6 +10,7 @@ const calls = vi.hoisted(() => ({ books: [] as Record<string, unknown>[] }));
 let failFirst = false;
 let lookup: Record<string, unknown> = {};
 let totalsFail = false;
+let noProducts = false;
 const catalogMilk = {
 	product: { id: 'p1', name: 'Whole milk', baseUnit: 'l', shelfLifeDays: 14 },
 };
@@ -53,22 +54,24 @@ vi.mock('../../lib/graphql', () => ({
 							],
 						});
 			return Promise.resolve({
-				products: [
-					{
-						id: 'p1',
-						name: 'Whole milk',
-						category: 'Dairy',
-						baseUnit: 'l',
-						shelfLifeDays: 14,
-					},
-					{
-						id: 'p2',
-						name: 'Buttermilk',
-						category: 'Dairy',
-						baseUnit: 'l',
-						shelfLifeDays: null,
-					},
-				],
+				products: noProducts
+					? []
+					: [
+							{
+								id: 'p1',
+								name: 'Whole milk',
+								category: 'Dairy',
+								baseUnit: 'l',
+								shelfLifeDays: 14,
+							},
+							{
+								id: 'p2',
+								name: 'Buttermilk',
+								category: 'Dairy',
+								baseUnit: 'l',
+								shelfLifeDays: null,
+							},
+						],
 			});
 		}
 	),
@@ -120,6 +123,7 @@ beforeEach(() => {
 	failFirst = false;
 	lookup = {};
 	totalsFail = false;
+	noProducts = false;
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -245,6 +249,29 @@ it('code mode: a WCPD suggestion is a titled alert and prefills the name', async
 		code: '3017620422003',
 		productName: 'Nutella 450g',
 	});
+});
+
+it('search: a barcode not in the catalog can be looked up from there', async () => {
+	noProducts = true;
+	lookup = {
+		suggestion: {
+			name: 'Drehtabak 30g',
+			manufacturer: null,
+			gtin: '42487661',
+			wcpdProductId: 'w2',
+		},
+	};
+	await open();
+	await field('product-search').setValue('Kaffee');
+	await flushPromises();
+	expect(field('search-none').text()).toContain('Not in the catalog');
+	expect(body.find('[data-testid="search-lookup"]').exists()).toBe(false);
+	await field('product-search').setValue('4248 7661');
+	await flushPromises();
+	await field('search-lookup').trigger('click');
+	await flushPromises();
+	expect(value('code')).toBe('42487661');
+	expect(value('code-name')).toBe('Drehtabak 30g');
 });
 
 it('code mode: a hidden catalog code books by code without a new name', async () => {
