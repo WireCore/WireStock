@@ -5,7 +5,7 @@
 	import { CircleCheck, Smartphone } from '@lucide/vue';
 	import { Alert, Button } from '@wirecore/wirelayer-vue';
 	import { api } from '../lib/api';
-	import { takeConnectSignIn } from '../lib/connectSignIn';
+	import { clearConnectSignIn } from '../lib/connectSignIn';
 	import { errorText } from '../lib/errorText';
 
 	const { t } = useI18n();
@@ -34,8 +34,9 @@
 		}
 	}
 
-	// Signed in for this link in this tab just now: no second confirmation.
-	if (complete && takeConnectSignIn(state as string)) void confirm();
+	// Signed in: the next connect link may start the sign-in by itself again.
+	// The click below stays: a link opened by another app looks the same.
+	clearConnectSignIn();
 </script>
 
 <template>

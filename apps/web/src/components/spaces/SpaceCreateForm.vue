@@ -112,9 +112,14 @@
 				</RadioGroup>
 			</form>
 			<template #footer>
-				<Button variant="outline" @click="open = false">{{
-					t('common.cancel')
-				}}</Button>
+				<Button
+					variant="outline"
+					@click="
+						open = false;
+						reset();
+					"
+					>{{ t('common.cancel') }}</Button
+				>
 				<Button
 					type="submit"
 					form="space-form"

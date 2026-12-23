@@ -9,9 +9,8 @@ All notable changes to WireStock. The format follows
 ### Changed
 
 - Web: "Neuer Bereich" is a button that opens the form in a dialog.
-- Connecting the app with WireCloud goes straight to the WireCloud sign-in and
-  back into the app, without the WireStock login page and the extra
-  "App verbinden" click.
+- Connecting the app with WireCloud goes straight to the WireCloud sign-in,
+  without the WireStock login page.
 
 ### Fixed
 

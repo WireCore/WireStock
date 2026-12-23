@@ -11,10 +11,11 @@ The app signs in through the web app with a custom-scheme deep link and PKCE
    browser (`WebBrowser.openAuthSessionAsync`).
 2. The web page (`apps/web/src/views/ConnectMobileView.vue`) needs a signed-in
    user; signed out it goes to the login and comes back. In WireCloud mode
-   the login page goes straight on to WireCloud, and after that sign-in the
-   page connects without a click (`apps/web/src/lib/connectSignIn.ts`: only
-   when this browser tab started the sign-in for this `state`). A browser that
-   is already signed in still asks. On "App verbinden" it sends `POST /api/v1/mobile/codes` `{ challenge, state, redirect }`
+   the login page goes straight on to WireCloud, once per link and browser tab
+   (`apps/web/src/lib/connectSignIn.ts`), so Back or a lost cookie shows the
+   button instead of a loop. The "App verbinden" click stays: another app on
+   the phone that registers `wirestock://` could open the same link. On
+   "App verbinden" it sends `POST /api/v1/mobile/codes` `{ challenge, state, redirect }`
    (cookie, same origin) and gets `{ redirectTo }` = `redirect?code=…&state=…`,
    which it opens.
 3. The app checks `state` and sends `POST /api/v1/mobile/token`

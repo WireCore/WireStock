@@ -3,8 +3,10 @@ import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /// WireLayer's Drawer, kept clear of the Android navigation bar: the app draws
-/// edge to edge, and the Drawer pads its bottom for iOS only (`ios:pb-8`).
-/// The inset goes below the footer, else below the body.
+/// edge to edge and the bottom sheet has no inset of its own. The inset goes
+/// below the footer, else below the body.
+/// shortcut: Android only; on iOS the sheet keeps its 24pt bottom padding
+/// against the 34pt home indicator, check with the iOS build.
 export function Sheet({ footer, children, ...props }: DrawerProps) {
 	const inset = useSafeAreaInsets().bottom;
 	const bottom = Platform.OS === 'android' ? inset : 0;

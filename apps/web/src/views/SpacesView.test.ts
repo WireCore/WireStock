@@ -207,6 +207,19 @@ it('the create dialog opens from a button, with the modes as radio cards', async
 	expect(body.find('[data-testid="space-form"]').exists()).toBe(false);
 });
 
+it('cancel closes the dialog and clears the form', async () => {
+	const { wrapper } = await mountView();
+	let form = await openForm(wrapper);
+	await form.find('input').setValue('Garage');
+	const cancel = body
+		.findAll('button')
+		.find((b) => b.text() === i18n.global.t('common.cancel'));
+	await cancel!.trigger('click');
+	await flushPromises();
+	form = await openForm(wrapper);
+	expect((form.find('input').element as HTMLInputElement).value).toBe('');
+});
+
 it('a full WireCloud plan shows a titled warning in the form', async () => {
 	createError = Object.assign(new Error('x'), {
 		code: 'WC-LIM',

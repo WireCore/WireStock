@@ -51,16 +51,13 @@
 		}
 	}
 
-	// From the app's connect link straight on to WireCloud, unless that just
-	// failed: then this page shows why.
+	// From the app's connect link straight on to WireCloud, once per link and
+	// tab, and not after a failure: then this page shows why.
 	const appState =
 		session.wirecloud && !query.sso_error
 			? connectState(returnTo(query))
 			: null;
-	if (appState) {
-		markConnectSignIn(appState);
-		void wirecloud();
-	}
+	if (appState && markConnectSignIn(appState)) void wirecloud();
 
 	async function passkey() {
 		error.value = '';

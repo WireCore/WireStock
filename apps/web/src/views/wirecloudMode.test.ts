@@ -165,6 +165,18 @@ describe('login', () => {
 		expect(sessionStorage.getItem('wirestock.connectSignIn')).toBe('s1');
 	});
 
+	it('starts that sign-in only once per link and tab', async () => {
+		const to = '/connect-mobile?challenge=c&state=s2&redirect=x';
+		await mountView(LoginView, `/login?to=${encodeURIComponent(to)}`);
+		expect(sso).toHaveBeenCalledTimes(1);
+		const w = await mountView(
+			LoginView,
+			`/login?to=${encodeURIComponent(to)}`
+		);
+		expect(sso).toHaveBeenCalledTimes(1);
+		expect(w.find('[data-testid="wirecloud-signin"]').exists()).toBe(true);
+	});
+
 	it('stays on the page when that sign-in failed', async () => {
 		const to = '/connect-mobile?challenge=c&state=s1&redirect=x';
 		const w = await mountView(
