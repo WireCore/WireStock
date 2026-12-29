@@ -14,6 +14,7 @@
 		newMovementId,
 		parseQuantity,
 		todayIso,
+		type Unit,
 	} from '@wirestock/client';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
@@ -41,6 +42,7 @@
 		stockTotalsQuery,
 		type LocationRow,
 	} from '../../lib/stock';
+	import { defaultLocation, useEntryUnit } from '../../lib/units';
 
 	const props = defineProps<{
 		spaceId: string;
@@ -49,6 +51,10 @@
 		locationId?: string | null;
 		/// How it starts: search (default) or scan.
 		initialMode?: 'search' | 'code';
+		/// The space has the module `units`: a unit can be chosen.
+		units?: boolean;
+		/// The space has the module `minStock`: products have a default location.
+		minStock?: boolean;
 	}>();
 	const emit = defineEmits<{ done: []; cancel: [] }>();
 	const { t, locale } = useI18n();
@@ -72,6 +78,7 @@
 		name: string;
 		detail: string;
 		unit?: string;
+		units?: Unit[];
 		imageUrl?: string | null;
 	};
 
@@ -83,7 +90,18 @@
 	const picked = ref<Picked>();
 	const productName = ref('');
 	const location = ref(props.locationId ?? '');
+	// The location came from the product's default, not from the user.
+	const presetLocation = ref(false);
 	const quantity = ref('');
+	const entry = useEntryUnit(
+		() =>
+			picked.value && {
+				baseUnit: picked.value.unit,
+				units: picked.value.units,
+			},
+		() => props.units
+	);
+	const { unitId } = entry;
 	const expiresOn = ref<string | null>(null);
 	// The date came from the product's shelf life (helper text).
 	const suggested = ref(false);
@@ -121,8 +139,32 @@
 		suggested.value = false;
 	}
 
-	function pick(what: Picked, shelfLifeDays?: number | null) {
+	/// Fills in the product's default location while none is chosen.
+	async function presetDefault(what: Picked) {
+		if (presetLocation.value) location.value = '';
+		presetLocation.value = false;
+		if (!props.minStock || !what.productId || location.value) return;
+		const id = await defaultLocation(
+			queryClient,
+			props.spaceId,
+			what.productId,
+			props.locations
+		);
+		// Another item or a location was chosen meanwhile.
+		if (picked.value?.productId !== what.productId || location.value)
+			return;
+		location.value = id;
+		presetLocation.value = !!id;
+	}
+
+	function pick(
+		what: Picked,
+		shelfLifeDays?: number | null,
+		codeUnitId?: string
+	) {
 		picked.value = what;
+		unitId.value = codeUnitId ?? '';
+		void presetDefault(what);
 		productName.value = what.name;
 		nameError.value = false;
 		applyShelfLife(shelfLifeDays);
@@ -167,9 +209,11 @@
 						name: p.name,
 						detail: t('stock.fromCatalog'),
 						unit: p.baseUnit,
+						units: p.units,
 						imageUrl: p.imageUrl,
 					},
-					p.shelfLifeDays
+					p.shelfLifeDays,
+					lookupCode.unit?.id
 				);
 			} else if (lookupCode.existsInCatalog) {
 				pick({
@@ -307,6 +351,7 @@
 						name: p.name,
 						detail: productLine(p),
 						unit: p.baseUnit,
+						units: p.units,
 						imageUrl: p.imageUrl,
 					},
 					p.shelfLifeDays
@@ -432,6 +477,7 @@
 					}),
 					locationId: location.value,
 					quantity: q,
+					...entry.input.value,
 					...(expiresOn.value && { expiresOn: expiresOn.value }),
 					...(note.value && { note: note.value }),
 				},
@@ -440,11 +486,17 @@
 			await queryClient.invalidateQueries({ queryKey: ['stock'] });
 			await queryClient.invalidateQueries({ queryKey: ['movements'] });
 			await queryClient.invalidateQueries({ queryKey: ['products'] });
+			// A booking adds and drops automatic entries.
+			await queryClient.invalidateQueries({ queryKey: ['shopping'] });
 			emit('done');
 		},
 		onError: (e) => (error.value = errorText(e)),
 	});
 
+	const unitSum = computed(() => {
+		const q = parseQuantity(quantity.value);
+		return entry.sum(q === null ? null : Number(q));
+	});
 	const locationItems = computed(() => [
 		{ value: '', label: '–' },
 		...props.locations.map((l) => ({
@@ -463,6 +515,7 @@
 				step === 'scan' ? t('stock.scanCode') : t('stock.title.receive')
 			"
 			size="lg"
+			class="ws-touch"
 			position="top"
 			scroll-behavior="inside"
 			:classes="{ positioner: 'sm:pt-[10vh] sm:pb-[10vh]' }"
@@ -674,6 +727,7 @@
 				<div class="grid grid-cols-2 gap-3">
 					<Field
 						:label="t('stock.quantity')"
+						:helper-text="unitSum || undefined"
 						:error="
 							quantityError
 								? t('stock.quantityInvalid')
@@ -684,16 +738,34 @@
 							v-model="quantity"
 							inputmode="decimal"
 							required
-							:suffix="picked.unit"
+							:suffix="
+								entry.units.value.length
+									? undefined
+									: picked.unit
+							"
 							data-testid="quantity"
 							:data-autofocus="picked.name ? '' : undefined"
 						/>
 					</Field>
-					<Field :label="t('stock.location')">
+					<Field
+						v-if="entry.units.value.length"
+						:label="t('stock.unit')"
+					>
+						<NativeSelect
+							v-model="unitId"
+							data-testid="quantity-unit"
+							:items="entry.items.value"
+						/>
+					</Field>
+					<Field
+						:label="t('stock.location')"
+						:class="{ 'col-span-2': entry.units.value.length }"
+					>
 						<NativeSelect
 							v-model="location"
 							data-testid="location"
 							:items="locationItems"
+							@update:model-value="presetLocation = false"
 						/>
 					</Field>
 				</div>

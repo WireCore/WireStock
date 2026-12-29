@@ -247,6 +247,8 @@
 					? route.params.locationId
 					: null
 			"
+			:units="space.modules.includes('units')"
+			:min-stock="space.modules.includes('minStock')"
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"
@@ -258,6 +260,7 @@
 			:type="booking.type"
 			:item="booking.item"
 			:shopping="shopping"
+			:units="space.modules.includes('units')"
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"

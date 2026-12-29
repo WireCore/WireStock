@@ -220,3 +220,65 @@ it('Escape and Cancel close the dialog', async () => {
 		.trigger('click');
 	expect(wrapper.emitted('cancel')).toHaveLength(1);
 });
+
+const units = [
+	{ id: 'u1', name: 'Packung', factor: '12' },
+	{ id: 'u2', name: 'Karton', factor: '120' },
+];
+const withUnits = {
+	units: true,
+	item: { ...item, product: { ...item.product, units } },
+};
+
+it('a unit is chosen beside the quantity and sent with its factor', async () => {
+	const wrapper = await open('consume', withUnits);
+	expect(
+		field('quantity-unit')
+			.findAll('option')
+			.map((o) => o.text())
+	).toEqual(['pcs', 'Packung', 'Karton']);
+	await field('quantity-unit').setValue('u1');
+	await setQuantity(wrapper, 2);
+	expect(body.text()).toContain(
+		'2 Packungen make 24 pcs. Available: 120 pcs'
+	);
+	await submit();
+	expect(calls.books[0]).toMatchObject({
+		quantity: '2',
+		unitId: 'u1',
+		unitFactor: '12',
+	});
+});
+
+it('count in a unit: the untouched amount follows, the difference is in base units', async () => {
+	const wrapper = await open('adjust', withUnits);
+	expect(value('quantity')).toBe('120');
+	await field('quantity-unit').setValue('u2');
+	expect(value('quantity')).toBe('1');
+	await setQuantity(wrapper, 2);
+	expect(body.text()).toContain(
+		'2 Karton make 240 pcs. Booked so far: 120 pcs. The difference of +120 pcs is booked as a correction.'
+	);
+	await submit();
+	expect(calls.books[0]).toMatchObject({
+		type: 'adjust',
+		quantity: '2',
+		unitId: 'u2',
+		unitFactor: '120',
+	});
+});
+
+it('no unit select without the module, without units, or for empty', async () => {
+	for (const [type, extra] of [
+		['consume', { ...withUnits, units: false }],
+		['consume', { units: true }],
+		['empty', withUnits],
+	] as const) {
+		const wrapper = await open(type, extra);
+		expect(body.find('[data-testid="quantity-unit"]').exists()).toBe(false);
+		await submit();
+		expect(calls.books.at(-1)).not.toHaveProperty('unitId');
+		expect(calls.books.at(-1)).not.toHaveProperty('unitFactor');
+		wrapper.unmount();
+	}
+});

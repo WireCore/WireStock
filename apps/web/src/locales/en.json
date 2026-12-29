@@ -119,7 +119,8 @@
 			"WIRECLOUD": "This is managed in WireCloud.",
 			"PRIVATE_ACCESS": "This needs private access in WireCloud. Existing personal spaces are read-only; you can still export them.",
 			"SUSPENDED": "The WireCloud organisation is suspended. Its spaces are read-only; you can still export them.",
-			"LAST_MANAGER": "First make another person a manager."
+			"LAST_MANAGER": "First make another person a manager.",
+			"DECIMALS": "Enter amounts with up to 3 decimals."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -225,7 +226,11 @@
 		"orders": "Suppliers and orders",
 		"projects": "Projects",
 		"assignments": "Assignments and maintenance",
-		"valuation": "Valuation"
+		"valuation": "Valuation",
+		"hints": {
+			"units": "Enter quantities as packs or boxes; they are stored in the base unit.",
+			"minStock": "Items below their minimum stock go on the shopping list."
+		}
 	},
 	"orgs": {
 		"title": "Organisations",
@@ -403,7 +408,9 @@
 		"expiresDescription": "{name}, best before {date}",
 		"emptied": "{name} is empty",
 		"bookFailed": "Booking failed",
-		"emptyTextHere": "Put something in stock here right away."
+		"emptyTextHere": "Put something in stock here right away.",
+		"unit": "Unit",
+		"unitSum": "{entered} make {base}."
 	},
 	"history": {
 		"tab": "History",
@@ -458,7 +465,29 @@
 		"scan": "Scan",
 		"conflictTitle": "Someone else changed this product",
 		"deleteTitle": "Delete {name}?",
-		"deleteText": "This cannot be undone. Items with stock cannot be deleted."
+		"deleteText": "This cannot be undone. Items with stock cannot be deleted.",
+		"units": "Units",
+		"unit": "Unit",
+		"unitEquals": "Equals",
+		"unitCode": "Own code",
+		"unitBase": "Base unit",
+		"unitNew": "New unit",
+		"unitPlaceholder": "For example pallet",
+		"unitContains": "Contains",
+		"unitSum": "Equals {base}.",
+		"unitAdd": "Add unit",
+		"unitInvalid": "Enter a name and an amount greater than 0 (up to 3 decimals).",
+		"unitRefused": "Not added. The name and the code must not be in use yet; at most 20 units.",
+		"unitRemove": "Remove {name}",
+		"unitRemoveTitle": "Remove unit {name}?",
+		"unitRemoveText": "The codes of the unit become free. Past bookings keep it.",
+		"codeFor": "Stands for",
+		"inSpace": "In {space}",
+		"inSpaceHint": "These values apply to this space only.",
+		"minQuantity": "Minimum stock",
+		"reorderQuantity": "Reorder amount",
+		"reorderUnit": "Unit of the reorder amount",
+		"defaultLocation": "Default location"
 	},
 	"scan": {
 		"noCamera": "Type the code instead.",
@@ -489,7 +518,18 @@
 		"emptyText": "Enter above what is missing. Emptied items can be added with one click.",
 		"removeItem": "Remove {name}",
 		"checkTitle": "Check off {name}",
-		"receiveHint": "Book the goods into stock right away."
+		"receiveHint": "Book the goods into stock right away.",
+		"auto": "automatic",
+		"low": "{have} in stock, at least {min}",
+		"lowEmpty": "Empty, at least {min}",
+		"almostEmpty": "Marked as almost empty",
+		"autoTitle": "Add automatically",
+		"autoMin": "At minimum stock",
+		"autoMinText": "Items go on the list as soon as they fall below it.",
+		"autoEmpty": "At “almost empty”",
+		"autoEmptyText": "Items marked as almost empty go on the list at once.",
+		"autoEnds": "Automatic entries disappear by themselves once enough is in stock.",
+		"autoSettings": "Module settings"
 	},
 	"settings": {
 		"title": "Settings",
@@ -556,5 +596,22 @@
 		"sent": "If there is an account for this address, an e-mail with the link is on its way.",
 		"failed": "Sending failed",
 		"noMail": "This instance sends no e-mail. Ask your administrator for a reset link."
+	},
+	"reorder": {
+		"title": "{n} item is below its minimum stock | {n} items are below their minimum stock",
+		"text": "The suggestion is the reorder amount, but at least what is missing.",
+		"caption": "Below the minimum stock",
+		"stock": "Stock",
+		"order": "Order",
+		"atLeast": "of at least {min}",
+		"select": "Select {name}",
+		"amountOf": "Order amount {name}",
+		"onList": "Already on the shopping list",
+		"onListWith": "Already on the shopping list: {quantity}",
+		"add": "Add {n} to the shopping list",
+		"csv": "Export as CSV",
+		"file": "reorder",
+		"minimum": "Minimum stock",
+		"orderUnit": "Order unit"
 	}
 }

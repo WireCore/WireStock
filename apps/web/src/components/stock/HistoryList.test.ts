@@ -120,3 +120,33 @@ it('no bookings show the dashed empty state', async () => {
 	expect(wrapper.text()).toContain(i18n.global.t('history.emptyText'));
 	expect(wrapper.find('table').exists()).toBe(false);
 });
+
+it('a booking in a unit names it, except a count and without the module', async () => {
+	const unit = { unitName: 'Karton', unitQuantity: '2' };
+	const product = { ...move.product, baseUnit: 'pcs' };
+	state.movements = [
+		{ ...move, ...unit, product, type: 'receive', quantity: '240' },
+		{ ...consume, ...unit, product, quantity: '-240' },
+		{ ...move, ...unit, id: 'a', product, type: 'adjust', quantity: '-3' },
+	];
+	const cells = async (units: boolean) => {
+		const wrapper = mount(HistoryList, {
+			props: { spaceId: 's', locations: [], meId: 'u1', units },
+			global: { plugins: [VueQueryPlugin, i18n] },
+		});
+		await flushPromises();
+		return wrapper
+			.findAll('tbody tr')
+			.map((tr) => tr.findAll('td')[3]!.text());
+	};
+	expect(await cells(true)).toEqual([
+		'2 Karton (240 pcs)',
+		'\u22122 Karton (240 pcs)',
+		'\u22123 pcs',
+	]);
+	expect(await cells(false)).toEqual([
+		'240 pcs',
+		'\u2212240 pcs',
+		'\u22123 pcs',
+	]);
+});

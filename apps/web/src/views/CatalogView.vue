@@ -13,7 +13,7 @@
 </script>
 
 <template>
-	<div class="grid gap-7 lg:grid-cols-[18rem_minmax(0,1fr)]">
+	<div class="grid grid-cols-1 gap-7 lg:grid-cols-[18rem_minmax(0,1fr)]">
 		<ProductList
 			:space-id="space.id"
 			:selected="selected?.id ?? null"
@@ -27,6 +27,9 @@
 			:space-id="space.id"
 			:product="selected"
 			:can-edit="canEdit"
+			:space-name="space.name.value"
+			:modules="space.modules.value"
+			:locations="space.locations.value"
 			@done="selected = null"
 		/>
 	</div>

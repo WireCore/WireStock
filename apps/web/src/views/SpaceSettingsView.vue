@@ -30,7 +30,7 @@
 		['shopping', true],
 		['minStock', true],
 		['inventory', true],
-		['units', false],
+		['units', true],
 		['batches', false],
 		['serials', false],
 		['orders', false],
@@ -217,9 +217,11 @@
 								:checked="modules.includes(key)"
 								:disabled="!available"
 								:description="
-									available
-										? undefined
-										: t('spaces.comingLater')
+									!available
+										? t('spaces.comingLater')
+										: key === 'units' || key === 'minStock'
+											? t(`modules.hints.${key}`)
+											: undefined
 								"
 								@update:checked="
 									(on: boolean) => toggle(key, on)

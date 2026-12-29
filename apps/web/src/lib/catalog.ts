@@ -1,4 +1,5 @@
 import { graphql } from '@wirestock/api-types';
+import type { Unit } from '@wirestock/client';
 
 export const catalogQuery = graphql(`
 	query Catalog($spaceId: ID!, $search: String) {
@@ -11,6 +12,12 @@ export const catalogQuery = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			codes
+			units {
+				id
+				name
+				factor
+				codes
+			}
 			imageUrl
 			revision
 		}
@@ -27,6 +34,14 @@ export const lookupCodeQuery = graphql(`
 				baseUnit
 				shelfLifeDays
 				imageUrl
+				units {
+					id
+					name
+					factor
+				}
+			}
+			unit {
+				id
 			}
 			suggestion {
 				name
@@ -67,6 +82,12 @@ export const updateProductMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			codes
+			units {
+				id
+				name
+				factor
+				codes
+			}
 			imageUrl
 			revision
 		}
@@ -74,8 +95,18 @@ export const updateProductMutation = graphql(`
 `);
 
 export const addProductCodeMutation = graphql(`
-	mutation AddProductCode($spaceId: ID!, $id: ID!, $code: String!) {
-		addProductCode(spaceId: $spaceId, id: $id, code: $code) {
+	mutation AddProductCode(
+		$spaceId: ID!
+		$id: ID!
+		$code: String!
+		$unitId: ID
+	) {
+		addProductCode(
+			spaceId: $spaceId
+			id: $id
+			code: $code
+			unitId: $unitId
+		) {
 			id
 			name
 			category
@@ -84,6 +115,12 @@ export const addProductCodeMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			codes
+			units {
+				id
+				name
+				factor
+				codes
+			}
 			imageUrl
 			revision
 		}
@@ -101,7 +138,106 @@ export const removeProductCodeMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			codes
+			units {
+				id
+				name
+				factor
+				codes
+			}
 			imageUrl
+			revision
+		}
+	}
+`);
+
+export const addProductUnitMutation = graphql(`
+	mutation AddProductUnit(
+		$spaceId: ID!
+		$productId: ID!
+		$input: AddProductUnitInput!
+	) {
+		addProductUnit(
+			spaceId: $spaceId
+			productId: $productId
+			input: $input
+		) {
+			id
+			name
+			category
+			baseUnit
+			manufacturer
+			manufacturerNumber
+			shelfLifeDays
+			codes
+			units {
+				id
+				name
+				factor
+				codes
+			}
+			imageUrl
+			revision
+		}
+	}
+`);
+
+export const removeProductUnitMutation = graphql(`
+	mutation RemoveProductUnit($spaceId: ID!, $productId: ID!, $unitId: ID!) {
+		removeProductUnit(
+			spaceId: $spaceId
+			productId: $productId
+			unitId: $unitId
+		) {
+			id
+			name
+			category
+			baseUnit
+			manufacturer
+			manufacturerNumber
+			shelfLifeDays
+			codes
+			units {
+				id
+				name
+				factor
+				codes
+			}
+			imageUrl
+			revision
+		}
+	}
+`);
+
+/// What the space keeps of a product; revision 0 while nothing was set.
+export const productSettingQuery = graphql(`
+	query ProductSetting($spaceId: ID!, $productId: ID!) {
+		productSetting(spaceId: $spaceId, productId: $productId) {
+			productId
+			minQuantity
+			reorderQuantity
+			reorderUnitId
+			defaultLocationId
+			revision
+		}
+	}
+`);
+
+export const setProductSettingMutation = graphql(`
+	mutation SetProductSetting(
+		$spaceId: ID!
+		$productId: ID!
+		$input: ProductSettingInput!
+	) {
+		setProductSetting(
+			spaceId: $spaceId
+			productId: $productId
+			input: $input
+		) {
+			productId
+			minQuantity
+			reorderQuantity
+			reorderUnitId
+			defaultLocationId
 			revision
 		}
 	}
@@ -118,6 +254,12 @@ export const setProductImageMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			codes
+			units {
+				id
+				name
+				factor
+				codes
+			}
 			imageUrl
 			revision
 		}
@@ -139,9 +281,13 @@ export type ProductRow = {
 	manufacturerNumber?: string | null;
 	shelfLifeDays?: number | null;
 	codes: string[];
+	/// Smallest first.
+	units?: ProductUnitRow[];
 	imageUrl?: string | null;
 	revision: number;
 };
+
+export type ProductUnitRow = Unit & { codes: string[] };
 
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;

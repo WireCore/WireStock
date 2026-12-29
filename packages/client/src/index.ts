@@ -6,3 +6,10 @@ export {
 	relativeDays,
 	todayIso,
 } from './expiry';
+export {
+	formatUnits,
+	inUnit,
+	toBaseQuantity,
+	unitContent,
+	type Unit,
+} from './units';

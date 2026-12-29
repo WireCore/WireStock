@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { onMounted, ref } from 'vue';
+	import { computed, onMounted, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQueryClient } from '@tanstack/vue-query';
 	import { ImageUp, ScanBarcode, Trash2 } from '@lucide/vue';
@@ -10,9 +10,12 @@
 		confirm,
 		Field,
 		Input,
+		NativeSelect,
 		NumberInput,
 	} from '@wirecore/wirelayer-vue';
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
+	import ProductSetting from './ProductSetting.vue';
+	import ProductUnits from './ProductUnits.vue';
 	import {
 		addProductCodeMutation,
 		deleteProductMutation,
@@ -25,12 +28,17 @@
 	} from '../../lib/catalog';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import type { LocationRow } from '../../lib/stock';
 
 	const props = defineProps<{
 		spaceId: string;
 		product: ProductRow;
 		/// Managers edit; everyone else only reads.
 		canEdit: boolean;
+		/// The space the catalog was opened from: its modules and values.
+		spaceName?: string;
+		modules?: string[];
+		locations?: LocationRow[];
 	}>();
 	const emit = defineEmits<{ done: [] }>();
 	const { t, locale } = useI18n();
@@ -42,6 +50,11 @@
 	const manufacturer = ref(props.product.manufacturer ?? '');
 	const shelfLifeDays = ref(props.product.shelfLifeDays ?? null);
 	const codes = ref([...props.product.codes]);
+	const units = ref([...(props.product.units ?? [])]);
+	/// What a new code stands for: a unit, or empty for the base unit.
+	const codeUnitId = ref('');
+	const unitsOn = computed(() => !!props.modules?.includes('units'));
+	const setting = ref<{ save: () => Promise<void> }>();
 	const imageUrl = ref(props.product.imageUrl ?? null);
 	// The revision this form saves against; a CONFLICT or a code/image change
 	// replaces it.
@@ -67,7 +80,11 @@
 	});
 
 	function take(p: Partial<ProductRow>) {
+		savedName.value = p.name ?? savedName.value;
 		codes.value = p.codes ?? codes.value;
+		units.value = p.units ?? units.value;
+		if (!units.value.some((u) => u.id === codeUnitId.value))
+			codeUnitId.value = '';
 		imageUrl.value = p.imageUrl ?? imageUrl.value;
 		revision.value = p.revision ?? revision.value;
 		conflict.value = '';
@@ -76,6 +93,12 @@
 	async function onError(e: unknown) {
 		const current = (e as { code?: string; current?: Partial<ProductRow> })
 			.current;
+		// A conflict of the space's values, which that section already shows.
+		if (current && 'productId' in current) {
+			error.value = '';
+			conflict.value = t('catalog.conflict');
+			return;
+		}
 		if ((e as { code?: string }).code !== 'CONFLICT' || !current) {
 			error.value = errorText(e);
 			conflict.value = '';
@@ -83,7 +106,6 @@
 		}
 		// Show what is saved now; the next save goes against its revision.
 		error.value = '';
-		savedName.value = current.name ?? savedName.value;
 		name.value = current.name ?? name.value;
 		category.value = current.category ?? '';
 		baseUnit.value = current.baseUnit ?? baseUnit.value;
@@ -101,8 +123,8 @@
 	}
 
 	const save = useMutation({
-		mutationFn: () =>
-			gql(updateProductMutation, {
+		mutationFn: async () => {
+			const { updateProduct } = await gql(updateProductMutation, {
 				spaceId: props.spaceId,
 				id: props.product.id,
 				input: {
@@ -113,9 +135,17 @@
 					shelfLifeDays: shelfLifeDays.value,
 					revision: revision.value,
 				},
-			}),
-		onSuccess: finish,
+			});
+			// If the space's values fail, the form stays open and the next
+			// save goes against the product as it is now.
+			take(updateProduct);
+			await setting.value?.save();
+		},
+		onSuccess: () => emit('done'),
 		onError,
+		// Also when only the product was saved.
+		onSettled: () =>
+			queryClient.invalidateQueries({ queryKey: ['catalog'] }),
 	});
 	const remove = useMutation({
 		mutationFn: () =>
@@ -143,6 +173,7 @@
 				spaceId: props.spaceId,
 				id: props.product.id,
 				code,
+				...(codeUnitId.value && { unitId: codeUnitId.value }),
 			}),
 		onMutate: () => (codeError.value = ''),
 		onSuccess: async (d) => {
@@ -193,6 +224,11 @@
 		onError,
 	});
 
+	async function unitsChanged(p: Partial<ProductRow>) {
+		take(p);
+		await queryClient.invalidateQueries({ queryKey: ['catalog'] });
+	}
+
 	function scanned(code: string) {
 		scanning.value = false;
 		addCode.mutate(code);
@@ -210,7 +246,7 @@
 <template>
 	<form
 		ref="root"
-		class="flex flex-col gap-6"
+		class="ws-touch flex min-w-0 flex-col gap-6"
 		:aria-label="t('catalog.edit', { name: savedName })"
 		@submit.prevent="save.mutate()"
 	>
@@ -317,6 +353,21 @@
 							newCode && addCode.mutate(newCode)
 						"
 				/></Field>
+				<Field
+					v-if="unitsOn && units.length"
+					:label="t('catalog.codeFor')"
+					class="w-36"
+					><NativeSelect
+						v-model="codeUnitId"
+						data-testid="code-unit"
+						:items="[
+							{ value: '', label: baseUnit },
+							...units.map((u) => ({
+								value: u.id,
+								label: u.name,
+							})),
+						]"
+				/></Field>
 				<Button
 					type="button"
 					variant="outline"
@@ -337,6 +388,29 @@
 			</div>
 			<BarcodeScanner v-if="canEdit && scanning" @detected="scanned" />
 		</div>
+
+		<ProductUnits
+			v-if="unitsOn"
+			:space-id="spaceId"
+			:product-id="product.id"
+			:base-unit="baseUnit"
+			:units="units"
+			:codes="codes"
+			:can-edit="canEdit"
+			@changed="unitsChanged"
+		/>
+		<ProductSetting
+			v-if="modules?.includes('minStock')"
+			ref="setting"
+			:space-id="spaceId"
+			:space-name="spaceName ?? ''"
+			:product-id="product.id"
+			:base-unit="baseUnit"
+			:units="units"
+			:choose-unit="unitsOn"
+			:locations="locations ?? []"
+			:can-edit="canEdit"
+		/>
 
 		<div v-if="!canEdit">
 			<Button

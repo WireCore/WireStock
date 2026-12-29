@@ -87,6 +87,11 @@ export const stockQuery = graphql(`
 				name
 				baseUnit
 				shelfLifeDays
+				units {
+					id
+					name
+					factor
+				}
 			}
 			location {
 				id
@@ -105,6 +110,11 @@ export const productsQuery = graphql(`
 			baseUnit
 			shelfLifeDays
 			imageUrl
+			units {
+				id
+				name
+				factor
+			}
 		}
 	}
 `);
@@ -158,6 +168,8 @@ export const movementsQuery = graphql(`
 			id
 			type
 			quantity
+			unitName
+			unitQuantity
 			expiresOn
 			note
 			userId

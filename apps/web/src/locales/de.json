@@ -119,7 +119,8 @@
 			"WIRECLOUD": "Das wird in WireCloud verwaltet.",
 			"PRIVATE_ACCESS": "Dafür brauchst du privaten Zugang in WireCloud. Bestehende persönliche Bereiche sind nur lesbar; exportieren geht weiterhin.",
 			"SUSPENDED": "Die WireCloud-Organisation ist gesperrt. Ihre Bereiche sind nur lesbar; exportieren geht weiterhin.",
-			"LAST_MANAGER": "Mache zuerst eine weitere Person zum Verwalter."
+			"LAST_MANAGER": "Mache zuerst eine weitere Person zum Verwalter.",
+			"DECIMALS": "Bitte Mengen mit bis zu 3 Nachkommastellen eingeben."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -225,7 +226,11 @@
 		"orders": "Lieferanten und Bestellungen",
 		"projects": "Projekte",
 		"assignments": "Ausgabe und Wartung",
-		"valuation": "Bewertung"
+		"valuation": "Bewertung",
+		"hints": {
+			"units": "Mengen als Packung oder Karton eingeben; gespeichert wird in der Basiseinheit.",
+			"minStock": "Artikel unter ihrem Mindestbestand kommen auf die Einkaufsliste."
+		}
 	},
 	"orgs": {
 		"title": "Organisationen",
@@ -403,7 +408,9 @@
 		"expiresDescription": "{name}, haltbar bis {date}",
 		"emptied": "{name} ist leer",
 		"bookFailed": "Buchung fehlgeschlagen",
-		"emptyTextHere": "Lagere hier gleich etwas ein."
+		"emptyTextHere": "Lagere hier gleich etwas ein.",
+		"unit": "Einheit",
+		"unitSum": "{entered} sind {base}."
 	},
 	"history": {
 		"tab": "Verlauf",
@@ -458,7 +465,29 @@
 		"scan": "Scannen",
 		"conflictTitle": "Jemand anderes hat dieses Produkt geändert",
 		"deleteTitle": "{name} löschen?",
-		"deleteText": "Das lässt sich nicht rückgängig machen. Artikel mit Bestand können nicht gelöscht werden."
+		"deleteText": "Das lässt sich nicht rückgängig machen. Artikel mit Bestand können nicht gelöscht werden.",
+		"units": "Einheiten",
+		"unit": "Einheit",
+		"unitEquals": "Entspricht",
+		"unitCode": "Eigener Code",
+		"unitBase": "Basiseinheit",
+		"unitNew": "Neue Einheit",
+		"unitPlaceholder": "Zum Beispiel Palette",
+		"unitContains": "Enthält",
+		"unitSum": "Entspricht {base}.",
+		"unitAdd": "Einheit hinzufügen",
+		"unitInvalid": "Bitte einen Namen und eine Menge größer als 0 eingeben (bis zu 3 Nachkommastellen).",
+		"unitRefused": "Nicht hinzugefügt. Name und Code dürfen noch nicht vergeben sein, höchstens 20 Einheiten.",
+		"unitRemove": "{name} entfernen",
+		"unitRemoveTitle": "Einheit {name} entfernen?",
+		"unitRemoveText": "Codes der Einheit werden frei. Bisherige Buchungen behalten sie.",
+		"codeFor": "Gilt für",
+		"inSpace": "In {space}",
+		"inSpaceHint": "Diese Werte gelten nur für diesen Bereich.",
+		"minQuantity": "Mindestbestand",
+		"reorderQuantity": "Nachbestellmenge",
+		"reorderUnit": "Einheit der Nachbestellmenge",
+		"defaultLocation": "Standard-Ort"
 	},
 	"scan": {
 		"noCamera": "Gib den Code stattdessen ein.",
@@ -489,7 +518,18 @@
 		"emptyText": "Trage oben ein, was fehlt. Leere Artikel kannst du mit einem Klick übernehmen.",
 		"removeItem": "{name} entfernen",
 		"checkTitle": "{name} abhaken",
-		"receiveHint": "Die Ware gleich im Bestand verbuchen."
+		"receiveHint": "Die Ware gleich im Bestand verbuchen.",
+		"auto": "automatisch",
+		"low": "{have} da, mindestens {min}",
+		"lowEmpty": "Leer, mindestens {min}",
+		"almostEmpty": "Als fast leer markiert",
+		"autoTitle": "Automatisch ergänzen",
+		"autoMin": "Bei Mindestbestand",
+		"autoMinText": "Artikel kommen auf die Liste, sobald sie darunter fallen.",
+		"autoEmpty": "Bei „fast leer“",
+		"autoEmptyText": "Als fast leer markierte Artikel kommen sofort auf die Liste.",
+		"autoEnds": "Automatische Einträge verschwinden von selbst, wenn genug eingelagert ist.",
+		"autoSettings": "Module einstellen"
 	},
 	"settings": {
 		"title": "Einstellungen",
@@ -556,5 +596,22 @@
 		"sent": "Wenn es zu dieser Adresse ein Konto gibt, ist eine E-Mail mit dem Link unterwegs.",
 		"failed": "Senden fehlgeschlagen",
 		"noMail": "Diese Instanz verschickt keine E-Mails. Bitte deinen Administrator um einen Link zum Zurücksetzen."
+	},
+	"reorder": {
+		"title": "{n} Artikel liegt unter dem Mindestbestand | {n} Artikel liegen unter dem Mindestbestand",
+		"text": "Vorgeschlagen ist die Nachbestellmenge, mindestens aber, was fehlt.",
+		"caption": "Unter dem Mindestbestand",
+		"stock": "Bestand",
+		"order": "Bestellen",
+		"atLeast": "von mindestens {min}",
+		"select": "{name} auswählen",
+		"amountOf": "Bestellmenge {name}",
+		"onList": "Steht schon auf der Einkaufsliste",
+		"onListWith": "Steht schon auf der Einkaufsliste: {quantity}",
+		"add": "{n} auf die Einkaufsliste",
+		"csv": "Als CSV exportieren",
+		"file": "Bestellvorschlag",
+		"minimum": "Mindestbestand",
+		"orderUnit": "Bestelleinheit"
 	}
 }

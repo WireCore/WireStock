@@ -12,7 +12,7 @@
 		PackageX,
 		Truck,
 	} from '@lucide/vue';
-	import { formatQuantity } from '@wirestock/client';
+	import { formatQuantity, formatUnits } from '@wirestock/client';
 	import {
 		Alert,
 		Avatar,
@@ -38,6 +38,8 @@
 		locations: LocationRow[];
 		/// The signed-in user, to label their own bookings.
 		meId?: string;
+		/// The space has the module `units`: bookings name their unit.
+		units?: boolean;
 	}>();
 	const { t, locale } = useI18n();
 
@@ -107,6 +109,14 @@
 		const quantity = Number(m.quantity);
 		const text = formatQuantity(quantity, m.product.baseUnit, locale.value);
 		if (Math.round(quantity * 1000) === 0) return `±${text}`;
+		// "−2 Karton (240 Stück)". Not for a count: its unitQuantity is what
+		// was counted, the quantity the difference.
+		if (props.units && m.unitName && m.unitQuantity && m.type !== 'adjust')
+			return `${formatUnits(
+				Math.sign(quantity) * Number(m.unitQuantity),
+				m.unitName,
+				locale.value
+			)} (${formatQuantity(Math.abs(quantity), m.product.baseUnit, locale.value)})`;
 		return m.type === 'adjust' && quantity > 0 ? `+${text}` : text;
 	}
 	const rowId = (m: Row) => m.id;

@@ -20,6 +20,8 @@ let products: (() => Promise<unknown>) | undefined;
 let lookupGate = Promise.resolve();
 let known: Record<string, unknown>[] = [];
 let lookups: string[] = [];
+let settings: string[] = [];
+let defaultLocationId: string | null = null;
 const catalogMilk = {
 	product: { id: 'p1', name: 'Whole milk', baseUnit: 'l', shelfLifeDays: 14 },
 };
@@ -44,6 +46,14 @@ vi.mock('../../lib/graphql', () => ({
 							Object.assign(new Error('x'), { code: 'INTERNAL' })
 						)
 					: Promise.resolve({ book: { movement: { id: 'm' } } });
+			}
+			if (name === 'ProductSetting') {
+				settings.push(
+					(vars as unknown as { productId: string }).productId
+				);
+				return Promise.resolve({
+					productSetting: { defaultLocationId },
+				});
 			}
 			if (name === 'ProductDatabase')
 				return Promise.resolve({ searchProductDatabase: known });
@@ -167,6 +177,8 @@ beforeEach(() => {
 	failFirst = false;
 	lookup = {};
 	lookups = [];
+	settings = [];
+	defaultLocationId = null;
 	totalsFail = false;
 	noProducts = false;
 	known = [];
@@ -441,4 +453,65 @@ it('without the stock totals a result shows no stock claim', async () => {
 	await open();
 	await type('milk');
 	expect(options()[0]!.text).toBe('Whole milkDairy');
+});
+
+const boxed = {
+	product: {
+		...catalogMilk.product,
+		units: [{ id: 'u1', name: 'Karton', factor: '12' }],
+	},
+	unit: { id: 'u1' },
+};
+
+it('the code of a unit chooses that unit; its factor is sent along', async () => {
+	lookup = boxed;
+	await open({ initialMode: 'code', units: true });
+	await field('fake-scan').trigger('click');
+	await flushPromises();
+	expect(value('quantity-unit')).toBe('u1');
+	await field('location').setValue('l1');
+	await field('quantity').setValue('2');
+	expect(body.get('[role="dialog"]').text()).toContain('2 Karton make 24 l.');
+	await submit();
+	expect(calls.books[0]).toMatchObject({
+		productId: 'p1',
+		quantity: '2',
+		unitId: 'u1',
+		unitFactor: '12',
+	});
+});
+
+it('without the module units there is no unit select', async () => {
+	lookup = boxed;
+	await open({ initialMode: 'code' });
+	await field('fake-scan').trigger('click');
+	await flushPromises();
+	expect(body.find('[data-testid="quantity-unit"]').exists()).toBe(false);
+	await fill();
+	await submit();
+	expect(calls.books[0]).not.toHaveProperty('unitId');
+	expect(settings).toEqual([]);
+});
+
+it('the default location is filled in, but never over a given one', async () => {
+	lookup = catalogMilk;
+	defaultLocationId = 'l1';
+	const wrapper = await open({ initialMode: 'code', minStock: true });
+	await field('fake-scan').trigger('click');
+	await flushPromises();
+	expect(settings).toEqual(['p1']);
+	expect(value('location')).toBe('l1');
+	wrapper.unmount();
+	settings = [];
+	const two = [...locations, { ...locations[0]!, id: 'l2', name: 'Cellar' }];
+	await open({
+		initialMode: 'code',
+		minStock: true,
+		locations: two,
+		locationId: 'l2',
+	});
+	await field('fake-scan').trigger('click');
+	await flushPromises();
+	expect(value('location')).toBe('l2');
+	expect(settings).toEqual([]);
 });

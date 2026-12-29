@@ -32,6 +32,13 @@
 		border: 1px solid var(--color-line);
 		background: var(--color-card);
 	}
+	/* Touch targets on phones; the WireLayer controls read these heights. */
+	@media (max-width: 40rem) {
+		.ws-touch {
+			--wc-control-h-sm: 2.75rem;
+			--wc-control-h-md: 2.75rem;
+		}
+	}
 	.ws-list > * + * {
 		border-top: 1px solid var(--color-line);
 	}

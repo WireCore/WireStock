@@ -1,3 +1,5 @@
+import type { Unit } from '@wirestock/client';
+
 export type StockRow = {
 	id: string;
 	expiresOn?: string | null;
@@ -9,6 +11,7 @@ export type StockRow = {
 		name: string;
 		baseUnit: string;
 		shelfLifeDays?: number | null;
+		units?: Unit[];
 	};
 	location: { id: string; name: string };
 };

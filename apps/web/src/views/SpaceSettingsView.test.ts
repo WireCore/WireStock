@@ -118,3 +118,16 @@ it('modules beyond release 1 are switched off with "Coming later"', async () => 
 	expect(wrapper.text()).toContain('The mode only sets the default modules.');
 	expect(wrapper.text()).toContain('Coming later');
 });
+
+it('units and minimum stock can be switched and say what they do', async () => {
+	readOnlyReason = null;
+	const wrapper = await mountView();
+	for (const key of ['units', 'minStock'] as const) {
+		const item = wrapper
+			.findAll('li')
+			.find((li) => li.text().includes(i18n.global.t(`modules.${key}`)))!;
+		expect(item.text()).toContain(i18n.global.t(`modules.hints.${key}`));
+		expect(item.text()).not.toContain('Coming later');
+		expect(item.find('[disabled]').exists()).toBe(false);
+	}
+});

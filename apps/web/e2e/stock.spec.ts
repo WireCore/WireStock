@@ -193,3 +193,92 @@ test('household stock flow', async ({ page }) => {
 		page.getByRole('link', { name: 'Abstellraum', exact: true })
 	).toHaveCount(0);
 });
+
+test('units and minimum stock flow', async ({ page }) => {
+	await ensureAdminSignedIn(page);
+	// A business space starts with units and minimum stock switched on.
+	const space = `Lager ${Date.now()}`;
+	await page.getByTestId('new-space').click();
+	await page.getByLabel('Name').fill(space);
+	await page.getByText('Betrieb', { exact: true }).click();
+	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
+	await page.getByRole('main').getByRole('link', { name: space }).click();
+	await createLocation(page, 'Halle', '');
+
+	// The product comes into being with its first booking.
+	await page.getByTestId('book-receive').click();
+	await page.getByTestId('product-search').fill('Schrauben');
+	await page.getByTestId('receive-new').click();
+	await page.getByTestId('location').selectOption({ label: 'Halle' });
+	await page.getByTestId('quantity').fill('1');
+	await page.getByTestId('book-submit').click();
+	const row = page.locator('tbody tr', { hasText: 'Schrauben' });
+	await expect(row).toContainText('1 Stück');
+
+	// Two units, the second one as a multiple of the first.
+	await page.getByRole('link', { name: 'Katalog', exact: true }).click();
+	await page.getByRole('button', { name: 'Schrauben', exact: true }).click();
+	const units = page.getByTestId('product-units');
+	await units.getByTestId('unit-name').fill('Packung');
+	await units.getByTestId('unit-contains').fill('12');
+	await units.getByTestId('unit-add').click();
+	await expect(units.locator('tbody tr')).toHaveCount(2);
+	await units.getByTestId('unit-name').fill('Karton');
+	await units.getByTestId('unit-contains').fill('10');
+	await units.getByTestId('unit-inner').selectOption({ label: 'Packung' });
+	await expect(units.getByTestId('unit-sum')).toHaveText(
+		'Entspricht 120 Stück.'
+	);
+	await units.getByTestId('unit-add').click();
+	await expect(
+		units.locator('tbody tr', { hasText: 'Karton' })
+	).toContainText('10 Packungen, 120 Stück');
+
+	// The minimum, what to buy and where it belongs.
+	await page.getByTestId('min-quantity').fill('200');
+	await page.getByTestId('reorder-quantity').fill('2');
+	await page.getByTestId('reorder-unit').selectOption({ label: 'Karton' });
+	await expect(page.getByTestId('product-setting')).toContainText(
+		'Entspricht 240 Stück.'
+	);
+	await page.getByTestId('default-location').selectOption({ label: 'Halle' });
+	await page.getByTestId('save').click();
+	await expect(page.getByTestId('product-setting')).toHaveCount(0);
+
+	// 1 is below the minimum already; the receipt takes the entry away.
+	const entry = page.getByTestId('shopping-item');
+	await page.getByRole('link', { name: 'Einkaufsliste' }).click();
+	await expect(entry).toContainText('1 Stück da, mindestens 200');
+	await page.getByTestId('book-receive').click();
+	await page.getByTestId('product-search').fill('Schrauben');
+	await page.getByTestId('product-option').click();
+	await expect(page.getByTestId('location')).toHaveValue(/.+/);
+	await page.getByTestId('quantity').fill('2');
+	await page.getByTestId('quantity-unit').selectOption({ label: 'Karton' });
+	await expect(page.getByRole('dialog')).toContainText(
+		'2 Karton sind 240 Stück.'
+	);
+	await page.getByTestId('book-submit').click();
+	await expect(page.getByText('Die Einkaufsliste ist leer')).toBeVisible();
+
+	await page.getByRole('link', { name: 'Verlauf', exact: true }).click();
+	await expect(
+		page.locator('tbody tr', { hasText: 'Eingelagert' }).first()
+	).toContainText('2 Karton (240 Stück)');
+
+	// Below the minimum again: 241 - 60 = 181.
+	await page.getByRole('link', { name: 'Bestand', exact: true }).click();
+	await row.getByTestId('consume').click();
+	await page.getByTestId('quantity').fill('5');
+	await page.getByTestId('quantity-unit').selectOption({ label: 'Packung' });
+	await page.getByTestId('book-submit').click();
+	await expect(row).toContainText('181 Stück');
+	await page.getByRole('link', { name: 'Einkaufsliste' }).click();
+	await expect(entry).toContainText('181 Stück da, mindestens 200');
+	await expect(entry).toContainText('automatisch');
+	await expect(entry).toContainText('240 Stück');
+	const reorder = page.getByTestId('reorder');
+	await expect(reorder).toContainText('181 von mindestens 200 Stück');
+	await expect(reorder).toContainText('Steht schon auf der Einkaufsliste');
+	await expect(reorder.getByTestId('reorder-amount')).toHaveValue('2');
+});

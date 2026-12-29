@@ -1,4 +1,5 @@
 import { graphql } from '@wirestock/api-types';
+import type { Unit } from '@wirestock/client';
 
 export const shoppingListQuery = graphql(`
 	query ShoppingList($spaceId: ID!, $includeChecked: Boolean) {
@@ -8,6 +9,9 @@ export const shoppingListQuery = graphql(`
 			quantity
 			note
 			unit
+			source
+			onHand
+			minQuantity
 			checkedAt
 			revision
 			product {
@@ -15,6 +19,11 @@ export const shoppingListQuery = graphql(`
 				name
 				baseUnit
 				shelfLifeDays
+				units {
+					id
+					name
+					factor
+				}
 			}
 		}
 	}
@@ -24,6 +33,39 @@ export const addShoppingItemMutation = graphql(`
 	mutation AddShoppingItem($input: AddShoppingItemInput!) {
 		addShoppingItem(input: $input) {
 			id
+		}
+	}
+`);
+
+export const updateShoppingItemMutation = graphql(`
+	mutation UpdateShoppingItem($id: ID!, $input: UpdateShoppingItemInput!) {
+		updateShoppingItem(id: $id, input: $input) {
+			id
+		}
+	}
+`);
+
+/// Products below the space's minimum stock, with what to buy.
+export const lowStockQuery = graphql(`
+	query LowStock($spaceId: ID!) {
+		lowStock(spaceId: $spaceId) {
+			product {
+				id
+				name
+				baseUnit
+			}
+			onHand
+			minQuantity
+			suggestedQuantity
+			suggestedUnit {
+				id
+				name
+				factor
+			}
+			location {
+				id
+				name
+			}
 		}
 	}
 `);
@@ -63,6 +105,10 @@ export type ShoppingRow = {
 	note?: string | null;
 	/// Free-text lines only; a product line uses the product's baseUnit.
 	unit?: string | null;
+	source?: 'manual' | 'minStock' | 'almostEmpty';
+	/// Automatic lines only: the stock and the minimum, in base units.
+	onHand?: string | null;
+	minQuantity?: string | null;
 	checkedAt?: string | null;
 	revision: number;
 	product?: {
@@ -70,6 +116,7 @@ export type ShoppingRow = {
 		name: string;
 		baseUnit: string;
 		shelfLifeDays?: number | null;
+		units?: Unit[];
 	} | null;
 };
 

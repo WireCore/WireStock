@@ -18,5 +18,6 @@
 		:space-id="space.id"
 		:locations="space.locations.value"
 		:me-id="me?.me.id"
+		:units="space.modules.value.includes('units')"
 	/>
 </template>

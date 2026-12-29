@@ -1,6 +1,7 @@
 <script setup lang="ts">
 	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
+	import { RouterLink } from 'vue-router';
 	import {
 		Check,
 		ChevronDown,
@@ -17,6 +18,7 @@
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		Alert,
+		Badge,
 		Button,
 		Card,
 		DatePicker,
@@ -29,6 +31,7 @@
 	} from '@wirecore/wirelayer-vue';
 	import { errorText } from '../../lib/errorText';
 	import TabularNum from '../TabularNum.vue';
+	import ReorderTable from './ReorderTable.vue';
 	import { gql } from '../../lib/graphql';
 	import {
 		addShoppingItemMutation,
@@ -46,11 +49,17 @@
 		productsQuery,
 		type LocationRow,
 	} from '../../lib/stock';
+	import { defaultLocation, useEntryUnit } from '../../lib/units';
 
 	const props = defineProps<{
 		spaceId: string;
 		role: string;
 		locations: LocationRow[];
+		spaceName?: string;
+		/// The space has the module `units`: a receipt can be in a unit.
+		units?: boolean;
+		/// The space has the module `minStock`.
+		minStock?: boolean;
 	}>();
 	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
@@ -149,6 +158,33 @@
 	const receiveQuantity = ref('');
 	const expiresOn = ref<string | null>(null);
 	const receiveError = ref(false);
+	const entry = useEntryUnit(
+		() => checking.value?.product,
+		() => props.units
+	);
+	const { unitId } = entry;
+	// Typed form ("1,5" in German); no grouping, which would parse as decimals.
+	const typedForm = (n: number | null) =>
+		n === null
+			? ''
+			: new Intl.NumberFormat(locale.value, {
+					useGrouping: false,
+					maximumFractionDigits: 3,
+				}).format(n);
+	// The line's amount is in base units; until something is typed it follows
+	// the unit.
+	let filled = '';
+	watch(unitId, () => {
+		const row = checking.value;
+		if (!row?.quantity || receiveQuantity.value !== filled) return;
+		filled = receiveQuantity.value = typedForm(
+			entry.fromBase(Number(row.quantity))
+		);
+	});
+	const unitSum = computed(() => {
+		const q = parseQuantity(receiveQuantity.value);
+		return entry.sum(q === null ? null : Number(q));
+	});
 
 	// Removed or checked off elsewhere: nothing left to check off here.
 	watch(open, (rows) => {
@@ -161,15 +197,23 @@
 		movementId.value = newMovementId();
 		receive.value = true;
 		location.value = '';
-		// Typed form ("1,5" in German); no grouping, which would parse as decimals.
-		receiveQuantity.value = row.quantity
-			? new Intl.NumberFormat(locale.value, {
-					useGrouping: false,
-					maximumFractionDigits: 3,
-				}).format(Number(row.quantity))
-			: '';
+		unitId.value = '';
+		filled = receiveQuantity.value = typedForm(
+			row.quantity ? Number(row.quantity) : null
+		);
 		expiresOn.value = null;
 		receiveError.value = false;
+		if (props.minStock && row.product) void presetLocation(row);
+	}
+	async function presetLocation(row: ShoppingRow) {
+		const id = await defaultLocation(
+			queryClient,
+			props.spaceId,
+			row.product!.id,
+			props.locations
+		);
+		if (checking.value?.id === row.id && !location.value)
+			location.value = id;
 	}
 
 	const check = useMutation({
@@ -199,6 +243,7 @@
 				movementId: movementId.value,
 				locationId: location.value,
 				quantity: q,
+				...entry.input.value,
 				...(expiresOn.value && { expiresOn: expiresOn.value }),
 			},
 		});
@@ -217,10 +262,26 @@
 		r.quantity
 			? formatQuantity(Number(r.quantity), unitOf(r), locale.value).trim()
 			: '';
+	const automatic = (r: ShoppingRow) => !!r.source && r.source !== 'manual';
+	/// Why an automatic line is on the list.
+	function reason(r: ShoppingRow) {
+		if (r.source === 'almostEmpty') return t('shopping.almostEmpty');
+		if (r.source !== 'minStock' || r.minQuantity == null) return '';
+		const have = Number(r.onHand);
+		const min = Number(r.minQuantity);
+		return have > 0
+			? t('shopping.low', {
+					have: formatQuantity(have, unitOf(r), locale.value),
+					min: formatQuantity(min, '', locale.value).trim(),
+				})
+			: t('shopping.lowEmpty', {
+					min: formatQuantity(min, unitOf(r), locale.value),
+				});
+	}
 </script>
 
 <template>
-	<div class="flex flex-col gap-6">
+	<div class="ws-touch flex flex-col gap-6">
 		<Alert v-if="error" status="danger">{{ error }}</Alert>
 		<form
 			v-if="editable"
@@ -275,28 +336,53 @@
 			>
 		</form>
 
-		<EmptyState
-			v-if="data && !rows.length"
-			variant="dashed"
-			:icon="ShoppingCart"
-			:heading-level="2"
-			:title="t('shopping.none')"
-			:description="editable ? t('shopping.emptyText') : undefined"
+		<ReorderTable
+			v-if="minStock && data"
+			:space-id="spaceId"
+			:space-name="spaceName ?? ''"
+			:editable="editable"
+			:units="!!units"
+			:open="open"
 		/>
-		<div v-else-if="rows.length" class="ws-two">
-			<div class="flex min-w-0 flex-col gap-6">
+		<div v-if="data" :class="{ 'ws-two': rows.length || minStock }">
+			<EmptyState
+				v-if="!rows.length"
+				variant="dashed"
+				:icon="ShoppingCart"
+				:heading-level="2"
+				:title="t('shopping.none')"
+				:description="editable ? t('shopping.emptyText') : undefined"
+			/>
+			<div v-else class="flex min-w-0 flex-col gap-6">
 				<ul v-if="open.length" class="ws-list">
 					<li
 						v-for="row in open"
 						:key="row.id"
 						class="flex min-h-14 items-center gap-3 py-2"
+						:class="{ 'max-sm:flex-wrap': automatic(row) }"
 						data-testid="shopping-item"
 					>
-						<span class="min-w-0 flex-1 font-semibold">{{
-							row.name
-						}}</span>
+						<!-- On phones an automatic line takes two rows. -->
+						<span
+							class="flex min-w-0 flex-1 flex-col"
+							:class="{ 'max-sm:basis-full': automatic(row) }"
+						>
+							<span class="font-semibold">{{ row.name }}</span>
+							<TabularNum
+								v-if="reason(row)"
+								class="text-[13px] text-muted"
+								:text="reason(row)"
+							/>
+						</span>
 						{{ ' ' }}
-						<TabularNum class="text-muted" :text="amount(row)" />
+						<Badge v-if="automatic(row)" variant="info">{{
+							t('shopping.auto')
+						}}</Badge>
+						<TabularNum
+							class="text-muted"
+							:class="{ 'max-sm:flex-1': automatic(row) }"
+							:text="amount(row)"
+						/>
 						<template v-if="editable">
 							<Button
 								size="sm"
@@ -379,74 +465,149 @@
 				</section>
 			</div>
 
-			<form
-				v-if="checking"
-				class="self-start"
-				:aria-label="t('shopping.checkTitle', { name: checking.name })"
-				data-testid="check-form"
-				@submit.prevent="submitCheck"
+			<div
+				v-if="checking || minStock"
+				class="flex min-w-0 flex-col gap-6 self-start"
 			>
-				<Card
-					:title="t('shopping.checkTitle', { name: checking.name })"
-					title-tag="h2"
+				<form
+					v-if="checking"
+					:aria-label="
+						t('shopping.checkTitle', { name: checking.name })
+					"
+					data-testid="check-form"
+					@submit.prevent="submitCheck"
 				>
-					<div class="flex flex-col gap-4">
-						<Switch
-							v-model:checked="receive"
-							:description="t('shopping.receiveHint')"
-							data-testid="check-receive"
-							>{{ t('shopping.receive') }}</Switch
-						>
-						<template v-if="receive">
-							<Field :label="t('stock.location')">
-								<NativeSelect
-									v-model="location"
-									data-testid="check-location"
-									:items="locationItems"
-								/>
-							</Field>
-							<Field :label="t('stock.quantity')">
-								<Input
-									v-model="receiveQuantity"
-									inputmode="decimal"
-									:suffix="unitOf(checking) || undefined"
-									data-testid="check-quantity"
-								/>
-							</Field>
-							<Field :label="t('stock.bestBefore')">
-								<DatePicker
-									v-model="expiresOn"
-									:locale="locale"
-									clearable
-								/>
-							</Field>
-							<p
-								v-if="receiveError"
-								role="alert"
-								class="text-danger"
+					<Card
+						:title="
+							t('shopping.checkTitle', { name: checking.name })
+						"
+						title-tag="h2"
+					>
+						<div class="flex flex-col gap-4">
+							<Switch
+								v-model:checked="receive"
+								:description="t('shopping.receiveHint')"
+								data-testid="check-receive"
+								>{{ t('shopping.receive') }}</Switch
 							>
-								{{ t('shopping.receiveInvalid') }}
-							</p>
-						</template>
-					</div>
-					<template #footer>
-						<div class="flex flex-wrap gap-2">
-							<Button
-								type="submit"
-								:leading-icon="Check"
-								:disabled="check.isPending.value"
-								>{{ t('shopping.checkOff') }}</Button
-							>
-							<Button
-								type="button"
-								variant="outline"
-								@click="checking = null"
-								>{{ t('common.cancel') }}</Button
-							>
+							<template v-if="receive">
+								<Field :label="t('stock.location')">
+									<NativeSelect
+										v-model="location"
+										data-testid="check-location"
+										:items="locationItems"
+									/>
+								</Field>
+								<div class="flex items-start gap-3">
+									<Field
+										:label="t('stock.quantity')"
+										:helper-text="unitSum || undefined"
+										class="min-w-0 flex-1"
+									>
+										<Input
+											v-model="receiveQuantity"
+											inputmode="decimal"
+											:suffix="
+												entry.units.value.length
+													? undefined
+													: unitOf(checking) ||
+														undefined
+											"
+											data-testid="check-quantity"
+										/>
+									</Field>
+									<Field
+										v-if="entry.units.value.length"
+										:label="t('stock.unit')"
+										class="w-36 shrink-0"
+									>
+										<NativeSelect
+											v-model="unitId"
+											data-testid="check-unit"
+											:items="entry.items.value"
+										/>
+									</Field>
+								</div>
+								<Field :label="t('stock.bestBefore')">
+									<DatePicker
+										v-model="expiresOn"
+										:locale="locale"
+										clearable
+									/>
+								</Field>
+								<p
+									v-if="receiveError"
+									role="alert"
+									class="text-danger"
+								>
+									{{ t('shopping.receiveInvalid') }}
+								</p>
+							</template>
 						</div>
-					</template>
+						<template #footer>
+							<div class="flex flex-wrap gap-2">
+								<Button
+									type="submit"
+									:leading-icon="Check"
+									:disabled="check.isPending.value"
+									>{{ t('shopping.checkOff') }}</Button
+								>
+								<Button
+									type="button"
+									variant="outline"
+									@click="checking = null"
+									>{{ t('common.cancel') }}</Button
+								>
+							</div>
+						</template>
+					</Card>
+				</form>
+				<Card
+					v-if="minStock"
+					:title="t('shopping.autoTitle')"
+					title-tag="h2"
+					data-testid="auto-box"
+				>
+					<div class="flex flex-col gap-3.5">
+						<dl class="flex flex-col gap-3.5">
+							<div>
+								<dt class="font-semibold">
+									{{ t('shopping.autoMin') }}
+								</dt>
+								<dd class="text-sm text-muted">
+									{{ t('shopping.autoMinText') }}
+								</dd>
+							</div>
+							<div>
+								<dt class="font-semibold">
+									{{ t('shopping.autoEmpty') }}
+								</dt>
+								<dd class="text-sm text-muted">
+									{{ t('shopping.autoEmptyText') }}
+								</dd>
+							</div>
+						</dl>
+						<p class="text-[13px] text-muted">
+							{{ t('shopping.autoEnds') }}
+						</p>
+						<!-- as-child renders no icon prop, so the link has none. -->
+						<Button
+							v-if="role === 'manager'"
+							as-child
+							variant="outline"
+							class="self-start"
+							><RouterLink
+								:to="{
+									name: 'space-settings',
+									params: { id: spaceId },
+								}"
+								data-testid="auto-settings"
+								>{{ t('shopping.autoSettings') }}</RouterLink
+							></Button
+						>
+					</div>
 				</Card>
-			</form>
+			</div>
 		</div>
 	</div>
 </template>

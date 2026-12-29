@@ -13,11 +13,26 @@ All notable changes to WireStock. The format follows
 - Web: a location photo can be removed; `setLocationImage` accepts
   `fileId: null`.
 - Web: the two-factor backup codes can be copied and downloaded.
+- Units with conversion (module "Einheiten mit Umrechnung"): a product can have
+  further units such as pack or box, each with its own code. Receiving, using,
+  moving, counting and checking off take a quantity in any of them; stock stays
+  in the base unit, the history names both.
+- Minimum stock (module "Mindestbestand"): per space a minimum, a reorder
+  amount and a default location for each product. Products below the minimum go
+  on the shopping list by themselves and leave it once enough is in stock; the
+  shopping list shows them as a table to order from, with CSV export.
+- The shopping list marks automatic entries and says why they are there.
+- API: `Product.units`, `productSetting`, `lowStock`, `markAlmostEmpty`,
+  `unitId` and `unitFactor` when booking; `apiRevision` is 3.
+- The CSV exports have new columns at the end: units, minimum stock and default
+  location of products, the entered unit and quantity of movements.
 
 ### Changed
 
 - The last manager grant of a space can no longer be removed or downgraded,
   except by the space's owner; the server enforces it (`LAST_MANAGER`).
+- Existing business spaces get the modules for units and minimum stock switched
+  on; households switch them on in the settings of the space.
 
 ## [0.2.4] - 2026-12-29
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, useId } from 'vue';
+	import { computed, ref, useId, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { CircleCheck, ListChecks, Minus, Move } from '@lucide/vue';
 	import {
@@ -25,6 +25,7 @@
 		locationLabel,
 		type LocationRow,
 	} from '../../lib/stock';
+	import { useEntryUnit } from '../../lib/units';
 	import type { BookingKind, StockRow } from './types';
 
 	const props = defineProps<{
@@ -35,6 +36,8 @@
 		item: StockRow;
 		/// The space has a shopping list (empty mentions it).
 		shopping?: boolean;
+		/// The space has the module `units`: a unit can be chosen.
+		units?: boolean;
 	}>();
 	const emit = defineEmits<{ done: []; cancel: [] }>();
 	const { t, locale } = useI18n();
@@ -50,6 +53,18 @@
 	const quantity = ref<number | null>(
 		props.type === 'adjust' ? onHand : props.type === 'consume' ? 1 : null
 	);
+	const entry = useEntryUnit(
+		() => props.item.product,
+		() => props.units && props.type !== 'empty'
+	);
+	const { unitId } = entry;
+	// A count starts with the booked quantity; until something is typed it
+	// follows the unit, so 120 pieces never turn into 120 boxes.
+	let filled = quantity.value;
+	watch(unitId, () => {
+		if (props.type !== 'adjust' || quantity.value !== filled) return;
+		filled = quantity.value = entry.fromBase(onHand);
+	});
 	const toLocation = ref('');
 	const note = ref('');
 	const error = ref('');
@@ -86,19 +101,31 @@
 			.map((l) => ({ value: l.id, label: locationLabel(l) })),
 	]);
 	const helper = computed(() => {
+		const sum = entry.sum(quantity.value);
 		if (props.type !== 'adjust')
-			return t('stock.available', { quantity: amount(onHand) });
-		const booked = t('stock.bookedSoFar', { quantity: amount(onHand) });
+			return [sum, t('stock.available', { quantity: amount(onHand) })]
+				.filter(Boolean)
+				.join(' ');
+		const booked = [
+			sum,
+			t('stock.bookedSoFar', { quantity: amount(onHand) }),
+		]
+			.filter(Boolean)
+			.join(' ');
 		if (quantity.value == null) return booked;
 		// Rounded to the 3 decimals a quantity has; typographic minus.
-		const diff = Math.round((quantity.value - onHand) * 1000) / 1000;
+		const diff =
+			Math.round((entry.toBase(quantity.value) - onHand) * 1000) / 1000;
 		const difference = new Intl.NumberFormat(locale.value, {
 			maximumFractionDigits: 3,
 			signDisplay: 'exceptZero',
 		})
 			.format(diff)
 			.replace('-', '\u2212');
-		return `${booked} ${t('stock.difference', { difference })}`;
+		// Beside another unit the difference says what it counts.
+		return `${booked} ${t('stock.difference', {
+			difference: unitId.value ? `${difference} ${unit}` : difference,
+		})}`;
 	});
 
 	// Up to 3 decimals; count may be 0, the other bookings need more than 0.
@@ -132,13 +159,15 @@
 					...(props.type === 'move' && {
 						toLocationId: toLocation.value,
 					}),
-					...(q !== null && { quantity: q }),
+					...(q !== null && { quantity: q, ...entry.input.value }),
 					...(note.value && { note: note.value }),
 				},
 			}),
 		onSuccess: async () => {
 			await queryClient.invalidateQueries({ queryKey: ['stock'] });
 			await queryClient.invalidateQueries({ queryKey: ['movements'] });
+			// A booking adds and drops automatic entries.
+			await queryClient.invalidateQueries({ queryKey: ['shopping'] });
 			emit('done');
 		},
 		onError: (e) => (error.value = errorText(e)),
@@ -152,6 +181,7 @@
 			:description="description"
 			:icon="icons[type]"
 			size="lg"
+			class="ws-touch"
 		>
 			<form
 				:id="formId"
@@ -182,29 +212,46 @@
 						:items="targets"
 					/>
 				</Field>
-				<Field
-					v-if="type !== 'empty'"
-					:label="
-						type === 'adjust'
-							? t('stock.counted')
-							: t('stock.quantity')
-					"
-					:helper-text="helper"
-					:error="
-						quantityError ? t('stock.quantityInvalid') : undefined
-					"
-				>
-					<NumberInput
-						v-model="quantity"
-						:min="0"
-						:allow-negative="false"
-						:locale="locale"
-						:suffix="unit"
-						required
-						data-testid="quantity"
-						data-autofocus
-					/>
-				</Field>
+				<div v-if="type !== 'empty'" class="flex items-start gap-3">
+					<Field
+						class="min-w-0 flex-1"
+						:label="
+							type === 'adjust'
+								? t('stock.counted')
+								: t('stock.quantity')
+						"
+						:helper-text="helper"
+						:error="
+							quantityError
+								? t('stock.quantityInvalid')
+								: undefined
+						"
+					>
+						<NumberInput
+							v-model="quantity"
+							:min="0"
+							:allow-negative="false"
+							:locale="locale"
+							:suffix="
+								entry.units.value.length ? undefined : unit
+							"
+							required
+							data-testid="quantity"
+							data-autofocus
+						/>
+					</Field>
+					<Field
+						v-if="entry.units.value.length"
+						:label="t('stock.unit')"
+						class="w-36 shrink-0"
+					>
+						<NativeSelect
+							v-model="unitId"
+							data-testid="quantity-unit"
+							:items="entry.items.value"
+						/>
+					</Field>
+				</div>
 				<p v-else data-testid="empty-explain">
 					{{ t('stock.emptyExplain', { quantity: amount(onHand) }) }}
 					<template v-if="shopping">{{
