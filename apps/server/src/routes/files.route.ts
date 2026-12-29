@@ -8,7 +8,12 @@ import { assertCatalogRole } from '../graphql/policies/product.policy.js';
 import { sessionOf } from '../lib/auth.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
 import { getObject } from '../lib/storage.js';
-import { createFile, MAX_FILE_SIZE } from '../services/FileService.js';
+import {
+	createFile,
+	MAX_FILE_SIZE,
+	previewOf,
+} from '../services/FileService.js';
+import { fetchWcpdImage } from '../services/WcpdClient.js';
 import { assertTwoFactorSetUp } from '../services/TwoFactorPolicyService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
@@ -76,6 +81,26 @@ export function registerFileRoutes(app: FastifyInstance): void {
 			const data = await part.toBuffer();
 			const file = await createFile(ownerKey, user.id, data, true);
 			return { id: file.id };
+		}
+	);
+
+	// Pictures of WCPD suggestions go through the server: the content security
+	// policy allows no other host, and the WCPD never sees the users.
+	app.get<{ Params: { id: string } }>(
+		'/api/v1/wcpd/images/:id',
+		async (request, reply) => {
+			const user = await requireUser(request);
+			await assertRateLimit(request, 'wcpdImage', user.id);
+			const { id } = request.params;
+			const data = /^[\da-f-]{36}$/i.test(id)
+				? await fetchWcpdImage(id)
+				: null;
+			if (!data) throw new HttpError(404, ErrorCodes.NOT_FOUND);
+			const preview = await previewOf(data);
+			reply.header('Cache-Control', 'private, max-age=86400');
+			reply.header('X-Content-Type-Options', 'nosniff');
+			reply.header('Content-Type', 'image/webp');
+			return reply.send(preview);
 		}
 	);
 

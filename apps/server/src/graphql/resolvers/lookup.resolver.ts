@@ -4,13 +4,25 @@ import {
 	ownerWhere,
 } from '../../services/ProductService.js';
 import { assertRateLimit } from '../../lib/rateLimits.js';
-import { searchByGtin } from '../../services/WcpdClient.js';
+import {
+	searchByGtin,
+	searchByName,
+	type WcpdHit,
+} from '../../services/WcpdClient.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import {
 	assertCatalogRole,
 	visibleProductFilter,
 } from '../policies/product.policy.js';
+
+const suggestionOf = (hit: WcpdHit) => ({
+	name: hit.name,
+	manufacturer: hit.manufacturer,
+	gtin: hit.gtin,
+	wcpdProductId: hit.id,
+	imageUrl: hit.imageId && `/api/v1/wcpd/images/${hit.imageId}`,
+});
 
 export const lookupResolvers = {
 	Query: {
@@ -50,16 +62,34 @@ export const lookupResolvers = {
 			const [hit] = await searchByGtin(clean);
 			return {
 				product: null,
-				suggestion: hit
-					? {
-							name: hit.name,
-							manufacturer: hit.manufacturer,
-							gtin: hit.gtin,
-							wcpdProductId: hit.id,
-						}
-					: null,
+				suggestion: hit ? suggestionOf(hit) : null,
 				existsInCatalog: false,
 			};
+		},
+		searchProductDatabase: async (
+			_: unknown,
+			{ spaceId, search }: { spaceId: string; search: string },
+			ctx: Context
+		) => {
+			const user = await requireUser(ctx);
+			const ownerKey = await assertCatalogRole(
+				ctx,
+				spaceId,
+				'member',
+				true
+			);
+			const term = search.trim();
+			if (term.length < 3 || term.length > 255) return [];
+			await withHttpErrors(
+				assertRateLimit(ctx.request, 'wcpdSearch', user.id)
+			);
+			const hits = await searchByName(term);
+			const known = await ctx.prisma.productCode.findMany({
+				where: { ownerKey, code: { in: hits.map((h) => h.gtin) } },
+				select: { code: true },
+			});
+			const codes = new Set(known.map((c) => c.code));
+			return hits.filter((h) => !codes.has(h.gtin)).map(suggestionOf);
 		},
 	},
 };

@@ -6,6 +6,7 @@ export const meDocument = graphql(`
 			id
 			name
 			email
+			image
 			isInstanceAdmin
 			twoFactorEnabled
 			privateAccess

@@ -232,6 +232,21 @@ describe('sign-in through wirecloud', () => {
 		await resetDb();
 	});
 
+	it('keeps the profile picture of the token, only a small image data URL', async () => {
+		const image = `data:image/webp;base64,${Buffer.from('x').toString('base64')}`;
+		const imageAfter = async (images: unknown) => {
+			await signInThroughWireCloud({ wc: contract({ images }) });
+			return (await prisma.user.findFirstOrThrow()).image;
+		};
+		expect(await imageAfter({ account: image })).toBe(image);
+		expect(await imageAfter({ account: 'https://evil.test/a.png' })).toBe(
+			null
+		);
+		await imageAfter({ account: image });
+		// Removed in WireCloud.
+		expect(await imageAfter({})).toBe(null);
+	});
+
 	it('contract creates org, role and teams for the person', async () => {
 		const { res, location, session } = await signInThroughWireCloud({
 			wc: contract({ private_access: true }),

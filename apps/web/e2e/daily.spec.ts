@@ -22,8 +22,10 @@ test('shopping list and export', async ({ page }) => {
 
 	// Book Milch, mark it empty and put it on the shopping list.
 	await page.getByTestId('book-receive').click();
-	await page.getByTestId('mode-name').click();
-	await page.getByTestId('product-name').fill('Milch');
+	await page.getByTestId('product-search').fill('Milch');
+	await page.getByTestId('receive-new').click();
+	await expect(page.getByTestId('product-name')).toHaveValue('Milch');
+	await expect(page.getByTestId('quantity')).toBeFocused();
 	await page.getByTestId('location').selectOption({ label: 'Regal' });
 	await page.getByTestId('quantity').fill('1');
 	await page.getByTestId('book-submit').click();

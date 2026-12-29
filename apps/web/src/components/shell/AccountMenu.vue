@@ -45,6 +45,7 @@
 			size="sm"
 			variant="solid"
 			:name="name"
+			:src="data?.me.image ?? undefined"
 			:aria-label="t('app.account', { name })"
 		/>
 	</Menu>

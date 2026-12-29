@@ -262,10 +262,7 @@ it('scan opens the receive drawer in code mode, receive in search mode', async (
 	await wrapper.get('[data-testid="book-scan"]').trigger('click');
 	await flushPromises();
 	expect(body.find('[data-testid="code"]').exists()).toBe(true);
-	await body
-		.findAll('button')
-		.find((b) => b.text() === 'Cancel')!
-		.trigger('click');
+	await body.get('[role="dialog"] [aria-label="Close"]').trigger('click');
 	await flushPromises();
 	expect(body.find('[role="dialog"]').exists()).toBe(false);
 	await wrapper.get('[data-testid="book-receive"]').trigger('click');
@@ -381,6 +378,8 @@ it('the location page: path, stock of the location, edit for managers', async ()
 	expect(wrapper.find('[data-testid="edit-location"]').exists()).toBe(false);
 	// A receive starts at this location.
 	await wrapper.get('[data-testid="book-receive"]').trigger('click');
+	await flushPromises();
+	await body.get('[data-testid="receive-new"]').trigger('click');
 	await flushPromises();
 	expect(
 		(body.get('[data-testid="location"]').element as HTMLSelectElement)

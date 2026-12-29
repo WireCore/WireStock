@@ -57,8 +57,10 @@ test('household stock flow', async ({ page }) => {
 	// default 3 days of "Läuft bald ab").
 	await page.getByTestId('book-receive').click();
 	await expect(page.getByTestId('product-search')).toBeFocused();
-	await page.getByTestId('mode-name').click();
-	await page.getByTestId('product-name').fill('Milch');
+	await page.getByTestId('product-search').fill('Milch');
+	await page.getByTestId('receive-new').click();
+	await expect(page.getByTestId('product-name')).toHaveValue('Milch');
+	await expect(page.getByTestId('quantity')).toBeFocused();
 	await page
 		.getByTestId('location')
 		.selectOption({ label: 'Küche / Kühlschrank' });
@@ -81,8 +83,10 @@ test('household stock flow', async ({ page }) => {
 
 	// Rice without a best-before date, for the expiring filter.
 	await page.getByTestId('book-receive').click();
-	await page.getByTestId('mode-name').click();
-	await page.getByTestId('product-name').fill('Reis');
+	await page.getByTestId('product-search').fill('Reis');
+	await page.getByTestId('receive-new').click();
+	await expect(page.getByTestId('product-name')).toHaveValue('Reis');
+	await expect(page.getByTestId('quantity')).toBeFocused();
 	await page
 		.getByTestId('location')
 		.selectOption({ label: 'Küche / Kühlschrank' });

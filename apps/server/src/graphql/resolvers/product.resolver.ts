@@ -77,12 +77,20 @@ export const productResolvers = {
 			},
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'member');
-			return withHttpErrors(
+			const product = await withHttpErrors(
 				withinLimit(ownerKey, { key: 'products' }, (db) =>
 					ProductService.createProduct(ownerKey, input, db)
 				)
+			);
+			const code = product.codes[0]?.code;
+			if (!code) return product;
+			await ProductService.completeFromWcpd(ownerKey, user.id, code);
+			// The revision may have changed.
+			return (
+				(await ProductService.findProduct({ id: product.id })) ??
+				product
 			);
 		},
 		updateProduct: async (

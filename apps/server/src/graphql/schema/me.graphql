@@ -25,6 +25,8 @@ type Me {
 	id: ID!
 	name: String!
 	email: String!
+	"The profile picture as a data URL (WireCloud mode), else null."
+	image: String
 	isInstanceAdmin: Boolean!
 	twoFactorEnabled: Boolean!
 	"Whether personal spaces may be created and written: always true locally."

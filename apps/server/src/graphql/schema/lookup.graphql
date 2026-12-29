@@ -1,9 +1,11 @@
-"A product the WCPD knows for a code, not yet in the catalog."
+"A product the WCPD knows, not yet in the catalog."
 type WcpdSuggestion {
 	name: String!
 	manufacturer: String
 	gtin: String!
 	wcpdProductId: ID!
+	"A small picture, relative to the server; null without one."
+	imageUrl: String
 }
 
 """
@@ -19,4 +21,9 @@ type CodeLookup {
 
 extend type Query {
 	lookupCode(spaceId: ID!, code: String!): CodeLookup!
+	"""
+	The first WCPD products whose name contains search (at least 3 characters),
+	without those whose code is already in the catalog.
+	"""
+	searchProductDatabase(spaceId: ID!, search: String!): [WcpdSuggestion!]!
 }

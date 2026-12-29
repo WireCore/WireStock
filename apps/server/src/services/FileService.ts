@@ -10,6 +10,7 @@ import type { OwnerKey } from './ProductService.js';
 
 export const MAX_FILE_SIZE = 10 * 1024 * 1024;
 const THUMB_SIZE = 512;
+const PREVIEW_SIZE = 160;
 export const MAX_PIXELS = 40_000_000;
 const MAX_IMAGE_JOBS = 2;
 
@@ -60,6 +61,22 @@ export async function checkImage(data: Buffer) {
 		);
 	}
 	return type;
+}
+
+/// A small WebP of an image that is shown but not stored.
+export async function previewOf(data: Buffer): Promise<Buffer> {
+	await checkImage(data);
+	return inImageSlot(() =>
+		sharp(data, { limitInputPixels: MAX_PIXELS })
+			.rotate()
+			.resize(PREVIEW_SIZE, PREVIEW_SIZE, {
+				fit: 'inside',
+				withoutEnlargement: true,
+			})
+			.webp()
+			.toBuffer()
+			.catch(() => invalid('The image cannot be read'))
+	);
 }
 
 /// Validates the bytes, stores the original and a WebP thumbnail (<= 512 px,

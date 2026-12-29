@@ -1,10 +1,8 @@
-import { CreateBucketCommand, HeadBucketCommand } from '@aws-sdk/client-s3';
 import sharp from 'sharp';
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
-import { s3Client } from '../src/lib/storage.js';
-import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
+import { ensureBucket } from './helpers/bucket.js';
 import { connectApp } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -104,14 +102,7 @@ async function setup() {
 	return { owner, viewer, stranger, space, product };
 }
 
-beforeAll(async () => {
-	const client = s3Client();
-	try {
-		await client.send(new HeadBucketCommand({ Bucket: env.S3_BUCKET }));
-	} catch {
-		await client.send(new CreateBucketCommand({ Bucket: env.S3_BUCKET }));
-	}
-});
+beforeAll(ensureBucket);
 beforeEach(resetDb);
 
 describe('files', () => {

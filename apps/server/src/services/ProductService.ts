@@ -1,9 +1,10 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
-import { imageUrl } from './FileService.js';
+import { createFile, imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertWithinLimit } from './LimitService.js';
+import { fetchWcpdImage, searchByGtin } from './WcpdClient.js';
 
 function invalid(message: string, reason?: string): never {
 	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION, reason), {
@@ -255,6 +256,62 @@ export async function createProduct(
 			include: withCodes,
 		})
 	);
+}
+
+/// Adds what the WCPD knows about a product just created with `code`: its id,
+/// the manufacturer and the main picture. Only fills empty fields and never
+/// fails; the caller waits at most two seconds, a slow picture arrives later.
+export async function completeFromWcpd(
+	ownerKey: OwnerKey,
+	userId: string,
+	code: string
+): Promise<void> {
+	const work = async () => {
+		const clean = normalizeCode(code);
+		const [hit] = await searchByGtin(clean);
+		if (!hit) return;
+		const product = await findProduct(ownerWhere(ownerKey), {
+			codes: { some: { code: clean } },
+		});
+		if (!product || product.imageFileId) return;
+		const image = hit.imageId && (await fetchWcpdImage(hit.imageId));
+		const file = image
+			? await createFile(ownerKey, userId, image, true).catch(
+					(error: unknown) => {
+						// eslint-disable-next-line no-console -- no request logger here
+						console.warn('wcpd picture not stored', error);
+						return null;
+					}
+				)
+			: null;
+		const manufacturer = product.manufacturer ?? hit.manufacturer;
+		if (!file && product.wcpdProductId && product.manufacturer) return;
+		// Not over an edit or a picture that came in meanwhile.
+		await prisma.product.updateMany({
+			where: {
+				id: product.id,
+				revision: product.revision,
+				deletedAt: null,
+			},
+			data: {
+				wcpdProductId: product.wcpdProductId ?? hit.id,
+				manufacturer,
+				searchText: searchTextOf({ ...product, manufacturer }),
+				...(file && { imageFileId: file.id }),
+				revision: { increment: 1 },
+			},
+		});
+	};
+	const done = work().catch((error: unknown) => {
+		// eslint-disable-next-line no-console -- no request logger here
+		console.error('wcpd completion failed', error);
+	});
+	let timer: NodeJS.Timeout | undefined;
+	await Promise.race([
+		done,
+		new Promise((resolve) => (timer = setTimeout(resolve, 2000))),
+	]);
+	clearTimeout(timer);
 }
 
 /// Applies `input` when the caller saw the current revision, else CONFLICT.

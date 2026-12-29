@@ -104,6 +104,7 @@ export const productsQuery = graphql(`
 			category
 			baseUnit
 			shelfLifeDays
+			imageUrl
 		}
 	}
 `);

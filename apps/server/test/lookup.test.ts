@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import Fastify from 'fastify';
+import sharp from 'sharp';
 import {
 	afterAll,
 	beforeAll,
@@ -10,6 +12,7 @@ import {
 } from 'vitest';
 import prisma from '../src/database.js';
 import { env } from '../src/lib/env.js';
+import { ensureBucket } from './helpers/bucket.js';
 import { buildServer } from '../src/server.js';
 import { clearWcpdCache, searchByGtin } from '../src/services/WcpdClient.js';
 import { resetDb } from './helpers/db.js';
@@ -30,6 +33,7 @@ type Lookup = {
 		manufacturer: string | null;
 		gtin: string;
 		wcpdProductId: string;
+		imageUrl: string | null;
 	} | null;
 	existsInCatalog: boolean;
 };
@@ -37,7 +41,7 @@ type Lookup = {
 const LOOKUP = `query ($spaceId: ID!, $code: String!) {
 	lookupCode(spaceId: $spaceId, code: $code) {
 		product { id name }
-		suggestion { name manufacturer gtin wcpdProductId }
+		suggestion { name manufacturer gtin wcpdProductId imageUrl }
 		existsInCatalog
 	}
 }`;
@@ -90,6 +94,7 @@ wcpd.post('/products/search', async (req) => {
 					gtin,
 					name: 'Nutella',
 					Manufacturer: { name: 'Ferrero' },
+					Files: FILES,
 				},
 			]
 		: gtin === SPACED
@@ -104,11 +109,51 @@ wcpd.post('/products/search', async (req) => {
 			: [];
 });
 const SPACED = '42487661';
+const IMAGE = '11111111-1111-4111-8111-111111111111';
+const TEXT_FILE = '22222222-2222-4222-8222-222222222222';
+const file = (id: string, kind: string, is_main: boolean, type: string) => ({
+	kind,
+	is_main,
+	File: { id, type },
+});
+const FILES = [
+	file('0', 'DATASHEET', true, 'application/pdf'),
+	file('1', 'IMAGE', false, 'image/jpeg'),
+	file(IMAGE, 'IMAGE', true, 'image/jpeg'),
+];
+wcpd.get('/products', async (req) => {
+	calls++;
+	expect(req.query).toMatchObject({ take: '6', files: '1' });
+	return [
+		{ id: 'w-1', gtin: GTIN, name: ' Nutella 450 g', Files: FILES },
+		{ id: 'w-3', gtin: '4000000000003', name: 'Nutella Biscuits' },
+	];
+});
+wcpd.get<{ Params: { id: string } }>(
+	'/files/:id/binary',
+	async (req, reply) => {
+		if (req.params.id === TEXT_FILE) return reply.send('no image');
+		if (req.params.id !== IMAGE) return reply.code(404).send();
+		return reply.send(
+			await sharp({
+				create: {
+					width: 400,
+					height: 200,
+					channels: 3,
+					background: '#c00',
+				},
+			})
+				.jpeg()
+				.toBuffer()
+		);
+	}
+);
 
 const originalUrl = env.WCPD_URL;
 
 describe('lookupCode', () => {
 	beforeAll(async () => {
+		await ensureBucket();
 		await wcpd.listen({ port: 0, host: '127.0.0.1' });
 	});
 	afterAll(async () => {
@@ -148,6 +193,7 @@ describe('lookupCode', () => {
 				manufacturer: 'Ferrero',
 				gtin: GTIN,
 				wcpdProductId: 'w-1',
+				imageUrl: `/api/v1/wcpd/images/${IMAGE}`,
 			},
 			existsInCatalog: false,
 		});
@@ -231,6 +277,126 @@ describe('lookupCode', () => {
 		expect(calls).toBe(0);
 	});
 
+	const gql = async (
+		auth: Auth,
+		query: string,
+		variables: Record<string, unknown>
+	) =>
+		(
+			await app.inject({
+				method: 'POST',
+				url: '/graphql',
+				headers: { authorization: `Bearer ${auth.token}` },
+				payload: { query, variables },
+			})
+		).json<{
+			data?: Record<string, never>;
+			errors?: { extensions: { code: string } }[];
+		}>();
+	const SEARCH = `query ($spaceId: ID!, $search: String!) {
+		searchProductDatabase(spaceId: $spaceId, search: $search) {
+			name gtin imageUrl
+		}
+	}`;
+
+	it('searches the WCPD by name, without products of the catalog', async () => {
+		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
+		const home = await space(alice);
+		const biscuits = {
+			name: 'Nutella Biscuits',
+			gtin: '4000000000003',
+			imageUrl: null,
+		};
+		const short = await gql(alice, SEARCH, { spaceId: home, search: 'nu' });
+		expect(short.data!.searchProductDatabase).toEqual([]);
+		expect(calls).toBe(0);
+		const all = await gql(alice, SEARCH, {
+			spaceId: home,
+			search: 'nutella',
+		});
+		expect(all.data!.searchProductDatabase).toEqual([
+			{
+				name: 'Nutella 450 g',
+				gtin: GTIN,
+				imageUrl: `/api/v1/wcpd/images/${IMAGE}`,
+			},
+			biscuits,
+		]);
+		await product(alice, 'Eigene Nuss', GTIN);
+		const rest = await gql(alice, SEARCH, {
+			spaceId: home,
+			search: 'nutella',
+		});
+		expect(rest.data!.searchProductDatabase).toEqual([biscuits]);
+	});
+
+	it('serves WCPD pictures as small previews to signed-in users only', async () => {
+		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
+		const get = (id: string, auth = true) =>
+			app.inject({
+				url: `/api/v1/wcpd/images/${id}`,
+				headers: auth
+					? { authorization: `Bearer ${alice.token}` }
+					: undefined,
+			});
+		const ok = await get(IMAGE);
+		expect(ok.statusCode).toBe(200);
+		expect(ok.headers['content-type']).toBe('image/webp');
+		expect((await sharp(ok.rawPayload).metadata()).width).toBe(160);
+		expect((await get(IMAGE, false)).statusCode).toBe(401);
+		expect((await get(TEXT_FILE)).statusCode).toBe(400);
+		expect((await get(randomUUID())).statusCode).toBe(404);
+		expect((await get('..%2F..%2Fproducts')).statusCode).toBe(404);
+	});
+
+	it('booking an unknown code takes picture and manufacturer from the WCPD', async () => {
+		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
+		const home = await space(alice);
+		const shelf = await prisma.location.create({
+			data: { spaceId: home, name: 'Shelf', type: 'room' },
+		});
+		const book = (code: string, productName: string) =>
+			gql(
+				alice,
+				`mutation ($input: BookingInput!) {
+					book(input: $input) { movement { id } }
+				}`,
+				{
+					input: {
+						movementId: randomUUID(),
+						spaceId: home,
+						type: 'receive',
+						code,
+						productName,
+						locationId: shelf.id,
+						quantity: '1',
+					},
+				}
+			);
+		expect((await book(GTIN, 'Mein Aufstrich')).errors).toBeUndefined();
+		const p = await prisma.product.findFirstOrThrow({
+			where: { ownerUserId: alice.userId },
+		});
+		expect(p).toMatchObject({
+			name: 'Mein Aufstrich',
+			manufacturer: 'Ferrero',
+			wcpdProductId: 'w-1',
+		});
+		expect(p.imageFileId).toBeTruthy();
+		expect(p.searchText).toContain('ferrero');
+		// A picture of the user's own is never replaced.
+		await prisma.product.update({
+			where: { id: p.id },
+			data: { imageFileId: 'own' },
+		});
+		await book(GTIN, 'Mein Aufstrich');
+		expect(
+			await prisma.product.findUniqueOrThrow({ where: { id: p.id } })
+		).toMatchObject({ imageFileId: 'own' });
+		// Unknown to the WCPD: the booking works all the same.
+		expect((await book('999', 'Schraube')).errors).toBeUndefined();
+	});
+
 	it('a viewer may not look up codes', async () => {
 		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
 		const bob = await signUpAndSignIn(app, { email: 'b@example.com' });
@@ -240,5 +406,10 @@ describe('lookupCode', () => {
 		});
 		const res = await lookup(bob, shared);
 		expect(res.errors?.[0]?.extensions.code).toBe('A-FORBIDDEN');
+		const search = await gql(bob, SEARCH, {
+			spaceId: shared,
+			search: 'nutella',
+		});
+		expect(search.errors?.[0]?.extensions.code).toBe('A-FORBIDDEN');
 	});
 });

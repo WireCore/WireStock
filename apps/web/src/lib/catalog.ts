@@ -26,13 +26,28 @@ export const lookupCodeQuery = graphql(`
 				name
 				baseUnit
 				shelfLifeDays
+				imageUrl
 			}
 			suggestion {
 				name
 				manufacturer
 				gtin
 				wcpdProductId
+				imageUrl
 			}
+		}
+	}
+`);
+
+/// Products of the product database (WCPD) that are not in the catalog yet.
+export const productDatabaseQuery = graphql(`
+	query ProductDatabase($spaceId: ID!, $search: String!) {
+		searchProductDatabase(spaceId: $spaceId, search: $search) {
+			name
+			manufacturer
+			gtin
+			wcpdProductId
+			imageUrl
 		}
 	}
 `);

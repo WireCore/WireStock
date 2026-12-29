@@ -1,0 +1,703 @@
+<script setup lang="ts">
+	import {
+		computed,
+		nextTick,
+		onBeforeUnmount,
+		ref,
+		useId,
+		watch,
+	} from 'vue';
+	import { useI18n } from 'vue-i18n';
+	import { ArrowLeft, Plus, ScanBarcode, Search } from '@lucide/vue';
+	import {
+		formatQuantity,
+		newMovementId,
+		parseQuantity,
+		todayIso,
+	} from '@wirestock/client';
+	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+	import {
+		Alert,
+		Button,
+		DatePicker,
+		Dialog,
+		DialogContent,
+		Field,
+		IconButton,
+		Input,
+		NativeSelect,
+		Spinner,
+	} from '@wirecore/wirelayer-vue';
+	import BarcodeScanner from '../scan/BarcodeScanner.vue';
+	import TabularNum from '../TabularNum.vue';
+	import ProductTile from './ProductTile.vue';
+	import { lookupCodeQuery, productDatabaseQuery } from '../../lib/catalog';
+	import { errorText } from '../../lib/errorText';
+	import { gql } from '../../lib/graphql';
+	import {
+		bookMutation,
+		locationLabel,
+		productsQuery,
+		stockTotalsQuery,
+		type LocationRow,
+	} from '../../lib/stock';
+
+	const props = defineProps<{
+		spaceId: string;
+		locations: LocationRow[];
+		/// Preselected location.
+		locationId?: string | null;
+		/// How it starts: search (default) or scan.
+		initialMode?: 'search' | 'code';
+	}>();
+	const emit = defineEmits<{ done: []; cancel: [] }>();
+	const { t, locale } = useI18n();
+	const queryClient = useQueryClient();
+	const formId = useId();
+	const listId = useId();
+	const content = ref<{ focusFirst: () => unknown }>();
+
+	// Created once per opened dialog and reused on retry, so a double click
+	// or a retry books once.
+	const movementId = newMovementId();
+
+	/// What is received. `catalog`: an own product; `hidden`: a code of a
+	/// product the user cannot see (the server resolves it); `database`: known
+	/// to the product database; `new`: everything else. The last two are
+	/// created by the booking and their name can be changed.
+	type Picked = {
+		kind: 'catalog' | 'hidden' | 'database' | 'new';
+		productId?: string;
+		code?: string;
+		name: string;
+		detail: string;
+		unit?: string;
+		imageUrl?: string | null;
+	};
+
+	const step = ref<'search' | 'scan' | 'details'>(
+		props.initialMode === 'code' ? 'scan' : 'search'
+	);
+	const search = ref('');
+	const code = ref('');
+	const picked = ref<Picked>();
+	const productName = ref('');
+	const location = ref(props.locationId ?? '');
+	const quantity = ref('');
+	const expiresOn = ref<string | null>(null);
+	// The date came from the product's shelf life (helper text).
+	const suggested = ref(false);
+	const note = ref('');
+	const error = ref('');
+	const quantityError = ref(false);
+	const nameError = ref(false);
+	const looking = ref(false);
+
+	async function go(to: 'search' | 'scan' | 'details') {
+		error.value = '';
+		step.value = to;
+		await nextTick();
+		content.value?.focusFirst();
+	}
+
+	function applyShelfLife(days: number | null | undefined) {
+		if (suggested.value) expiresOn.value = null;
+		suggested.value = false;
+		if (days == null || expiresOn.value) return;
+		const d = new Date();
+		d.setDate(d.getDate() + days);
+		expiresOn.value = todayIso(d);
+		suggested.value = true;
+	}
+	function setExpiresOn(value: string | null) {
+		expiresOn.value = value;
+		suggested.value = false;
+	}
+
+	function pick(what: Picked, shelfLifeDays?: number | null) {
+		picked.value = what;
+		productName.value = what.name;
+		nameError.value = false;
+		applyShelfLife(shelfLifeDays);
+		void go('details');
+	}
+
+	type Suggestion = {
+		name: string;
+		manufacturer?: string | null;
+		gtin: string;
+		imageUrl?: string | null;
+	};
+	const pickSuggestion = (s: Suggestion) =>
+		pick({
+			kind: 'database',
+			code: s.gtin,
+			name: s.name,
+			detail: s.manufacturer
+				? t('stock.fromDatabaseBy', { manufacturer: s.manufacturer })
+				: t('stock.fromDatabase'),
+			imageUrl: s.imageUrl,
+		});
+
+	async function lookUp(value: string) {
+		if (looking.value) return;
+		const from = step.value;
+		code.value = value;
+		error.value = '';
+		looking.value = true;
+		try {
+			const { lookupCode } = await gql(lookupCodeQuery, {
+				spaceId: props.spaceId,
+				code: value,
+			});
+			// Gone elsewhere meanwhile.
+			if (step.value !== from) return;
+			if (lookupCode.product) {
+				const p = lookupCode.product;
+				pick(
+					{
+						kind: 'catalog',
+						productId: p.id,
+						name: p.name,
+						detail: t('stock.fromCatalog'),
+						unit: p.baseUnit,
+						imageUrl: p.imageUrl,
+					},
+					p.shelfLifeDays
+				);
+			} else if (lookupCode.existsInCatalog) {
+				pick({
+					kind: 'hidden',
+					code: value,
+					name: t('scan.existsTitle'),
+					detail: t('scan.exists'),
+				});
+			} else if (lookupCode.suggestion) {
+				pickSuggestion(lookupCode.suggestion);
+			} else {
+				pick({
+					kind: 'new',
+					code: value,
+					name: '',
+					detail: t('stock.unknownCode', { code: value }),
+				});
+			}
+		} catch (e) {
+			error.value = errorText(e);
+		} finally {
+			looking.value = false;
+		}
+	}
+
+	const active = ref(0);
+	// The search text the queries use, after a short typing pause.
+	const term = ref('');
+	let typing: ReturnType<typeof setTimeout> | undefined;
+	watch(search, (value) => {
+		active.value = 0;
+		clearTimeout(typing);
+		typing = setTimeout(() => (term.value = value.trim()), 250);
+	});
+	onBeforeUnmount(() => clearTimeout(typing));
+
+	const catalog = useQuery({
+		queryKey: computed(() => ['products', props.spaceId, term.value]),
+		queryFn: () =>
+			gql(productsQuery, { spaceId: props.spaceId, search: term.value }),
+		enabled: computed(() => !!term.value),
+	});
+	const { data: totals } = useQuery({
+		queryKey: computed(() => [
+			'stock',
+			props.spaceId,
+			'totals',
+			term.value,
+		]),
+		queryFn: () =>
+			gql(stockTotalsQuery, {
+				spaceId: props.spaceId,
+				search: term.value,
+			}),
+		enabled: computed(() => !!term.value),
+	});
+	const database = useQuery({
+		queryKey: computed(() => [
+			'productDatabase',
+			props.spaceId,
+			term.value,
+		]),
+		queryFn: () =>
+			gql(productDatabaseQuery, {
+				spaceId: props.spaceId,
+				search: term.value,
+			}),
+		enabled: computed(() => term.value.length >= 3),
+		// Extra results only: a failure shows none.
+		retry: false,
+		staleTime: 5 * 60_000,
+	});
+
+	const asCode = computed(() => {
+		const clean = search.value.replace(/\s+/g, '');
+		return /^\d{8,14}$/.test(clean) ? clean : '';
+	});
+
+	function productLine(p: {
+		id: string;
+		category?: string | null;
+		baseUnit: string;
+	}) {
+		const total = totals.value?.stockTotals.find(
+			(s) => s.product.id === p.id
+		);
+		// Nothing while the totals load or failed, never a wrong "not in stock".
+		const stock = !totals.value
+			? undefined
+			: total
+				? t('stock.onHand', {
+						quantity: formatQuantity(
+							Number(total.quantity),
+							p.baseUnit,
+							locale.value
+						),
+					})
+				: t('stock.notInStock');
+		return [p.category, stock].filter(Boolean).join(', ');
+	}
+
+	type Row = {
+		key: string;
+		testId: string;
+		label: string;
+		detail: string;
+		imageUrl?: string | null;
+		icon?: typeof Plus;
+		run: () => void;
+	};
+	// Own products first, then the product database, then what always works.
+	const groups = computed(() => {
+		const text = search.value.trim();
+		// Results of an older text are never shown for a newer one.
+		const current = !!text && text === term.value;
+		const own: Row[] = (
+			current ? (catalog.data.value?.products ?? []) : []
+		).map((p) => ({
+			key: p.id,
+			testId: 'product-option',
+			label: p.name,
+			detail: productLine(p),
+			imageUrl: p.imageUrl,
+			run: () =>
+				pick(
+					{
+						kind: 'catalog',
+						productId: p.id,
+						name: p.name,
+						detail: productLine(p),
+						unit: p.baseUnit,
+						imageUrl: p.imageUrl,
+					},
+					p.shelfLifeDays
+				),
+		}));
+		const known: Row[] = (
+			current ? (database.data.value?.searchProductDatabase ?? []) : []
+		).map((s) => ({
+			key: s.wcpdProductId,
+			testId: 'database-option',
+			label: s.name,
+			detail: [s.manufacturer, t('stock.notInCatalog')]
+				.filter(Boolean)
+				.join(', '),
+			imageUrl: s.imageUrl,
+			run: () => pickSuggestion(s),
+		}));
+		const actions: Row[] = [
+			{
+				key: 'new',
+				testId: 'receive-new',
+				label:
+					text && !asCode.value
+						? t('stock.createNamed', { name: text })
+						: t('stock.create'),
+				detail: t('stock.createText'),
+				icon: Plus,
+				run: () =>
+					pick({
+						kind: 'new',
+						name: asCode.value ? '' : text,
+						code: asCode.value || undefined,
+						detail: t('stock.createdOnBook'),
+					}),
+			},
+			{
+				key: 'scan',
+				testId: 'receive-scan',
+				label: t('stock.scanCode'),
+				detail: t('stock.scanText'),
+				icon: ScanBarcode,
+				run: () => void go('scan'),
+			},
+		];
+		return [
+			{ key: 'catalog', label: t('stock.groupCatalog'), rows: own },
+			{ key: 'database', label: t('stock.groupDatabase'), rows: known },
+			{ key: 'actions', label: t('stock.groupActions'), rows: actions },
+		].filter((g) => g.rows.length);
+	});
+	const rows = computed(() => groups.value.flatMap((g) => g.rows));
+	const loading = computed(
+		() =>
+			!!search.value.trim() &&
+			(search.value.trim() !== term.value ||
+				catalog.isFetching.value ||
+				database.isFetching.value)
+	);
+	const nothing = computed(
+		() => !!term.value && !loading.value && groups.value.length === 1
+	);
+
+	const optionId = (row: Row | undefined) =>
+		row ? `${listId}-${row.key}` : undefined;
+	function onKeydown(event: KeyboardEvent) {
+		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			event.preventDefault();
+			const n = rows.value.length;
+			active.value =
+				(active.value + (event.key === 'ArrowDown' ? 1 : n - 1)) % n;
+			void nextTick(() =>
+				document
+					.getElementById(optionId(rows.value[active.value]) ?? '')
+					?.scrollIntoView?.({ block: 'nearest' })
+			);
+		} else if (event.key === 'Enter') {
+			event.preventDefault();
+			// A typed or hand-scanned barcode: straight to what it is.
+			if (asCode.value && active.value === 0) {
+				void lookUp(asCode.value);
+				return;
+			}
+			const row = rows.value[active.value];
+			// While results load, Enter must not create what may exist.
+			if (row && !(loading.value && row.key === 'new')) row.run();
+		}
+	}
+
+	const changeable = computed(
+		() => picked.value?.kind === 'database' || picked.value?.kind === 'new'
+	);
+
+	// Comma or dot, more than 0.
+	function submit() {
+		const q = parseQuantity(quantity.value);
+		quantityError.value = q === null || Number(q) === 0;
+		nameError.value = changeable.value && !productName.value.trim();
+		if (q === null || quantityError.value || nameError.value) return;
+		book.mutate(q);
+	}
+
+	const book = useMutation({
+		mutationFn: (q: string) =>
+			gql(bookMutation, {
+				input: {
+					movementId,
+					spaceId: props.spaceId,
+					type: 'receive',
+					productId: picked.value?.productId,
+					code: picked.value?.code,
+					...(changeable.value && {
+						productName: productName.value.trim(),
+					}),
+					locationId: location.value,
+					quantity: q,
+					...(expiresOn.value && { expiresOn: expiresOn.value }),
+					...(note.value && { note: note.value }),
+				},
+			}),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({ queryKey: ['stock'] });
+			await queryClient.invalidateQueries({ queryKey: ['movements'] });
+			await queryClient.invalidateQueries({ queryKey: ['products'] });
+			emit('done');
+		},
+		onError: (e) => (error.value = errorText(e)),
+	});
+
+	const locationItems = computed(() => [
+		{ value: '', label: '–' },
+		...props.locations.map((l) => ({
+			value: l.id,
+			label: locationLabel(l),
+		})),
+	]);
+</script>
+
+<template>
+	<Dialog :open="true" @update:open="(open) => !open && emit('cancel')">
+		<!-- At a fixed height, so the dialog does not jump while results come. -->
+		<DialogContent
+			ref="content"
+			:title="
+				step === 'scan' ? t('stock.scanCode') : t('stock.title.receive')
+			"
+			size="lg"
+			position="top"
+			scroll-behavior="inside"
+			:classes="{ positioner: 'sm:pt-[10vh] sm:pb-[10vh]' }"
+		>
+			<template #header>
+				<div
+					v-if="step === 'search'"
+					class="flex min-w-0 flex-1 items-center gap-2"
+				>
+					<Input
+						v-model="search"
+						class="min-w-0 flex-1"
+						:leading-icon="Search"
+						:placeholder="t('stock.searchPlaceholder')"
+						:aria-label="t('stock.searchLabel')"
+						role="combobox"
+						aria-expanded="true"
+						:aria-controls="listId"
+						:aria-activedescendant="optionId(rows[active])"
+						autocomplete="off"
+						data-testid="product-search"
+						data-autofocus
+						@keydown="onKeydown"
+					/>
+					<Button
+						:leading-icon="ScanBarcode"
+						:classes="{
+							base: 'bg-accent text-on-accent hover:bg-accent hover:opacity-90 max-sm:hidden',
+						}"
+						data-testid="search-scan"
+						@click="go('scan')"
+						>{{ t('spaces.scan') }}</Button
+					>
+				</div>
+				<div v-else class="flex min-w-0 flex-1 items-center gap-1">
+					<IconButton
+						:icon="ArrowLeft"
+						:label="t('stock.backToSearch')"
+						variant="text"
+						data-testid="receive-back"
+						@click="go('search')"
+					/>
+					<span
+						class="truncate font-semibold tracking-[-0.02em]"
+						aria-hidden="true"
+						>{{
+							step === 'scan'
+								? t('stock.scanCode')
+								: t('stock.title.receive')
+						}}</span
+					>
+				</div>
+			</template>
+
+			<Alert
+				v-if="error"
+				status="danger"
+				:title="step === 'details' ? t('stock.bookFailed') : undefined"
+				>{{ error }}</Alert
+			>
+
+			<div v-if="step === 'search'" class="-mx-2 flex flex-col gap-1">
+				<p v-if="!search.trim()" class="px-2.5 py-2 text-sm text-muted">
+					{{ t('stock.searchHint') }}
+				</p>
+				<p
+					v-else-if="nothing"
+					class="px-2.5 py-2 text-sm text-muted"
+					data-testid="search-none"
+				>
+					{{ t('stock.noMatchAnywhere', { name: search.trim() }) }}
+				</p>
+				<div
+					:id="listId"
+					role="listbox"
+					:aria-label="t('stock.results')"
+				>
+					<div
+						v-for="group in groups"
+						:key="group.key"
+						role="group"
+						:aria-labelledby="`${listId}-g-${group.key}`"
+						class="flex flex-col gap-0.5 pb-1.5"
+					>
+						<span
+							:id="`${listId}-g-${group.key}`"
+							class="px-2.5 pt-2.5 pb-1 font-mono text-[11px] tracking-label text-muted uppercase"
+							>{{ group.label }}</span
+						>
+						<!-- The field keeps the focus and moves through the options. -->
+						<div
+							v-for="row in group.rows"
+							:id="optionId(row)"
+							:key="row.key"
+							role="option"
+							:aria-selected="row === rows[active]"
+							class="flex min-h-14 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm"
+							:class="{ 'bg-line': row === rows[active] }"
+							:data-testid="row.testId"
+							@mousemove="active = rows.indexOf(row)"
+							@mousedown.prevent
+							@click="row.run()"
+						>
+							<span v-if="row.icon" class="ws-tile"
+								><component
+									:is="row.icon"
+									class="size-5"
+									aria-hidden="true"
+							/></span>
+							<ProductTile v-else :image-url="row.imageUrl" />
+							<span class="flex min-w-0 flex-1 flex-col">
+								<span class="font-semibold">{{
+									row.label
+								}}</span>
+								<TabularNum
+									class="text-[13px] text-muted"
+									:text="row.detail"
+								/>
+							</span>
+						</div>
+					</div>
+				</div>
+				<Spinner
+					v-if="loading || looking"
+					size="sm"
+					class="px-2.5 py-1"
+					:label="t('stock.searching')"
+				/>
+			</div>
+
+			<div v-else-if="step === 'scan'" class="flex flex-col gap-4">
+				<BarcodeScanner @detected="lookUp" />
+				<form
+					class="flex items-end gap-2"
+					@submit.prevent="code.trim() && lookUp(code)"
+				>
+					<Field :label="t('stock.code')" class="min-w-0 flex-1"
+						><Input
+							v-model="code"
+							mono
+							inputmode="numeric"
+							data-testid="code"
+							data-autofocus
+					/></Field>
+					<Button
+						type="submit"
+						variant="outline"
+						:disabled="!code.trim() || looking"
+						data-testid="code-use"
+						>{{ t('scan.use') }}</Button
+					>
+				</form>
+			</div>
+
+			<form
+				v-else-if="picked"
+				:id="formId"
+				class="flex flex-col gap-4"
+				novalidate
+				@submit.prevent="submit"
+			>
+				<div v-if="changeable" class="flex items-start gap-3">
+					<ProductTile
+						v-if="picked.imageUrl"
+						:image-url="picked.imageUrl"
+						class="mt-6"
+					/>
+					<Field
+						class="min-w-0 flex-1"
+						:label="t('stock.name')"
+						:helper-text="picked.detail"
+						:error="nameError ? t('stock.nameMissing') : undefined"
+						><Input
+							v-model="productName"
+							required
+							data-testid="product-name"
+							:data-autofocus="picked.name ? undefined : ''"
+					/></Field>
+				</div>
+				<div
+					v-else
+					class="flex min-h-14 items-center gap-3 rounded-lg bg-line px-2.5 py-1.5 text-sm"
+					data-testid="picked-product"
+				>
+					<ProductTile :image-url="picked.imageUrl" />
+					<span class="flex min-w-0 flex-1 flex-col">
+						<span class="font-semibold">{{ picked.name }}</span>
+						<TabularNum
+							class="text-[13px] text-muted"
+							:text="picked.detail"
+						/>
+					</span>
+					<Button
+						variant="outline"
+						size="sm"
+						type="button"
+						@click="go('search')"
+						>{{ t('stock.change') }}</Button
+					>
+				</div>
+				<div class="grid grid-cols-2 gap-3">
+					<Field
+						:label="t('stock.quantity')"
+						:error="
+							quantityError
+								? t('stock.quantityInvalid')
+								: undefined
+						"
+					>
+						<Input
+							v-model="quantity"
+							inputmode="decimal"
+							required
+							:suffix="picked.unit"
+							data-testid="quantity"
+							:data-autofocus="picked.name ? '' : undefined"
+						/>
+					</Field>
+					<Field :label="t('stock.location')">
+						<NativeSelect
+							v-model="location"
+							data-testid="location"
+							:items="locationItems"
+						/>
+					</Field>
+				</div>
+				<Field
+					:label="t('stock.bestBefore')"
+					:helper-text="
+						suggested && expiresOn
+							? t('stock.shelfLifeHint')
+							: undefined
+					"
+				>
+					<DatePicker
+						:model-value="expiresOn"
+						:locale="locale"
+						clearable
+						@update:model-value="setExpiresOn"
+					/>
+				</Field>
+				<Field :label="t('stock.note')" optional
+					><Input v-model="note" data-testid="note"
+				/></Field>
+			</form>
+			<template v-if="step === 'details'" #footer>
+				<Button variant="outline" @click="emit('cancel')">{{
+					t('common.cancel')
+				}}</Button>
+				<Button
+					type="submit"
+					:form="formId"
+					:disabled="book.isPending.value"
+					data-testid="book-submit"
+					>{{ t('stock.book') }}</Button
+				>
+			</template>
+		</DialogContent>
+	</Dialog>
+</template>

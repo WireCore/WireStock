@@ -1,4 +1,8 @@
 import * as ChangeService from '../../services/ChangeService.js';
+import {
+	completeFromWcpd,
+	ownerOfSpace,
+} from '../../services/ProductService.js';
 import * as StockService from '../../services/StockService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
@@ -77,9 +81,18 @@ export const stockResolvers = {
 			{ input }: { input: StockService.BookingInput },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			await assertBookingRole(ctx, input);
-			return withHttpErrors(StockService.book(ctx, input));
+			const result = await withHttpErrors(StockService.book(ctx, input));
+			// A scanned code with a name may just have created its product.
+			if (input.code && input.productName) {
+				await completeFromWcpd(
+					await ownerOfSpace(input.spaceId),
+					user.id,
+					input.code
+				);
+			}
+			return result;
 		},
 	},
 };

@@ -28,6 +28,9 @@ export type Contract = {
 	privatePlan?: Plan;
 	/// `teams_truncated`: the token lists only some teams; none is removed.
 	teamsTruncated: boolean;
+	/// `images.account`: the profile picture, null without one; left alone
+	/// when undefined (`NO_ACCESS`).
+	image?: string | null;
 };
 
 const text = (value: unknown, max: number) =>
@@ -48,6 +51,17 @@ export function planOf(value: unknown): Plan | undefined {
 			? (value.limits as Prisma.InputJsonObject)
 			: {},
 	};
+}
+
+/// WireCloud sends a small preview (WebP, at most 12 KB) as a data URL.
+const MAX_IMAGE_LENGTH = 32_000;
+function imageOf(images: unknown): string | null {
+	const image = isObject(images) ? images.account : null;
+	return typeof image === 'string' &&
+		image.length <= MAX_IMAGE_LENGTH &&
+		/^data:image\/(webp|png|jpeg);base64,[A-Za-z\d+/]+=*$/.test(image)
+		? image
+		: null;
 }
 
 function teamsOf(value: unknown): Team[] {
@@ -100,6 +114,7 @@ export function parseContract(wc: unknown): Contract | { denied: string } {
 		privateAccess,
 		privatePlan: planOf(wc.private_plan),
 		teamsTruncated: wc.teams_truncated === true,
+		image: imageOf(wc.images),
 	};
 }
 
@@ -379,7 +394,10 @@ async function apply(
 
 	await tx.user.update({
 		where: { id: user.id },
-		data: { privateAccess: contract.privateAccess },
+		data: {
+			privateAccess: contract.privateAccess,
+			image: contract.image,
+		},
 	});
 	if (env.WIRECLOUD_PLAN_LIMITS) {
 		await setPlan(tx, `u:${user.id}`, contract.privatePlan);

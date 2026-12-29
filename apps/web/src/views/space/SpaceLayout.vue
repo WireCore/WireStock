@@ -15,7 +15,7 @@
 	import { tabs as tabsRecipe } from '@wirecore/wirelayer-recipes';
 	import { newMovementId } from '@wirestock/client';
 	import BookingDialog from '../../components/stock/BookingDialog.vue';
-	import ReceiveDrawer from '../../components/stock/ReceiveDrawer.vue';
+	import ReceiveDialog from '../../components/stock/ReceiveDialog.vue';
 	import type { BookingKind, StockRow } from '../../components/stock/types';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
@@ -237,7 +237,7 @@
 				>
 			</template>
 		</Alert>
-		<ReceiveDrawer
+		<ReceiveDialog
 			v-if="booking?.type === 'receive'"
 			:key="`receive:${booking.mode}`"
 			:space-id="id"

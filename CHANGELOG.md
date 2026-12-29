@@ -6,6 +6,17 @@ All notable changes to WireStock. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Web: "Einlagern" is one search dialog. It lists items of the catalog first,
+  then products of the product database by name, and offers creating a new item
+  and scanning. Quantity, location and the other fields follow the choice.
+- Pictures from the product database (WCPD) appear in the search. An item
+  created with a code the database knows takes over its picture and
+  manufacturer.
+- WireCloud mode: the avatar menu shows the WireCloud profile picture, taken
+  over at each sign-in.
+
 ### Changed
 
 - Web: switching between Persönlich and an organisation goes to the start page
