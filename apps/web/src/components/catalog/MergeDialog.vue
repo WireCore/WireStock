@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, useId } from 'vue';
+	import { computed, nextTick, ref, useId, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { Layers, Package, Search } from '@lucide/vue';
@@ -102,10 +102,26 @@
 		movements: t('merge.movements', u.movements),
 	});
 
+	// The pressed button goes with its step: the focus follows to the next one,
+	// the form until the choice is loaded.
+	const form = ref<HTMLElement>();
+	async function focusIn(selector?: string) {
+		await nextTick();
+		const el = selector ? form.value?.querySelector(selector) : form.value;
+		(el as HTMLElement | null | undefined)?.focus();
+	}
+	function pick(id: string) {
+		otherId.value = id;
+		void focusIn();
+	}
+	watch(preview, (now, before) => {
+		if (now && !before) void focusIn('input:checked');
+	});
 	function back() {
 		otherId.value = undefined;
 		keepId.value = props.product.id;
 		merge.reset();
+		void focusIn('input');
 	}
 
 	const merge = useMutation({
@@ -149,7 +165,9 @@
 		>
 			<form
 				:id="formId"
-				class="flex flex-col gap-4"
+				ref="form"
+				tabindex="-1"
+				class="outline-none flex flex-col gap-4"
 				@submit.prevent="merge.mutate()"
 			>
 				<Alert v-if="error" status="danger">{{
@@ -172,7 +190,7 @@
 					<PickList
 						:items="items"
 						:label="t('stock.results')"
-						@pick="otherId = $event"
+						@pick="pick"
 					/>
 				</template>
 				<template v-else>
@@ -222,9 +240,12 @@
 				</template>
 			</form>
 			<template #footer>
-				<Button variant="outline" @click="emit('cancel')">{{
-					t('common.cancel')
-				}}</Button>
+				<Button
+					variant="outline"
+					data-testid="merge-cancel"
+					@click="emit('cancel')"
+					>{{ t('common.cancel') }}</Button
+				>
 				<Button
 					type="submit"
 					:form="formId"

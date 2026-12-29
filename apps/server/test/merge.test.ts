@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
+import { exportCsv } from '../src/services/ExportService.js';
 import { lockCatalog } from '../src/services/ProductService.js';
+import { lockSpace } from '../src/services/SpaceService.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -456,6 +458,58 @@ describe('merge', () => {
 		]);
 	});
 
+	it('locks a space that starts using the product while it waits', async () => {
+		const t = await setup();
+		const second = await t.space('Second');
+		await t.book('receive', t.drop.id, '1');
+		const pause = () => new Promise((resolve) => setTimeout(resolve, 500));
+		const merged = async () =>
+			!!(
+				await prisma.product.findUniqueOrThrow({
+					where: { id: t.drop.id },
+				})
+			).deletedAt;
+		let merging: Promise<Merged> | undefined;
+		await prisma.$transaction(async (holder) => {
+			await lockSpace(holder, second.id);
+			await prisma.$transaction(async (tx) => {
+				await lockCatalog(tx, t.ownerKey);
+				merging = t.merge();
+				await pause();
+				// Without the check of the space, whose row is locked.
+				await tx.$executeRaw`SET foreign_key_checks = 0`;
+				await tx.productSpaceSetting.create({
+					data: { spaceId: second.id, productId: t.drop.id },
+				});
+				await tx.$executeRaw`SET foreign_key_checks = 1`;
+			});
+			await pause();
+			// The order of a booking: a merge that held the catalog while it
+			// waits for the space would end in a deadlock here.
+			await lockCatalog(holder, t.ownerKey);
+			expect(await merged()).toBe(false);
+		});
+		await merging;
+		expect(await merged()).toBe(true);
+	});
+
+	it('works with all modules off', async () => {
+		const t = await setup();
+		await t.book('receive', t.keep.id, '1');
+		await t.book('receive', t.drop.id, '2');
+		await t.set(t.drop.id, '9');
+		await prisma.space.update({
+			where: { id: t.s.id },
+			data: { modules: [] },
+		});
+		await t.merge();
+		expect(await t.stockOf(t.keep.id)).toBe('3');
+		// The setting waits for the module to come back.
+		expect(await prisma.productSpaceSetting.findMany()).toMatchObject([
+			{ productId: t.keep.id },
+		]);
+	});
+
 	it('does not deadlock with bookings and merges in parallel', async () => {
 		const t = await setup();
 		const second = await t.space('Second');
@@ -549,6 +603,58 @@ describe('late requests on a merged product', () => {
 		expect(await t.stockOf(last.id)).toBe('16');
 		await t.book('empty', t.drop.id, undefined, { stockItemId: row });
 		expect(await t.stockOf(last.id)).toBe('14');
+	});
+
+	it.each(['empty', 'adjust'])(
+		'%s takes no more than the kept row still has, once',
+		async (type) => {
+			const t = await setup();
+			for (const [left, taken] of [
+				['0', '0'],
+				['1', '-1'],
+			] as const) {
+				const old = await t.product(`Old ${left}`);
+				const { stockItems } = await t.book('receive', t.keep.id, '5');
+				const joined = await t.book('receive', old.id, '3');
+				await t.merge({ ...t.pair, dropId: old.id });
+				// Someone counts the kept row before the phone is back online.
+				await t.book('adjust', t.keep.id, left, {
+					stockItemId: stockItems[0]!.id,
+				});
+				const input = t.booking(
+					type,
+					old.id,
+					type === 'adjust' ? '0' : undefined,
+					{ stockItemId: joined.stockItems[0]!.id }
+				);
+				for (let i = 0; i < 2; i++) {
+					const { movement } = await ok<Booked>(t.owner, BOOK, {
+						input,
+					});
+					expect(movement.quantity).toBe(taken);
+				}
+				expect(
+					await prisma.stockItem.findMany({
+						where: { productId: t.keep.id },
+					})
+				).toMatchObject([{ needsReview: false }]);
+				expect(await t.stockOf(t.keep.id)).toBe('0');
+			}
+		}
+	);
+
+	it('book for a guest too', async () => {
+		const t = await setup();
+		const member = await t.guest('member');
+		const { stockItems } = await t.book('receive', t.drop.id, '4');
+		await t.merge();
+		const { movement } = await ok<Booked>(member, BOOK, {
+			input: t.booking('consume', t.drop.id, '1', {
+				stockItemId: stockItems[0]!.id,
+			}),
+		});
+		expect(movement.product.id).toBe(t.keep.id);
+		expect(await t.stockOf(t.keep.id)).toBe('3');
 	});
 
 	it('reach the shopping list, almost empty and check-offs', async () => {
@@ -737,6 +843,15 @@ describe('bulk edit', () => {
 		});
 		expect(found.map((p) => p.id)).toEqual([t.drop.id]);
 
+		// A retry adds nothing twice.
+		const again = await run({ category: 'Getränke', addTags: ['Neu'] });
+		expect(again.data!.updateProducts).toMatchObject([
+			{ tags: ['Bio', 'Neu'] },
+			{ tags: ['Bio', 'Neu'] },
+		]);
+		const many = Array.from({ length: 99 }, (_, i) => `t${i}`);
+		expect(errorOf(await run({ addTags: many }))).toBe('VALIDATION');
+
 		expect(errorOf(await run({ category: ' ', addTags: [] }))).toBe(
 			'VALIDATION'
 		);
@@ -857,6 +972,12 @@ describe('moving several rows', () => {
 				)
 			).toBe('VALIDATION');
 		await bad({ items: [item(a), item(randomUUID())] });
+		const second = await t.space('Second');
+		const foreign = await t.book('receive', t.keep.id, '1', {
+			spaceId: second.id,
+			locationId: second.shelf,
+		});
+		await bad({ items: [item(a), item(foreign.stockItems[0]!.id)] });
 		await bad({ items: [] });
 		await bad({ items: [item(a), item(a)] });
 		await bad({ toLocationId: t.s.shelf });
@@ -864,6 +985,27 @@ describe('moving several rows', () => {
 		expect(await prisma.movement.count({ where: { type: 'move' } })).toBe(
 			2
 		);
+	});
+
+	it('leaves the automatic shopping line alone', async () => {
+		const t = await setup();
+		const { id: cellar } = await prisma.location.create({
+			data: { spaceId: t.s.id, name: 'Cellar', type: 'shelf' },
+		});
+		const { stockItems } = await t.book('receive', t.keep.id, '2');
+		await t.set(t.keep.id, '5');
+		const before = await t.list();
+		expect(before).toHaveLength(1);
+		await ok(t.owner, MOVE, {
+			input: {
+				spaceId: t.s.id,
+				toLocationId: cellar,
+				items: [
+					{ movementId: uuidv7(), stockItemId: stockItems[0]!.id },
+				],
+			},
+		});
+		expect(await t.list()).toEqual(before);
 	});
 
 	it('moves only the share of a row that a merge joined', async () => {
@@ -953,4 +1095,22 @@ it('decides by role', async () => {
 			undefined,
 		],
 	});
+});
+
+it('exports do not name a merged product', async () => {
+	const t = await setup();
+	await t.book('receive', t.keep.id, '1');
+	await t.book('receive', t.drop.id, '2');
+	await t.merge();
+	for (const kind of ['products', 'stock', 'movements'] as const) {
+		const csv = await exportCsv({
+			spaceId: t.s.id,
+			kind,
+			locale: 'en',
+			productWhere: { ownerUserId: t.owner.userId },
+		});
+		const text = (await csv.toArray()).join('');
+		expect(text).toContain('Haferdrink');
+		expect(text).not.toContain('Hafermilch');
+	}
 });

@@ -127,7 +127,8 @@
 			"TOO_MANY_UNITS": "Zusammen hätten die Artikel mehr als 20 Einheiten. Entferne zuerst einige.",
 			"PRODUCT_GONE": "Ein Artikel wurde inzwischen gelöscht oder zusammengeführt. Es wurde nichts geändert.",
 			"CODE_TAKEN": "Der Code gehört schon zu einem anderen Artikel.",
-			"WCPD_GONE": "Die Produktdatenbank antwortet nicht oder kennt den Artikel nicht mehr. Bitte versuche es später erneut."
+			"WCPD_GONE": "Die Produktdatenbank antwortet nicht oder kennt den Artikel nicht mehr. Bitte versuche es später erneut.",
+			"ALREADY_LINKED": "Der Artikel ist schon mit einem anderen Artikel der Produktdatenbank verknüpft."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -512,7 +513,10 @@
 		"reorderQuantity": "Nachbestellmenge",
 		"reorderUnit": "Einheit der Nachbestellmenge",
 		"defaultLocation": "Standard-Ort",
-		"openedLifeHint": "Daraus ergibt sich das neue Datum, wenn du etwas als geöffnet markierst."
+		"openedLifeHint": "Daraus ergibt sich das neue Datum, wenn du etwas als geöffnet markierst.",
+		"unsavedTitle": "Ungespeicherte Änderungen",
+		"unsavedText": "Speichere deine Änderungen an diesem Artikel oder verwirf sie, bevor es weitergeht.",
+		"discard": "Verwerfen"
 	},
 	"scan": {
 		"noCamera": "Gib den Code stattdessen ein.",
@@ -668,7 +672,10 @@
 		"hint": "Der Code kommt dazu, Hersteller und Bild nur, wo noch nichts steht. Deine eigenen Änderungen bleiben erhalten und werden nicht überschrieben.",
 		"taken": "Der Code {code} gehört schon zu „{name}“",
 		"takenText": "Ist es derselbe Artikel, führe die beiden zusammen.",
-		"done": "Mit der Produktdatenbank verknüpft."
+		"done": "Mit der Produktdatenbank verknüpft.",
+		"replaceTitle": "Verknüpfung ersetzen?",
+		"replaceText": "„{name}“ ist schon mit einem anderen Artikel der Produktdatenbank verknüpft. Stattdessen mit „{hit}“ verknüpfen? Bisherige Codes bleiben.",
+		"replace": "Ersetzen"
 	},
 	"bulk": {
 		"selectAll": "Alle auswählen",

@@ -260,7 +260,8 @@ export async function exportCsv(args: {
 		} else if (kind === 'stock') {
 			for await (const batch of pages((cursor) =>
 				prisma.stockItem.findMany({
-					where: { spaceId },
+					// A merged product keeps its joined rows, empty.
+					where: { spaceId, product: { deletedAt: null } },
 					include: { product: true },
 					orderBy: { id: 'asc' },
 					take: BATCH,

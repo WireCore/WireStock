@@ -28,7 +28,9 @@ type Raw = {
 	}[];
 };
 
-// WCPD names can carry stray spaces (" 2USB UP-…").
+// WCPD names can carry stray spaces (" 2USB UP-…") and be longer than ours.
+const clean = (name?: string) => name?.trim().slice(0, 255).trim() ?? '';
+
 function hitOf(p: Raw): WcpdHit {
 	const images = (p.Files ?? []).filter(
 		(f) =>
@@ -37,8 +39,8 @@ function hitOf(p: Raw): WcpdHit {
 	return {
 		id: p.id,
 		gtin: p.gtin,
-		name: p.name?.trim() ?? '',
-		manufacturer: p.Manufacturer?.name?.trim() || null,
+		name: clean(p.name),
+		manufacturer: clean(p.Manufacturer?.name) || null,
 		imageId: (images.find((f) => f.is_main) ?? images[0])?.File.id ?? null,
 	};
 }

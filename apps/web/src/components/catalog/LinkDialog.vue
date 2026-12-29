@@ -7,6 +7,7 @@
 		Alert,
 		Button,
 		Checkbox,
+		confirm,
 		Dialog,
 		DialogContent,
 		Field,
@@ -31,7 +32,7 @@
 		freeName: boolean;
 	}>();
 	const emit = defineEmits<{
-		linked: [product: ProductRow, nameTaken: boolean];
+		linked: [product: ProductRow];
 		/// Another product has the code: merge with that one instead.
 		merge: [otherId: string];
 		cancel: [];
@@ -89,18 +90,34 @@
 			const hit = hits.value.find(
 				(h) => h.wcpdProductId === chosen.value
 			)!;
-			try {
-				return await gql(linkProductMutation, {
+			const run = (replace: boolean) =>
+				gql(linkProductMutation, {
 					spaceId: props.spaceId,
 					id: props.product.id,
 					input: {
 						gtin: hit.gtin,
 						wcpdProductId: hit.wcpdProductId,
 						takeName: takeName.value,
+						replace,
 					},
 				});
+			try {
+				return await run(false);
 			} catch (e) {
-				if ((e as { reason?: string }).reason !== 'CODE_TAKEN') throw e;
+				const { reason } = e as { reason?: string };
+				if (reason === 'ALREADY_LINKED') {
+					const ok = await confirm({
+						title: t('link.replaceTitle'),
+						description: t('link.replaceText', {
+							name: props.product.name,
+							hit: hit.name,
+						}),
+						confirmLabel: t('link.replace'),
+						cancelLabel: t('common.cancel'),
+					});
+					return ok ? run(true) : null;
+				}
+				if (reason !== 'CODE_TAKEN') throw e;
 				const { productByCode } = await gql(productByCodeQuery, {
 					spaceId: props.spaceId,
 					code: hit.gtin,
@@ -112,7 +129,7 @@
 		},
 		onSuccess: async (d) => {
 			if (!d) return;
-			emit('linked', d.linkProductToWcpd, takeName.value);
+			emit('linked', d.linkProductToWcpd);
 			await queryClient.invalidateQueries();
 		},
 	});

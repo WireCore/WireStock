@@ -82,7 +82,7 @@ async function product(owner: Auth, name: string, code: string) {
 // A fake WCPD: counts calls, answers like `POST /products/search`.
 const wcpd = Fastify();
 let calls = 0;
-let mode: 'ok' | 'slow' = 'ok';
+let mode: 'ok' | 'slow' | 'slowImage' = 'ok';
 wcpd.post('/products/search', async (req) => {
 	calls++;
 	if (mode === 'slow') await new Promise((r) => setTimeout(r, 10_000));
@@ -106,8 +106,18 @@ wcpd.post('/products/search', async (req) => {
 						Manufacturer: { name: ' Pöschl ' },
 					},
 				]
-			: [];
+			: gtin === LONG
+				? [
+						{
+							id: 'w-4',
+							gtin,
+							name: 'n'.repeat(300),
+							Manufacturer: { name: 'm'.repeat(300) },
+						},
+					]
+				: [];
 });
+const LONG = '4000000000010';
 const SPACED = '42487661';
 const IMAGE = '11111111-1111-4111-8111-111111111111';
 const TEXT_FILE = '22222222-2222-4222-8222-222222222222';
@@ -132,6 +142,7 @@ wcpd.get('/products', async (req) => {
 wcpd.get<{ Params: { id: string } }>(
 	'/files/:id/binary',
 	async (req, reply) => {
+		if (mode === 'slowImage') await new Promise((r) => setTimeout(r, 2500));
 		if (req.params.id === TEXT_FILE) return reply.send('no image');
 		if (req.params.id !== IMAGE) return reply.code(404).send();
 		return reply.send(
@@ -391,6 +402,25 @@ describe('lookupCode', () => {
 		expect(
 			await prisma.product.findUnique({ where: { id: other.id } })
 		).toMatchObject({ revision: 1, wcpdProductId: null });
+		// Another link stays unless the caller wants it replaced.
+		await prisma.product.update({
+			where: { id: plain.id },
+			data: { wcpdProductId: 'w-old' },
+		});
+		expect(await reason(link(plain.id))).toEqual({
+			code: 'VALIDATION',
+			reason: 'ALREADY_LINKED',
+		});
+		expect(
+			(
+				await prisma.product.findUniqueOrThrow({
+					where: { id: plain.id },
+				})
+			).wcpdProductId
+		).toBe('w-old');
+		expect(
+			(await link(plain.id, { replace: true })).data!.linkProductToWcpd
+		).toMatchObject({ wcpdProductId: 'w-1' });
 		// To link, the search also shows what the catalog has already.
 		const all = await gql(
 			alice,
@@ -398,6 +428,54 @@ describe('lookupCode', () => {
 			{ spaceId: home }
 		);
 		expect(all.data!.searchProductDatabase).toHaveLength(2);
+	});
+
+	it('a late picture does not get in the way of the next save', async () => {
+		await ensureBucket();
+		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
+		const home = await space(alice);
+		const { id } = await product(alice, 'Nusscreme', 'own');
+		mode = 'slowImage';
+		const linked = await gql(
+			alice,
+			`mutation ($spaceId: ID!, $id: ID!, $input: LinkProductInput!) {
+				linkProductToWcpd(spaceId: $spaceId, id: $id, input: $input) { imageUrl revision }
+			}`,
+			{ spaceId: home, id, input: { gtin: GTIN, wcpdProductId: 'w-1' } }
+		);
+		const { imageUrl, revision } = linked.data!
+			.linkProductToWcpd as unknown as {
+			imageUrl: string | null;
+			revision: number;
+		};
+		expect(imageUrl).toBeNull();
+		await vi.waitFor(
+			async () =>
+				expect(
+					await prisma.product.count({
+						where: { id, imageFileId: { not: null } },
+					})
+				).toBe(1),
+			{ timeout: 5000, interval: 100 }
+		);
+		const saved = await gql(
+			alice,
+			`mutation ($spaceId: ID!, $id: ID!, $input: UpdateProductInput!) {
+				updateProduct(spaceId: $spaceId, id: $id, input: $input) { name imageUrl }
+			}`,
+			{ spaceId: home, id, input: { name: 'Neu', revision } }
+		);
+		expect(saved.errors).toBeUndefined();
+		expect(saved.data!.updateProduct).toEqual({
+			name: 'Neu',
+			imageUrl: expect.any(String),
+		});
+	}, 15_000);
+
+	it('cuts names of the WCPD that are too long', async () => {
+		const [hit] = await searchByGtin(LONG);
+		expect(hit!.name).toHaveLength(255);
+		expect(hit!.manufacturer).toHaveLength(255);
 	});
 
 	const gql = async (

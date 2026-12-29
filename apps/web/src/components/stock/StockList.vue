@@ -607,21 +607,22 @@
 					>{{ t('shopping.tab') }}</Button
 				>
 			</ActionBar>
-			<MoveRowsDialog
-				v-if="bulk === 'move'"
-				:space-id="spaceId"
-				:stock-item-ids="selected.map((r) => r.id)"
-				:locations="locations"
-				@done="bulkDone"
-				@cancel="bulk = undefined"
-			/>
-			<BulkEditDialog
-				v-if="bulk === 'edit'"
-				:space-id="spaceId"
-				:product-ids="selectedProducts"
-				@done="bulkDone"
-				@cancel="bulk = undefined"
-			/>
 		</template>
+		<!-- Not in the block above: moving the last rows away empties it. -->
+		<MoveRowsDialog
+			v-if="bulk === 'move'"
+			:space-id="spaceId"
+			:stock-item-ids="selected.map((r) => r.id)"
+			:locations="locations"
+			@done="bulkDone"
+			@cancel="bulk = undefined"
+		/>
+		<BulkEditDialog
+			v-if="bulk === 'edit'"
+			:space-id="spaceId"
+			:product-ids="selectedProducts"
+			@done="bulkDone"
+			@cancel="bulk = undefined"
+		/>
 	</div>
 </template>

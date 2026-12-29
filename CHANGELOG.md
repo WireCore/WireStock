@@ -31,7 +31,7 @@ All notable changes to WireStock. The format follows
   history, shopping entries and settings of one move to the other; bookings that
   arrive late for the merged product still count), and a product can be linked to
   the product database, which adds its code and fills an empty manufacturer and
-  picture.
+  picture; an existing link is replaced only after a question.
 - Web: stock rows can be ticked to move them together, to set category, tags and
   manufacturer of their products, or to put them on the shopping list. Without
   best-before dates the stock list shows the category.

@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { choose } from '@wirecore/wirelayer-vue';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import ProductEditor from './ProductEditor.vue';
@@ -10,6 +11,8 @@ const api = vi.hoisted(() => ({
 	ops: [] as { name: string; vars: Record<string, unknown> }[],
 	/// Reasons by operation.
 	fail: new Map<string, string>(),
+	choice: 'dismiss',
+	confirmed: false,
 }));
 const milk = {
 	id: 'p1',
@@ -25,12 +28,19 @@ const usage = (id: string, name: string, stock: string, codes: number) => ({
 	codes,
 	movements: 3,
 });
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
+	choose: vi.fn(() => Promise.resolve(api.choice)),
+	confirm: vi.fn(() => Promise.resolve(api.confirmed)),
+}));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode, vars: Record<string, unknown>) => {
 		const name = operationName(document);
 		api.ops.push({ name, vars });
 		const reason = api.fail.get(name);
-		if (reason)
+		// The person confirmed that the link is replaced.
+		const { replace } = (vars.input ?? {}) as { replace?: boolean };
+		if (reason && !replace)
 			return Promise.reject(Object.assign(new Error('x'), { reason }));
 		return Promise.resolve({
 			products: [milk, { ...milk, id: 'p2', name: 'Whole milk' }],
@@ -38,6 +48,11 @@ vi.mock('../../lib/graphql', () => ({
 				keep: usage('p1', 'Milk', '6', 2),
 				drop: usage('p2', 'Whole milk', '1', 0),
 				result: usage('p1', 'Milk', '7', 2),
+			},
+			updateProduct: {
+				...milk,
+				...(vars.input as object),
+				revision: 2,
 			},
 			mergeProducts: { id: vars.keepId },
 			searchProductDatabase: [
@@ -95,6 +110,9 @@ async function open(canEdit = true) {
 beforeEach(() => {
 	api.ops = [];
 	api.fail.clear();
+	api.choice = 'dismiss';
+	api.confirmed = false;
+	vi.mocked(choose).mockClear();
 });
 afterEach(() => (document.body.innerHTML = ''));
 
@@ -159,7 +177,12 @@ it('links a free name and takes the name only when ticked', async () => {
 	expect(last('LinkProduct')).toEqual({
 		spaceId: 's',
 		id: 'p1',
-		input: { gtin: '4001', wcpdProductId: 'w1', takeName: true },
+		input: {
+			gtin: '4001',
+			wcpdProductId: 'w1',
+			takeName: true,
+			replace: false,
+		},
 	});
 	expect(at('link-confirm')).toBeNull();
 	expect(w.text()).toContain('4001');
@@ -182,4 +205,76 @@ it('offers to merge when another item has the code', async () => {
 		keepId: 'p1',
 		dropId: 'p2',
 	});
+});
+
+it('asks before unsaved edits get lost', async () => {
+	const w = await open();
+	const name = w.get('input[required]');
+	const typed = () => (name.element as HTMLInputElement).value;
+	await press('merge');
+	expect(choose).not.toHaveBeenCalled();
+	await press('merge-cancel');
+
+	// Closing the question changes nothing.
+	await name.setValue('Oat milk');
+	api.choice = 'dismiss';
+	await press('merge');
+	await press('link');
+	expect(choose).toHaveBeenCalledTimes(2);
+	expect(at('merge-search')).toBeNull();
+	expect(at('link-search')).toBeNull();
+	expect(typed()).toBe('Oat milk');
+
+	api.choice = 'cancel';
+	await press('merge');
+	expect(at('merge-search')).not.toBeNull();
+	expect(typed()).toBe('Milk');
+	expect(last('UpdateProduct')).toBeUndefined();
+	await press('merge-cancel');
+
+	await name.setValue('Oat milk');
+	api.choice = 'confirm';
+	await press('link');
+	expect(last('UpdateProduct')).toMatchObject({
+		input: { name: 'Oat milk', revision: 1 },
+	});
+	expect(at('link-search')!.value).toBe('Oat milk');
+	expect(w.emitted('done')).toBeUndefined();
+});
+
+it('goes no further when the edits cannot be saved', async () => {
+	const w = await open();
+	await w.get('input[required]').setValue('Oat milk');
+	api.choice = 'confirm';
+	api.fail.set('UpdateProduct', 'DECIMALS');
+	await press('merge');
+	expect(last('UpdateProduct')).toBeDefined();
+	expect(at('merge-search')).toBeNull();
+	expect(w.find('[role="alert"], [data-status]').exists()).toBe(true);
+});
+
+it('replaces an existing link only when confirmed', async () => {
+	api.fail.set('LinkProduct', 'ALREADY_LINKED');
+	await open();
+	await press('link');
+	await press('pick-option');
+	await press('link-confirm');
+	expect(api.ops.filter((o) => o.name === 'LinkProduct')).toHaveLength(1);
+	expect(at('link-confirm')).not.toBeNull();
+	api.confirmed = true;
+	await press('link-confirm');
+	expect(last('LinkProduct')).toMatchObject({ input: { replace: true } });
+	expect(at('link-confirm')).toBeNull();
+});
+
+it('keeps the focus in the dialog when an item was picked', async () => {
+	await open();
+	await press('merge');
+	at('pick-option')!.focus();
+	await press('pick-option');
+	const radio = document.activeElement as HTMLInputElement;
+	expect(radio.type).toBe('radio');
+	expect(radio.checked).toBe(true);
+	await press('merge-back');
+	expect(document.activeElement).toBe(at('merge-search'));
 });

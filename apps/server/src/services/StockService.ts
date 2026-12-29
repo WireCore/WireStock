@@ -188,6 +188,11 @@ async function rowById(
 	};
 }
 
+/// What a late count takes off a row that a merge joined: the kept row may have
+/// been used up meanwhile, and a count never makes stock negative.
+const atMostLeft = (row: StockItem, wanted: Decimal) =>
+	Decimal.min(wanted, Decimal.max(row.quantity, 0));
+
 /// The rows to take from, opened ones first, then the earliest best-before
 /// date: those of `expiresOn`, else all (none: an empty unopened row).
 async function rowsFrom(
@@ -515,8 +520,13 @@ export async function book(
 							expiresOn
 						));
 					// A late count of a joined row says nothing about the rest.
-					if (input.type === 'adjust')
-						delta = q.minus(joined ?? first.quantity);
+					if (input.type === 'adjust') {
+						delta = joined
+							? new Decimal(0).minus(
+									atMostLeft(first, joined.minus(q))
+								)
+							: q.minus(first.quantity);
+					}
 					await change(
 						tx,
 						first,
@@ -539,7 +549,9 @@ export async function book(
 					first = rows[0];
 					delta = new Decimal(0);
 					for (const row of rows) {
-						const gone = joined ?? row.quantity;
+						const gone = joined
+							? atMostLeft(row, joined)
+							: row.quantity;
 						delta = delta.minus(gone);
 						await change(tx, row, gone.neg(), !joined);
 					}

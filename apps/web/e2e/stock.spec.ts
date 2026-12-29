@@ -497,10 +497,17 @@ test('catalog care flow', async ({ page }) => {
 		.getByRole('button', { name: `${keep} Vorrat ${run}`, exact: true })
 		.click();
 	await expect(page.getByLabel('Kategorie')).toHaveValue(`Vorrat ${run}`);
+	// Typed and not saved: asked before the form goes away.
+	await page.getByLabel('Kategorie').fill('Vertippt');
 	await page.getByTestId('merge').click();
+	await page.getByRole('button', { name: 'Verwerfen' }).click();
+	await expect(page.getByLabel('Kategorie')).toHaveValue(`Vorrat ${run}`);
 	await page.getByTestId('merge-search').fill(drop);
 	await expect(page.getByTestId('pick-option')).toHaveCount(1);
 	await page.getByTestId('pick-option').click();
+	await expect(
+		dialog.getByRole('radio', { name: keep }).first()
+	).toBeFocused();
 	await expect(page.getByTestId('merge-result')).toContainText(
 		`Ergebnis: ${keep}`
 	);

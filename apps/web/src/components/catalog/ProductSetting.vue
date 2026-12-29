@@ -150,10 +150,27 @@
 		return q;
 	};
 
+	const dirty = () => {
+		const s = saved.value;
+		const reorder = reorderQuantity.value || null;
+		return (
+			!!s &&
+			!(
+				same(minQuantity.value || null, s.minQuantity) &&
+				same(reorder, s.reorderQuantity) &&
+				(reorder ? reorderUnitId.value : '') ===
+					(s.reorderUnitId ?? '') &&
+				locationId.value === (s.defaultLocationId ?? '')
+			)
+		);
+	};
+	function reset() {
+		if (saved.value) apply(saved.value);
+	}
 	/// Saves what changed. A CONFLICT shows the current values and is thrown.
 	async function save() {
 		const s = saved.value;
-		if (!s) return;
+		if (!s || !dirty()) return;
 		const reorder = amount(reorderQuantity.value);
 		const next = {
 			minQuantity: amount(minQuantity.value),
@@ -161,13 +178,6 @@
 			reorderUnitId: (reorder && reorderUnitId.value) || null,
 			defaultLocationId: locationId.value || null,
 		};
-		if (
-			same(next.minQuantity, s.minQuantity) &&
-			same(next.reorderQuantity, s.reorderQuantity) &&
-			next.reorderUnitId === (s.reorderUnitId ?? null) &&
-			next.defaultLocationId === (s.defaultLocationId ?? null)
-		)
-			return;
 		try {
 			const { setProductSetting } = await gql(setProductSettingMutation, {
 				spaceId: props.spaceId,
@@ -184,7 +194,7 @@
 			throw e;
 		}
 	}
-	defineExpose({ save });
+	defineExpose({ save, dirty, reset });
 
 	const locationItems = computed(() => [
 		{ value: '', label: '–' },

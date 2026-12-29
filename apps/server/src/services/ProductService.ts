@@ -153,6 +153,15 @@ type Columns = Partial<
 	> & { tags: string[] }
 >;
 
+const MAX_TAGS = 100;
+
+/// Each tag once. The limit keeps them within the column of the search text.
+function tagsOf(tags: string[]) {
+	const unique = [...new Set(tags)];
+	if (unique.length > MAX_TAGS) invalid('Too many tags');
+	return unique;
+}
+
 /// Validated columns for the fields present in `input`; for the optional
 /// columns `null` clears, for the required ones it keeps the value.
 function columns(input: ProductInput): Columns {
@@ -161,7 +170,7 @@ function columns(input: ProductInput): Columns {
 	if (input.baseUnit != null)
 		data.baseUnit = text(input.baseUnit, 'baseUnit', 32);
 	if (input.tags != null) {
-		data.tags = [...new Set(input.tags.map((t) => text(t, 'tag', 64)))];
+		data.tags = tagsOf(input.tags.map((t) => text(t, 'tag', 64)));
 	}
 	if (input.category !== undefined)
 		data.category = optionalText(input.category, 'category', 255);
@@ -355,7 +364,9 @@ async function takeWcpdImage(
 	const file = await createFile(ownerKey, userId, image, true);
 	const { count } = await prisma.product.updateMany({
 		where: { id: product.id, imageFileId: null, deletedAt: null },
-		data: { imageFileId: file.id, revision: { increment: 1 } },
+		// The same revision: it may arrive while someone has the product open, and
+		// overwrites nothing they could have edited. Sync goes by `updatedAt`.
+		data: { imageFileId: file.id },
 	});
 	// Another picture was faster: this one must not count as storage.
 	if (!count) await prisma.file.delete({ where: { id: file.id } });
@@ -452,7 +463,9 @@ export async function updateProducts(
 				invalid('Product is gone', 'PRODUCT_GONE');
 			}
 			for (const p of await tx.product.findMany({ where })) {
-				const tags = [...new Set([...(p.tags as string[]), ...added])];
+				const tags = added.length
+					? tagsOf([...(p.tags as string[]), ...added])
+					: (p.tags as string[]);
 				await tx.product.updateMany({
 					where: { id: p.id },
 					data: {
@@ -473,12 +486,17 @@ export async function updateProducts(
 }
 
 /// Links the product to one of the WCPD: adds its code, and manufacturer and
-/// picture where there is none; the name only with `takeName`. The caller waits
-/// for the picture at most two seconds.
+/// picture where there is none; the name only with `takeName`, another link only
+/// with `replace`. The caller waits for the picture at most two seconds.
 export async function linkToWcpd(
 	product: ProductWithCodes,
 	userId: string,
-	input: { gtin: string; wcpdProductId: string; takeName: boolean }
+	input: {
+		gtin: string;
+		wcpdProductId: string;
+		takeName: boolean;
+		replace: boolean;
+	}
 ) {
 	const code = normalizeCode(input.gtin);
 	const hit =
@@ -499,6 +517,13 @@ export async function linkToWcpd(
 		const now = await tx.product.findUniqueOrThrow({
 			where: { id: product.id },
 		});
+		if (
+			now.wcpdProductId &&
+			now.wcpdProductId !== hit.id &&
+			!input.replace
+		) {
+			invalid('Linked to another product', 'ALREADY_LINKED');
+		}
 		const data = columns({
 			wcpdProductId: hit.id,
 			manufacturer: now.manufacturer ?? hit.manufacturer,

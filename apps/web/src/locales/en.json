@@ -127,7 +127,8 @@
 			"TOO_MANY_UNITS": "Together the items would have more than 20 units. Remove some first.",
 			"PRODUCT_GONE": "An item was deleted or merged in the meantime. Nothing was changed.",
 			"CODE_TAKEN": "The code already belongs to another item.",
-			"WCPD_GONE": "The product database does not answer or no longer knows the item. Please try again later."
+			"WCPD_GONE": "The product database does not answer or no longer knows the item. Please try again later.",
+			"ALREADY_LINKED": "The item is already linked to another item of the product database."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -512,7 +513,10 @@
 		"reorderQuantity": "Reorder amount",
 		"reorderUnit": "Unit of the reorder amount",
 		"defaultLocation": "Default location",
-		"openedLifeHint": "Sets the new date when you mark something as opened."
+		"openedLifeHint": "Sets the new date when you mark something as opened.",
+		"unsavedTitle": "Unsaved changes",
+		"unsavedText": "Save your changes to this item or discard them before you go on.",
+		"discard": "Discard"
 	},
 	"scan": {
 		"noCamera": "Type the code instead.",
@@ -668,7 +672,10 @@
 		"hint": "The code is added, manufacturer and picture only where there is none. Your own changes stay and are not overwritten.",
 		"taken": "The code {code} already belongs to “{name}”",
 		"takenText": "If it is the same item, merge the two.",
-		"done": "Linked to the product database."
+		"done": "Linked to the product database.",
+		"replaceTitle": "Replace the link?",
+		"replaceText": "“{name}” is already linked to another item of the product database. Link it to “{hit}” instead? Existing codes stay.",
+		"replace": "Replace"
 	},
 	"bulk": {
 		"selectAll": "Select all",

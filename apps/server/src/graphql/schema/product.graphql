@@ -130,6 +130,8 @@ input LinkProductInput {
 	wcpdProductId: ID!
 	"Take the name of the product database too."
 	takeName: Boolean! = false
+	"Replace the link to another product of the product database."
+	replace: Boolean! = false
 }
 
 extend type Query {
@@ -177,7 +179,8 @@ extend type Mutation {
 	"""
 	Manager. Adds the code of a product of the product database, and manufacturer
 	and picture where there is none. Reasons: CODE_TAKEN (another product of the
-	catalog has the code; productByCode tells which), WCPD_GONE.
+	catalog has the code; productByCode tells which), ALREADY_LINKED (to another
+	product; replace overrides it), WCPD_GONE.
 	"""
 	linkProductToWcpd(spaceId: ID!, id: ID!, input: LinkProductInput!): Product!
 	deleteProduct(spaceId: ID!, id: ID!, revision: Int!): Boolean!

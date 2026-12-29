@@ -7,6 +7,7 @@
 		Alert,
 		Button,
 		Chip,
+		choose,
 		confirm,
 		Field,
 		Input,
@@ -59,20 +60,23 @@
 	/// What a new code stands for: a unit, or empty for the base unit.
 	const codeUnitId = ref('');
 	const unitsOn = computed(() => !!props.modules?.includes('units'));
-	const setting = ref<{ save: () => Promise<void> }>();
-	const wcpdProductId = ref(props.product.wcpdProductId);
+	type Section = { dirty: () => boolean; reset: () => void };
+	const setting = ref<Section & { save: () => Promise<void> }>();
+	const unitForm = ref<Section & { submit: () => Promise<boolean> }>();
 	const imageUrl = ref(props.product.imageUrl ?? null);
 	// The revision this form saves against; a CONFLICT or a code/image change
 	// replaces it.
 	const revision = ref(props.product.revision);
-	// The name as saved: the delete question names what is really deleted.
-	const savedName = ref(props.product.name);
+	/// The product as saved, to tell what was typed since.
+	const saved = ref<ProductRow>(props.product);
+	// The delete question names what is really deleted.
+	const savedName = computed(() => saved.value.name);
 	const newCode = ref('');
 	const error = ref('');
 	const codeError = ref('');
 	const conflict = ref('');
 	const scanning = ref(false);
-	const root = ref<HTMLElement>();
+	const root = ref<HTMLFormElement>();
 	const file = ref<HTMLInputElement>();
 
 	// Opened below the list on narrow screens: bring it into view.
@@ -86,7 +90,7 @@
 	});
 
 	function take(p: Partial<ProductRow>) {
-		savedName.value = p.name ?? savedName.value;
+		saved.value = { ...saved.value, ...p };
 		codes.value = p.codes ?? codes.value;
 		units.value = p.units ?? units.value;
 		if (!units.value.some((u) => u.id === codeUnitId.value))
@@ -95,6 +99,31 @@
 		revision.value = p.revision ?? revision.value;
 		conflict.value = '';
 	}
+
+	/// Puts the saved values into the fields.
+	function show() {
+		const p = saved.value;
+		name.value = p.name;
+		category.value = p.category ?? '';
+		baseUnit.value = p.baseUnit;
+		manufacturer.value = p.manufacturer ?? '';
+		shelfLifeDays.value = p.shelfLifeDays ?? null;
+		openedLifeDays.value = p.openedLifeDays ?? null;
+	}
+	const dirty = () => {
+		const p = saved.value;
+		return (
+			name.value !== p.name ||
+			category.value !== (p.category ?? '') ||
+			baseUnit.value !== p.baseUnit ||
+			manufacturer.value !== (p.manufacturer ?? '') ||
+			shelfLifeDays.value !== (p.shelfLifeDays ?? null) ||
+			openedLifeDays.value !== (p.openedLifeDays ?? null) ||
+			!!newCode.value ||
+			!!unitForm.value?.dirty() ||
+			!!setting.value?.dirty()
+		);
+	};
 
 	async function onError(e: unknown) {
 		const current = (e as { code?: string; current?: Partial<ProductRow> })
@@ -112,13 +141,8 @@
 		}
 		// Show what is saved now; the next save goes against its revision.
 		error.value = '';
-		name.value = current.name ?? name.value;
-		category.value = current.category ?? '';
-		baseUnit.value = current.baseUnit ?? baseUnit.value;
-		manufacturer.value = current.manufacturer ?? '';
-		shelfLifeDays.value = current.shelfLifeDays ?? null;
-		openedLifeDays.value = current.openedLifeDays ?? null;
 		take(current);
+		show();
 		conflict.value = t('catalog.conflict');
 		await queryClient.invalidateQueries({ queryKey: ['catalog'] });
 	}
@@ -129,7 +153,8 @@
 		emit('done');
 	}
 
-	const save = useMutation({
+	/// Called with whether the form is done after it.
+	const save = useMutation<void, Error, boolean>({
 		mutationFn: async () => {
 			const { updateProduct } = await gql(updateProductMutation, {
 				spaceId: props.spaceId,
@@ -149,9 +174,12 @@
 			// If the space's values fail, the form stays open and the next
 			// save goes against the product as it is now.
 			take(updateProduct);
+			show();
 			await setting.value?.save();
 		},
-		onSuccess: () => emit('done'),
+		onSuccess: (_, close) => {
+			if (close) emit('done');
+		},
 		onError,
 		// Also when only the product was saved.
 		onSettled: () =>
@@ -242,12 +270,44 @@
 	const linking = ref(false);
 	/// Open with or without the other product chosen.
 	const merging = ref<{ otherId?: string }>();
-	function linked(p: ProductRow, nameTaken: boolean) {
+	/// Merging closes the form and linking changes it. Whether nothing typed is
+	/// left: saved or discarded, as the person chose.
+	async function settled() {
+		if (!dirty()) return true;
+		const choice = await choose({
+			title: t('catalog.unsavedTitle'),
+			description: t('catalog.unsavedText'),
+			confirmLabel: t('common.save'),
+			cancelLabel: t('catalog.discard'),
+		});
+		if (choice === 'dismiss') return false;
+		if (choice === 'cancel') {
+			show();
+			newCode.value = '';
+			unitForm.value?.reset();
+			setting.value?.reset();
+			return true;
+		}
+		if (!root.value?.reportValidity()) return false;
+		try {
+			await save.mutateAsync(false);
+			if (newCode.value) await addCode.mutateAsync(newCode.value);
+		} catch {
+			// The form shows why.
+			return false;
+		}
+		return !unitForm.value?.dirty() || unitForm.value.submit();
+	}
+	async function startLink() {
+		if (await settled()) linking.value = true;
+	}
+	async function startMerge() {
+		if (await settled()) merging.value = {};
+	}
+	function linked(p: ProductRow) {
 		linking.value = false;
-		if (nameTaken) name.value = p.name;
-		manufacturer.value ||= p.manufacturer ?? '';
 		take(p);
-		wcpdProductId.value = p.wcpdProductId;
+		show();
 		toast({ type: 'success', title: t('link.done') });
 	}
 
@@ -270,7 +330,7 @@
 		ref="root"
 		class="ws-touch flex min-w-0 flex-col gap-6"
 		:aria-label="t('catalog.edit', { name: savedName })"
-		@submit.prevent="save.mutate()"
+		@submit.prevent="save.mutate(true)"
 	>
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h2 class="text-base font-semibold wrap-anywhere">
@@ -283,7 +343,7 @@
 					size="sm"
 					:leading-icon="Link"
 					data-testid="link"
-					@click="linking = true"
+					@click="startLink"
 					>{{ t('link.action') }}</Button
 				>
 				<Button
@@ -292,7 +352,7 @@
 					size="sm"
 					:leading-icon="Layers"
 					data-testid="merge"
-					@click="merging = {}"
+					@click="startMerge"
 					>{{ t('merge.action') }}</Button
 				>
 			</div>
@@ -461,6 +521,7 @@
 
 		<ProductUnits
 			v-if="unitsOn"
+			ref="unitForm"
 			:space-id="spaceId"
 			:product-id="product.id"
 			:base-unit="baseUnit"
@@ -518,7 +579,7 @@
 		v-if="linking"
 		:space-id="spaceId"
 		:product="{ id: product.id, name: savedName }"
-		:free-name="!codes.length && !wcpdProductId"
+		:free-name="!codes.length && !saved.wcpdProductId"
 		@linked="linked"
 		@merge="
 			(otherId) => {

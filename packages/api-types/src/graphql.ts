@@ -52,7 +52,8 @@ export type AddShoppingItemInput = {
  * factor of the moment of arrival counts, and a removed unit refuses the booking.
  * A product that was merged stands for the one that was kept, with its rows and
  * units. A count or empty of a row that was joined into one of the kept product
- * changes only the share it had there.
+ * changes only the share it had there, never below what is left of it. Without a
+ * stockItemId a count covers the whole kept row.
  * stockItemId (not for receive): exactly that row instead, which must be of the
  * product at locationId. If an unopened row holds less than consume or move takes,
  * the missing part comes from the opened rows of the product there (its packs may
@@ -128,6 +129,8 @@ export type CreateSpaceInput = {
 export type LinkProductInput = {
   /** Both from searchProductDatabase. */
   gtin: string;
+  /** Replace the link to another product of the product database. */
+  replace?: boolean;
   /** Take the name of the product database too. */
   takeName?: boolean;
   wcpdProductId: string | number;

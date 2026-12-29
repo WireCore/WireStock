@@ -99,6 +99,12 @@
 		return toBaseQuantity(q, inner?.factor ?? 1) || null;
 	});
 
+	function reset() {
+		name.value = '';
+		contains.value = '';
+		innerId.value = '';
+		code.value = '';
+	}
 	const add = useMutation({
 		mutationFn: async () => {
 			const { spaceId, productId } = props;
@@ -135,25 +141,28 @@
 				});
 			}
 		},
-		onSuccess: () => {
-			name.value = '';
-			contains.value = '';
-			innerId.value = '';
-			code.value = '';
-		},
+		onSuccess: reset,
 		onError: (e) =>
 			(error.value =
 				(e as { code?: string }).code === 'VALIDATION'
 					? t('catalog.unitRefused')
 					: errorText(e)),
 	});
-	function submit() {
+	/// Whether the unit was added; if not, `error` says why.
+	async function submit() {
 		error.value = '';
-		if (add.isPending.value) return;
-		if (!name.value.trim() || !factor.value)
+		if (add.isPending.value) return false;
+		if (!name.value.trim() || !factor.value) {
 			error.value = t('catalog.unitInvalid');
-		else add.mutate();
+			return false;
+		}
+		return add.mutateAsync().then(
+			() => true,
+			() => false
+		);
 	}
+	const dirty = () => !!(name.value || contains.value || code.value);
+	defineExpose({ submit, dirty, reset });
 
 	const remove = useMutation({
 		mutationFn: (unitId: string) =>

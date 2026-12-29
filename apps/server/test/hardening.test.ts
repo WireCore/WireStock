@@ -83,6 +83,15 @@ describe('hardening', () => {
 			});
 		await product('a', null);
 		await product('b', new Date());
+		// Merged into another one, which may be deleted first or last.
+		const kept = await product('c', null);
+		for (const name of ['d', 'e']) {
+			const { id } = await product(name, new Date());
+			await prisma.product.update({
+				where: { id },
+				data: { mergedIntoId: kept.id },
+			});
+		}
 		await prisma.file.create({
 			data: {
 				ownerKey: `o:${orgId}`,

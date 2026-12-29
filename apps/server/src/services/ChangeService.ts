@@ -6,10 +6,10 @@ import { movementInclude, stockInclude } from './StockService.js';
 
 const PAGE = 500;
 // shortcut: master data is found by updatedAt minus this margin, so a write
-// whose transaction commits more than 10 s after its timestamp is missed and
-// rows of the last 10 s come again; a change sequence for master data replaces
+// whose transaction commits later than that after its timestamp is missed and
+// rows of that time come again (a merge may run 30 s); a change sequence for master data replaces
 // it when the app keeps a full offline copy (release 2).
-const MARGIN_MS = 10_000;
+const MARGIN_MS = 35_000;
 
 function invalid(): never {
 	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), {

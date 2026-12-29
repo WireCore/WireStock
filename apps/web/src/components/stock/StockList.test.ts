@@ -33,6 +33,8 @@ const api = vi.hoisted(() => ({
 	listed: [] as string[],
 	fail: '',
 	skipped: [] as string[],
+	/// Holds back the answer for the timeline.
+	timeline: null as Promise<void> | null,
 }));
 vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
@@ -61,6 +63,8 @@ vi.mock('../../lib/graphql', () => ({
 			});
 		}
 		api.stock.push(vars);
+		if (vars.expiringWithinDays === 14 && api.timeline)
+			return api.timeline.then(() => ({ stock: [] }));
 		// The server filters by search; a miss returns nothing.
 		return Promise.resolve({ stock: vars.search ? [] : api.rows });
 	}),
@@ -73,6 +77,7 @@ beforeEach(() => {
 	api.ops = [];
 	api.listed = [];
 	api.skipped = [];
+	api.timeline = null;
 	api.fail = '';
 	vi.mocked(toast).mockClear();
 	api.expiryDays = 3;
@@ -410,6 +415,31 @@ it('moves the ticked rows, a retry with the same movement ids', async () => {
 		description: '1 skipped: no stock, negative or already there.',
 	});
 	expect(bodyButton('action-bar')).toBeNull();
+});
+
+it('the move dialog is gone for good when the last row moved away', async () => {
+	api.rows = [row('a', 'Milk', null)];
+	const queryClient = new QueryClient();
+	const w = await mountList('member', true, queryClient);
+	await ticks(w)[0]!.trigger('click');
+	await press('bulk-open-move');
+	const target = bodyButton('bulk-target') as HTMLSelectElement;
+	target.value = 'l1';
+	target.dispatchEvent(new Event('change', { bubbles: true }));
+	await flushPromises();
+	api.rows = [];
+	let answer = () => {};
+	api.timeline = new Promise((resolve) => (answer = resolve));
+	await press('bulk-move');
+	expect(w.text()).toContain('Nothing in stock here');
+	answer();
+	await flushPromises();
+	api.timeline = null;
+	api.rows = [row('b', 'Rice', null)];
+	await queryClient.invalidateQueries();
+	await flushPromises();
+	expect(ticks(w)).toHaveLength(1);
+	expect(bodyButton('bulk-target')).toBeNull();
 });
 
 it('edits each product once and sends only what was typed', async () => {
