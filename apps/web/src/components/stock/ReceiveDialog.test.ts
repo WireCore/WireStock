@@ -1,4 +1,9 @@
-import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
+import {
+	DOMWrapper,
+	enableAutoUnmount,
+	flushPromises,
+	mount,
+} from '@vue/test-utils';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -11,7 +16,7 @@ let failFirst = false;
 let lookup: Record<string, unknown> = {};
 let totalsFail = false;
 let noProducts = false;
-let products: Promise<unknown> | undefined;
+let products: (() => Promise<unknown>) | undefined;
 let lookupGate = Promise.resolve();
 let known: Record<string, unknown>[] = [];
 let lookups: string[] = [];
@@ -42,7 +47,7 @@ vi.mock('../../lib/graphql', () => ({
 			}
 			if (name === 'ProductDatabase')
 				return Promise.resolve({ searchProductDatabase: known });
-			if (name === 'Products' && products) return products;
+			if (name === 'Products' && products) return products();
 			if (name === 'LookupCode') {
 				lookups.push((vars as unknown as { code: string }).code);
 				return lookupGate.then(() => ({
@@ -168,6 +173,7 @@ beforeEach(() => {
 	products = undefined;
 	lookupGate = Promise.resolve();
 });
+enableAutoUnmount(afterEach);
 afterEach(() => {
 	vi.useRealTimers();
 	document.body.innerHTML = '';
@@ -284,7 +290,8 @@ it('Enter while results are loading does not create the product', async () => {
 
 it('a chosen row stays chosen when results come in above it', async () => {
 	let answer: (v: unknown) => void = () => {};
-	products = new Promise((resolve) => (answer = resolve));
+	const pending = new Promise((resolve) => (answer = resolve));
+	products = () => pending;
 	await open();
 	await type('milk');
 	await key('ArrowDown');
@@ -297,7 +304,8 @@ it('a chosen row stays chosen when results come in above it', async () => {
 
 it('Enter waits for the own catalog before it takes a database product', async () => {
 	let answer: (v: unknown) => void = () => {};
-	products = new Promise((resolve) => (answer = resolve));
+	const pending = new Promise((resolve) => (answer = resolve));
+	products = () => pending;
 	known = [nutella];
 	await open();
 	await type('nutella');
@@ -311,9 +319,8 @@ it('Enter waits for the own catalog before it takes a database product', async (
 });
 
 it('a failed catalog search shows an error, not "nothing found"', async () => {
-	products = Promise.reject(
-		Object.assign(new Error('x'), { code: 'INTERNAL' })
-	);
+	products = () =>
+		Promise.reject(Object.assign(new Error('x'), { code: 'INTERNAL' }));
 	await open();
 	await type('milk');
 	expect(body.find('[role="alert"]').exists()).toBe(true);

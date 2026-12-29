@@ -178,7 +178,10 @@ afterEach(() => {
 
 // The create form lives in a dialog behind the "New space" button.
 async function openForm(wrapper: { find: (s: string) => DOMWrapper<Element> }) {
-	expect(body.find('[data-testid="space-form"]').exists()).toBe(false);
+	// Closing takes a moment.
+	await vi.waitFor(() =>
+		expect(body.find('[data-testid="space-form"]').exists()).toBe(false)
+	);
 	await wrapper.find('[data-testid="new-space"]').trigger('click');
 	await flushPromises();
 	return body.get('[data-testid="space-form"]');
@@ -203,8 +206,9 @@ it('the create dialog opens from a button, with the modes as radio cards', async
 		input: { name: 'Garage', mode: 'household', organizationId: undefined },
 	});
 	// Closed after creating.
-	await flushPromises();
-	expect(body.find('[data-testid="space-form"]').exists()).toBe(false);
+	await vi.waitFor(() =>
+		expect(body.find('[data-testid="space-form"]').exists()).toBe(false)
+	);
 });
 
 it('cancel closes the dialog and clears the form', async () => {
