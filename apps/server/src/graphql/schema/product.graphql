@@ -69,7 +69,35 @@ input UpdateProductInput {
 	revision: Int!
 }
 
+"What a space keeps of a product. Amounts are in base units, reorderQuantity in the reorder unit."
+type ProductSpaceSetting {
+	spaceId: ID!
+	productId: ID!
+	"Below this stock (all locations of the space) the product counts as low."
+	minQuantity: Decimal
+	reorderQuantity: Decimal
+	"A unit of the product; null: the base unit. Removing the unit converts reorderQuantity to base units."
+	reorderUnitId: ID
+	defaultLocationId: ID
+	"0 while nothing was set yet."
+	revision: Int!
+}
+
+"Absent fields stay; null clears. Without reorderQuantity there is no reorderUnitId."
+input ProductSettingInput {
+	"Greater than 0."
+	minQuantity: Decimal
+	"Greater than 0."
+	reorderQuantity: Decimal
+	reorderUnitId: ID
+	"A location of the space."
+	defaultLocationId: ID
+	"The revision the client saw (0: none yet); a stale one gives CONFLICT."
+	revision: Int!
+}
+
 extend type Query {
+	productSetting(spaceId: ID!, productId: ID!): ProductSpaceSetting!
 	"The visible products of the space's catalog; search covers name, category, manufacturer, tags and codes."
 	products(
 		spaceId: ID!
@@ -83,6 +111,12 @@ extend type Query {
 }
 
 extend type Mutation {
+	"Manager."
+	setProductSetting(
+		spaceId: ID!
+		productId: ID!
+		input: ProductSettingInput!
+	): ProductSpaceSetting!
 	createProduct(spaceId: ID!, input: CreateProductInput!): Product!
 	updateProduct(spaceId: ID!, id: ID!, input: UpdateProductInput!): Product!
 	deleteProduct(spaceId: ID!, id: ID!, revision: Int!): Boolean!

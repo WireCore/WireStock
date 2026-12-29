@@ -71,6 +71,20 @@ type StockTotal {
 	quantity: Decimal!
 }
 
+"A product whose stock is below the space's minimum."
+type LowStock {
+	product: Product!
+	"Over all locations of the space, in base units; may be negative."
+	onHand: Decimal!
+	minQuantity: Decimal!
+	"In suggestedUnit: the reorder amount, at least what is missing."
+	suggestedQuantity: Decimal!
+	"Null: the base unit."
+	suggestedUnit: ProductUnit
+	"The product's default location in the space."
+	location: Location
+}
+
 type BookingResult {
 	movement: Movement!
 	"The product's stock items at the locations of the booking."
@@ -84,6 +98,7 @@ type Changes {
 	hasMore: Boolean!
 	movements: [Movement!]!
 	stockItems: [StockItem!]!
+	settings: [ProductSpaceSetting!]!
 	locations: [Location!]!
 	products: [Product!]!
 	deletedLocationIds: [ID!]!
@@ -142,6 +157,8 @@ extend type Query {
 	): [StockItem!]!
 	"Per product across the space's locations."
 	stockTotals(spaceId: ID!, search: String): [StockTotal!]!
+	"By product name; empty while the module minStock is off."
+	lowStock(spaceId: ID!): [LowStock!]!
 	"Newest first; before is a movement id."
 	movements(
 		spaceId: ID!

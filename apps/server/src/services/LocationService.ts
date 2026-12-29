@@ -160,6 +160,10 @@ export async function deleteLocation(location: Location, revision: number) {
 				where: { id: { in: ids.slice(1) }, deletedAt: null },
 				data: { deletedAt: new Date(), revision: { increment: 1 } },
 			});
+			await tx.productSpaceSetting.updateMany({
+				where: { defaultLocationId: { in: ids } },
+				data: { defaultLocationId: null, revision: { increment: 1 } },
+			});
 		},
 		{ isolationLevel: 'ReadCommitted' }
 	);

@@ -9,6 +9,7 @@ import {
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertWithinLimit } from './LimitService.js';
 import * as LocationService from './LocationService.js';
+import { syncMinStock } from './MinStockService.js';
 import {
 	createProduct,
 	findOrCreateByName,
@@ -17,6 +18,7 @@ import {
 	ownerOfSpace,
 	ownerWhere,
 	productSearch,
+	toBase,
 	unitOf,
 	withCodes,
 } from './ProductService.js';
@@ -312,14 +314,8 @@ async function inBase(
 			: await tx.productUnit.findFirst({
 					where: { id: unitId, productId },
 				});
-	const q = entered
-		.times(unitFactor ?? unit!.factor)
-		.toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
-	if ((q.isZero() && !entered.isZero()) || q.gte('1e15')) {
-		invalid('Invalid quantity');
-	}
 	return {
-		q,
+		q: toBase(entered, unitFactor ?? unit!.factor),
 		...(unit && { unitName: unit.name, unitQuantity: entered }),
 	};
 }
@@ -499,6 +495,9 @@ export async function book(
 				},
 			});
 			await link?.onBooked(tx, movement);
+			// A row counted as empty after a negative one is no new stock.
+			const added = into && q.gt(0) && delta.gt(0);
+			await syncMinStock(tx, userId, spaceId, [product.id], added);
 			return resultOf(tx, movement);
 		}
 	);

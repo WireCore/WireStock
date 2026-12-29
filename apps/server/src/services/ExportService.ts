@@ -46,6 +46,8 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Manufacturer number',
 			'Shelf life days',
 			'Units',
+			'Minimum stock',
+			'Default location',
 		],
 		stock: [
 			'Product',
@@ -80,6 +82,8 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Herstellernummer',
 			'Haltbarkeit in Tagen',
 			'Einheiten',
+			'Mindestbestand',
+			'Standard-Ort',
 		],
 		stock: [
 			'Produkt',
@@ -221,6 +225,7 @@ export async function exportCsv(args: {
 						units: {
 							orderBy: [{ factor: 'asc' }, { name: 'asc' }],
 						},
+						settings: { where: { spaceId } },
 					},
 					orderBy: { id: 'asc' },
 					take: BATCH,
@@ -240,6 +245,8 @@ export async function exportCsv(args: {
 						p.units
 							.map((u) => `${u.name}=${f.num(u.factor).text}`)
 							.join(';'),
+						f.num(p.settings[0]?.minQuantity ?? null),
+						path(p.settings[0]?.defaultLocationId ?? null),
 					]);
 				}
 			}

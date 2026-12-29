@@ -3,6 +3,7 @@ import {
 	completeFromWcpd,
 	ownerOfSpace,
 } from '../../services/ProductService.js';
+import * as MinStockService from '../../services/MinStockService.js';
 import * as StockService from '../../services/StockService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
@@ -38,6 +39,11 @@ export const stockResolvers = {
 			await requireUser(ctx);
 			await assertSpaceRole(ctx, spaceId, 'viewer');
 			return StockService.stockTotals(spaceId, search);
+		},
+		lowStock: async (_: unknown, { spaceId }: InSpace, ctx: Context) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, spaceId, 'viewer');
+			return MinStockService.lowStock(spaceId);
 		},
 		movements: async (
 			_: unknown,

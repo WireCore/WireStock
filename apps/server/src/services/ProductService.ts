@@ -4,6 +4,7 @@ import { conflictError } from '../graphql/errors.js';
 import { createFile, imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertWithinLimit } from './LimitService.js';
+import { syncMinStock } from './MinStockService.js';
 import { fetchWcpdImage, searchByGtin } from './WcpdClient.js';
 
 function invalid(message: string, reason?: string): never {
@@ -405,6 +406,17 @@ export async function deleteProduct(
 			await tx.productCode.deleteMany({
 				where: { productId: product.id },
 			});
+			// Nothing keeps ordering it; lines a person wrote stay.
+			const ofProduct = { where: { productId: product.id } };
+			await tx.productSpaceSetting.deleteMany(ofProduct);
+			await tx.shoppingSnooze.deleteMany(ofProduct);
+			await tx.shoppingItem.deleteMany({
+				where: {
+					productId: product.id,
+					source: { not: 'manual' },
+					checkedAt: null,
+				},
+			});
 		},
 		{ isolationLevel: 'ReadCommitted' }
 	);
@@ -482,6 +494,25 @@ export async function unitOf(
 	return unit ?? invalid('Invalid unit');
 }
 
+/// `quantity` of a unit in base units, rounded half up; VALIDATION when
+/// nothing is left of it or it does not fit the column.
+export function toBase(
+	quantity: Prisma.Decimal,
+	factor: Prisma.Decimal | string
+) {
+	const base = quantity
+		.times(factor)
+		.toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
+	if ((base.isZero() && !quantity.isZero()) || base.gte('1e15')) {
+		invalid('Invalid quantity');
+	}
+	return base;
+}
+
+/// The reorder settings (of any space) in this unit.
+const reordersIn = (tx: Prisma.TransactionClient, unitId: string) =>
+	tx.productSpaceSetting.findMany({ where: { reorderUnitId: unitId } });
+
 /// The unit's validated columns.
 async function unitColumns(
 	tx: Prisma.TransactionClient,
@@ -545,19 +576,44 @@ export function updateUnit(
 ) {
 	return changeUnits(product, async (tx) => {
 		await unitOf(tx, product.id, unitId);
-		await tx.productUnit.update({
-			where: { id: unitId },
-			data: await unitColumns(tx, product.id, input, unitId),
-		});
+		const data = await unitColumns(tx, product.id, input, unitId);
+		await tx.productUnit.update({ where: { id: unitId }, data });
+		if (!data.factor) return;
+		// The suggested amounts follow; creating nothing, the catalog lock is
+		// enough.
+		for (const { spaceId, reorderQuantity } of await reordersIn(
+			tx,
+			unitId
+		)) {
+			if (reorderQuantity) toBase(reorderQuantity, data.factor);
+			await syncMinStock(tx, null, spaceId, [product.id]);
+		}
 	});
 }
 
 /// Removing a unit the product does not have changes nothing; its codes go
-/// with it.
+/// with it, reorder amounts in it become base units.
 export async function removeUnit(product: ProductWithCodes, unitId: string) {
 	const where = { id: unitId, productId: product.id };
 	if (!(await prisma.productUnit.count({ where }))) return product;
 	return changeUnits(product, async (tx) => {
+		const unit = await tx.productUnit.findFirst({ where });
+		if (!unit) return;
+		for (const { spaceId, reorderQuantity } of await reordersIn(
+			tx,
+			unitId
+		)) {
+			await tx.productSpaceSetting.updateMany({
+				where: { spaceId, productId: product.id },
+				data: {
+					reorderQuantity:
+						reorderQuantity && toBase(reorderQuantity, unit.factor),
+					reorderUnitId: null,
+					revision: { increment: 1 },
+				},
+			});
+			await syncMinStock(tx, null, spaceId, [product.id]);
+		}
 		await tx.productUnit.deleteMany({ where });
 	});
 }

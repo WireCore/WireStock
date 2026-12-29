@@ -1,3 +1,5 @@
+import type { ShoppingItem } from '../../generated/prisma/client.js';
+import * as MinStockService from '../../services/MinStockService.js';
 import { findProduct, ownerOfSpace } from '../../services/ProductService.js';
 import * as ShoppingService from '../../services/ShoppingService.js';
 import type { Context } from '../context.js';
@@ -19,6 +21,15 @@ async function itemFor(ctx: Context, id: string) {
 	return item;
 }
 
+/// What the stock says about an automatic entry; null for a manual one.
+const levelOf = async (item: ShoppingItem, ctx: Context) =>
+	item.source !== 'manual' && item.productId
+		? ctx.loaders.stockLevel.load({
+				spaceId: item.spaceId,
+				productId: item.productId,
+			})
+		: null;
+
 export const shoppingResolvers = {
 	ShoppingItem: {
 		/// As `product(id)`: only a product the caller may see in the catalog.
@@ -36,6 +47,10 @@ export const shoppingResolvers = {
 						{ id: item.productId }
 					)
 				: null,
+		onHand: async (item: ShoppingItem, _: unknown, ctx: Context) =>
+			(await levelOf(item, ctx))?.onHand ?? null,
+		minQuantity: async (item: ShoppingItem, _: unknown, ctx: Context) =>
+			(await levelOf(item, ctx))?.minQuantity ?? null,
 	},
 	Query: {
 		shoppingList: async (
@@ -114,7 +129,26 @@ export const shoppingResolvers = {
 			_: unknown,
 			{ id }: { id: string },
 			ctx: Context
-		) => withHttpErrors(ShoppingService.uncheck(await itemFor(ctx, id))),
+		) =>
+			withHttpErrors(
+				ShoppingService.uncheck(ctx, await itemFor(ctx, id))
+			),
+		markAlmostEmpty: async (
+			_: unknown,
+			{ spaceId, productId }: MinStockService.InSpace,
+			ctx: Context
+		) => {
+			const user = await requireUser(ctx);
+			const product = await assertProductRole(
+				ctx,
+				spaceId,
+				productId,
+				'member'
+			);
+			return withHttpErrors(
+				MinStockService.markAlmostEmpty(user.id, spaceId, product)
+			);
+		},
 		clearCheckedShoppingItems: async (
 			_: unknown,
 			{ spaceId }: { spaceId: string },

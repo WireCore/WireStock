@@ -32,20 +32,20 @@ model InstanceInvite {
 // (emailAndPassword, organization with teams, twoFactor, passkey, bearer);
 // the field names are its own.
 model User {
-  id               String        @id
-  name             String        @db.Text
-  email            String        @db.VarChar(255)
-  emailVerified    Boolean       @default(false)
-  image            String?       @db.Text
-  createdAt        DateTime      @default(now())
-  updatedAt        DateTime      @updatedAt
+  id               String              @id
+  name             String              @db.Text
+  email            String              @db.VarChar(255)
+  emailVerified    Boolean             @default(false)
+  image            String?             @db.Text
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
   /// `admin` for the instance admin, null for everyone else.
-  role             String?       @db.VarChar(16)
-  twoFactorEnabled Boolean       @default(false)
+  role             String?             @db.VarChar(16)
+  twoFactorEnabled Boolean             @default(false)
   /// The language of this account's mails: `de` or `en`.
-  locale           String        @default("de") @db.VarChar(8)
+  locale           String              @default("de") @db.VarChar(8)
   /// WireCloud mode: the contract grants private use (personal spaces).
-  privateAccess    Boolean       @default(false)
+  privateAccess    Boolean             @default(false)
   sessions         Session[]
   accounts         Account[]
   twoFactor        TwoFactor?
@@ -245,24 +245,26 @@ enum SpaceRole {
 /// A household or business stock area. Belongs to exactly one user (private)
 /// or one organization; `SpaceService` checks that.
 model Space {
-  id             String         @id @default(uuid())
-  ownerUserId    String?
-  ownerUser      User?          @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
-  organizationId String?
-  organization   Organization?  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  name           String         @db.VarChar(255)
-  mode           SpaceMode
+  id              String                @id @default(uuid())
+  ownerUserId     String?
+  ownerUser       User?                 @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  organizationId  String?
+  organization    Organization?         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name            String                @db.VarChar(255)
+  mode            SpaceMode
   /// The switched-on modules, e.g. `["expiry","shopping"]`.
-  modules        Json
-  timezone       String         @default("Europe/Berlin") @db.VarChar(64)
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
-  grants         SpaceGrant[]
-  invites        SpaceInvite[]
-  locations      Location[]
-  stockItems     StockItem[]
-  movements      Movement[]
-  shoppingItems  ShoppingItem[]
+  modules         Json
+  timezone        String                @default("Europe/Berlin") @db.VarChar(64)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  grants          SpaceGrant[]
+  invites         SpaceInvite[]
+  locations       Location[]
+  stockItems      StockItem[]
+  movements       Movement[]
+  shoppingItems   ShoppingItem[]
+  productSettings ProductSpaceSetting[]
+  shoppingSnoozes ShoppingSnooze[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -319,26 +321,27 @@ enum LocationType {
 /// A place in a space; a tree via `parentId`. A movable one is a container
 /// (case, box) that moves with its content.
 model Location {
-  id          String       @id @default(uuid())
+  id          String                @id @default(uuid())
   spaceId     String
-  space       Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  space       Space                 @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   parentId    String?
-  parent      Location?    @relation("LocationTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children    Location[]   @relation("LocationTree")
-  name        String       @db.VarChar(255)
+  parent      Location?             @relation("LocationTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children    Location[]            @relation("LocationTree")
+  name        String                @db.VarChar(255)
   type        LocationType
-  movable     Boolean      @default(false)
+  movable     Boolean               @default(false)
   /// For the QR label (release 2); unique per space.
-  code        String?      @db.VarChar(64)
-  imageFileId String?      @db.VarChar(64)
-  revision    Int          @default(1)
+  code        String?               @db.VarChar(64)
+  imageFileId String?               @db.VarChar(64)
+  revision    Int                   @default(1)
   deletedAt   DateTime?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
   stockItems  StockItem[]
-  movedFrom   Movement[]   @relation("MovementFrom")
-  movedTo     Movement[]   @relation("MovementTo")
-  moves       Movement[]   @relation("MovementMoved")
+  movedFrom   Movement[]            @relation("MovementFrom")
+  movedTo     Movement[]            @relation("MovementTo")
+  moves       Movement[]            @relation("MovementMoved")
+  defaultFor  ProductSpaceSetting[]
 
   @@unique([spaceId, code])
   @@index([spaceId, parentId])
@@ -347,33 +350,35 @@ model Location {
 /// A catalog entry of an owner (a user or an organization, exactly one),
 /// shared by all spaces of that owner.
 model Product {
-  id                 String         @id @default(uuid())
+  id                 String                @id @default(uuid())
   ownerUserId        String?
-  ownerUser          User?          @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  ownerUser          User?                 @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
   organizationId     String?
-  organization       Organization?  @relation(fields: [organizationId], references: [id], onDelete: Restrict)
-  name               String         @db.VarChar(255)
-  category           String?        @db.VarChar(255)
+  organization       Organization?         @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name               String                @db.VarChar(255)
+  category           String?               @db.VarChar(255)
   /// e.g. `["Obst","Bio"]`.
-  tags               Json           @default("[]")
-  baseUnit           String         @default("Stück") @db.VarChar(32)
-  manufacturer       String?        @db.VarChar(255)
-  manufacturerNumber String?        @db.VarChar(255)
-  tracking           String         @default("none") @db.VarChar(16)
+  tags               Json                  @default("[]")
+  baseUnit           String                @default("Stück") @db.VarChar(32)
+  manufacturer       String?               @db.VarChar(255)
+  manufacturerNumber String?               @db.VarChar(255)
+  tracking           String                @default("none") @db.VarChar(16)
   shelfLifeDays      Int?
-  wcpdProductId      String?        @db.VarChar(64)
-  imageFileId        String?        @db.VarChar(64)
+  wcpdProductId      String?               @db.VarChar(64)
+  imageFileId        String?               @db.VarChar(64)
   /// Lowercase name, category, manufacturer and tags for `products(search)`.
-  searchText         String         @db.Text
-  revision           Int            @default(1)
+  searchText         String                @db.Text
+  revision           Int                   @default(1)
   deletedAt          DateTime?
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
+  createdAt          DateTime              @default(now())
+  updatedAt          DateTime              @updatedAt
   codes              ProductCode[]
   units              ProductUnit[]
   stockItems         StockItem[]
   movements          Movement[]
   shoppingItems      ShoppingItem[]
+  settings           ProductSpaceSetting[]
+  snoozes            ShoppingSnooze[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -382,28 +387,51 @@ model Product {
 /// A further unit of a product: one of it is `factor` base units. Stock and
 /// movements stay in the base unit.
 model ProductUnit {
-  id        String        @id @default(uuid())
+  id        String                @id @default(uuid())
   productId String
-  product   Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
-  name      String        @db.VarChar(32)
-  factor    Decimal       @db.Decimal(18, 3)
+  product   Product               @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String                @db.VarChar(32)
+  factor    Decimal               @db.Decimal(18, 3)
   codes     ProductCode[]
+  reorders  ProductSpaceSetting[]
 
   @@unique([productId, name])
 }
 
+/// What a space keeps of a product: minimum stock, reorder amount, usual place.
+model ProductSpaceSetting {
+  spaceId           String
+  space             Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  productId         String
+  product           Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// In base units.
+  minQuantity       Decimal?     @db.Decimal(18, 3)
+  /// In `reorderUnit`, without one in base units.
+  reorderQuantity   Decimal?     @db.Decimal(18, 3)
+  reorderUnitId     String?
+  /// Removing a unit converts `reorderQuantity` to base units first.
+  reorderUnit       ProductUnit? @relation(fields: [reorderUnitId], references: [id], onDelete: SetNull)
+  defaultLocationId String?
+  defaultLocation   Location?    @relation(fields: [defaultLocationId], references: [id], onDelete: SetNull)
+  revision          Int          @default(1)
+  updatedAt         DateTime     @updatedAt
+
+  @@id([spaceId, productId])
+  @@index([spaceId, updatedAt])
+}
+
 /// A GTIN or private alias of a product, unique in its owner's catalog.
 model ProductCode {
-  id        String  @id @default(uuid())
+  id        String       @id @default(uuid())
   productId String
-  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product   Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
   /// Set for the code of a unit; removing the unit frees the code.
   unitId    String?
   unit      ProductUnit? @relation(fields: [unitId], references: [id], onDelete: Cascade)
   /// Trimmed, without inner spaces.
-  code      String  @db.VarChar(64)
+  code      String       @db.VarChar(64)
   /// The catalog: `u:<userId>` or `o:<organizationId>`.
-  ownerKey  String  @db.VarChar(200)
+  ownerKey  String       @db.VarChar(200)
 
   @@unique([ownerKey, code])
   @@index([productId])
@@ -496,25 +524,44 @@ model Movement {
 /// An entry of a space's shopping list. The id comes from the client, so an
 /// add retried books once. `name` stays when a product is set (its name when
 /// added), so a deleted product does not empty the line.
+enum ShoppingSource {
+  manual
+  minStock
+  almostEmpty
+}
+
 model ShoppingItem {
-  id          String    @id @db.VarChar(36)
+  id          String         @id @db.VarChar(36)
   spaceId     String
-  space       Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  space       Space          @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   productId   String?
-  product     Product?  @relation(fields: [productId], references: [id], onDelete: Restrict)
-  name        String    @db.VarChar(255)
-  quantity    Decimal?  @db.Decimal(18, 3)
-  note        String?   @db.VarChar(1000)
+  product     Product?       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  name        String         @db.VarChar(255)
+  quantity    Decimal?       @db.Decimal(18, 3)
+  note        String?        @db.VarChar(1000)
   /// Only on free-text lines; a product line uses the product's baseUnit.
-  unit        String?   @db.VarChar(20)
-  createdById String    @db.VarChar(64)
-  createdAt   DateTime  @default(now())
+  unit        String?        @db.VarChar(20)
+  /// `manual` also for automatic lines a person edited.
+  source      ShoppingSource @default(manual)
+  createdById String         @db.VarChar(64)
+  createdAt   DateTime       @default(now())
   checkedAt   DateTime?
-  checkedById String?   @db.VarChar(64)
-  revision    Int       @default(1)
+  checkedById String?        @db.VarChar(64)
+  revision    Int            @default(1)
 
   @@index([spaceId, checkedAt])
   @@index([productId])
+}
+
+/// A person removed the minimum-stock line: no new one until the stock has
+/// reached the minimum once.
+model ShoppingSnooze {
+  spaceId   String
+  space     Space   @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([spaceId, productId])
 }
 
 /// Reminder settings; no row means the defaults. The language is `User.locale`.

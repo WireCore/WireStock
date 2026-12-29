@@ -202,6 +202,16 @@ describe('a personal space of a person without private access', () => {
 			}),
 		],
 		[
+			'setProductSetting',
+			`mutation ($s: ID!, $p: ID!) { setProductSetting(spaceId: $s, productId: $p, input: { minQuantity: "1", revision: 0 }) { revision } }`,
+			({ s, p }) => ({ s, p }),
+		],
+		[
+			'markAlmostEmpty',
+			`mutation ($s: ID!, $p: ID!) { markAlmostEmpty(spaceId: $s, productId: $p) { id } }`,
+			({ s, p }) => ({ s, p }),
+		],
+		[
 			'createLocation',
 			`mutation ($i: CreateLocationInput!) { createLocation(input: $i) { id } }`,
 			({ s }) => ({

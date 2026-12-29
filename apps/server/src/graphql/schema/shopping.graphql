@@ -1,3 +1,12 @@
+enum ShoppingSource {
+	"Written or edited by a person."
+	manual
+	"Added because the stock is below the minimum; follows the stock."
+	minStock
+	"Marked by a person; goes away once stock is added."
+	almostEmpty
+}
+
 "A line of a space's shopping list."
 type ShoppingItem {
 	"Client-generated UUID; adding the same id again changes nothing."
@@ -10,6 +19,11 @@ type ShoppingItem {
 	note: String
 	"Free-text lines only; a product line uses the product's base unit."
 	unit: String
+	source: ShoppingSource!
+	"Automatic lines only: the stock in the space, in base units."
+	onHand: Decimal
+	"Automatic lines only: the minimum stock, if one is set."
+	minQuantity: Decimal
 	createdById: ID!
 	createdAt: DateTime!
 	checkedAt: DateTime
@@ -73,9 +87,14 @@ extend type Query {
 extend type Mutation {
 	"Member."
 	addShoppingItem(input: AddShoppingItemInput!): ShoppingItem!
-	"Member."
+	"Member. An automatic line becomes a manual one."
 	updateShoppingItem(id: ID!, input: UpdateShoppingItemInput!): ShoppingItem!
-	"Member."
+	"""
+	Member. Adds an almostEmpty line, or returns the product's open one.
+	VALIDATION while the shopping list is off. Undo: removeShoppingItem.
+	"""
+	markAlmostEmpty(spaceId: ID!, productId: ID!): ShoppingItem!
+	"Member. A removed minStock line stays away until the stock has reached the minimum once."
 	removeShoppingItem(id: ID!): Boolean!
 	"""
 	Member. With receive it books a receipt of the item's product (a name-only

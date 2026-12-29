@@ -1,5 +1,6 @@
 import DataLoader from 'dataloader';
 import type { PrismaClient } from '../../generated/prisma/client.js';
+import { type InSpace, onHand } from '../../services/MinStockService.js';
 import { unitsQuery } from '../../services/ProductService.js';
 
 /// The DataLoaders of one request; every resolver that would query per parent
@@ -33,6 +34,32 @@ export function createLoaders(prisma: PrismaClient) {
 				}
 				return productIds.map((id) => units.get(id) ?? []);
 			}
+		),
+		/// Stock and minimum of a product in a space. Batches only: a later
+		/// mutation of the same request must not see an old amount.
+		stockLevel: new DataLoader(
+			async (keys: readonly InSpace[]) => {
+				const stock = await onHand(prisma, keys);
+				const settings = await prisma.productSpaceSetting.findMany({
+					where: {
+						spaceId: { in: keys.map((k) => k.spaceId) },
+						productId: { in: keys.map((k) => k.productId) },
+					},
+				});
+				const minimum = new Map(
+					settings.map((s) => [
+						`${s.spaceId}:${s.productId}`,
+						s.minQuantity,
+					])
+				);
+				return keys.map((k, i) => ({
+					// eslint-disable-next-line security/detect-object-injection -- array index
+					onHand: stock[i]!,
+					minQuantity:
+						minimum.get(`${k.spaceId}:${k.productId}`) ?? null,
+				}));
+			},
+			{ cache: false }
 		),
 		/// Id and name of users, for the history (never the e-mail).
 		userNames: new DataLoader(async (ids: readonly string[]) => {

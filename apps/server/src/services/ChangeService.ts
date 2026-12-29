@@ -44,8 +44,8 @@ const cursorOf = (seq: bigint, at: Date) =>
 	).toString('base64url');
 
 /// What changed in the space since the cursor: movements by seq (at most 500,
-/// `hasMore` beyond), stock items, locations and the `visible` products by
-/// updatedAt, plus the products of the returned movements and stock items.
+/// `hasMore` beyond), stock items, settings, locations and the `visible`
+/// products by updatedAt, plus the products of the returned rows.
 /// Bookings hold the space lock, so seq follows commit order within a space.
 export async function changes(
 	visible: Prisma.ProductWhereInput,
@@ -68,7 +68,10 @@ export async function changes(
 	const locations = await prisma.location.findMany({
 		where: { spaceId, updatedAt: { gt: at } },
 	});
-	const used = [...movements, ...stockItems].flatMap((r) =>
+	const settings = await prisma.productSpaceSetting.findMany({
+		where: { spaceId, updatedAt: { gt: at } },
+	});
+	const used = [...movements, ...stockItems, ...settings].flatMap((r) =>
 		r.productId ? [r.productId] : []
 	);
 	const products = await prisma.product.findMany({
@@ -85,6 +88,7 @@ export async function changes(
 		hasMore: page.length > PAGE,
 		movements,
 		stockItems,
+		settings,
 		locations: locations.filter((l) => !l.deletedAt),
 		deletedLocationIds: locations
 			.filter((l) => l.deletedAt)

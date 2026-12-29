@@ -1,5 +1,6 @@
 import { imageUrl } from '../../services/FileService.js';
 import { withinLimit } from '../../services/LimitService.js';
+import * as MinStockService from '../../services/MinStockService.js';
 import * as ProductService from '../../services/ProductService.js';
 import { ownerOfSpace } from '../../services/ProductService.js';
 import type {
@@ -65,6 +66,15 @@ export const productResolvers = {
 			await requireUser(ctx);
 			return assertProductRole(ctx, spaceId, id, 'viewer');
 		},
+		productSetting: async (
+			_: unknown,
+			{ spaceId, productId }: OfProduct,
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertProductRole(ctx, spaceId, productId, 'viewer');
+			return MinStockService.getSetting({ spaceId, productId });
+		},
 		productByCode: async (
 			_: unknown,
 			{ spaceId, code }: { spaceId: string; code: string },
@@ -81,6 +91,25 @@ export const productResolvers = {
 		},
 	},
 	Mutation: {
+		setProductSetting: async (
+			_: unknown,
+			{
+				spaceId,
+				productId,
+				input,
+			}: OfProduct & { input: MinStockService.SettingInput },
+			ctx: Context
+		) => {
+			const user = await requireUser(ctx);
+			await assertProductRole(ctx, spaceId, productId, 'manager');
+			return withHttpErrors(
+				MinStockService.setSetting(
+					user.id,
+					{ spaceId, productId },
+					input
+				)
+			);
+		},
 		createProduct: async (
 			_: unknown,
 			{

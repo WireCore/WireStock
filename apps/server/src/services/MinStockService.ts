@@ -1,0 +1,367 @@
+import { randomUUID } from 'node:crypto';
+import prisma from '../database.js';
+import { Prisma, type Product } from '../generated/prisma/client.js';
+import { conflictError } from '../graphql/errors.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import {
+	lockCatalog,
+	ownerOfSpace,
+	toBase,
+	unitOf,
+	unitsQuery,
+	withCodes,
+} from './ProductService.js';
+import { lockSpace } from './SpaceService.js';
+
+type Tx = Prisma.TransactionClient;
+const { Decimal } = Prisma;
+
+/// The largest quantity a decimal(18,3) column holds.
+const MAX = new Decimal('999999999999999.999');
+
+function invalid(message: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+}
+
+/// Runs `work` under the locks of a booking, in its order: the space, then the
+/// catalog. Whatever may create an automatic shopping entry needs both: the
+/// catalog against parallel bookings, the space because its new child row
+/// would otherwise wait for a booking that waits for the catalog.
+export function underBookingLocks<T>(
+	spaceId: string,
+	work: (tx: Tx) => Promise<T>
+): Promise<T> {
+	return prisma.$transaction(
+		async (tx) => {
+			await lockSpace(tx, spaceId);
+			await lockCatalog(tx, await ownerOfSpace(spaceId, tx));
+			return work(tx);
+		},
+		{ isolationLevel: 'ReadCommitted', timeout: 30_000 }
+	);
+}
+
+/// The settings of live products with the stock and what is missing to the
+/// minimum (0 without a minimum), by product name.
+async function levels(db: Tx, where: Prisma.ProductSpaceSettingWhereInput) {
+	const settings = await db.productSpaceSetting.findMany({
+		where: { ...where, product: { deletedAt: null } },
+		include: {
+			product: { include: withCodes },
+			reorderUnit: { include: unitsQuery.include },
+			defaultLocation: true,
+		},
+		orderBy: [{ product: { name: 'asc' } }, { productId: 'asc' }],
+	});
+	const stock = await onHand(db, settings);
+	return settings.map((setting, i) => {
+		// eslint-disable-next-line security/detect-object-injection -- array index
+		const have = stock[i]!;
+		return {
+			...setting,
+			onHand: have,
+			missing: Decimal.max(
+				setting.minQuantity?.minus(have) ?? 0,
+				new Decimal(0)
+			),
+		};
+	});
+}
+
+type Level = Awaited<ReturnType<typeof levels>>[number];
+
+export type InSpace = { spaceId: string; productId: string };
+
+/// The stock of products in spaces: the sum over all locations, negative rows
+/// included.
+export async function onHand(db: Tx, keys: readonly InSpace[]) {
+	const sums = await db.stockItem.groupBy({
+		by: ['spaceId', 'productId'],
+		where: {
+			spaceId: { in: [...new Set(keys.map((k) => k.spaceId))] },
+			productId: { in: [...new Set(keys.map((k) => k.productId))] },
+		},
+		_sum: { quantity: true },
+	});
+	const byKey = new Map(
+		sums.map((s) => [`${s.spaceId}:${s.productId}`, s._sum.quantity])
+	);
+	return keys.map(
+		(k) => byKey.get(`${k.spaceId}:${k.productId}`) ?? new Decimal(0)
+	);
+}
+
+/// What to buy: the reorder amount, or enough whole reorder units to cover
+/// what is missing; without a reorder amount what is missing. `base` is the
+/// same in base units.
+function suggestion({ reorderQuantity, reorderUnit, missing }: Level) {
+	const factor = reorderUnit?.factor ?? new Decimal(1);
+	const needed = missing.div(factor);
+	const quantity = !reorderQuantity
+		? missing
+		: reorderQuantity.gte(needed)
+			? reorderQuantity
+			: reorderUnit
+				? needed.ceil()
+				: needed;
+	return {
+		quantity,
+		unit: reorderUnit,
+		base: Decimal.min(
+			quantity.times(factor).toDecimalPlaces(3, Decimal.ROUND_HALF_UP),
+			MAX
+		),
+	};
+}
+
+async function modulesOf(db: Tx, spaceId: string) {
+	const { modules } = await db.space.findUniqueOrThrow({
+		where: { id: spaceId },
+		select: { modules: true },
+	});
+	return modules as string[];
+}
+
+const active = (modules: string[]) =>
+	modules.includes('minStock') && modules.includes('shopping');
+
+/// Whether the product is below its minimum and the space writes entries.
+export const isLow = async (tx: Tx, key: InSpace) =>
+	active(await modulesOf(tx, key.spaceId)) &&
+	(await levels(tx, key)).some((l) => l.missing.gt(0));
+
+/// Brings the `minStock` entries of the space in line with stock, settings and
+/// modules (`productIds`: only of these products): one open entry per product
+/// below its minimum, unless a person removed it or another open entry names
+/// the product. `added`: stock was added, which ends the "almost empty"
+/// entries. The caller holds the booking locks; with `userId` null nothing is
+/// created and the catalog lock is enough.
+export async function syncMinStock(
+	tx: Tx,
+	userId: string | null,
+	spaceId: string,
+	productIds?: string[],
+	added = false
+) {
+	const scope = {
+		spaceId,
+		...(productIds && { productId: { in: productIds } }),
+	};
+	const low = (await levels(tx, scope)).filter((l) => l.missing.gt(0));
+	// The minimum was reached once, or there is none any more.
+	await tx.shoppingSnooze.deleteMany({
+		where: {
+			...scope,
+			NOT: { productId: { in: low.map((l) => l.productId) } },
+		},
+	});
+	const open = await tx.shoppingItem.findMany({
+		where: { ...scope, checkedAt: null },
+		orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+	});
+	const drop = open.filter((i) => added && i.source === 'almostEmpty');
+	const wanted = new Map<string, Level>();
+	if (active(await modulesOf(tx, spaceId))) {
+		for (const l of low) wanted.set(l.productId, l);
+		for (const s of await tx.shoppingSnooze.findMany({ where: scope })) {
+			wanted.delete(s.productId);
+		}
+		for (const i of open) {
+			if (i.source !== 'minStock' && i.productId && !drop.includes(i)) {
+				wanted.delete(i.productId);
+			}
+		}
+	}
+	for (const item of open) {
+		if (item.source !== 'minStock' || !item.productId) continue;
+		const level = wanted.get(item.productId);
+		if (!level) {
+			drop.push(item);
+			continue;
+		}
+		wanted.delete(item.productId);
+		const { base } = suggestion(level);
+		if (item.quantity?.eq(base)) continue;
+		await tx.shoppingItem.updateMany({
+			// Not over an edit or a check-off that came in meanwhile.
+			where: { id: item.id, source: 'minStock', checkedAt: null },
+			data: { quantity: base, revision: { increment: 1 } },
+		});
+	}
+	if (drop.length) {
+		await tx.shoppingItem.deleteMany({
+			where: {
+				id: { in: drop.map((i) => i.id) },
+				source: { not: 'manual' },
+				checkedAt: null,
+			},
+		});
+	}
+	if (userId && wanted.size) {
+		await tx.shoppingItem.createMany({
+			data: [...wanted.values()].map((level) => ({
+				id: randomUUID(),
+				spaceId,
+				productId: level.productId,
+				name: level.product.name,
+				quantity: suggestion(level).base,
+				source: 'minStock' as const,
+				createdById: userId,
+			})),
+		});
+	}
+}
+
+/// Products below their minimum; none while the module is off.
+export async function lowStock(spaceId: string) {
+	if (!(await modulesOf(prisma, spaceId)).includes('minStock')) return [];
+	return (await levels(prisma, { spaceId, minQuantity: { not: null } }))
+		.filter((l) => l.missing.gt(0))
+		.map((l) => {
+			const { quantity, unit } = suggestion(l);
+			return {
+				product: l.product,
+				onHand: l.onHand,
+				minQuantity: l.minQuantity,
+				suggestedQuantity: quantity,
+				suggestedUnit: unit,
+				location: l.defaultLocation,
+			};
+		});
+}
+
+/// The setting; revision 0 while nobody has set one.
+export async function getSetting(key: InSpace, db: Tx = prisma) {
+	return (
+		(await db.productSpaceSetting.findUnique({
+			where: { spaceId_productId: key },
+		})) ?? {
+			...key,
+			minQuantity: null,
+			reorderQuantity: null,
+			reorderUnitId: null,
+			defaultLocationId: null,
+			revision: 0,
+		}
+	);
+}
+
+export type SettingInput = {
+	minQuantity?: string | null;
+	reorderQuantity?: string | null;
+	reorderUnitId?: string | null;
+	defaultLocationId?: string | null;
+	revision: number;
+};
+
+/// A new amount, null to clear, or the stored one when absent.
+function amount(
+	value: string | null | undefined,
+	stored: Prisma.Decimal | null,
+	what: string
+) {
+	if (value === undefined) return stored;
+	if (value === null) return null;
+	const q = new Decimal(value);
+	return q.gt(0) ? q : invalid(`Invalid ${what}`);
+}
+
+/// Applies `input` when the caller saw the current revision (0: none yet),
+/// else CONFLICT.
+export async function setSetting(
+	userId: string,
+	key: InSpace,
+	input: SettingInput
+) {
+	return underBookingLocks(key.spaceId, async (tx) => {
+		const live = await tx.product.count({
+			where: { id: key.productId, deletedAt: null },
+		});
+		if (!live) invalid('Product is gone');
+		const current = await getSetting(key, tx);
+		if (current.revision !== input.revision) throw conflictError(current);
+		const reorderQuantity = amount(
+			input.reorderQuantity,
+			current.reorderQuantity,
+			'reorderQuantity'
+		);
+		const data = {
+			minQuantity: amount(
+				input.minQuantity,
+				current.minQuantity,
+				'minQuantity'
+			),
+			reorderQuantity,
+			// A unit without an amount says nothing.
+			reorderUnitId: reorderQuantity
+				? input.reorderUnitId === undefined
+					? current.reorderUnitId
+					: input.reorderUnitId
+				: null,
+			defaultLocationId:
+				input.defaultLocationId === undefined
+					? current.defaultLocationId
+					: input.defaultLocationId,
+			revision: current.revision + 1,
+		};
+		if (reorderQuantity && data.reorderUnitId !== null) {
+			const unit = await unitOf(tx, key.productId, data.reorderUnitId);
+			toBase(reorderQuantity, unit.factor);
+		}
+		if (data.defaultLocationId !== null) {
+			const location = await tx.location.count({
+				where: {
+					id: data.defaultLocationId,
+					spaceId: key.spaceId,
+					deletedAt: null,
+				},
+			});
+			if (!location) invalid('Invalid defaultLocationId');
+		}
+		if (current.revision) {
+			await tx.productSpaceSetting.updateMany({ where: key, data });
+		} else {
+			await tx.productSpaceSetting.createMany({
+				data: [{ ...key, ...data }],
+			});
+		}
+		await syncMinStock(tx, userId, key.spaceId, [key.productId]);
+		return getSetting(key, tx);
+	});
+}
+
+/// The product's oldest open entry, else a new `almostEmpty` one.
+export async function markAlmostEmpty(
+	userId: string,
+	spaceId: string,
+	product: Pick<Product, 'id' | 'name'>
+) {
+	const key = { spaceId, productId: product.id };
+	return underBookingLocks(spaceId, async (tx) => {
+		const modules = await modulesOf(tx, spaceId);
+		if (!modules.includes('shopping')) invalid('The shopping list is off');
+		const live = await tx.product.count({
+			where: { id: product.id, deletedAt: null },
+		});
+		if (!live) invalid('Product is gone');
+		const open = await tx.shoppingItem.findFirst({
+			where: { ...key, checkedAt: null },
+			orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+		});
+		if (open) return open;
+		const [level] = modules.includes('minStock')
+			? await levels(tx, key)
+			: [];
+		const base = level && suggestion(level).base;
+		return tx.shoppingItem.create({
+			data: {
+				id: randomUUID(),
+				...key,
+				name: product.name,
+				quantity: base?.gt(0) ? base : null,
+				source: 'almostEmpty',
+				createdById: userId,
+			},
+		});
+	});
+}

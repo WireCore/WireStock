@@ -9,6 +9,7 @@ import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { env } from '../lib/env.js';
 import { createSpaceInvite } from './InviteService.js';
 import { withinLimit } from './LimitService.js';
+import { syncMinStock, underBookingLocks } from './MinStockService.js';
 
 /// The modules a new space starts with.
 export const DEFAULT_MODULES: Record<SpaceMode, string[]> = {
@@ -175,7 +176,15 @@ export async function updateSpace(
 		}
 		data.timezone = input.timezone;
 	}
-	await prisma.space.update({ where: { id }, data });
+	if (data.modules) {
+		// The switch decides about the automatic shopping entries too.
+		await underBookingLocks(id, async (tx) => {
+			await tx.space.update({ where: { id }, data });
+			await syncMinStock(tx, userId, id);
+		});
+	} else {
+		await prisma.space.update({ where: { id }, data });
+	}
 	return (await getSpace(userId, id)) as SpaceView;
 }
 

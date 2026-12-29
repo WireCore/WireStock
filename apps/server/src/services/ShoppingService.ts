@@ -2,6 +2,7 @@ import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { isLow, syncMinStock, underBookingLocks } from './MinStockService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { book } from './StockService.js';
 
@@ -128,6 +129,8 @@ export async function update(
 ) {
 	const data: Prisma.ShoppingItemUpdateManyMutationInput = {
 		revision: { increment: 1 },
+		// What a person wrote no longer follows the stock.
+		source: 'manual',
 	};
 	if (input.name != null) data.name = nameOf(input.name);
 	if (input.quantity !== undefined)
@@ -146,21 +149,63 @@ export async function update(
 	return current;
 }
 
-export async function remove(item: { id: string }) {
-	await prisma.shoppingItem.deleteMany({ where: { id: item.id } });
+type Item = NonNullable<Awaited<ReturnType<typeof find>>>;
+
+/// Removing an open minimum-stock line keeps it away until the stock has
+/// reached the minimum once.
+export async function remove({ id, spaceId, productId, source }: Item) {
+	if (source === 'minStock' && productId) {
+		await underBookingLocks(spaceId, async (tx) => {
+			const { count } = await tx.shoppingItem.deleteMany({
+				where: { id, source, checkedAt: null },
+			});
+			if (count) {
+				await tx.shoppingSnooze.createMany({
+					data: [{ spaceId, productId }],
+					skipDuplicates: true,
+				});
+			}
+		});
+	}
+	await prisma.shoppingItem.deleteMany({ where: { id } });
 	return true;
 }
 
-export async function uncheck(item: { id: string }) {
-	await prisma.shoppingItem.updateMany({
-		where: { id: item.id, checkedAt: { not: null } },
-		data: {
-			checkedAt: null,
-			checkedById: null,
-			revision: { increment: 1 },
-		},
-	});
-	return (await find(item.id)) ?? gone();
+export async function uncheck(ctx: Booker, item: Item) {
+	const userId = ctx.user?.id ?? invalid('No user');
+	const { id, spaceId, productId } = item;
+	const where = { id, checkedAt: { not: null } };
+	const data = {
+		checkedAt: null,
+		checkedById: null,
+		revision: { increment: 1 },
+	};
+	if (item.source !== 'minStock' || !productId) {
+		await prisma.shoppingItem.updateMany({ where, data });
+	} else {
+		await underBookingLocks(spaceId, async (tx) => {
+			// Back on the list by hand: when the stock no longer asks for it, or
+			// another line does, it stays there as a manual one.
+			const other = await tx.shoppingItem.count({
+				where: {
+					spaceId,
+					productId,
+					checkedAt: null,
+					source: { not: 'minStock' },
+				},
+			});
+			const low = !other && (await isLow(tx, { spaceId, productId }));
+			await tx.shoppingItem.updateMany({
+				where,
+				data: low ? data : { ...data, source: 'manual' },
+			});
+			await tx.shoppingSnooze.deleteMany({
+				where: { spaceId, productId },
+			});
+			await syncMinStock(tx, userId, spaceId, [productId]);
+		});
+	}
+	return (await find(id)) ?? gone();
 }
 
 export async function clearChecked(spaceId: string) {
@@ -175,7 +220,7 @@ export async function clearChecked(spaceId: string) {
 /// booking's locks; a replay of the same movement returns the stored result.
 export async function check(
 	ctx: Booker,
-	item: NonNullable<Awaited<ReturnType<typeof find>>>,
+	item: Item,
 	receive?: {
 		movementId: string;
 		locationId: string;
