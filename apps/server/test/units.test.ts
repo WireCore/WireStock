@@ -618,8 +618,8 @@ describe('booking in a unit', () => {
 		expect(head).toMatch(/;Notiz;Einheit;Menge in Einheit$/);
 		expect(row).toMatch(/;Karton;1,5$/);
 		const [productHead, productRow] = await csv('products');
-		expect(productHead).toMatch(/;Einheiten;Mindestbestand;Standard-Ort$/);
-		expect(productRow).toMatch(/;"Packung=12;Karton=120,5";;$/);
+		expect(productHead).toMatch(/;Einheiten;Mindestbestand;Standard-Ort;/);
+		expect(productRow).toMatch(/;"Packung=12;Karton=120,5";;;$/);
 	});
 });
 

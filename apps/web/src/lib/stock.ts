@@ -79,6 +79,7 @@ export const stockQuery = graphql(`
 		) {
 			id
 			expiresOn
+			openedOn
 			quantity
 			needsReview
 			updatedAt
@@ -87,6 +88,7 @@ export const stockQuery = graphql(`
 				name
 				baseUnit
 				shelfLifeDays
+				openedLifeDays
 				units {
 					id
 					name

@@ -9,11 +9,17 @@
 		Ellipsis,
 		MapPinPlus,
 		Package,
+		PackageOpen,
 		PackagePlus,
 		PackageX,
 		Search,
 	} from '@lucide/vue';
-	import { expiryState, formatQuantity, todayIso } from '@wirestock/client';
+	import {
+		expiryState,
+		formatQuantity,
+		formatShortExpiry,
+		todayIso,
+	} from '@wirestock/client';
 	import {
 		Alert,
 		Badge,
@@ -148,20 +154,59 @@
 			id: 'location',
 			header: t('stock.location'),
 			accessor: (r) => r.location.name,
+			cellClass: 'max-sm:col-start-1 max-sm:text-muted',
 		},
 		...(props.expiry
-			? [{ id: 'expiresOn', header: t('stock.bestBefore') }]
+			? [
+					{
+						id: 'expiresOn',
+						header: t('stock.bestBefore'),
+						cellClass: 'max-sm:col-start-1',
+					},
+				]
 			: []),
-		{ id: 'quantity', header: t('stock.quantity'), align: 'end' as const },
+		{
+			id: 'quantity',
+			header: t('stock.quantity'),
+			align: 'end' as const,
+			cellClass: 'max-sm:col-start-2 max-sm:row-start-1',
+		},
 		...(booking.value
-			? [{ id: 'book', header: t('stock.book'), align: 'end' as const }]
+			? [
+					{
+						id: 'book',
+						header: t('stock.book'),
+						align: 'end' as const,
+						cellClass:
+							'max-sm:col-start-2 max-sm:row-start-2 max-sm:row-span-2 max-sm:self-end',
+					},
+				]
 			: []),
 	]);
-	const moreBookings = computed(() => [
+	// On phones a row is a card: item and quantity, below them place and date
+	// beside the actions.
+	const cards = {
+		table: 'max-sm:block max-sm:min-w-0 max-sm:[&>tbody]:block',
+		head: 'max-sm:sr-only',
+		row: 'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:py-2 max-sm:border-b max-sm:border-line max-sm:*:border-b-0',
+		td: 'max-sm:block max-sm:py-1',
+	};
+	const canOpen = (r: StockRow) =>
+		props.expiry && !r.openedOn && Number(r.quantity) > 0;
+	const moreBookings = (r: StockRow) => [
+		...(canOpen(r)
+			? [
+					{
+						value: 'open',
+						label: t('stock.title.open'),
+						icon: PackageOpen,
+					},
+				]
+			: []),
 		{ value: 'move', label: t('stock.move'), icon: ArrowRightLeft },
 		{ value: 'adjust', label: t('stock.adjust'), icon: ClipboardList },
 		{ value: 'empty', label: t('stock.title.empty'), icon: PackageX },
-	]);
+	];
 
 	const rowId = (r: StockRow) => r.id;
 	const quantityText = (r: StockRow) =>
@@ -293,29 +338,48 @@
 					:columns="columns"
 					:caption="t('stock.tab')"
 					:get-row-id="rowId"
+					:classes="cards"
+					class="ws-touch"
 				>
 					<template #cell-expiresOn="{ row }">
-						<template v-if="row.expiresOn">
-							<Badge
-								v-if="
-									state(row) === 'expired' ||
-									state(row) === 'soon'
-								"
-								:variant="
-									state(row) === 'expired' ? 'danger' : 'warn'
-								"
-								><TabularNum :text="dateText(row.expiresOn)" />
-								<span class="sr-only"
-									>({{
-										t(`stock.expiryState.${state(row)}`)
-									}})</span
-								></Badge
-							>
-							<TabularNum
-								v-else
-								:text="dateText(row.expiresOn)"
-							/>
-						</template>
+						<div class="flex flex-wrap items-center gap-1.5">
+							<template v-if="row.expiresOn">
+								<Badge
+									v-if="
+										state(row) === 'expired' ||
+										state(row) === 'soon'
+									"
+									:variant="
+										state(row) === 'expired'
+											? 'danger'
+											: 'warn'
+									"
+									><TabularNum
+										:text="dateText(row.expiresOn)"
+									/>
+									<span class="sr-only"
+										>({{
+											t(
+												`stock.expiryState.${state(row)}`
+											)
+										}})</span
+									></Badge
+								>
+								<TabularNum
+									v-else
+									:text="dateText(row.expiresOn)"
+								/>
+							</template>
+							<Badge v-if="row.openedOn" variant="info">{{
+								t('stock.opened', {
+									date: formatShortExpiry(
+										row.openedOn,
+										today,
+										locale === 'de' ? 'de' : 'en'
+									),
+								})
+							}}</Badge>
+						</div>
 					</template>
 					<template #cell-quantity="{ row }">
 						<div class="flex flex-col items-end gap-1">
@@ -344,7 +408,10 @@
 								>{{ t('stock.consume') }}</Button
 							>
 							<Menu
-								:items="moreBookings"
+								:items="moreBookings(row)"
+								:classes="{
+									content: 'max-sm:[&_[role=menuitem]]:h-11',
+								}"
 								placement="bottom-end"
 								@select="
 									(kind) =>

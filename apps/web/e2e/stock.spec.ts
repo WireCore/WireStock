@@ -302,3 +302,88 @@ test('units and minimum stock flow', async ({ page }) => {
 		).toBe(390);
 	}
 });
+
+test('opened packs flow', async ({ page }) => {
+	await ensureAdminSignedIn(page);
+	const space = `Haushalt ${Date.now()}`;
+	await page.getByTestId('new-space').click();
+	await page.getByLabel('Name').fill(space);
+	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
+	await page.getByRole('main').getByRole('link', { name: space }).click();
+	await createLocation(page, 'Kühlschrank', '');
+	await page.getByTestId('book-receive').click();
+	await page.getByTestId('product-search').fill('Joghurt');
+	await page.getByTestId('receive-new').click();
+	await page.getByTestId('location').selectOption({ label: 'Kühlschrank' });
+	await page.getByTestId('quantity').fill('4');
+	await page
+		.getByRole('group', { name: 'Haltbar bis' })
+		.getByRole('spinbutton')
+		.first()
+		.click();
+	await page.keyboard.type(german(inDays(10)).replace(/\D/g, ''));
+	await page.getByTestId('book-submit').click();
+	const rows = page.locator('tbody tr', { hasText: 'Joghurt' });
+	await expect(rows).toHaveCount(1);
+
+	// On a phone: the row stacks, its controls are big enough to touch.
+	await page.setViewportSize({ width: 390, height: 844 });
+	const wide = () =>
+		page.evaluate(() => document.documentElement.scrollWidth);
+	await expect(rows.getByTestId('more')).toBeInViewport({ ratio: 1 });
+	for (const id of ['consume', 'more']) {
+		const box = await rows.getByTestId(id).boundingBox();
+		expect(box!.height, id).toBeGreaterThanOrEqual(44);
+		expect(box!.width, id).toBeGreaterThanOrEqual(44);
+	}
+	expect(await wide()).toBe(390);
+
+	// The product has no days yet: 3 are entered and kept for the next time.
+	await rows.getByTestId('more').click();
+	const open = page.getByRole('menuitem', { name: 'Als geöffnet markieren' });
+	await expect(open).toHaveCSS('height', '44px');
+	await open.click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText(`Es bleibt beim ${german(inDays(10))}.`);
+	await page.getByTestId('opened-days').fill('3');
+	await expect(dialog).toContainText(
+		`Neues Datum: ${german(inDays(3))}, das frühere der beiden gilt.`
+	);
+	await expect(dialog).toContainText(
+		'Die übrigen 3 Stück bleiben ungeöffnet.'
+	);
+	await dialog
+		.locator('label', { has: page.getByTestId('save-days') })
+		.click();
+	expect(await wide()).toBe(390);
+	await page.getByTestId('book-submit').click();
+	await expect(dialog).toHaveCount(0);
+	await expect(rows).toHaveCount(2);
+	const opened = rows.filter({ hasText: 'geöffnet' });
+	await expect(opened).toContainText('1 Stück');
+	await expect(opened).toContainText(german(inDays(3)));
+	await expect(opened).toContainText(
+		`geöffnet ${german(inDays(0)).slice(0, 6)}`
+	);
+	expect(await wide()).toBe(390);
+
+	// The next one comes with the days, and joins the opened row.
+	const unopened = rows.filter({ hasNotText: 'geöffnet' });
+	await unopened.getByTestId('more').click();
+	await page
+		.getByRole('menuitem', { name: 'Als geöffnet markieren' })
+		.click();
+	await expect(page.getByTestId('opened-days')).toHaveValue('3');
+	await expect(dialog).toContainText('Vorschlag aus dem Artikel.');
+	await page.getByTestId('book-submit').click();
+	await expect(opened).toContainText('2 Stück');
+	await expect(rows).toHaveCount(2);
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await page.getByRole('link', { name: 'Verlauf', exact: true }).click();
+	await expect(
+		page.locator('tbody tr', { hasText: 'Geöffnet' }).first()
+	).toContainText('1 Stück');
+	await page.getByRole('link', { name: 'Katalog', exact: true }).click();
+	await page.getByRole('button', { name: 'Joghurt', exact: true }).click();
+	await expect(page.getByTestId('opened-life-days')).toHaveValue('3');
+});

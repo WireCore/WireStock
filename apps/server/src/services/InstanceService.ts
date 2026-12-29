@@ -28,7 +28,8 @@ export const registrationScope = new AsyncLocalStorage<Registration>();
 /// `GET /api/v1/instance`: `first` while there is no account yet.
 /// `apiVersion` goes up when the API changes in a way older apps break on,
 /// `apiRevision` when it gains something newer apps rely on (2: shopping
-/// items with a unit, server 0.2.0; 3: product units, server 0.3.0).
+/// items with a unit, server 0.2.0; 3: product units and
+/// opened packs, server 0.3.0).
 export async function describe() {
 	return {
 		apiVersion: 1,

@@ -120,7 +120,8 @@
 			"PRIVATE_ACCESS": "This needs private access in WireCloud. Existing personal spaces are read-only; you can still export them.",
 			"SUSPENDED": "The WireCloud organisation is suspended. Its spaces are read-only; you can still export them.",
 			"LAST_MANAGER": "First make another person a manager.",
-			"DECIMALS": "Enter amounts with up to 3 decimals."
+			"DECIMALS": "Enter amounts with up to 3 decimals.",
+			"NOT_ENOUGH": "That much is no longer unopened. Check the quantity."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -348,7 +349,8 @@
 			"consume": "Use",
 			"move": "Move",
 			"adjust": "Count",
-			"empty": "Mark empty"
+			"empty": "Mark empty",
+			"open": "Mark as opened"
 		},
 		"searchPlaceholder": "What are you adding?",
 		"searchLabel": "Search items or enter a code",
@@ -410,7 +412,21 @@
 		"bookFailed": "Booking failed",
 		"emptyTextHere": "Put something in stock here right away.",
 		"unit": "Unit",
-		"unitSum": "{entered} make {base}."
+		"unitSum": "{entered} make {base}.",
+		"opened": "opened {date}",
+		"openedOnLabel": "Opened on",
+		"openedLifeDays": "Keeps after opening",
+		"bestBeforeDate": "best before {date}",
+		"openSuggested": "Suggested from the item.",
+		"openNewDate": "New date: {date}.",
+		"openEarlierDate": "New date: {date}, the earlier of the two counts.",
+		"openSameDate": "The date stays {date}.",
+		"openRest": "{quantity} stays unopened. | The remaining {quantity} stay unopened.",
+		"openTooMuch": "Only {quantity} are unopened.",
+		"openDateInvalid": "Enter a date that is not in the future.",
+		"openDaysInvalid": "Enter whole days from 0 to 36500.",
+		"openSaveDays": "Save the days to the item and suggest them from now on",
+		"openDaysFailed": "Marked as opened, but the days were not saved to the item. You can enter them in the catalog."
 	},
 	"history": {
 		"tab": "History",
@@ -424,7 +440,8 @@
 			"adjust": "Counted",
 			"empty": "Emptied",
 			"container_move": "Container moved",
-			"migration": "Imported"
+			"migration": "Imported",
+			"open": "Opened"
 		},
 		"emptyText": "This shows who received, used or moved what, and when.",
 		"type": "Booking",
@@ -488,7 +505,8 @@
 		"minQuantity": "Minimum stock",
 		"reorderQuantity": "Reorder amount",
 		"reorderUnit": "Unit of the reorder amount",
-		"defaultLocation": "Default location"
+		"defaultLocation": "Default location",
+		"openedLifeHint": "Sets the new date when you mark something as opened."
 	},
 	"scan": {
 		"noCamera": "Type the code instead.",

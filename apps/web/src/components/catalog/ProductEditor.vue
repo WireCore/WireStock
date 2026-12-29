@@ -49,6 +49,8 @@
 	const baseUnit = ref(props.product.baseUnit);
 	const manufacturer = ref(props.product.manufacturer ?? '');
 	const shelfLifeDays = ref(props.product.shelfLifeDays ?? null);
+	const openedLifeDays = ref(props.product.openedLifeDays ?? null);
+	const expiryOn = computed(() => !!props.modules?.includes('expiry'));
 	const codes = ref([...props.product.codes]);
 	const units = ref([...(props.product.units ?? [])]);
 	/// What a new code stands for: a unit, or empty for the base unit.
@@ -111,6 +113,7 @@
 		baseUnit.value = current.baseUnit ?? baseUnit.value;
 		manufacturer.value = current.manufacturer ?? '';
 		shelfLifeDays.value = current.shelfLifeDays ?? null;
+		openedLifeDays.value = current.openedLifeDays ?? null;
 		take(current);
 		conflict.value = t('catalog.conflict');
 		await queryClient.invalidateQueries({ queryKey: ['catalog'] });
@@ -133,6 +136,9 @@
 					baseUnit: baseUnit.value,
 					manufacturer: manufacturer.value || null,
 					shelfLifeDays: shelfLifeDays.value,
+					...(expiryOn.value && {
+						openedLifeDays: openedLifeDays.value,
+					}),
 					revision: revision.value,
 				},
 			});
@@ -325,6 +331,24 @@
 					:disabled="!canEdit"
 					class="ws-num"
 					:classes="{ button: 'max-sm:w-11' }"
+			/></Field>
+			<Field
+				v-if="expiryOn"
+				:label="t('stock.openedLifeDays')"
+				:helper-text="t('catalog.openedLifeHint')"
+				class="max-sm:col-span-2"
+				><NumberInput
+					v-model="openedLifeDays"
+					:min="0"
+					:max="36500"
+					:allow-negative="false"
+					:allow-decimal="false"
+					:suffix="t('catalog.days')"
+					:locale="locale"
+					:disabled="!canEdit"
+					class="ws-num"
+					:classes="{ button: 'max-sm:w-11' }"
+					data-testid="opened-life-days"
 			/></Field>
 		</div>
 

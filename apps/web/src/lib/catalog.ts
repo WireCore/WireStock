@@ -11,6 +11,7 @@ export const catalogQuery = graphql(`
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
+			openedLifeDays
 			codes
 			units {
 				id
@@ -67,6 +68,17 @@ export const productDatabaseQuery = graphql(`
 	}
 `);
 
+/// What saving only the days after opening needs.
+export const productOpenedDaysQuery = graphql(`
+	query ProductOpenedDays($spaceId: ID!, $id: ID!) {
+		product(spaceId: $spaceId, id: $id) {
+			id
+			openedLifeDays
+			revision
+		}
+	}
+`);
+
 export const updateProductMutation = graphql(`
 	mutation UpdateProduct(
 		$spaceId: ID!
@@ -81,6 +93,7 @@ export const updateProductMutation = graphql(`
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
+			openedLifeDays
 			codes
 			units {
 				id
@@ -114,6 +127,7 @@ export const addProductCodeMutation = graphql(`
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
+			openedLifeDays
 			codes
 			units {
 				id
@@ -137,6 +151,7 @@ export const removeProductCodeMutation = graphql(`
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
+			openedLifeDays
 			codes
 			units {
 				id
@@ -168,6 +183,7 @@ export const addProductUnitMutation = graphql(`
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
+			openedLifeDays
 			codes
 			units {
 				id
@@ -195,6 +211,7 @@ export const removeProductUnitMutation = graphql(`
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
+			openedLifeDays
 			codes
 			units {
 				id
@@ -253,6 +270,7 @@ export const setProductImageMutation = graphql(`
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
+			openedLifeDays
 			codes
 			units {
 				id
@@ -280,6 +298,7 @@ export type ProductRow = {
 	manufacturer?: string | null;
 	manufacturerNumber?: string | null;
 	shelfLifeDays?: number | null;
+	openedLifeDays?: number | null;
 	codes: string[];
 	/// Smallest first.
 	units?: ProductUnitRow[];

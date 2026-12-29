@@ -71,14 +71,16 @@ describe('csv export', () => {
 		const body = res.body;
 		expect(body.startsWith('﻿')).toBe(true);
 		const [head = '', row] = body.slice(1).split('\r\n');
-		expect(head.split(';')).toHaveLength(6);
-		expect(row).toBe('"Milk; fresh";Kitchen / Shelf;1,5;Stück;04.03.2027;');
+		expect(head.split(';')).toHaveLength(7);
+		expect(row).toBe(
+			'"Milk; fresh";Kitchen / Shelf;1,5;Stück;04.03.2027;;'
+		);
 		const en = await get(
 			owner,
 			`/api/v1/spaces/${space.id}/export/stock.csv?locale=en`
 		);
 		expect(en.body.split('\r\n')[1]).toBe(
-			'Milk; fresh,Kitchen / Shelf,1.5,Stück,2027-03-04,'
+			'Milk; fresh,Kitchen / Shelf,1.5,Stück,2027-03-04,,'
 		);
 	});
 

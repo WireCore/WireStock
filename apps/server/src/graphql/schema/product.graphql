@@ -33,6 +33,8 @@ type Product {
 	manufacturerNumber: String
 	"Days a product keeps after receipt, for suggesting a best-before date."
 	shelfLifeDays: Int
+	"Days it keeps after opening."
+	openedLifeDays: Int
 	"GTINs and private aliases, unique in the catalog."
 	codes: [String!]!
 	"At most 20."
@@ -51,6 +53,8 @@ input CreateProductInput {
 	manufacturer: String
 	manufacturerNumber: String
 	shelfLifeDays: Int
+	"0 to 36500."
+	openedLifeDays: Int
 	wcpdProductId: ID
 	codes: [String!]
 }
@@ -64,6 +68,8 @@ input UpdateProductInput {
 	manufacturer: String
 	manufacturerNumber: String
 	shelfLifeDays: Int
+	"0 to 36500."
+	openedLifeDays: Int
 	wcpdProductId: ID
 	"The revision the client saw; a stale one gives CONFLICT."
 	revision: Int!

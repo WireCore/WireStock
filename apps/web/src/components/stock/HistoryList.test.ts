@@ -150,3 +150,15 @@ it('a booking in a unit names it, except a count and without the module', async 
 		'\u22123 pcs',
 	]);
 });
+
+it('an opening reads "Opened" with the amount', async () => {
+	state.movements = [
+		{ ...move, id: 'o', type: 'open', quantity: '1', toLocation: null },
+	];
+	const wrapper = mountList();
+	await flushPromises();
+	const line = wrapper.find('tbody tr');
+	expect(line.text()).toContain('Opened');
+	expect(line.text()).toContain('1 l');
+	expect(line.find('svg').exists()).toBe(true);
+});

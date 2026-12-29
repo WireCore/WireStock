@@ -8,6 +8,7 @@
 		History,
 		Import,
 		PackageMinus,
+		PackageOpen,
 		PackagePlus,
 		PackageX,
 		Truck,
@@ -77,13 +78,19 @@
 		empty: PackageX,
 		container_move: Truck,
 		migration: Import,
+		open: PackageOpen,
 	};
 	const columns = computed<DataTableColumn<Row>[]>(() => [
-		{ id: 'type', header: t('history.type') },
+		{
+			id: 'type',
+			header: t('history.type'),
+			cellClass: 'max-sm:row-start-1',
+		},
 		{
 			id: 'product',
 			header: t('history.product'),
 			accessor: (m) => m.product?.name ?? m.movedLocation?.name ?? '',
+			cellClass: 'max-sm:row-start-2',
 		},
 		{
 			id: 'location',
@@ -92,15 +99,33 @@
 				[m.fromLocation?.name, m.toLocation?.name]
 					.filter(Boolean)
 					.join(' → '),
+			cellClass: 'max-sm:row-start-3 max-sm:text-muted',
 		},
 		{
 			id: 'quantity',
 			header: t('history.quantity'),
 			accessor: (m) => quantityText(m),
+			cellClass: 'max-sm:row-start-1 max-sm:self-center max-sm:text-end',
 		},
-		{ id: 'person', header: t('history.person') },
-		{ id: 'time', header: t('history.time') },
+		{
+			id: 'person',
+			header: t('history.person'),
+			cellClass: 'max-sm:row-start-2 max-sm:justify-self-end',
+		},
+		{
+			id: 'time',
+			header: t('history.time'),
+			cellClass: 'max-sm:row-start-4 max-sm:col-span-2 max-sm:text-muted',
+		},
 	]);
+	// On phones a row is a card: booking and quantity, product and person,
+	// place, time.
+	const cards = {
+		table: 'max-sm:block max-sm:min-w-0 max-sm:[&>tbody]:block',
+		head: 'max-sm:sr-only',
+		row: 'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:py-2 max-sm:border-b max-sm:border-line max-sm:*:border-b-0',
+		td: 'max-sm:block max-sm:py-1',
+	};
 	// Signed as booked; formatQuantity writes the typographic minus. A count
 	// books the difference: a gain reads "+3", no change "±0" (as an empty
 	// of nothing does).
@@ -221,6 +246,7 @@
 				:columns="columns"
 				:caption="t('history.tab')"
 				:get-row-id="rowId"
+				:classes="cards"
 			>
 				<template #cell-type="{ row }">
 					<div class="flex items-center gap-3">

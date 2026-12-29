@@ -28,8 +28,10 @@ type Tx = Prisma.TransactionClient;
 type Decimal = Prisma.Decimal;
 const { Decimal } = Prisma;
 
-function invalid(message: string): never {
-	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+function invalid(message: string, reason?: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION, reason), {
+		message,
+	});
 }
 
 export const stockInclude = {
@@ -48,7 +50,14 @@ export type BookingInput = {
 	movementId: string;
 	spaceId: string;
 	/// `migration` only for imports (not in the API): a receipt of a known product.
-	type: 'receive' | 'consume' | 'move' | 'adjust' | 'empty' | 'migration';
+	type:
+		| 'receive'
+		| 'consume'
+		| 'move'
+		| 'adjust'
+		| 'empty'
+		| 'open'
+		| 'migration';
 	productId?: string | null;
 	productName?: string | null;
 	/// Base unit of the product a free-text receipt creates.
@@ -56,7 +65,8 @@ export type BookingInput = {
 	code?: string | null;
 	locationId?: string | null;
 	toLocationId?: string | null;
-	/// The row a consume, move, adjust or empty acts on (instead of FEFO).
+	/// The row a consume, move, adjust or empty acts on (instead of FEFO);
+	/// required for open.
 	stockItemId?: string | null;
 	/// A `Decimal` scalar string.
 	quantity?: string | null;
@@ -64,7 +74,10 @@ export type BookingInput = {
 	unitId?: string | null;
 	/// The unit's factor the person saw; it wins over today's.
 	unitFactor?: string | null;
+	/// For open null keeps the row's date, absent computes it.
 	expiresOn?: Date | null;
+	/// Only for open; default today.
+	openedOn?: Date | null;
 	note?: string | null;
 	occurredAt?: Date | null;
 };
@@ -115,33 +128,34 @@ async function once<T>(
 	}
 }
 
+/// Opened amounts first, then by best-before date; ties keep their order.
 const fefo = (rows: StockItem[]) =>
 	[...rows].sort(
 		(a, b) =>
+			Number(!a.openedOn) - Number(!b.openedOn) ||
 			(a.expiresOn?.getTime() ?? Infinity) -
-			(b.expiresOn?.getTime() ?? Infinity)
+				(b.expiresOn?.getTime() ?? Infinity)
 	);
 
-/// The row of (product, location, best-before date), created empty if missing.
+/// The row of (product, location, best-before date, opening day), created empty
+/// if missing. Without `openedOn` the unopened one.
 async function rowFor(
 	tx: Tx,
 	spaceId: string,
 	productId: string,
 	locationId: string,
-	expiresOn: Date | null
+	expiresOn: Date | null,
+	openedOn: Date | null = null
 ) {
+	const key = { productId, locationId, expiresOn, openedOn };
 	return (
-		(await tx.stockItem.findFirst({
-			where: { productId, locationId, expiresOn },
-		})) ??
-		tx.stockItem.create({
-			data: { spaceId, productId, locationId, expiresOn, quantity: 0 },
-		})
+		(await tx.stockItem.findFirst({ where: key })) ??
+		tx.stockItem.create({ data: { spaceId, ...key, quantity: 0 } })
 	);
 }
 
-/// The rows to take from: the one of `expiresOn`, else all rows earliest
-/// best-before date first (none: an empty row without date).
+/// The rows to take from, opened ones first, then the earliest best-before
+/// date: those of `expiresOn`, else all (none: an empty unopened row).
 async function rowsFrom(
 	tx: Tx,
 	spaceId: string,
@@ -149,15 +163,15 @@ async function rowsFrom(
 	locationId: string,
 	expiresOn: Date | null | undefined
 ) {
-	if (expiresOn) {
-		return [await rowFor(tx, spaceId, productId, locationId, expiresOn)];
-	}
 	const rows = fefo(
-		await tx.stockItem.findMany({ where: { productId, locationId } })
+		await tx.stockItem.findMany({
+			where: { productId, locationId, ...(expiresOn && { expiresOn }) },
+			orderBy: { openedOn: 'asc' },
+		})
 	);
 	return rows.length
 		? rows
-		: [await rowFor(tx, spaceId, productId, locationId, null)];
+		: [await rowFor(tx, spaceId, productId, locationId, expiresOn ?? null)];
 }
 
 /// How much to take from which row (FEFO): positive rows in order; what is
@@ -195,6 +209,31 @@ const change = (tx: Tx, row: StockItem, delta: Decimal, counted = false) => {
 		},
 	});
 };
+
+/// The day an amount is opened on and the best-before date it gets: the
+/// earlier of the row's and the entered one (absent: from `openedLifeDays`;
+/// null: the row's date stays).
+async function opening(
+	tx: Tx,
+	{ spaceId, openedOn, expiresOn }: BookingInput,
+	row: StockItem,
+	openedLifeDays: number | null
+) {
+	const { timezone } = await tx.space.findUniqueOrThrow({
+		where: { id: spaceId },
+		select: { timezone: true },
+	});
+	const today = dayIn(timezone, new Date(), 0);
+	const day = openedOn ?? today;
+	if (day > today) invalid('Invalid openedOn');
+	let until = expiresOn;
+	if (until === undefined && openedLifeDays != null) {
+		until = new Date(day);
+		until.setUTCDate(until.getUTCDate() + openedLifeDays);
+	}
+	const keeps = !until || (row.expiresOn && row.expiresOn < until);
+	return { openedOn: day, expiresOn: keeps ? row.expiresOn : until! };
+}
 
 async function liveLocation(tx: Tx, spaceId: string, id: string) {
 	const location = await tx.location.findFirst({
@@ -266,7 +305,11 @@ async function resultOf(tx: Tx, movement: Movement) {
 						locationId: { in: locations },
 					},
 					include: stockInclude,
-					orderBy: [{ locationId: 'asc' }, { expiresOn: 'asc' }],
+					orderBy: [
+						{ locationId: 'asc' },
+						{ expiresOn: 'asc' },
+						{ openedOn: 'asc' },
+					],
 				})
 			: [],
 	};
@@ -285,6 +328,8 @@ function checked(input: BookingInput) {
 		);
 		need(!input.stockItemId, 'stockItemId');
 	}
+	if (input.type === 'open') need(input.stockItemId, 'stockItemId');
+	else need(!input.openedOn, 'openedOn');
 	// Only a move has a target; elsewhere it would create stock.
 	need(
 		input.type === 'move'
@@ -360,6 +405,10 @@ export async function book(
 			unitFactor == null ? undefined : new Decimal(unitFactor).toString(),
 		quantity: input.quantity == null ? null : entered.toString(),
 		expiresOn: input.expiresOn?.toISOString().slice(0, 10) ?? null,
+		// For open null and absent are two bookings.
+		keepsDate:
+			(input.type === 'open' && input.expiresOn === null) || undefined,
+		openedOn: input.openedOn?.toISOString().slice(0, 10),
 		note,
 		occurredAt: input.occurredAt?.toISOString() ?? null,
 	});
@@ -396,12 +445,13 @@ export async function book(
 				: null;
 			if (
 				picked &&
+				input.type !== 'open' &&
 				input.expiresOn &&
 				input.expiresOn.getTime() !== picked.expiresOn?.getTime()
 			) {
 				invalid('Invalid expiresOn');
 			}
-			const expiresOn = picked
+			let expiresOn = picked
 				? picked.expiresOn
 				: (input.expiresOn ?? null);
 			let delta = q;
@@ -443,6 +493,31 @@ export async function book(
 					}
 					break;
 				}
+				case 'open': {
+					first = picked!;
+					if (first.openedOn) invalid('Already opened');
+					if (q.gt(first.quantity)) {
+						invalid('More than the row holds', 'NOT_ENOUGH');
+					}
+					const opened = await opening(
+						tx,
+						input,
+						first,
+						product.openedLifeDays
+					);
+					({ expiresOn } = opened);
+					await change(tx, first, q.neg());
+					const target = await rowFor(
+						tx,
+						spaceId,
+						product.id,
+						at.id,
+						expiresOn,
+						opened.openedOn
+					);
+					await change(tx, target, q);
+					break;
+				}
 				case 'consume':
 				case 'move': {
 					const rows = picked
@@ -464,7 +539,8 @@ export async function book(
 								spaceId,
 								product.id,
 								to.id,
-								row.expiresOn
+								row.expiresOn,
+								row.openedOn
 							);
 							await change(tx, target, take);
 						}
@@ -495,9 +571,12 @@ export async function book(
 				},
 			});
 			await link?.onBooked(tx, movement);
-			// A row counted as empty after a negative one is no new stock.
-			const added = into && q.gt(0) && delta.gt(0);
-			await syncMinStock(tx, userId, spaceId, [product.id], added);
+			// Opening leaves the stock as it is, and so the shopping list.
+			if (input.type !== 'open') {
+				// A row counted as empty after a negative one is no new stock.
+				const added = into && q.gt(0) && delta.gt(0);
+				await syncMinStock(tx, userId, spaceId, [product.id], added);
+			}
 			return resultOf(tx, movement);
 		}
 	);
@@ -593,6 +672,7 @@ export async function listStock(
 	}
 	const byDate = { expiresOn: { sort: 'asc', nulls: 'last' } } as const;
 	const byName = { product: { name: 'asc' } } as const;
+	const openedFirst = { openedOn: { sort: 'asc', nulls: 'last' } } as const;
 	return prisma.stockItem.findMany({
 		where: {
 			spaceId,
@@ -606,8 +686,8 @@ export async function listStock(
 		include: stockInclude,
 		orderBy:
 			args.sort === 'EXPIRES_ON'
-				? [byDate, byName, { id: 'asc' }]
-				: [byName, byDate, { id: 'asc' }],
+				? [byDate, byName, openedFirst, { id: 'asc' }]
+				: [byName, byDate, openedFirst, { id: 'asc' }],
 	});
 }
 

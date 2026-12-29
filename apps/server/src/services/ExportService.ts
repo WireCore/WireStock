@@ -19,6 +19,7 @@ const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
 		empty: 'Emptied',
 		container_move: 'Container move',
 		migration: 'Migration',
+		open: 'Opened',
 	},
 	de: {
 		receive: 'Zugang',
@@ -28,6 +29,7 @@ const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
 		empty: 'Geleert',
 		container_move: 'Behälter umgelagert',
 		migration: 'Übernahme',
+		open: 'Geöffnet',
 	},
 };
 
@@ -48,6 +50,7 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Units',
 			'Minimum stock',
 			'Default location',
+			'Days after opening',
 		],
 		stock: [
 			'Product',
@@ -56,6 +59,7 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Unit',
 			'Best before',
 			'Needs review',
+			'Opened on',
 		],
 		movements: [
 			'Time',
@@ -84,6 +88,7 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Einheiten',
 			'Mindestbestand',
 			'Standard-Ort',
+			'Haltbarkeit nach dem Öffnen in Tagen',
 		],
 		stock: [
 			'Produkt',
@@ -92,6 +97,7 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Einheit',
 			'Mindestens haltbar bis',
 			'Prüfen',
+			'Geöffnet am',
 		],
 		movements: [
 			'Zeit',
@@ -247,6 +253,7 @@ export async function exportCsv(args: {
 							.join(';'),
 						f.num(p.settings[0]?.minQuantity ?? null),
 						path(p.settings[0]?.defaultLocationId ?? null),
+						p.openedLifeDays,
 					]);
 				}
 			}
@@ -268,6 +275,7 @@ export async function exportCsv(args: {
 						s.product.baseUnit,
 						f.date(s.expiresOn),
 						s.needsReview ? (locale === 'de' ? 'ja' : 'yes') : '',
+						f.date(s.openedOn),
 					]);
 				}
 			}

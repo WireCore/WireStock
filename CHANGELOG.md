@@ -22,10 +22,17 @@ All notable changes to WireStock. The format follows
   on the shopping list by themselves and leave it once enough is in stock; the
   shopping list shows them as a table to order from, with CSV export.
 - The shopping list marks automatic entries and says why they are there.
+- Opened packs (part of the best-before dates): "Als geöffnet markieren" in the
+  stock list keeps the opened amount apart, with the day it was opened and the
+  earlier of the old best-before date and the days it keeps after opening. The
+  days can be stored with the product. Opened amounts are used first; the
+  timeline and the reminder mail follow the new date.
 - API: `Product.units`, `productSetting`, `lowStock`, `markAlmostEmpty`,
-  `unitId` and `unitFactor` when booking; `apiRevision` is 3.
+  `unitId` and `unitFactor` when booking, the booking type `open` with `openedOn`,
+  `StockItem.openedOn`, `Product.openedLifeDays`; `apiRevision` is 3.
 - The CSV exports have new columns at the end: units, minimum stock and default
-  location of products, the entered unit and quantity of movements.
+  location of products, the days after opening, the entered unit and quantity of
+  movements, the opening day of stock.
 
 ### Changed
 
@@ -33,6 +40,8 @@ All notable changes to WireStock. The format follows
   except by the space's owner; the server enforces it (`LAST_MANAGER`).
 - Existing business spaces get the modules for units and minimum stock switched
   on; households switch them on in the settings of the space.
+- Web: on phones the stock list and the history show each row as a card instead
+  of a table to scroll sideways.
 - Web: on phones the tabs of a space scroll inside their strip; the page no
   longer scrolls sideways.
 

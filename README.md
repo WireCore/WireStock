@@ -80,7 +80,8 @@ mode) — and for working on it.
 - **One catalog per owner**: a product exists once and is stocked in any of
   the owner's spaces; create it by name or by scanning its code.
 - **Stock with best-before dates** and bookings — receive, consume, move,
-  count, empty — with a full history.
+  count, empty — with a full history. An opened pack is kept apart with its
+  own, earlier date.
 - **Shopping list**: emptied products land on it; checking one off can book
   the purchase straight into stock.
 - **Best-before reminders** by e-mail and on the phone.

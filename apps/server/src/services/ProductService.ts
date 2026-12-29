@@ -25,6 +25,7 @@ export type ProductInput = {
 	manufacturer?: string | null;
 	manufacturerNumber?: string | null;
 	shelfLifeDays?: number | null;
+	openedLifeDays?: number | null;
 	wcpdProductId?: string | null;
 };
 
@@ -77,6 +78,7 @@ export const view = (p: ProductWithCodes) => ({
 	manufacturer: p.manufacturer,
 	manufacturerNumber: p.manufacturerNumber,
 	shelfLifeDays: p.shelfLifeDays,
+	openedLifeDays: p.openedLifeDays,
 	codes: p.codes.map((c) => c.code),
 	imageUrl: imageUrl(p.imageFileId),
 	wcpdProductId: p.wcpdProductId,
@@ -137,6 +139,7 @@ type Columns = Partial<
 		| 'manufacturer'
 		| 'manufacturerNumber'
 		| 'shelfLifeDays'
+		| 'openedLifeDays'
 		| 'wcpdProductId'
 	> & { tags: string[] }
 >;
@@ -177,6 +180,13 @@ function columns(input: ProductInput): Columns {
 		const days = input.shelfLifeDays;
 		if (days != null && days < 0) invalid('Invalid shelfLifeDays');
 		data.shelfLifeDays = days;
+	}
+	if (input.openedLifeDays !== undefined) {
+		const days = input.openedLifeDays;
+		// Bookings add it to a date, which must stay one the column holds.
+		if (days != null && (days < 0 || days > 36_500))
+			invalid('Invalid openedLifeDays');
+		data.openedLifeDays = days;
 	}
 	return data;
 }

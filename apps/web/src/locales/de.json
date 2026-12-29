@@ -120,7 +120,8 @@
 			"PRIVATE_ACCESS": "Dafür brauchst du privaten Zugang in WireCloud. Bestehende persönliche Bereiche sind nur lesbar; exportieren geht weiterhin.",
 			"SUSPENDED": "Die WireCloud-Organisation ist gesperrt. Ihre Bereiche sind nur lesbar; exportieren geht weiterhin.",
 			"LAST_MANAGER": "Mache zuerst eine weitere Person zum Verwalter.",
-			"DECIMALS": "Bitte Mengen mit bis zu 3 Nachkommastellen eingeben."
+			"DECIMALS": "Bitte Mengen mit bis zu 3 Nachkommastellen eingeben.",
+			"NOT_ENOUGH": "So viel ist nicht mehr ungeöffnet da. Bitte prüfe die Menge."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -348,7 +349,8 @@
 			"consume": "Verbrauchen",
 			"move": "Verschieben",
 			"adjust": "Zählen",
-			"empty": "Als leer markieren"
+			"empty": "Als leer markieren",
+			"open": "Als geöffnet markieren"
 		},
 		"searchPlaceholder": "Was lagerst du ein?",
 		"searchLabel": "Artikel suchen oder Code eingeben",
@@ -410,7 +412,21 @@
 		"bookFailed": "Buchung fehlgeschlagen",
 		"emptyTextHere": "Lagere hier gleich etwas ein.",
 		"unit": "Einheit",
-		"unitSum": "{entered} sind {base}."
+		"unitSum": "{entered} sind {base}.",
+		"opened": "geöffnet {date}",
+		"openedOnLabel": "Geöffnet am",
+		"openedLifeDays": "Nach dem Öffnen haltbar",
+		"bestBeforeDate": "haltbar bis {date}",
+		"openSuggested": "Vorschlag aus dem Artikel.",
+		"openNewDate": "Neues Datum: {date}.",
+		"openEarlierDate": "Neues Datum: {date}, das frühere der beiden gilt.",
+		"openSameDate": "Es bleibt beim {date}.",
+		"openRest": "{quantity} bleibt ungeöffnet. | Die übrigen {quantity} bleiben ungeöffnet.",
+		"openTooMuch": "Ungeöffnet sind nur {quantity} da.",
+		"openDateInvalid": "Bitte ein Datum eingeben, das nicht in der Zukunft liegt.",
+		"openDaysInvalid": "Bitte ganze Tage von 0 bis 36500 eingeben.",
+		"openSaveDays": "Tage am Artikel speichern und künftig vorschlagen",
+		"openDaysFailed": "Als geöffnet markiert, aber die Tage sind nicht am Artikel gespeichert. Du kannst sie im Katalog eintragen."
 	},
 	"history": {
 		"tab": "Verlauf",
@@ -424,7 +440,8 @@
 			"adjust": "Gezählt",
 			"empty": "Geleert",
 			"container_move": "Behälter verschoben",
-			"migration": "Importiert"
+			"migration": "Importiert",
+			"open": "Geöffnet"
 		},
 		"emptyText": "Hier steht, wer wann was eingelagert, verbraucht oder verschoben hat.",
 		"type": "Buchung",
@@ -488,7 +505,8 @@
 		"minQuantity": "Mindestbestand",
 		"reorderQuantity": "Nachbestellmenge",
 		"reorderUnit": "Einheit der Nachbestellmenge",
-		"defaultLocation": "Standard-Ort"
+		"defaultLocation": "Standard-Ort",
+		"openedLifeHint": "Daraus ergibt sich das neue Datum, wenn du etwas als geöffnet markierst."
 	},
 	"scan": {
 		"noCamera": "Gib den Code stattdessen ein.",

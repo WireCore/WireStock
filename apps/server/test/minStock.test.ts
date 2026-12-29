@@ -325,8 +325,8 @@ describe('product setting', () => {
 			headers: { authorization: `Bearer ${owner.token}` },
 		});
 		const [head, row] = csv.body.split('\r\n');
-		expect(head).toMatch(/;Einheiten;Mindestbestand;Standard-Ort$/);
-		expect(row).toMatch(/;4,5;Shelf$/);
+		expect(head).toMatch(/;Einheiten;Mindestbestand;Standard-Ort;/);
+		expect(row).toMatch(/;4,5;Shelf;$/);
 	});
 });
 

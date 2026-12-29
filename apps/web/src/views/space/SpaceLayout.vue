@@ -15,6 +15,7 @@
 	import { tabs as tabsRecipe } from '@wirecore/wirelayer-recipes';
 	import { newMovementId } from '@wirestock/client';
 	import BookingDialog from '../../components/stock/BookingDialog.vue';
+	import OpenDialog from '../../components/stock/OpenDialog.vue';
 	import ReceiveDialog from '../../components/stock/ReceiveDialog.vue';
 	import type { BookingKind, StockRow } from '../../components/stock/types';
 	import { errorText } from '../../lib/errorText';
@@ -272,6 +273,17 @@
 			:units="space.modules.includes('units')"
 			:min-stock="space.modules.includes('minStock')"
 			:locations="locations"
+			@done="done"
+			@cancel="booking = null"
+		/>
+		<OpenDialog
+			v-else-if="booking?.type === 'open'"
+			:key="`open:${booking.item.id}`"
+			:space-id="id"
+			:item="booking.item"
+			:timezone="space.timezone"
+			:units="space.modules.includes('units')"
+			:can-save-days="tabRole === 'manager'"
 			@done="done"
 			@cancel="booking = null"
 		/>

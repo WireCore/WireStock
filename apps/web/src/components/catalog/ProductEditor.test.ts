@@ -307,3 +307,32 @@ it('the conflict note goes away with the next success or error', async () => {
 	await flushPromises();
 	expect(wrapper.text()).not.toContain(title);
 });
+
+it('the days after opening belong to the expiry module', async () => {
+	const mountWith = (modules: string[], canEdit = true) =>
+		mount(ProductEditor, {
+			props: {
+				spaceId: 's',
+				product: { ...product, openedLifeDays: 3 },
+				canEdit,
+				modules,
+			},
+			global: { plugins: [VueQueryPlugin, i18n] },
+		});
+	const inputOf = async (modules: string[]) => {
+		calls.ops.length = 0;
+		// The first update of a test is a conflict.
+		calls.ops.push({ name: 'x', vars: {} });
+		const wrapper = mountWith(modules);
+		const shown = wrapper.find('[data-testid="opened-life-days"]').exists();
+		await wrapper.find('form').trigger('submit');
+		await flushPromises();
+		return { shown, input: calls.ops[1]!.vars.input };
+	};
+	const on = await inputOf(['expiry']);
+	expect(on.shown).toBe(true);
+	expect(on.input).toMatchObject({ openedLifeDays: 3 });
+	const off = await inputOf([]);
+	expect(off.shown).toBe(false);
+	expect(off.input).not.toHaveProperty('openedLifeDays');
+});

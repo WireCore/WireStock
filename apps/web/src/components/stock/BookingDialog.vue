@@ -30,7 +30,7 @@
 
 	const props = defineProps<{
 		spaceId: string;
-		type: Exclude<BookingKind, 'receive'>;
+		type: Exclude<BookingKind, 'receive' | 'open'>;
 		locations: LocationRow[];
 		/// The row the booking acts on.
 		item: StockRow;

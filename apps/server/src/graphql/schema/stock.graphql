@@ -4,6 +4,7 @@ enum BookingType {
 	move
 	adjust
 	empty
+	open
 }
 
 enum MovementType {
@@ -14,6 +15,7 @@ enum MovementType {
 	empty
 	container_move
 	migration
+	open
 }
 
 enum StockSort {
@@ -23,13 +25,15 @@ enum StockSort {
 	EXPIRES_ON
 }
 
-"The quantity of a product at a location, one row per best-before date."
+"The quantity of a product at a location, one row per best-before date and opening day."
 type StockItem {
 	id: ID!
 	spaceId: ID!
 	product: Product!
 	location: Location!
 	expiresOn: Date
+	"The day this amount was opened, null while unopened."
+	openedOn: Date
 	quantity: Decimal!
 	"A booking left the quantity negative; a count (adjust, empty) clears it."
 	needsReview: Boolean!
@@ -48,12 +52,13 @@ type Movement {
 	spaceId: ID!
 	type: MovementType!
 	product: Product
-	"The delta (negative for consume and empty); for move the amount moved."
+	"The delta (negative for consume and empty); for move and open the amount."
 	quantity: Decimal
 	fromLocation: Location
 	toLocation: Location
 	"The container of a container_move."
 	movedLocation: Location
+	"For open the date of the opened amount."
 	expiresOn: Date
 	note: String
 	"The unit of the booking, null when booked in the base unit."
@@ -108,11 +113,17 @@ type Changes {
 """
 receive: locationId, quantity > 0 and productId, code or productName (an
 unknown code with productName creates the product with that code).
-consume: productId, locationId, quantity; expiresOn picks the row, without it
-the earliest best-before date goes first. empty: productId and locationId;
-expiresOn picks the row, without it every row of the product there becomes 0.
-move: productId, locationId, toLocationId (only move has one), quantity.
-adjust: the counted quantity of a row.
+consume: productId, locationId, quantity; expiresOn picks the rows of that date,
+without it opened amounts go first, then the earliest best-before date. empty:
+productId and locationId; expiresOn picks the rows of that date, without it
+every row of the product there becomes 0. move: productId, locationId,
+toLocationId (only move has one), quantity; opened amounts stay opened.
+adjust: the counted quantity of a row; without stockItemId the unopened one.
+open: productId, locationId, stockItemId (an unopened row), quantity (at most
+what the row holds). Moves the quantity into the row opened on openedOn; the
+stock stays the same. Its best-before date is the earlier of the row's date and
+openedOn plus the product's openedLifeDays. expiresOn replaces the latter, but
+the date never gets later than the row's; expiresOn: null keeps the row's date.
 unitId (not for empty): quantity is in that unit of the product and is
 converted to base units, rounded half up to 3 decimals. Without it quantity is
 in base units, also when code belongs to a unit (lookupCode tells the unit).
@@ -139,6 +150,8 @@ input BookingInput {
 	unitId: ID
 	unitFactor: Decimal
 	expiresOn: Date
+	"Only for open: not in the future, default today (both in the space's time zone). A client that queues bookings must send it."
+	openedOn: Date
 	note: String
 	"When it happened on the device; default now."
 	occurredAt: DateTime

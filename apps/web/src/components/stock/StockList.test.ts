@@ -163,11 +163,12 @@ it('viewer sees no booking controls, a member the button and the menu', async ()
 	await flushPromises();
 	const items = [...document.querySelectorAll('[role="menuitem"]')];
 	expect(items.map((i) => i.textContent?.trim())).toEqual([
+		'Mark as opened',
 		'Move',
 		'Count',
 		'Mark empty',
 	]);
-	(items[2] as HTMLElement).click();
+	(items[3] as HTMLElement).click();
 	await flushPromises();
 	expect(member.emitted('book')![1]![0]).toBe('empty');
 	expect((member.emitted('book')![1]![1] as StockRow).id).toBe('i1');
@@ -234,4 +235,51 @@ it('"today" moves on with a refetch, e.g. past midnight', async () => {
 	expect(
 		wrapper.findAllComponents(Badge).map((b) => b.props('variant'))
 	).toEqual(['warn']);
+});
+
+const menuOf = async (wrapper: Awaited<ReturnType<typeof mountList>>) => {
+	await wrapper.find('[data-testid="more"]').trigger('click');
+	await flushPromises();
+	return [...document.querySelectorAll('[role="menuitem"]')].map((i) =>
+		i.textContent?.trim()
+	);
+};
+
+it('an opened row says when, in the list and on the timeline by its new date', async () => {
+	api.rows = [
+		{ ...row('a', 'Yoghurt', '2026-12-24'), openedOn: '2026-12-21' },
+	];
+	const wrapper = await mountList('member');
+	const badges = wrapper
+		.findAllComponents(Badge)
+		.map((b) => [b.props('variant'), b.text()]);
+	expect(badges).toEqual([
+		['warn', expect.stringContaining('12/24/2026')],
+		['info', 'opened 12/21'],
+	]);
+	expect(wrapper.find('[data-testid="timeline-item"]').text()).toContain(
+		'in 2 days'
+	);
+	// Opened already.
+	expect(await menuOf(wrapper)).not.toContain('Mark as opened');
+});
+
+it('nothing to open in a negative row', async () => {
+	api.rows = [row('a', 'Eggs', null, '-2')];
+	expect(await menuOf(await mountList('member'))).not.toContain(
+		'Mark as opened'
+	);
+});
+
+it('without the expiry module nothing of opening shows', async () => {
+	api.rows = [
+		{ ...row('a', 'Yoghurt', '2026-12-24'), openedOn: '2026-12-21' },
+		row('b', 'Milk', '2026-12-24'),
+	];
+	const wrapper = await mountList('member', false);
+	expect(wrapper.text()).not.toContain('opened');
+	await wrapper.findAll('[data-testid="more"]')[1]!.trigger('click');
+	await flushPromises();
+	expect(document.body.textContent).toContain('Mark empty');
+	expect(document.body.textContent).not.toContain('Mark as opened');
 });
