@@ -281,4 +281,24 @@ test('units and minimum stock flow', async ({ page }) => {
 	await expect(reorder).toContainText('181 von mindestens 200 Stück');
 	await expect(reorder).toContainText('Steht schon auf der Einkaufsliste');
 	await expect(reorder.getByTestId('reorder-amount')).toHaveValue('2');
+	await expect(reorder.getByTestId('reorder-tick')).toHaveCount(0);
+
+	// On a phone the amount is in view, and no tab makes the page scroll
+	// sideways: the strip scrolls inside itself to the current tab.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(reorder.getByTestId('reorder-amount')).toBeInViewport({
+		ratio: 1,
+	});
+	const strip = page.getByRole('navigation', { name: space });
+	for (const name of await strip.getByRole('link').allTextContents()) {
+		const tab = strip.getByRole('link', { name, exact: true });
+		await tab.click();
+		await expect(tab).toHaveAttribute('aria-current', 'page');
+		await page.waitForLoadState('networkidle');
+		await expect(tab).toBeInViewport({ ratio: 1 });
+		expect(
+			await page.evaluate(() => document.documentElement.scrollWidth),
+			name
+		).toBe(390);
+	}
 });

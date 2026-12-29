@@ -343,6 +343,7 @@
 			:editable="editable"
 			:units="!!units"
 			:open="open"
+			:locations="locations"
 		/>
 		<div v-if="data" :class="{ 'ws-two': rows.length || minStock }">
 			<EmptyState

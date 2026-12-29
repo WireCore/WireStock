@@ -268,6 +268,20 @@ it('count in a unit: the untouched amount follows, the difference is in base uni
 	});
 });
 
+it('an amount that does not fit the unit evenly empties the field', async () => {
+	const wrapper = await open('adjust', {
+		...withUnits,
+		item: { ...withUnits.item, quantity: '248' },
+	});
+	await field('quantity-unit').setValue('u2');
+	expect(value('quantity')).toBe('');
+	await submit();
+	expect(calls.books).toHaveLength(0);
+	await field('quantity-unit').setValue('');
+	expect(value('quantity')).toBe('248');
+	wrapper.unmount();
+});
+
 it('no unit select without the module, without units, or for empty', async () => {
 	for (const [type, extra] of [
 		['consume', { ...withUnits, units: false }],

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref } from 'vue';
+	import { computed, nextTick, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation } from '@tanstack/vue-query';
 	import { X } from '@lucide/vue';
@@ -45,6 +45,7 @@
 	const emit = defineEmits<{ changed: [product: Partial<ProductRow>] }>();
 	const { t, locale } = useI18n();
 
+	const root = ref<HTMLElement>();
 	const name = ref('');
 	const contains = ref('');
 	/// The unit `contains` counts; empty: the base unit.
@@ -118,13 +119,21 @@
 			emit('changed', addProductUnit);
 			const unit = addProductUnit.units.find((u) => !known.has(u.id));
 			if (!moves || !unit) return;
-			const { addProductCode } = await gql(addProductCodeMutation, {
-				spaceId,
-				id: productId,
-				code: own,
-				unitId: unit.id,
-			});
-			emit('changed', addProductCode);
+			try {
+				const { addProductCode } = await gql(addProductCodeMutation, {
+					spaceId,
+					id: productId,
+					code: own,
+					unitId: unit.id,
+				});
+				emit('changed', addProductCode);
+			} catch {
+				// The unit exists, so this is no failed add.
+				error.value = t('catalog.unitCodeFailed', {
+					name: unit.name,
+					code: own,
+				});
+			}
 		},
 		onSuccess: () => {
 			name.value = '';
@@ -154,7 +163,15 @@
 				unitId,
 			}),
 		onMutate: () => (error.value = ''),
-		onSuccess: (d) => emit('changed', d.removeProductUnit),
+		onSuccess: async (d) => {
+			emit('changed', d.removeProductUnit);
+			await nextTick();
+			// The focused button went with its row; the confirmation may still
+			// be fading out with the focus in it.
+			const at = document.activeElement;
+			if (at === document.body || at?.closest('[role="alertdialog"]'))
+				root.value?.querySelector('input')?.focus();
+		},
 		onError: (e) => (error.value = errorText(e)),
 	});
 	async function confirmRemove(row: Row) {
@@ -171,6 +188,7 @@
 
 <template>
 	<section
+		ref="root"
 		class="flex min-w-0 flex-col gap-3.5"
 		:aria-label="t('catalog.units')"
 		data-testid="product-units"

@@ -13,6 +13,10 @@ const state = vi.hoisted(() => ({
 	rows: [] as unknown[],
 	setting: { defaultLocationId: null as string | null },
 	fails: false,
+	/// Answers the next update of a line with this error.
+	updateError: null as object | null,
+	/// Holds back the default location of a product.
+	gate: new Map<unknown, Promise<unknown>>(),
 }));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode, vars: Vars) => {
@@ -22,6 +26,13 @@ vi.mock('../../lib/graphql', () => ({
 			return Promise.reject(
 				Object.assign(new Error('x'), { code: 'VALIDATION' })
 			);
+		if (state.updateError && name === 'UpdateShoppingItem') {
+			const failure = Object.assign(new Error('x'), state.updateError);
+			state.updateError = null;
+			return Promise.reject(failure);
+		}
+		if (name === 'ProductSetting' && state.gate.has(vars.productId))
+			return state.gate.get(vars.productId);
 		return Promise.resolve({
 			shoppingList: state.rows,
 			lowStock: state.low,
@@ -70,7 +81,7 @@ const locations = [
 		id: 'l1',
 		name: 'Shelf 2',
 		parent: null,
-		path: [],
+		path: [{ id: 'l0', name: 'Hall' }],
 		movable: false,
 		type: 'shelf',
 		revision: 1,
@@ -104,6 +115,8 @@ async function open(props: Record<string, unknown> = {}) {
 type List = Awaited<ReturnType<typeof open>>;
 const all = (w: List, id: string) => w.findAll(`[data-testid="${id}"]`);
 const get = (w: List, id: string) => w.get(`[data-testid="${id}"]`);
+const amounts = (w: List) =>
+	all(w, 'reorder-amount').map((i) => (i.element as HTMLInputElement).value);
 const tidy = (text: string) => text.replace(/\s+/g, ' ');
 const calls = (name: string) => state.ops.filter((o) => o.name === name);
 
@@ -113,6 +126,8 @@ beforeEach(() => {
 	state.rows = [line];
 	state.setting = { defaultLocationId: null };
 	state.fails = false;
+	state.updateError = null;
+	state.gate.clear();
 });
 afterEach(() => {
 	i18n.global.locale.value = 'en';
@@ -184,11 +199,7 @@ it('the table shows stock, amount and what is on the list already', async () => 
 	expect(first!.text()).toContain('Shelf 2');
 	expect(first!.text()).toContain('Already on the shopping list: 24 Stück');
 	expect(second!.text()).not.toContain('Already');
-	expect(
-		all(w, 'reorder-amount').map(
-			(i) => (i.element as HTMLInputElement).value
-		)
-	).toEqual(['2', '79.5']);
+	expect(amounts(w)).toEqual(['2', '79.5']);
 	// Only the one that is missing would be added.
 	expect(get(w, 'reorder-add').text()).toBe('Add 1 to the shopping list');
 });
@@ -200,21 +211,91 @@ it('without the module units the amount is in the base unit', async () => {
 	).toBe('24');
 });
 
-it('adds the ticked products in base units; a changed line is updated', async () => {
+it('only what is missing can be ticked; it is added in base units', async () => {
 	const w = await open();
+	const [first, second] = get(w, 'reorder').findAll('tbody tr');
+	expect(first!.find('[data-testid="reorder-tick"]').exists()).toBe(false);
+	expect(second!.find('[data-testid="reorder-tick"]').exists()).toBe(true);
+	// A typed amount of a line has its own button.
 	await all(w, 'reorder-amount')[0]!.setValue('3');
-	expect(get(w, 'reorder-add').text()).toBe('Add 2 to the shopping list');
+	expect(get(w, 'reorder-add').text()).toBe('Add 1 to the shopping list');
 	await get(w, 'reorder-add').trigger('click');
 	await flushPromises();
-	expect(calls('UpdateShoppingItem')[0]!.vars).toEqual({
-		id: 'i1',
-		input: { quantity: '36', revision: 3 },
-	});
+	expect(calls('UpdateShoppingItem')).toHaveLength(0);
 	expect(calls('AddShoppingItem')).toHaveLength(1);
 	expect(calls('AddShoppingItem')[0]!.vars.input).toMatchObject({
 		spaceId: 's1',
 		productId: 'p2',
 		quantity: '79.5',
+	});
+});
+
+it('the amount of a line on the list is saved with its own button', async () => {
+	const w = await open();
+	expect(all(w, 'reorder-save')).toHaveLength(0);
+	await all(w, 'reorder-amount')[0]!.setValue('x');
+	expect(get(w, 'reorder-save').attributes('disabled')).toBeDefined();
+	// An invalid line does not keep the others from being added.
+	expect(get(w, 'reorder-add').attributes('disabled')).toBeUndefined();
+	await all(w, 'reorder-amount')[0]!.setValue('3');
+	state.rows = [{ ...line, quantity: '36', revision: 4 }];
+	await get(w, 'reorder-save').trigger('click');
+	await flushPromises();
+	expect(calls('UpdateShoppingItem').map((c) => c.vars)).toEqual([
+		{ id: 'i1', input: { quantity: '36', revision: 3 } },
+	]);
+	expect(calls('AddShoppingItem')).toHaveLength(0);
+	expect(all(w, 'reorder-save')).toHaveLength(0);
+	expect(amounts(w)[0]).toBe('3');
+});
+
+it('everything on the list: no add button', async () => {
+	state.low = [switches];
+	const w = await open();
+	expect(all(w, 'reorder-add')).toHaveLength(0);
+	expect(get(w, 'reorder-csv').attributes('disabled')).toBeUndefined();
+});
+
+it('after a conflict the typed amount keeps its unit; the retry sends it', async () => {
+	const w = await open();
+	await all(w, 'reorder-amount')[0]!.setValue('3');
+	// Meanwhile someone asked for 50, which is no whole number of packs.
+	state.updateError = { code: 'CONFLICT' };
+	state.rows = [{ ...line, quantity: '50', revision: 4 }];
+	await get(w, 'reorder-save').trigger('click');
+	await flushPromises();
+	const row = () => get(w, 'reorder').find('tbody tr').text();
+	expect(get(w, 'reorder').text()).toContain(
+		i18n.global.t('errors.CONFLICT')
+	);
+	expect(row()).toContain('Already on the shopping list: 50 Stück');
+	expect(amounts(w)[0]).toBe('3');
+	expect(row()).toContain('Packung');
+	await get(w, 'reorder-save').trigger('click');
+	await flushPromises();
+	expect(calls('UpdateShoppingItem').at(-1)!.vars).toEqual({
+		id: 'i1',
+		input: { quantity: '36', revision: 4 },
+	});
+});
+
+it('a typed amount keeps its unit when the line is removed', async () => {
+	state.low = [switches];
+	state.rows = [{ ...line, source: 'manual', quantity: '50' }];
+	const w = await open();
+	await all(w, 'reorder-amount')[0]!.setValue('60');
+	state.rows = [];
+	await w
+		.get(
+			`[aria-label="${i18n.global.t('shopping.removeItem', { name: 'Switch' })}"]`
+		)
+		.trigger('click');
+	await flushPromises();
+	expect(amounts(w)).toEqual(['60']);
+	await get(w, 'reorder-add').trigger('click');
+	await flushPromises();
+	expect(calls('AddShoppingItem')[0]!.vars.input).toMatchObject({
+		quantity: '60',
 	});
 });
 
@@ -224,7 +305,7 @@ it('an unticked product is left out, an invalid amount blocks', async () => {
 	expect(get(w, 'reorder-add').attributes('disabled')).toBeDefined();
 	expect(get(w, 'reorder-csv').attributes('disabled')).toBeDefined();
 	expect(w.text()).toContain(i18n.global.t('stock.quantityInvalid'));
-	await all(w, 'reorder-tick')[1]!.trigger('click');
+	await get(w, 'reorder-tick').trigger('click');
 	await flushPromises();
 	expect(get(w, 'reorder-csv').attributes('disabled')).toBeUndefined();
 	expect(get(w, 'reorder-add').attributes('disabled')).toBeDefined();
@@ -240,7 +321,7 @@ it('a refused line shows the error', async () => {
 	);
 });
 
-it('exports the ticked rows as CSV like the server does', async () => {
+it('exports what is to be ordered as CSV like the server does', async () => {
 	i18n.global.locale.value = 'de';
 	const links: HTMLAnchorElement[] = [];
 	vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
@@ -257,9 +338,15 @@ it('exports the ticked rows as CSV like the server does', async () => {
 		decodeURIComponent(links[0]!.href.split(',').slice(1).join(','))
 	).toBe(
 		'\uFEFFArtikel;Ort;Bestand;Mindestbestand;Einheit;Bestellen;Bestelleinheit\r\n' +
-			'Switch;Shelf 2;8;30;Stück;2;Packung\r\n' +
+			'Switch;Hall / Shelf 2;8;30;Stück;2;Packung\r\n' +
 			"'=Cable;;120,5;200;m;79,5;m\r\n"
 	);
+	await get(w, 'reorder-tick').trigger('click');
+	await w.setProps({ spaceName: '(North)' });
+	await get(w, 'reorder-csv').trigger('click');
+	expect(links[1]!.download).toMatch(/^North-Bestellvorschlag-/);
+	expect(decodeURIComponent(links[1]!.href)).toContain('Switch');
+	expect(decodeURIComponent(links[1]!.href)).not.toContain('Cable');
 });
 
 it('a viewer reads and exports, but cannot tick, edit or add', async () => {
@@ -303,5 +390,34 @@ it('a typed amount stays when the unit changes', async () => {
 	await get(w, 'check-unit').setValue('u1');
 	expect((get(w, 'check-quantity').element as HTMLInputElement).value).toBe(
 		'5'
+	);
+});
+
+it('a late default location is dropped for another line or a chosen one', async () => {
+	let answer: (value: unknown) => void = () => {};
+	state.gate.set('p1', new Promise((resolve) => (answer = resolve)));
+	state.rows = [
+		line,
+		{ ...line, id: 'i2', name: 'Cable', product: cable.product },
+	];
+	const w = await open();
+	const location = () =>
+		(get(w, 'check-location').element as HTMLSelectElement).value;
+	await all(w, 'check-off')[0]!.trigger('click');
+	await all(w, 'check-off')[1]!.trigger('click');
+	await flushPromises();
+	answer({ productSetting: { defaultLocationId: 'l1' } });
+	await flushPromises();
+	expect(location()).toBe('');
+
+	state.gate.set('p1', new Promise((resolve) => (answer = resolve)));
+	const two = [...locations, { ...locations[0]!, id: 'l2', name: 'Cellar' }];
+	const w2 = await open({ locations: two });
+	await all(w2, 'check-off')[0]!.trigger('click');
+	await get(w2, 'check-location').setValue('l2');
+	answer({ productSetting: { defaultLocationId: 'l1' } });
+	await flushPromises();
+	expect((get(w2, 'check-location').element as HTMLSelectElement).value).toBe(
+		'l2'
 	);
 });

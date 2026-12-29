@@ -478,6 +478,7 @@
 		"unitAdd": "Add unit",
 		"unitInvalid": "Enter a name and an amount greater than 0 (up to 3 decimals).",
 		"unitRefused": "Not added. The name and the code must not be in use yet; at most 20 units.",
+		"unitCodeFailed": "{name} was added, but the code {code} does not belong to it yet. You can enter it above as a new code for the unit.",
 		"unitRemove": "Remove {name}",
 		"unitRemoveTitle": "Remove unit {name}?",
 		"unitRemoveText": "The codes of the unit become free. Past bookings keep it.",
@@ -612,6 +613,8 @@
 		"csv": "Export as CSV",
 		"file": "reorder",
 		"minimum": "Minimum stock",
-		"orderUnit": "Order unit"
+		"orderUnit": "Order unit",
+		"save": "Save amount",
+		"saveOf": "Save amount: {name}"
 	}
 }

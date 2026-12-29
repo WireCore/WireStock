@@ -1,10 +1,13 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
+import type { Component } from 'vue';
+import { NumberInput } from '@wirecore/wirelayer-vue';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import ProductEditor from './ProductEditor.vue';
+import ProductSetting from './ProductSetting.vue';
 
 type Vars = Record<string, unknown>;
 const state = vi.hoisted(() => ({
@@ -60,7 +63,8 @@ const location = {
 async function open(
 	modules: string[],
 	canEdit = true,
-	props: Record<string, unknown> = {}
+	props: Record<string, unknown> = {},
+	attachTo?: HTMLElement
 ) {
 	const wrapper = mount(ProductEditor, {
 		props: {
@@ -73,6 +77,7 @@ async function open(
 			...props,
 		},
 		global: { plugins: [VueQueryPlugin, i18n] },
+		attachTo,
 	});
 	await flushPromises();
 	return wrapper;
@@ -166,6 +171,20 @@ it('a code the product already has moves to the new unit', async () => {
 	expect(last('AddProductCode')).toMatchObject({ code: '111', unitId: 'u3' });
 });
 
+it('a code that does not move: the unit is added, and it says so', async () => {
+	const w = await open(['units']);
+	state.fail.set('AddProductCode', { code: 'VALIDATION' });
+	await get(w, 'unit-name').setValue('Palette');
+	await get(w, 'unit-contains').setValue('1200');
+	await get(w, 'unit-code').setValue('111');
+	await get(w, 'unit-add').trigger('click');
+	await flushPromises();
+	expect(rows(w).map((r) => r[0])).toContain('Palette');
+	expect(w.text()).toContain('Palette was added, but the code 111');
+	expect(w.text()).not.toContain(i18n.global.t('catalog.unitRefused'));
+	expect(value(w, 'unit-name')).toBe('');
+});
+
 it('refuses a unit without a name or amount, and says why the server did', async () => {
 	const w = await open(['units']);
 	await get(w, 'unit-name').setValue('Palette');
@@ -182,17 +201,21 @@ it('refuses a unit without a name or amount, and says why the server did', async
 });
 
 it('removes a unit after a confirmation', async () => {
-	const w = await open(['units']);
+	const w = await open(['units'], true, {}, document.body);
 	const button = () => w.get('button[aria-label="Remove Packung"]');
 	state.confirmed = false;
 	await button().trigger('click');
 	await flushPromises();
 	expect(last('RemoveProductUnit')).toBeUndefined();
 	state.confirmed = true;
+	(button().element as HTMLElement).focus();
 	await button().trigger('click');
 	await flushPromises();
 	expect(last('RemoveProductUnit')).toMatchObject({ unitId: 'u1' });
 	expect(rows(w).map((r) => r[0])).toEqual(['Stück', 'Karton']);
+	// The focused button is gone; the next field takes over.
+	expect(document.activeElement).toBe(get(w, 'unit-name').element);
+	w.unmount();
 });
 
 it('a new code can stand for a unit', async () => {
@@ -291,6 +314,46 @@ it('removing the reorder unit loads the converted amount', async () => {
 		reorderUnitId: null,
 		revision: 5,
 	};
+	await w.get('button[aria-label="Remove Packung"]').trigger('click');
+	await flushPromises();
+	expect(value(w, 'reorder-quantity')).toBe('24');
+	expect(value(w, 'reorder-unit')).toBe('');
+});
+
+it('removing the reorder unit keeps unsaved values and saves on the new revision', async () => {
+	const w = await open(['units', 'minStock']);
+	(
+		w
+			.getComponent(ProductSetting)
+			.findAllComponents(NumberInput as Component)[0] as VueWrapper
+	).vm.$emit('update:modelValue', 50);
+	// Someone else changed the location; nothing was typed there.
+	state.setting = {
+		...state.setting,
+		reorderQuantity: '24',
+		reorderUnitId: null,
+		defaultLocationId: null,
+		revision: 6,
+	};
+	await w.get('button[aria-label="Remove Packung"]').trigger('click');
+	await flushPromises();
+	expect(value(w, 'min-quantity')).toBe('50');
+	expect(value(w, 'reorder-quantity')).toBe('24');
+	expect(value(w, 'default-location')).toBe('');
+	await save(w);
+	expect(last('SetProductSetting')!.input).toEqual({
+		minQuantity: '50',
+		reorderQuantity: '24',
+		reorderUnitId: null,
+		defaultLocationId: null,
+		revision: 6,
+	});
+});
+
+it('an unsaved reorder amount in a removed unit becomes base units', async () => {
+	state.setting = { ...state.setting, reorderUnitId: 'u2' };
+	const w = await open(['units', 'minStock']);
+	await get(w, 'reorder-unit').setValue('u1');
 	await w.get('button[aria-label="Remove Packung"]').trigger('click');
 	await flushPromises();
 	expect(value(w, 'reorder-quantity')).toBe('24');

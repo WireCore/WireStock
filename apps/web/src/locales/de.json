@@ -478,6 +478,7 @@
 		"unitAdd": "Einheit hinzufügen",
 		"unitInvalid": "Bitte einen Namen und eine Menge größer als 0 eingeben (bis zu 3 Nachkommastellen).",
 		"unitRefused": "Nicht hinzugefügt. Name und Code dürfen noch nicht vergeben sein, höchstens 20 Einheiten.",
+		"unitCodeFailed": "{name} ist hinzugefügt, aber der Code {code} gehört noch nicht dazu. Du kannst ihn oben als neuen Code für die Einheit eintragen.",
 		"unitRemove": "{name} entfernen",
 		"unitRemoveTitle": "Einheit {name} entfernen?",
 		"unitRemoveText": "Codes der Einheit werden frei. Bisherige Buchungen behalten sie.",
@@ -612,6 +613,8 @@
 		"csv": "Als CSV exportieren",
 		"file": "Bestellvorschlag",
 		"minimum": "Mindestbestand",
-		"orderUnit": "Bestelleinheit"
+		"orderUnit": "Bestelleinheit",
+		"save": "Menge speichern",
+		"saveOf": "Menge speichern: {name}"
 	}
 }

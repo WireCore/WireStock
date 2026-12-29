@@ -10,6 +10,7 @@
 		parseQuantity,
 		toBaseQuantity,
 		todayIso,
+		type Unit,
 	} from '@wirestock/client';
 	import {
 		Alert,
@@ -32,6 +33,7 @@
 		updateShoppingItemMutation,
 		type ShoppingRow,
 	} from '../../lib/shopping';
+	import { locationLabel, type LocationRow } from '../../lib/stock';
 
 	const props = defineProps<{
 		spaceId: string;
@@ -42,6 +44,7 @@
 		units: boolean;
 		/// The open lines of the shopping list.
 		open: ShoppingRow[];
+		locations: LocationRow[];
 	}>();
 	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
@@ -52,9 +55,15 @@
 		queryFn: () => gql(lowStockQuery, { spaceId: props.spaceId }),
 	});
 
-	/// Products that were unticked, and amounts that were typed, by product.
+	/// Products that were unticked, and amounts that were typed, by product. The
+	/// unit stays with the text: a changed list line must not give it another.
 	const skipped = ref(new Set<string>());
-	const typed = ref(new Map<string, string>());
+	const typed = ref(
+		new Map<
+			string,
+			{ text: string; unit: Pick<Unit, 'name' | 'factor'> | null }
+		>()
+	);
 
 	const rows = computed(() =>
 		(data.value?.lowStock ?? []).map((low) => {
@@ -72,10 +81,15 @@
 				props.units && low.suggestedUnit
 					? inUnit(base, low.suggestedUnit.factor)
 					: null;
-			const unit = inReorderUnit === null ? null : low.suggestedUnit!;
+			const edit = typed.value.get(product.id);
+			const unit = edit
+				? edit.unit
+				: inReorderUnit === null
+					? null
+					: low.suggestedUnit!;
 			// Typed form: no grouping, which would parse as decimals.
 			const text =
-				typed.value.get(product.id) ??
+				edit?.text ??
 				new Intl.NumberFormat(locale.value, {
 					useGrouping: false,
 					maximumFractionDigits: 3,
@@ -90,12 +104,18 @@
 				onHand: Number(low.onHand),
 				min: Number(low.minQuantity),
 				entry,
+				unit,
 				unitName: unit?.name ?? product.baseUnit,
 				text,
 				/// The amount to order; null while it is not a valid one.
 				order: orderBase ? order : null,
 				orderBase,
-				ticked: !skipped.value.has(product.id),
+				/// On the list, and another amount was typed for it.
+				changed:
+					!!entry &&
+					!!edit &&
+					orderBase !== Number(entry.quantity ?? 0),
+				ticked: !entry && !skipped.value.has(product.id),
 			};
 		})
 	);
@@ -103,16 +123,11 @@
 	const rowId = (r: Row) => r.id;
 
 	const ticked = computed(() => rows.value.filter((r) => r.ticked));
-	const invalid = computed(() => ticked.value.some((r) => r.order === null));
-	// An open entry only counts when another amount was typed for it.
-	const pending = computed(() =>
-		ticked.value.filter(
-			(r) =>
-				!r.entry ||
-				(typed.value.has(r.id) &&
-					r.orderBase !== Number(r.entry.quantity ?? 0))
-		)
+	/// What is to be ordered: the lines on the list and the ticked rows.
+	const ordered = computed(() =>
+		rows.value.filter((r) => r.entry || r.ticked)
 	);
+	const invalid = computed(() => ordered.value.some((r) => r.order === null));
 
 	const columns = computed<DataTableColumn<Row>[]>(() => [
 		{ id: 'product', header: t('stock.product') },
@@ -120,10 +135,24 @@
 			id: 'location',
 			header: t('stock.location'),
 			accessor: (r) => r.location?.name ?? '',
+			cellClass: (r) =>
+				r.location ? 'max-sm:text-muted' : 'max-sm:hidden!',
 		},
 		{ id: 'stock', header: t('reorder.stock') },
-		{ id: 'order', header: t('reorder.order'), align: 'end' },
+		{
+			id: 'order',
+			header: t('reorder.order'),
+			align: 'end',
+			cellClass: 'max-sm:text-start',
+		},
 	]);
+	// On phones the cells of a row stack instead of scrolling sideways.
+	const stacked = {
+		table: 'max-sm:block max-sm:[&>tbody]:block',
+		head: 'max-sm:sr-only',
+		row: 'max-sm:block max-sm:py-2 max-sm:border-b max-sm:border-line max-sm:*:border-b-0',
+		td: 'max-sm:block max-sm:py-1.5',
+	};
 	const quantityText = (n: number, r: Row) =>
 		formatQuantity(n, r.product.baseUnit, locale.value);
 	const share = (r: Row) => Math.max(0, r.onHand / r.min);
@@ -133,7 +162,7 @@
 		else skipped.value.add(id);
 	}
 
-	const add = useMutation({
+	const put = useMutation({
 		mutationFn: async (list: Row[]) => {
 			for (const r of list) {
 				const quantity = String(r.orderBase);
@@ -160,6 +189,11 @@
 			}),
 	});
 
+	// With its path: two halls can both have a "Shelf 1".
+	function locationPath(r: Row) {
+		const known = props.locations.find((l) => l.id === r.location?.id);
+		return known ? locationLabel(known) : r.location?.name;
+	}
 	function exportCsv() {
 		const csv = toCsv(
 			[
@@ -172,9 +206,9 @@
 					t('reorder.order'),
 					t('reorder.orderUnit'),
 				],
-				...ticked.value.map((r) => [
+				...ordered.value.map((r) => [
 					r.product.name,
-					r.location?.name,
+					locationPath(r),
 					r.onHand,
 					r.min,
 					r.product.baseUnit,
@@ -184,7 +218,12 @@
 			],
 			locale.value
 		);
-		const name = props.spaceName.replace(/[^\p{L}\p{N}]+/gu, '-');
+		// As the server names its exports.
+		const name =
+			props.spaceName
+				.replace(/[^\p{L}\p{N}]+/gu, '-')
+				.replace(/^-|-$/g, '')
+				.slice(0, 80) || 'space';
 		const link = document.createElement('a');
 		link.href = `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
 		link.download = `${name}-${t('reorder.file')}-${todayIso(new Date())}.csv`;
@@ -205,19 +244,20 @@
 			:title="t('reorder.title', { n: rows.length }, rows.length)"
 			>{{ t('reorder.text') }}</Alert
 		>
-		<Alert v-if="add.error.value" status="danger">{{
-			errorText(add.error.value)
+		<Alert v-if="put.error.value" status="danger">{{
+			errorText(put.error.value)
 		}}</Alert>
 		<DataTable
 			:data="rows"
 			:columns="columns"
 			:caption="t('reorder.caption')"
 			:get-row-id="rowId"
+			:classes="stacked"
 		>
 			<template #cell-product="{ row }">
 				<div class="flex min-w-40 items-center">
 					<Checkbox
-						v-if="editable"
+						v-if="editable && !row.entry"
 						:checked="row.ticked"
 						:aria-label="
 							t('reorder.select', { name: row.product.name })
@@ -227,6 +267,11 @@
 						}"
 						data-testid="reorder-tick"
 						@update:checked="(on) => tick(row.id, on === true)"
+					/>
+					<!-- Keeps the names in line with those that have a tick. -->
+					<span
+						v-else-if="editable && rows.some((r) => !r.entry)"
+						class="w-11 shrink-0 max-sm:hidden"
 					/>
 					<span class="flex min-w-0 flex-col">
 						<span class="font-semibold">{{
@@ -278,22 +323,47 @@
 				</div>
 			</template>
 			<template #cell-order="{ row }">
-				<Input
-					v-if="editable"
-					:model-value="row.text"
-					inputmode="decimal"
-					class="ms-auto w-36"
-					:suffix="row.unitName"
-					:invalid="row.ticked && row.order === null"
-					:aria-label="
-						t('reorder.amountOf', { name: row.product.name })
-					"
-					data-testid="reorder-amount"
-					@update:model-value="
-						(v) => typed.set(row.id, String(v ?? ''))
-					"
-				/>
-				<TabularNum v-else :text="`${row.text} ${row.unitName}`" />
+				<div
+					class="flex flex-wrap items-center gap-2 sm:flex-col sm:items-end"
+				>
+					<span class="text-muted sm:hidden">{{
+						t('reorder.order')
+					}}</span>
+					<Input
+						v-if="editable"
+						:model-value="row.text"
+						inputmode="decimal"
+						class="w-36"
+						:suffix="row.unitName"
+						:invalid="
+							(row.ticked || !!row.entry) && row.order === null
+						"
+						:aria-label="
+							t('reorder.amountOf', { name: row.product.name })
+						"
+						data-testid="reorder-amount"
+						@update:model-value="
+							(v) =>
+								typed.set(row.id, {
+									text: String(v ?? ''),
+									unit: row.unit,
+								})
+						"
+					/>
+					<TabularNum v-else :text="`${row.text} ${row.unitName}`" />
+					<Button
+						v-if="editable && row.changed"
+						size="sm"
+						variant="outline"
+						:aria-label="
+							t('reorder.saveOf', { name: row.product.name })
+						"
+						:disabled="row.order === null || put.isPending.value"
+						data-testid="reorder-save"
+						@click="put.mutate([row])"
+						>{{ t('reorder.save') }}</Button
+					>
+				</div>
 			</template>
 		</DataTable>
 		<p v-if="invalid" role="alert" class="text-danger">
@@ -301,21 +371,25 @@
 		</p>
 		<div class="flex flex-wrap items-center gap-2">
 			<Button
-				v-if="editable"
+				v-if="editable && rows.some((r) => !r.entry)"
 				:leading-icon="Plus"
-				:disabled="!pending.length || invalid || add.isPending.value"
+				:disabled="
+					!ticked.length ||
+					ticked.some((r) => r.order === null) ||
+					put.isPending.value
+				"
 				data-testid="reorder-add"
-				@click="add.mutate(pending)"
+				@click="put.mutate(ticked)"
 				>{{
-					pending.length
-						? t('reorder.add', { n: pending.length })
+					ticked.length
+						? t('reorder.add', { n: ticked.length })
 						: t('shopping.addEmptied')
 				}}</Button
 			>
 			<Button
 				variant="outline"
 				:leading-icon="Download"
-				:disabled="!ticked.length || invalid"
+				:disabled="!ordered.length || invalid"
 				data-testid="reorder-csv"
 				@click="exportCsv"
 				>{{ t('reorder.csv') }}</Button

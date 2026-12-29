@@ -236,6 +236,7 @@
 								entry.units.value.length ? undefined : unit
 							"
 							required
+							:classes="{ button: 'max-sm:w-11' }"
 							data-testid="quantity"
 							data-autofocus
 						/>

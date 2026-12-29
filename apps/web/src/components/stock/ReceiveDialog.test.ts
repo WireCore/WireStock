@@ -22,6 +22,8 @@ let known: Record<string, unknown>[] = [];
 let lookups: string[] = [];
 let settings: string[] = [];
 let defaultLocationId: string | null = null;
+/// Holds back the default location.
+let settingGate: Promise<unknown> = Promise.resolve();
 const catalogMilk = {
 	product: { id: 'p1', name: 'Whole milk', baseUnit: 'l', shelfLifeDays: 14 },
 };
@@ -51,9 +53,9 @@ vi.mock('../../lib/graphql', () => ({
 				settings.push(
 					(vars as unknown as { productId: string }).productId
 				);
-				return Promise.resolve({
+				return settingGate.then(() => ({
 					productSetting: { defaultLocationId },
-				});
+				}));
 			}
 			if (name === 'ProductDatabase')
 				return Promise.resolve({ searchProductDatabase: known });
@@ -179,6 +181,7 @@ beforeEach(() => {
 	lookups = [];
 	settings = [];
 	defaultLocationId = null;
+	settingGate = Promise.resolve();
 	totalsFail = false;
 	noProducts = false;
 	known = [];
@@ -514,4 +517,37 @@ it('the default location is filled in, but never over a given one', async () => 
 	await flushPromises();
 	expect(value('location')).toBe('l2');
 	expect(settings).toEqual([]);
+});
+
+it('a late default location never replaces a chosen one', async () => {
+	lookup = catalogMilk;
+	defaultLocationId = 'l1';
+	let answer = () => {};
+	settingGate = new Promise<void>((resolve) => (answer = resolve));
+	const two = [...locations, { ...locations[0]!, id: 'l2', name: 'Cellar' }];
+	await open({ initialMode: 'code', minStock: true, locations: two });
+	await field('fake-scan').trigger('click');
+	await flushPromises();
+	await field('location').setValue('l2');
+	answer();
+	await flushPromises();
+	expect(settings).toEqual(['p1']);
+	expect(value('location')).toBe('l2');
+});
+
+it('a late default location is dropped after another product was picked', async () => {
+	defaultLocationId = 'l1';
+	let answer = () => {};
+	settingGate = new Promise<void>((resolve) => (answer = resolve));
+	await open({ minStock: true });
+	await type('milk');
+	await key('Enter');
+	expect(settings).toEqual(['p1']);
+	await field('receive-back').trigger('click');
+	await flushPromises();
+	await field('receive-new').trigger('click');
+	await flushPromises();
+	answer();
+	await flushPromises();
+	expect(value('location')).toBe('');
 });

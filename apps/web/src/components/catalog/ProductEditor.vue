@@ -314,6 +314,7 @@
 			<Field
 				:label="t('catalog.shelfLifeDays')"
 				:helper-text="t('catalog.shelfLifeHint')"
+				class="max-sm:col-span-2"
 				><NumberInput
 					v-model="shelfLifeDays"
 					:min="0"
@@ -323,6 +324,7 @@
 					:locale="locale"
 					:disabled="!canEdit"
 					class="ws-num"
+					:classes="{ button: 'max-sm:w-11' }"
 			/></Field>
 		</div>
 
@@ -335,7 +337,11 @@
 					:label="c"
 					:removable="canEdit"
 					:remove-label="t('catalog.removeCode', { code: c })"
-					:classes="{ label: 'font-mono' }"
+					:classes="{
+						base: canEdit && 'max-sm:h-11',
+						label: 'font-mono',
+						remove: 'max-sm:size-11',
+					}"
 					@remove="removeCode.mutate(c)"
 				/>
 			</div>

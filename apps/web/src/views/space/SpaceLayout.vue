@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, provide, ref } from 'vue';
+	import { computed, provide, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink, RouterView, useRoute } from 'vue-router';
 	import { useQuery, useQueryClient } from '@tanstack/vue-query';
@@ -72,6 +72,19 @@
 	// A location page belongs to the stock tab.
 	const currentTab = computed(() =>
 		route.name === 'space-location' ? 'space' : route.name
+	);
+	// The strip scrolls inside itself on phones; the current tab stays in view.
+	const strip = ref<HTMLElement>();
+	watch(
+		[strip, currentTab, tabs],
+		() => {
+			const nav = strip.value;
+			const tab = nav?.querySelector<HTMLElement>('[aria-current]');
+			if (nav && tab)
+				nav.scrollLeft =
+					tab.offsetLeft - (nav.clientWidth - tab.offsetWidth) / 2;
+		},
+		{ flush: 'post' }
 	);
 	const exports = computed(() =>
 		(['stock', 'movements', 'products'] as const).map((kind) => ({
@@ -194,27 +207,36 @@
 				</template>
 			</template>
 			<template #tabs>
-				<nav
-					:aria-label="t('spaces.tabsOf', { name: space.name })"
-					:class="tabsUi.list()"
-				>
-					<RouterLink
-						v-for="tab in tabs"
-						:key="tab.name"
-						:to="{ name: tab.name, params: { id } }"
-						:class="tabsUi.trigger()"
-						:data-selected="currentTab === tab.name || undefined"
-						:aria-current="
-							currentTab === tab.name ? 'page' : undefined
-						"
-						:data-testid="
-							tab.name === 'space-shopping'
-								? 'tab-shopping'
-								: undefined
-						"
-						>{{ tab.label }}</RouterLink
+				<div :class="tabsUi.scroller()">
+					<nav
+						ref="strip"
+						:aria-label="t('spaces.tabsOf', { name: space.name })"
+						:class="tabsUi.list({ class: tabsUi.scrollList() })"
 					>
-				</nav>
+						<RouterLink
+							v-for="tab in tabs"
+							:key="tab.name"
+							:to="{ name: tab.name, params: { id } }"
+							:class="
+								tabsUi.trigger({
+									class: 'mb-0 focus-visible:-outline-offset-2',
+								})
+							"
+							:data-selected="
+								currentTab === tab.name || undefined
+							"
+							:aria-current="
+								currentTab === tab.name ? 'page' : undefined
+							"
+							:data-testid="
+								tab.name === 'space-shopping'
+									? 'tab-shopping'
+									: undefined
+							"
+							>{{ tab.label }}</RouterLink
+						>
+					</nav>
+				</div>
 			</template>
 		</PageHeader>
 		<Alert

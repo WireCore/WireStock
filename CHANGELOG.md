@@ -33,6 +33,8 @@ All notable changes to WireStock. The format follows
   except by the space's owner; the server enforces it (`LAST_MANAGER`).
 - Existing business spaces get the modules for units and minimum stock switched
   on; households switch them on in the settings of the space.
+- Web: on phones the tabs of a space scroll inside their strip; the page no
+  longer scrolls sideways.
 
 ## [0.2.4] - 2026-12-29
 

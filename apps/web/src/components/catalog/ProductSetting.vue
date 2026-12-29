@@ -50,36 +50,70 @@
 	const locationId = ref('');
 	const loadError = ref('');
 
-	function apply(s: Setting) {
+	type Amount = string | number | null | undefined;
+	const same = (a: Amount, b: Amount) =>
+		a == null || b == null ? a == b : Number(a) === Number(b);
+
+	/// Shows `s`. With `keep`, fields with an unsaved edit stay as they are.
+	function apply(s: Setting, keep = false) {
+		const was = keep ? saved.value : undefined;
 		saved.value = s;
-		minQuantity.value = s.minQuantity == null ? null : +s.minQuantity;
-		reorderQuantity.value =
-			s.reorderQuantity == null ? null : +s.reorderQuantity;
-		reorderUnitId.value = s.reorderUnitId ?? '';
-		locationId.value = s.defaultLocationId ?? '';
+		if (!was || same(minQuantity.value, was.minQuantity))
+			minQuantity.value = s.minQuantity == null ? null : +s.minQuantity;
+		if (
+			!was ||
+			(same(reorderQuantity.value, was.reorderQuantity) &&
+				reorderUnitId.value === (was.reorderUnitId ?? ''))
+		) {
+			reorderQuantity.value =
+				s.reorderQuantity == null ? null : +s.reorderQuantity;
+			reorderUnitId.value = s.reorderUnitId ?? '';
+		}
+		if (!was || locationId.value === (was.defaultLocationId ?? ''))
+			locationId.value = s.defaultLocationId ?? '';
 	}
-	async function load() {
+	async function load(keep = false) {
 		try {
 			const { productSetting } = await gql(productSettingQuery, {
 				spaceId: props.spaceId,
 				productId: props.productId,
 			});
-			apply(productSetting);
+			apply(productSetting, keep);
 			loadError.value = '';
 		} catch (e) {
 			loadError.value = errorText(e);
 		}
 	}
-	onMounted(load);
-	// The server turns a reorder amount in a removed unit into base units.
+	onMounted(() => load());
+	// The server turns a reorder amount in a removed unit into base units; so
+	// does an unsaved one here.
 	watch(
 		() => props.units,
-		(units) => {
-			if (
-				reorderUnitId.value &&
-				!units.some((u) => u.id === reorderUnitId.value)
-			)
-				void load();
+		(units, before) => {
+			const gone = before.filter(
+				(u) => !units.some((n) => n.id === u.id)
+			);
+			const s = saved.value;
+			const ofSaved = gone.find((u) => u.id === s?.reorderUnitId);
+			const ofForm = gone.find((u) => u.id === reorderUnitId.value);
+			if (ofForm) {
+				if (reorderQuantity.value)
+					reorderQuantity.value = toBaseQuantity(
+						reorderQuantity.value,
+						ofForm.factor
+					);
+				reorderUnitId.value = '';
+			}
+			if (!s || !ofSaved) return;
+			saved.value = {
+				...s,
+				reorderQuantity: String(
+					toBaseQuantity(s.reorderQuantity ?? 0, ofSaved.factor)
+				),
+				reorderUnitId: null,
+			};
+			// For the new revision.
+			void load(true);
 		}
 	);
 
@@ -127,8 +161,6 @@
 			reorderUnitId: (reorder && reorderUnitId.value) || null,
 			defaultLocationId: locationId.value || null,
 		};
-		const same = (a?: string | null, b?: string | null) =>
-			a == null || b == null ? a == b : Number(a) === Number(b);
 		if (
 			same(next.minQuantity, s.minQuantity) &&
 			same(next.reorderQuantity, s.reorderQuantity) &&
@@ -174,7 +206,7 @@
 		</h3>
 		<p class="text-[13px] text-muted">{{ t('catalog.inSpaceHint') }}</p>
 		<Alert v-if="loadError" status="danger">{{ loadError }}</Alert>
-		<div v-else-if="saved" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+		<div v-if="saved" class="grid grid-cols-1 gap-4 sm:grid-cols-2">
 			<Field :label="t('catalog.minQuantity')"
 				><NumberInput
 					v-model="minQuantity"
