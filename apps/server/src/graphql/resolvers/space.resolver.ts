@@ -47,6 +47,7 @@ async function assertManagerOf(
 			}));
 	if (!found) throw gqlError(ErrorCodes.NOT_FOUND);
 	await assertSpaceRole(ctx, found.spaceId, 'manager');
+	return found.spaceId;
 }
 
 type Id = { id: string };
@@ -159,14 +160,14 @@ export const spaceResolvers = {
 			{ id, role }: Id & { role: SpaceRole },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
-			await assertManagerOf(ctx, 'spaceGrant', id);
-			return SpaceService.updateGrant(id, role);
+			const user = await requireUser(ctx);
+			const spaceId = await assertManagerOf(ctx, 'spaceGrant', id);
+			return run(SpaceService.updateGrant(user.id, spaceId, id, role));
 		},
 		revokeSpaceGrant: async (_: unknown, { id }: Id, ctx: Context) => {
-			await requireUser(ctx);
-			await assertManagerOf(ctx, 'spaceGrant', id);
-			return SpaceService.revokeGrant(id);
+			const user = await requireUser(ctx);
+			const spaceId = await assertManagerOf(ctx, 'spaceGrant', id);
+			return run(SpaceService.revokeGrant(user.id, spaceId, id));
 		},
 		revokeSpaceInvite: async (_: unknown, { id }: Id, ctx: Context) => {
 			await requireUser(ctx);

@@ -3,7 +3,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { lockCatalog, ownerWhere, type OwnerKey } from './ProductService.js';
-import { lockSpace } from './SpaceService.js';
+import { lockSpace, underSpaceLock } from './SpaceService.js';
 
 const MB = 1024 * 1024;
 
@@ -69,7 +69,7 @@ export function withinLimit<T>(
 	spaceId?: string
 ): Promise<T> {
 	if (env.AUTH_MODE !== 'wirecloud' || !env.WIRECLOUD_PLAN_LIMITS) {
-		return work(prisma);
+		return spaceId ? underSpaceLock(spaceId, work) : work(prisma);
 	}
 	return prisma.$transaction(
 		async (tx) => {

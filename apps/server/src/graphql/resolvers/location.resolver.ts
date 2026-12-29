@@ -96,18 +96,21 @@ export const locationResolvers = {
 		},
 		setLocationImage: async (
 			_: unknown,
-			{ id, fileId }: Id & { fileId: string },
+			{ id, fileId }: Id & { fileId?: string | null },
 			ctx: Context
 		) => {
 			await requireUser(ctx);
 			const location = await assertLocationRole(ctx, id, 'manager');
-			await assertFileAttachable(
-				ctx,
-				await ownerOfSpace(location.spaceId),
-				fileId
-			);
+			// Null removes the photo.
+			if (fileId) {
+				await assertFileAttachable(
+					ctx,
+					await ownerOfSpace(location.spaceId),
+					fileId
+				);
+			}
 			// shortcut: the replaced object stays in S3, delete it with a cleanup job.
-			return LocationService.setImage(location, fileId);
+			return LocationService.setImage(location, fileId ?? null);
 		},
 		moveLocation: async (
 			_: unknown,

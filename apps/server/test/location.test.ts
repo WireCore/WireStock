@@ -395,4 +395,29 @@ describe('locations', () => {
 		expect(res.errors).toBeUndefined();
 		expect(await prisma.space.count()).toBe(0);
 	});
+
+	it('a photo is removed with fileId null; viewers cannot', async () => {
+		const { alice, spaceId } = await setup();
+		const room = await loc(alice, { spaceId, name: 'Room', type: 'room' });
+		await prisma.location.update({
+			where: { id: room.id },
+			data: { imageFileId: 'photo' },
+		});
+		const clear = `mutation ($id: ID!) {
+			setLocationImage(id: $id, fileId: null) { imageUrl revision }
+		}`;
+		const bob = await grant(spaceId, 'bob@example.com', 'viewer');
+		expect(codeOf(await gql(bob, clear, { id: room.id }))).toBe(
+			'A-FORBIDDEN'
+		);
+		const res = await gql(alice, clear, { id: room.id });
+		expect(res.errors).toBeUndefined();
+		expect(res.data).toEqual({
+			setLocationImage: { imageUrl: null, revision: room.revision + 1 },
+		});
+		const row = await prisma.location.findUniqueOrThrow({
+			where: { id: room.id },
+		});
+		expect(row.imageFileId).toBeNull();
+	});
 });

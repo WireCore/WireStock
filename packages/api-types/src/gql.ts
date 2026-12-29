@@ -60,7 +60,7 @@ type Documents = {
     "\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.UpdateLocationDocument,
     "\n\tmutation DeleteLocation($id: ID!, $revision: Int!) {\n\t\tdeleteLocation(id: $id, revision: $revision)\n\t}\n": typeof types.DeleteLocationDocument,
     "\n\tmutation MoveLocation($input: MoveLocationInput!) {\n\t\tmoveLocation(input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.MoveLocationDocument,
-    "\n\tmutation SetLocationImage($id: ID!, $fileId: ID!) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.SetLocationImageDocument,
+    "\n\tmutation SetLocationImage($id: ID!, $fileId: ID) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.SetLocationImageDocument,
     "\n\tquery Stock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t\t$sort: StockSort\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t\tsort: $sort\n\t\t) {\n\t\t\tid\n\t\t\texpiresOn\n\t\t\tquantity\n\t\t\tneedsReview\n\t\t\tupdatedAt\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tlocation {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.StockDocument,
     "\n\tquery Products($spaceId: ID!, $search: String) {\n\t\tproducts(spaceId: $spaceId, search: $search) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tshelfLifeDays\n\t\t\timageUrl\n\t\t}\n\t}\n": typeof types.ProductsDocument,
     "\n\tquery StockTotals($spaceId: ID!, $search: String) {\n\t\tstockTotals(spaceId: $spaceId, search: $search) {\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t}\n\t\t\tquantity\n\t\t}\n\t}\n": typeof types.StockTotalsDocument,
@@ -116,7 +116,7 @@ const documents: Documents = {
     "\n\tmutation UpdateLocation($id: ID!, $input: UpdateLocationInput!) {\n\t\tupdateLocation(id: $id, input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n": types.UpdateLocationDocument,
     "\n\tmutation DeleteLocation($id: ID!, $revision: Int!) {\n\t\tdeleteLocation(id: $id, revision: $revision)\n\t}\n": types.DeleteLocationDocument,
     "\n\tmutation MoveLocation($input: MoveLocationInput!) {\n\t\tmoveLocation(input: $input) {\n\t\t\tid\n\t\t\trevision\n\t\t}\n\t}\n": types.MoveLocationDocument,
-    "\n\tmutation SetLocationImage($id: ID!, $fileId: ID!) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": types.SetLocationImageDocument,
+    "\n\tmutation SetLocationImage($id: ID!, $fileId: ID) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n": types.SetLocationImageDocument,
     "\n\tquery Stock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t\t$sort: StockSort\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t\tsort: $sort\n\t\t) {\n\t\t\tid\n\t\t\texpiresOn\n\t\t\tquantity\n\t\t\tneedsReview\n\t\t\tupdatedAt\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t\tlocation {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.StockDocument,
     "\n\tquery Products($spaceId: ID!, $search: String) {\n\t\tproducts(spaceId: $spaceId, search: $search) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tshelfLifeDays\n\t\t\timageUrl\n\t\t}\n\t}\n": types.ProductsDocument,
     "\n\tquery StockTotals($spaceId: ID!, $search: String) {\n\t\tstockTotals(spaceId: $spaceId, search: $search) {\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t}\n\t\t\tquantity\n\t\t}\n\t}\n": types.StockTotalsDocument,
@@ -327,7 +327,7 @@ export function graphql(source: "\n\tmutation MoveLocation($input: MoveLocationI
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n\tmutation SetLocationImage($id: ID!, $fileId: ID!) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation SetLocationImage($id: ID!, $fileId: ID!) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n"];
+export function graphql(source: "\n\tmutation SetLocationImage($id: ID!, $fileId: ID) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation SetLocationImage($id: ID!, $fileId: ID) {\n\t\tsetLocationImage(id: $id, fileId: $fileId) {\n\t\t\tid\n\t\t\timageUrl\n\t\t\trevision\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

@@ -119,7 +119,7 @@ export async function updateLocation(
 }
 
 /// Sets the image (a file of this owner, checked by the policy).
-export const setImage = (location: Location, fileId: string) =>
+export const setImage = (location: Location, fileId: string | null) =>
 	prisma.location.update({
 		where: { id: location.id },
 		data: { imageFileId: fileId, revision: { increment: 1 } },

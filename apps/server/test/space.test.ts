@@ -510,3 +510,145 @@ describe('spaces', () => {
 		);
 	});
 });
+
+describe('the last manager grant', () => {
+	beforeEach(resetDb);
+
+	const UPDATE = `mutation ($id: ID!, $role: SpaceRole!) {
+		updateSpaceGrant(id: $id, role: $role) { id }
+	}`;
+	const REVOKE = `mutation ($id: ID!) { revokeSpaceGrant(id: $id) }`;
+
+	const reasonOf = (res: {
+		errors?: { extensions: { code: string; reason?: string } }[];
+	}) => res.errors?.[0]?.extensions;
+
+	const LAST = { code: 'VALIDATION', reason: 'LAST_MANAGER' };
+
+	async function setup(role = 'manager') {
+		const owner = await signUpAndSignIn(app, {
+			email: 'owner@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const home = await createSpace(owner, {
+			name: 'Home',
+			mode: 'household',
+		});
+		const bobs = await share(owner, home.id, 'bob@example.com', role);
+		return { owner, bob, spaceId: home.id, bobs };
+	}
+
+	async function share(
+		auth: { token: string },
+		spaceId: string,
+		email: string,
+		role: string
+	) {
+		const res = await gql(auth, SHARE, {
+			spaceId,
+			input: { email, role },
+		});
+		expect(res.errors).toBeUndefined();
+		return (res.data?.shareSpace as { grant: { id: string } }).grant.id;
+	}
+
+	const managers = (spaceId: string) =>
+		prisma.spaceGrant.count({ where: { spaceId, role: 'manager' } });
+
+	it('cannot be revoked, downgraded or re-shared away by its holder', async () => {
+		const { bob, spaceId, bobs } = await setup();
+		expect(reasonOf(await gql(bob, REVOKE, { id: bobs }))).toMatchObject(
+			LAST
+		);
+		expect(
+			reasonOf(await gql(bob, UPDATE, { id: bobs, role: 'member' }))
+		).toMatchObject(LAST);
+		const shared = await gql(bob, SHARE, {
+			spaceId,
+			input: { email: 'bob@example.com', role: 'viewer' },
+		});
+		expect(reasonOf(shared)).toMatchObject(LAST);
+		expect(await managers(spaceId)).toBe(1);
+		// Keeping the role is no downgrade.
+		const same = await gql(bob, UPDATE, { id: bobs, role: 'manager' });
+		expect(same.errors).toBeUndefined();
+	});
+
+	it('the owner is not held back', async () => {
+		const { owner, spaceId, bobs } = await setup();
+		const down = await gql(owner, UPDATE, { id: bobs, role: 'member' });
+		expect(down.errors).toBeUndefined();
+		await gql(owner, UPDATE, { id: bobs, role: 'manager' });
+		const gone = await gql(owner, REVOKE, { id: bobs });
+		expect(gone.errors).toBeUndefined();
+		expect(await managers(spaceId)).toBe(0);
+	});
+
+	it('with a second manager it can go', async () => {
+		const { owner, bob, spaceId, bobs } = await setup();
+		await signUpAndSignIn(app, { email: 'carol@example.com' });
+		await share(owner, spaceId, 'carol@example.com', 'manager');
+		const res = await gql(bob, REVOKE, { id: bobs });
+		expect(res.errors).toBeUndefined();
+		expect(await managers(spaceId)).toBe(1);
+	});
+
+	it('two parallel requests do not both succeed', async () => {
+		const { owner, bob, spaceId, bobs } = await setup();
+		const carol = await signUpAndSignIn(app, {
+			email: 'carol@example.com',
+		});
+		const carols = await share(
+			owner,
+			spaceId,
+			'carol@example.com',
+			'manager'
+		);
+		const results = await Promise.all([
+			gql(bob, REVOKE, { id: bobs }),
+			gql(carol, UPDATE, { id: carols, role: 'viewer' }),
+		]);
+		expect(results.filter((r) => !r.errors)).toHaveLength(1);
+		expect(results.flatMap((r) => reasonOf(r) ?? [])).toMatchObject([LAST]);
+		expect(await managers(spaceId)).toBe(1);
+	});
+
+	it('a team grant counts, and the last one stays too', async () => {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		await orgWith('o1', {
+			[alice.userId]: 'owner',
+			[bob.userId]: 'member',
+		});
+		await prisma.team.create({
+			data: {
+				id: 't1',
+				name: 'Crew',
+				organizationId: 'o1',
+				createdAt: new Date(),
+				members: { create: { id: 'tm1', userId: bob.userId } },
+			},
+		});
+		const store = await createSpace(alice, {
+			name: 'Store',
+			mode: 'business',
+			organizationId: 'o1',
+		});
+		const team = await gql(alice, SHARE, {
+			spaceId: store.id,
+			input: { teamId: 't1', role: 'manager' },
+		});
+		const teamGrant = (team.data?.shareSpace as { grant: { id: string } })
+			.grant.id;
+		// The team is the only manager grant: a member of it cannot drop it.
+		expect(
+			reasonOf(await gql(bob, REVOKE, { id: teamGrant }))
+		).toMatchObject(LAST);
+		const own = await share(alice, store.id, 'bob@example.com', 'manager');
+		const revoked = await gql(bob, REVOKE, { id: own });
+		expect(revoked.errors).toBeUndefined();
+		expect(await managers(store.id)).toBe(1);
+	});
+});

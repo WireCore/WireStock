@@ -16,8 +16,10 @@ export const DEFAULT_MODULES: Record<SpaceMode, string[]> = {
 	business: ['shopping', 'minStock', 'units', 'inventory'],
 };
 
-function invalid(message: string): never {
-	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
+function invalid(message: string, reason?: string): never {
+	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION, reason), {
+		message,
+	});
 }
 
 /// A space with its owner's name and what decides the caller's role.
@@ -247,6 +249,27 @@ export async function shareSpace(
 			organizationId: true,
 		},
 	});
+	/// The grant upsert under the space lock, so a downgrade of the last
+	/// manager grant is refused.
+	const write = (
+		who: { userId: string } | { teamId: string },
+		upsert: (db: Prisma.TransactionClient) => Promise<Grant>
+	) => {
+		const work = async (tx: Prisma.TransactionClient) => {
+			if (role !== 'manager') {
+				await assertKeepsManager(tx, actorId, spaceId, who);
+			}
+			return upsert(tx);
+		};
+		return limited
+			? withinLimit(
+					ownerKey(space),
+					{ key: 'members', ...who },
+					work,
+					spaceId
+				)
+			: underSpaceLock(spaceId, work);
+	};
 	if (input.teamId) {
 		const team = await prisma.team.findUnique({
 			where: { id: input.teamId },
@@ -266,14 +289,7 @@ export async function shareSpace(
 				update: { role },
 				include: grantInclude,
 			});
-		const grant = limited
-			? await withinLimit(
-					ownerKey(space),
-					{ key: 'members', teamId },
-					upsert,
-					spaceId
-				)
-			: await upsert(prisma);
+		const grant = await write({ teamId }, upsert);
 		return { grant, invite: null };
 	}
 	const email = (input.email ?? '').trim().toLowerCase();
@@ -315,26 +331,77 @@ export async function shareSpace(
 			update: { role },
 			include: grantInclude,
 		});
-	const grant = limited
-		? await withinLimit(
-				ownerKey(space),
-				{ key: 'members', userId },
-				upsert,
-				spaceId
-			)
-		: await upsert(prisma);
+	const grant = await write({ userId }, upsert);
 	return { grant, invite: null };
 }
 
-export const updateGrant = (id: string, role: SpaceRole) =>
-	prisma.spaceGrant.update({
-		where: { id },
-		data: { role },
-		include: grantInclude,
+type Grant = Prisma.SpaceGrantGetPayload<{ include: typeof grantInclude }>;
+
+/// Refuses to remove or downgrade the space's only manager grant (user or
+/// team). The owner keeps access anyway and is not held back. The caller
+/// holds the space lock.
+async function assertKeepsManager(
+	tx: Prisma.TransactionClient,
+	actorId: string,
+	spaceId: string,
+	which: { id: string } | { userId: string } | { teamId: string }
+) {
+	const grant = await tx.spaceGrant.findFirst({
+		where: { spaceId, ...which },
+		select: { role: true },
+	});
+	if (grant?.role !== 'manager') return;
+	const managers = await tx.spaceGrant.count({
+		where: { spaceId, role: 'manager' },
+	});
+	if (managers > 1) return;
+	const owns = await tx.space.count({
+		where: {
+			id: spaceId,
+			OR: [
+				{ ownerUserId: actorId },
+				{
+					organization: {
+						members: {
+							some: {
+								userId: actorId,
+								role: { in: ['owner', 'admin'] },
+							},
+						},
+					},
+				},
+			],
+		},
+	});
+	if (!owns) invalid('a space keeps one manager', 'LAST_MANAGER');
+}
+
+export const updateGrant = (
+	actorId: string,
+	spaceId: string,
+	id: string,
+	role: SpaceRole
+) =>
+	underSpaceLock(spaceId, async (tx) => {
+		if (role !== 'manager') {
+			await assertKeepsManager(tx, actorId, spaceId, { id });
+		}
+		return tx.spaceGrant.update({
+			where: { id },
+			data: { role },
+			include: grantInclude,
+		});
 	});
 
-export async function revokeGrant(id: string) {
-	await prisma.spaceGrant.delete({ where: { id } });
+export async function revokeGrant(
+	actorId: string,
+	spaceId: string,
+	id: string
+) {
+	await underSpaceLock(spaceId, async (tx) => {
+		await assertKeepsManager(tx, actorId, spaceId, { id });
+		await tx.spaceGrant.delete({ where: { id } });
+	});
 	return true;
 }
 
@@ -349,4 +416,15 @@ export async function revokeInvite(id: string) {
 /// movement seq follows commit order (which `changes` relies on).
 export async function lockSpace(tx: Prisma.TransactionClient, spaceId: string) {
 	await tx.$queryRaw`SELECT id FROM \`Space\` WHERE id = ${spaceId} FOR UPDATE`;
+}
+
+/// Runs `work` in a transaction that takes the space lock first.
+export function underSpaceLock<T>(
+	spaceId: string,
+	work: (tx: Prisma.TransactionClient) => Promise<T>
+): Promise<T> {
+	return prisma.$transaction(async (tx) => {
+		await lockSpace(tx, spaceId);
+		return work(tx);
+	});
 }

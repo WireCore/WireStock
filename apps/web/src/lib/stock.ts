@@ -53,7 +53,7 @@ export const moveLocationMutation = graphql(`
 `);
 
 export const setLocationImageMutation = graphql(`
-	mutation SetLocationImage($id: ID!, $fileId: ID!) {
+	mutation SetLocationImage($id: ID!, $fileId: ID) {
 		setLocationImage(id: $id, fileId: $fileId) {
 			id
 			imageUrl
