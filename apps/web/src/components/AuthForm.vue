@@ -10,6 +10,7 @@
 		PasswordInput,
 	} from '@wirecore/wirelayer-vue';
 	import { authClient } from '../lib/authClient';
+	import { authStage, showSignedIn } from '../lib/authStage';
 	import { returnTo } from '../lib/returnTo';
 	import { useSessionStore } from '../stores/session';
 	import TotpStep from './TotpStep.vue';
@@ -45,6 +46,7 @@
 	async function submit() {
 		error.value = '';
 		busy.value = true;
+		authStage.value = 'busy';
 		try {
 			const result =
 				props.kind === 'login'
@@ -75,6 +77,7 @@
 			error.value = t('errors.generic');
 		} finally {
 			busy.value = false;
+			authStage.value = 'idle';
 		}
 	}
 
@@ -83,11 +86,15 @@
 		try {
 			await session.load();
 			if (session.status === 'anonymous') verifyMail.value = true;
-			else await router.push(returnTo(route.query) ?? { name: 'home' });
+			else {
+				await showSignedIn();
+				await router.push(returnTo(route.query) ?? { name: 'home' });
+			}
 		} catch {
 			error.value = t('errors.generic');
 		} finally {
 			busy.value = false;
+			authStage.value = 'idle';
 		}
 	}
 </script>
@@ -101,6 +108,7 @@
 				type="email"
 				autocomplete="username"
 				size="lg"
+				:placeholder="t('auth.emailPlaceholder')"
 				:disabled="!!props.email"
 				required
 			/>
@@ -122,7 +130,13 @@
 			t('auth.verifyMail')
 		}}</Alert>
 		<Button type="submit" size="lg" block :loading="busy">{{
-			t(`auth.${kind}Submit`)
+			t(
+				kind !== 'login' || !busy
+					? `auth.${kind}Submit`
+					: authStage === 'done'
+						? 'auth.signedIn'
+						: 'auth.signingIn'
+			)
 		}}</Button>
 		<slot />
 	</form>

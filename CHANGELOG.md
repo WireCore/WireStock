@@ -4,6 +4,14 @@ All notable changes to WireStock. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+
+- Web: the sign-in pages show conveyors that deliver parcels into the logo.
+  They glow while signing in and stand still when the system asks for reduced
+  motion.
+
 ## [0.2.3] - 2026-12-29
 
 ### Added

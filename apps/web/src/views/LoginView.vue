@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { ref } from 'vue';
+	import { onBeforeUnmount, onMounted, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink, useRoute, useRouter } from 'vue-router';
 	import { KeyRound } from '@lucide/vue';
@@ -7,6 +7,7 @@
 	import AuthForm from '../components/AuthForm.vue';
 	import AuthLayout from '../components/AuthLayout.vue';
 	import { authClient } from '../lib/authClient';
+	import { authStage, showSignedIn } from '../lib/authStage';
 	import { connectState, markConnectSignIn } from '../lib/connectSignIn';
 	import { returnTo } from '../lib/returnTo';
 	import { useSessionStore } from '../stores/session';
@@ -40,16 +41,26 @@
 	// The callback returns to `to`, so `/connect-mobile` survives the detour.
 	async function wirecloud() {
 		error.value = '';
+		// Stays until the browser has left for WireCloud.
+		authStage.value = 'busy';
 		try {
 			const { error: failure } = await authClient.signIn.sso({
 				providerId: 'wirecloud',
 				callbackURL: returnTo(query) ?? '/',
 			});
-			if (failure) error.value = t('errors.generic');
+			if (!failure) return;
 		} catch {
-			error.value = t('errors.generic');
+			// The same message as for a refused start.
 		}
+		error.value = t('errors.generic');
+		authStage.value = 'idle';
 	}
+	// Back from WireCloud the browser may show the page as it was left.
+	function restored(event: PageTransitionEvent) {
+		if (event.persisted) authStage.value = 'idle';
+	}
+	onMounted(() => window.addEventListener('pageshow', restored));
+	onBeforeUnmount(() => window.removeEventListener('pageshow', restored));
 
 	// From the app's connect link straight on to WireCloud, once per link and
 	// tab, and not after a failure: then this page shows why.
@@ -61,6 +72,7 @@
 
 	async function passkey() {
 		error.value = '';
+		authStage.value = 'busy';
 		try {
 			const { error: failure } = await authClient.signIn.passkey();
 			if (failure) {
@@ -68,9 +80,12 @@
 				return;
 			}
 			await session.load();
+			await showSignedIn();
 			await router.push(returnTo(query) ?? { name: 'home' });
 		} catch {
 			error.value = t('errors.generic');
+		} finally {
+			authStage.value = 'idle';
 		}
 	}
 </script>
@@ -98,9 +113,16 @@
 			<Button
 				block
 				size="lg"
+				:loading="authStage === 'busy'"
 				data-testid="wirecloud-signin"
 				@click="wirecloud"
-				>{{ t('wirecloud.signIn') }}</Button
+				>{{
+					t(
+						authStage === 'busy'
+							? 'auth.signingIn'
+							: 'wirecloud.signIn'
+					)
+				}}</Button
 			>
 		</div>
 		<AuthForm v-else kind="login">
