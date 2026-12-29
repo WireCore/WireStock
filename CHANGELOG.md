@@ -4,6 +4,14 @@ All notable changes to WireStock. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Changed
+
+- Web: switching between Persönlich and an organisation goes to the start page
+  instead of keeping a space of the other one open.
+- Web: all dialogs show their title in the row of the close button.
+
 ## [0.2.2] - 2026-12-23
 
 ### Added

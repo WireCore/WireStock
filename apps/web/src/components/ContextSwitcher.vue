@@ -1,6 +1,7 @@
 <script setup lang="ts">
 	import { computed, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
+	import { useRouter } from 'vue-router';
 	import { useQuery } from '@tanstack/vue-query';
 	import {
 		NativeSelect,
@@ -12,6 +13,7 @@
 	import { useContextStore } from '../stores/context';
 
 	const { t } = useI18n();
+	const router = useRouter();
 	const context = useContextStore();
 	const { data } = useQuery({
 		queryKey: ['me'],
@@ -47,6 +49,8 @@
 		context.select(
 			org ? { kind: 'organization', ...org } : { kind: 'personal' }
 		);
+		// The open space belongs to the other context: back to the start page.
+		void router.push({ name: 'home' });
 	}
 </script>
 

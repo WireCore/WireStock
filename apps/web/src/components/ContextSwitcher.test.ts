@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { VueQueryPlugin } from '@tanstack/vue-query';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
 import { useContextStore } from '../stores/context';
@@ -27,11 +28,20 @@ async function mountSwitcher(names: string[]) {
 	orgs.names = names;
 	const pinia = createPinia();
 	setActivePinia(pinia);
+	const view = { template: '<i />' };
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: '/', name: 'home', component: view },
+			{ path: '/spaces/:id', name: 'space', component: view },
+		],
+	});
+	await router.push('/spaces/s1');
 	const wrapper = mount(ContextSwitcher, {
-		global: { plugins: [pinia, VueQueryPlugin, i18n] },
+		global: { plugins: [pinia, router, VueQueryPlugin, i18n] },
 	});
 	await flushPromises();
-	return wrapper;
+	return Object.assign(wrapper, { router });
 }
 
 beforeEach(() => localStorage.clear());
@@ -63,6 +73,14 @@ it('switching updates the context store', async () => {
 		role: 'member',
 	});
 	expect(localStorage.getItem('wirestock.context.u1')).toContain('o2');
+});
+
+it('switching leaves the open space for the start page, loading does not', async () => {
+	const wrapper = await mountSwitcher(['Acme']);
+	expect(wrapper.router.currentRoute.value.name).toBe('space');
+	await wrapper.find('input[value="org:o1"]').trigger('click');
+	await flushPromises();
+	expect(wrapper.router.currentRoute.value.name).toBe('home');
 });
 
 it('four entries and more are a select', async () => {

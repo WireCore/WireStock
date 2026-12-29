@@ -1,9 +1,11 @@
 <template>
 	<!-- WireLayer's own texts (Close, date fields …) in the app language. -->
 	<LocaleProvider :locale="locale">
-		<RouterView />
-		<Toaster />
-		<ConfirmDialog />
+		<RecipesProvider :recipes="recipes">
+			<RouterView />
+			<Toaster />
+			<ConfirmDialog />
+		</RecipesProvider>
 	</LocaleProvider>
 </template>
 
@@ -13,8 +15,11 @@
 	import {
 		ConfirmDialog,
 		LocaleProvider,
+		RecipesProvider,
 		Toaster,
 	} from '@wirecore/wirelayer-vue';
 
 	const { locale } = useI18n();
+	// Every dialog has its title in the row of the close button, like the drawer.
+	const recipes = { dialog: { defaultVariants: { titleInHeader: true } } };
 </script>
