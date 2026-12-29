@@ -370,6 +370,7 @@ model Product {
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
   codes              ProductCode[]
+  units              ProductUnit[]
   stockItems         StockItem[]
   movements          Movement[]
   shoppingItems      ShoppingItem[]
@@ -378,11 +379,27 @@ model Product {
   @@index([organizationId])
 }
 
+/// A further unit of a product: one of it is `factor` base units. Stock and
+/// movements stay in the base unit.
+model ProductUnit {
+  id        String        @id @default(uuid())
+  productId String
+  product   Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name      String        @db.VarChar(32)
+  factor    Decimal       @db.Decimal(18, 3)
+  codes     ProductCode[]
+
+  @@unique([productId, name])
+}
+
 /// A GTIN or private alias of a product, unique in its owner's catalog.
 model ProductCode {
   id        String  @id @default(uuid())
   productId String
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  /// Set for the code of a unit; removing the unit frees the code.
+  unitId    String?
+  unit      ProductUnit? @relation(fields: [unitId], references: [id], onDelete: Cascade)
   /// Trimmed, without inner spaces.
   code      String  @db.VarChar(64)
   /// The catalog: `u:<userId>` or `o:<organizationId>`.
@@ -390,6 +407,7 @@ model ProductCode {
 
   @@unique([ownerKey, code])
   @@index([productId])
+  @@index([unitId])
 }
 
 /// An uploaded image in S3: the original and a WebP thumbnail. Belongs to a
@@ -462,6 +480,9 @@ model Movement {
   movedLocation   Location?    @relation("MovementMoved", fields: [movedLocationId], references: [id], onDelete: Cascade)
   expiresOn       DateTime?    @db.Date
   note            String?      @db.VarChar(1000)
+  /// Set when booked in a unit: its name and the amount as entered.
+  unitName        String?      @db.VarChar(32)
+  unitQuantity    Decimal?     @db.Decimal(18, 3)
   userId          String       @db.VarChar(64)
   occurredAt      DateTime
   createdAt       DateTime     @default(now())

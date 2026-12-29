@@ -27,6 +27,9 @@ export type AddShoppingItemInput = {
  * expiresOn picks the row, without it every row of the product there becomes 0.
  * move: productId, locationId, toLocationId (only move has one), quantity.
  * adjust: the counted quantity of a row.
+ * unitId (not for empty): quantity is in that unit of the product and is
+ * converted to base units, rounded half up to 3 decimals. Without it quantity is
+ * in base units, also when code belongs to a unit (lookupCode tells the unit).
  * stockItemId (not for receive): exactly that row instead, which must be of the
  * product at locationId; consuming more than it holds makes it negative.
  */
@@ -46,6 +49,7 @@ export type BookingInput = {
   stockItemId?: string | number | null | undefined;
   toLocationId?: string | number | null | undefined;
   type: BookingType;
+  unitId?: string | number | null | undefined;
 };
 
 export type BookingType =
@@ -139,6 +143,8 @@ export type ShoppingReceiveInput = {
   /** Client-generated UUID (v7); a retry with the same id books once. */
   movementId: string | number;
   quantity: string;
+  /** quantity is in this unit of the item's product (see BookingInput). */
+  unitId?: string | number | null | undefined;
 };
 
 export type SpaceMode =

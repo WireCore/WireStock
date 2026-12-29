@@ -45,6 +45,7 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Manufacturer',
 			'Manufacturer number',
 			'Shelf life days',
+			'Units',
 		],
 		stock: [
 			'Product',
@@ -64,6 +65,8 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Best before',
 			'Person',
 			'Note',
+			'Entry unit',
+			'Entry quantity',
 		],
 	},
 	de: {
@@ -76,6 +79,7 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Hersteller',
 			'Herstellernummer',
 			'Haltbarkeit in Tagen',
+			'Einheiten',
 		],
 		stock: [
 			'Produkt',
@@ -95,6 +99,8 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Mindestens haltbar bis',
 			'Person',
 			'Notiz',
+			'Einheit',
+			'Menge in Einheit',
 		],
 	},
 };
@@ -210,7 +216,12 @@ export async function exportCsv(args: {
 			for await (const batch of pages((cursor) =>
 				prisma.product.findMany({
 					where,
-					include: { codes: { orderBy: { code: 'asc' } } },
+					include: {
+						codes: { orderBy: { code: 'asc' } },
+						units: {
+							orderBy: [{ factor: 'asc' }, { name: 'asc' }],
+						},
+					},
 					orderBy: { id: 'asc' },
 					take: BATCH,
 					...(cursor && { cursor, skip: 1 }),
@@ -226,6 +237,9 @@ export async function exportCsv(args: {
 						p.manufacturer,
 						p.manufacturerNumber,
 						p.shelfLifeDays,
+						p.units
+							.map((u) => `${u.name}=${f.num(u.factor).text}`)
+							.join(';'),
 					]);
 				}
 			}
@@ -280,6 +294,8 @@ export async function exportCsv(args: {
 						f.date(m.expiresOn),
 						names.get(m.userId),
 						m.note,
+						m.unitName,
+						f.num(m.unitQuantity),
 					]);
 				}
 			}

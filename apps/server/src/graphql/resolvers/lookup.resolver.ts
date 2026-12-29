@@ -50,7 +50,19 @@ export const lookupResolvers = {
 				byCode
 			);
 			if (product) {
-				return { product, suggestion: null, existsInCatalog: true };
+				const unit = await ctx.prisma.productUnit.findFirst({
+					where: {
+						productId: product.id,
+						codes: { some: { code: clean } },
+					},
+					include: { codes: { orderBy: { code: 'asc' } } },
+				});
+				return {
+					product,
+					unit,
+					suggestion: null,
+					existsInCatalog: true,
+				};
 			}
 			if (await findProduct(ownerWhere(ownerKey), byCode)) {
 				return {

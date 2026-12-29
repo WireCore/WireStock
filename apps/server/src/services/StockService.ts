@@ -17,6 +17,7 @@ import {
 	ownerOfSpace,
 	ownerWhere,
 	productSearch,
+	unitOf,
 	withCodes,
 } from './ProductService.js';
 import { lockSpace } from './SpaceService.js';
@@ -57,6 +58,8 @@ export type BookingInput = {
 	stockItemId?: string | null;
 	/// A `Decimal` scalar string.
 	quantity?: string | null;
+	/// `quantity` is in this unit of the product.
+	unitId?: string | null;
 	expiresOn?: Date | null;
 	note?: string | null;
 	occurredAt?: Date | null;
@@ -292,6 +295,24 @@ function checked(input: BookingInput) {
 	return { q: q ?? new Decimal(0), note };
 }
 
+/// The entered quantity in base units, with what the movement keeps of the
+/// entry. A count of 0 stays 0; anything else must not round to it.
+async function inBase(
+	tx: Tx,
+	productId: string,
+	unitId: string,
+	entered: Decimal
+) {
+	const unit = await unitOf(tx, productId, unitId);
+	const q = entered
+		.times(unit.factor)
+		.toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
+	if ((q.isZero() && !entered.isZero()) || q.gte('1e15')) {
+		invalid('Invalid quantity');
+	}
+	return { q, unitName: unit.name, unitQuantity: entered };
+}
+
 /// One entry for every booking type; idempotent on `movementId`, one
 /// transaction with the stock update. `link` runs in that transaction once the
 /// movement is stored (a shopping item checked off by the receipt); it is part
@@ -305,7 +326,8 @@ export async function book(
 	}
 ) {
 	const userId = ctx.user?.id ?? invalid('No user');
-	const { q, note } = checked(input);
+	const { q: entered, note } = checked(input);
+	if (input.unitId && input.type === 'empty') invalid('Invalid unitId');
 	const payloadHash = hashOf(userId, {
 		spaceId: input.spaceId,
 		type: input.type,
@@ -317,7 +339,8 @@ export async function book(
 		// Left out when unset, so hashes of earlier bookings stay the same.
 		stockItemId: input.stockItemId ?? undefined,
 		shoppingItemId: link?.id,
-		quantity: input.quantity == null ? null : q.toString(),
+		unitId: input.unitId ?? undefined,
+		quantity: input.quantity == null ? null : entered.toString(),
 		expiresOn: input.expiresOn?.toISOString().slice(0, 10) ?? null,
 		note,
 		occurredAt: input.occurredAt?.toISOString() ?? null,
@@ -334,6 +357,9 @@ export async function book(
 				? await liveLocation(tx, spaceId, input.toLocationId)
 				: null;
 			const product = await productOf(tx, input);
+			const { q, ...unit } = input.unitId
+				? await inBase(tx, product.id, input.unitId, entered)
+				: { q: entered };
 			const picked = input.stockItemId
 				? ((await tx.stockItem.findFirst({
 						where: {
@@ -438,6 +464,7 @@ export async function book(
 					toLocationId: into ? at.id : (to?.id ?? null),
 					expiresOn,
 					note,
+					...unit,
 					userId,
 					occurredAt: input.occurredAt ?? new Date(),
 					payloadHash,

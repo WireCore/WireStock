@@ -17,10 +17,25 @@ import {
 
 type InSpace = { spaceId: string; id: string };
 
+/// The product for a unit change; its units are read again afterwards.
+async function managed(ctx: Context, spaceId: string, productId: string) {
+	await requireUser(ctx);
+	const product = await assertProductRole(ctx, spaceId, productId, 'manager');
+	ctx.loaders.unitsByProduct.clear(product.id);
+	return product;
+}
+
+type OfProduct = { spaceId: string; productId: string };
+
 export const productResolvers = {
 	Product: {
 		codes: (p: ProductWithCodes) => p.codes.map((c) => c.code),
 		imageUrl: (p: ProductWithCodes) => imageUrl(p.imageFileId),
+		units: (p: ProductWithCodes, _: unknown, ctx: Context) =>
+			ctx.loaders.unitsByProduct.load(p.id),
+	},
+	ProductUnit: {
+		codes: (u: { codes: { code: string }[] }) => u.codes.map((c) => c.code),
 	},
 	Query: {
 		products: async (
@@ -149,7 +164,12 @@ export const productResolvers = {
 		},
 		addProductCode: async (
 			_: unknown,
-			{ spaceId, id, code }: InSpace & { code: string },
+			{
+				spaceId,
+				id,
+				code,
+				unitId,
+			}: InSpace & { code: string; unitId?: string | null },
 			ctx: Context
 		) => {
 			await requireUser(ctx);
@@ -159,7 +179,10 @@ export const productResolvers = {
 				id,
 				'manager'
 			);
-			return withHttpErrors(ProductService.addCode(product, code));
+			ctx.loaders.unitsByProduct.clear(product.id);
+			return withHttpErrors(
+				ProductService.addCode(product, code, unitId)
+			);
 		},
 		removeProductCode: async (
 			_: unknown,
@@ -174,6 +197,46 @@ export const productResolvers = {
 				'manager'
 			);
 			return withHttpErrors(ProductService.removeCode(product, code));
+		},
+		addProductUnit: async (
+			_: unknown,
+			{
+				spaceId,
+				productId,
+				input,
+			}: OfProduct & {
+				input: Parameters<typeof ProductService.addUnit>[1];
+			},
+			ctx: Context
+		) => {
+			const product = await managed(ctx, spaceId, productId);
+			return withHttpErrors(ProductService.addUnit(product, input));
+		},
+		updateProductUnit: async (
+			_: unknown,
+			{
+				spaceId,
+				productId,
+				unitId,
+				input,
+			}: OfProduct & {
+				unitId: string;
+				input: Parameters<typeof ProductService.updateUnit>[2];
+			},
+			ctx: Context
+		) => {
+			const product = await managed(ctx, spaceId, productId);
+			return withHttpErrors(
+				ProductService.updateUnit(product, unitId, input)
+			);
+		},
+		removeProductUnit: async (
+			_: unknown,
+			{ spaceId, productId, unitId }: OfProduct & { unitId: string },
+			ctx: Context
+		) => {
+			const product = await managed(ctx, spaceId, productId);
+			return withHttpErrors(ProductService.removeUnit(product, unitId));
 		},
 	},
 };

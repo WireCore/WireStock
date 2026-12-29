@@ -207,7 +207,7 @@ describe('csv export', () => {
 		expect(res.body).toContain('Alice Tester');
 		expect(res.body).not.toContain('owner@example.com');
 		expect(res.body.split('\r\n')[1]).toBe(
-			'2027-01-02 11:30,Receipt,Tea,2,,Kitchen / Shelf,,Alice Tester,'
+			'2027-01-02 11:30,Receipt,Tea,2,,Kitchen / Shelf,,Alice Tester,,,'
 		);
 	});
 

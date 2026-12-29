@@ -1,3 +1,27 @@
+"A further unit of a product: one of it is factor base units."
+type ProductUnit {
+	id: ID!
+	name: String!
+	factor: Decimal!
+	"The codes of this unit; Product.codes lists them too."
+	codes: [String!]!
+}
+
+"name: 1 to 32 characters, unique per product and not the base unit (case-insensitive)."
+input AddProductUnitInput {
+	name: String!
+	"Greater than 0."
+	factor: Decimal!
+	"A code of this unit, unique in the catalog."
+	code: String
+}
+
+"Absent fields stay. A new factor never changes past movements. Codes: addProductCode, removeProductCode."
+input UpdateProductUnitInput {
+	name: String
+	factor: Decimal
+}
+
 "A catalog entry of the space's owner, shared by all spaces of that owner."
 type Product {
 	id: ID!
@@ -11,6 +35,8 @@ type Product {
 	shelfLifeDays: Int
 	"GTINs and private aliases, unique in the catalog."
 	codes: [String!]!
+	"At most 20."
+	units: [ProductUnit!]!
 	imageUrl: String
 	wcpdProductId: ID
 	revision: Int!
@@ -62,6 +88,22 @@ extend type Mutation {
 	deleteProduct(spaceId: ID!, id: ID!, revision: Int!): Boolean!
 	"Manager. The file is an upload of this catalog's owner (POST /api/v1/files)."
 	setProductImage(spaceId: ID!, id: ID!, fileId: ID!): Product!
-	addProductCode(spaceId: ID!, id: ID!, code: String!): Product!
+	"With unitId the code stands for that unit of the product."
+	addProductCode(spaceId: ID!, id: ID!, code: String!, unitId: ID): Product!
 	removeProductCode(spaceId: ID!, id: ID!, code: String!): Product!
+	"Manager."
+	addProductUnit(
+		spaceId: ID!
+		productId: ID!
+		input: AddProductUnitInput!
+	): Product!
+	"Manager."
+	updateProductUnit(
+		spaceId: ID!
+		productId: ID!
+		unitId: ID!
+		input: UpdateProductUnitInput!
+	): Product!
+	"Manager. Frees the unit's codes; past movements keep its name."
+	removeProductUnit(spaceId: ID!, productId: ID!, unitId: ID!): Product!
 }

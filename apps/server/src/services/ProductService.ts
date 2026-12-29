@@ -314,20 +314,41 @@ export async function completeFromWcpd(
 	clearTimeout(timer);
 }
 
+const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
 /// Applies `input` when the caller saw the current revision, else CONFLICT.
 export async function updateProduct(
 	product: ProductWithCodes,
 	input: ProductInput & { revision: number }
 ) {
 	const data = columns(input);
-	const { count } = await prisma.product.updateMany({
-		where: { id: product.id, revision: input.revision, deletedAt: null },
-		data: {
-			...data,
-			searchText: searchTextOf({ ...product, ...data }),
-			revision: { increment: 1 },
+	const { count } = await prisma.$transaction(
+		async (tx) => {
+			// The catalog lock: no unit of the same name may appear meanwhile.
+			if (data.baseUnit) {
+				await lockCatalog(tx, keyOf(product));
+				const units = await tx.productUnit.findMany({
+					where: { productId: product.id },
+				});
+				if (units.some((u) => sameName(u.name, data.baseUnit!))) {
+					invalid('A unit of the product has this name');
+				}
+			}
+			return tx.product.updateMany({
+				where: {
+					id: product.id,
+					revision: input.revision,
+					deletedAt: null,
+				},
+				data: {
+					...data,
+					searchText: searchTextOf({ ...product, ...data }),
+					revision: { increment: 1 },
+				},
+			});
 		},
-	});
+		{ isolationLevel: 'ReadCommitted' }
+	);
 	const current = await findProduct({ id: product.id });
 	if (!current) invalid('Product is gone');
 	if (!count) throw conflictError(view(current));
@@ -362,18 +383,139 @@ export async function deleteProduct(
 	return true;
 }
 
-export async function addCode(product: ProductWithCodes, code: string) {
+export async function addCode(
+	product: ProductWithCodes,
+	code: string,
+	unitId?: string | null
+) {
 	const clean = normalizeCode(code);
-	await codesUnique(
-		prisma.productCode.create({
+	return changeUnits(product, async (tx) => {
+		if (unitId) await unitOf(tx, product.id, unitId);
+		await tx.productCode.create({
 			data: {
 				productId: product.id,
+				unitId,
 				code: clean,
 				ownerKey: keyOf(product),
 			},
-		})
+		});
+	});
+}
+
+export const MAX_UNITS = 20;
+
+/// Runs `work` under the catalog lock, bumps the product's revision (so sync
+/// sees the change) and returns the product.
+async function changeUnits(
+	product: ProductWithCodes,
+	work: (tx: Prisma.TransactionClient) => Promise<void>
+) {
+	return codesUnique(
+		prisma.$transaction(
+			async (tx) => {
+				await lockCatalog(tx, keyOf(product));
+				await work(tx);
+				return tx.product.update({
+					where: { id: product.id, deletedAt: null },
+					data: { revision: { increment: 1 } },
+					include: withCodes,
+				});
+			},
+			{ isolationLevel: 'ReadCommitted' }
+		)
 	);
-	return bump(product.id);
+}
+
+/// The unit of the product, else VALIDATION.
+export async function unitOf(
+	db: Prisma.TransactionClient,
+	productId: string,
+	unitId: string
+) {
+	const unit = await db.productUnit.findFirst({
+		where: { id: unitId, productId },
+	});
+	return unit ?? invalid('Invalid unit');
+}
+
+/// The unit's validated columns.
+async function unitColumns(
+	tx: Prisma.TransactionClient,
+	productId: string,
+	input: { name?: string | null; factor?: string | null },
+	unitId?: string
+) {
+	const name =
+		input.name == null ? undefined : text(input.name, 'unit name', 32);
+	const factor =
+		input.factor == null ? undefined : new Prisma.Decimal(input.factor);
+	if (factor && !factor.gt(0)) invalid('Invalid factor');
+	if (name) {
+		const { baseUnit } = await tx.product.findUniqueOrThrow({
+			where: { id: productId },
+		});
+		// The column collation finds the other case (and accent) spellings.
+		const taken = await tx.productUnit.findFirst({
+			where: { productId, name, NOT: { id: unitId ?? '' } },
+		});
+		if (sameName(name, baseUnit) || taken)
+			invalid('Unit name already used');
+	}
+	return { name, factor };
+}
+
+export async function addUnit(
+	product: ProductWithCodes,
+	input: { name: string; factor: string; code?: string | null }
+) {
+	const code = input.code?.trim() ? normalizeCode(input.code) : null;
+	return changeUnits(product, async (tx) => {
+		const { name, factor } = await unitColumns(tx, product.id, input);
+		const count = await tx.productUnit.count({
+			where: { productId: product.id },
+		});
+		if (count >= MAX_UNITS) invalid('Too many units');
+		await tx.productUnit.create({
+			data: {
+				productId: product.id,
+				name: name!,
+				factor: factor!,
+				...(code && {
+					codes: {
+						create: {
+							code,
+							ownerKey: keyOf(product),
+							productId: product.id,
+						},
+					},
+				}),
+			},
+		});
+	});
+}
+
+export function updateUnit(
+	product: ProductWithCodes,
+	unitId: string,
+	input: { name?: string | null; factor?: string | null }
+) {
+	return changeUnits(product, async (tx) => {
+		await unitOf(tx, product.id, unitId);
+		await tx.productUnit.update({
+			where: { id: unitId },
+			data: await unitColumns(tx, product.id, input, unitId),
+		});
+	});
+}
+
+/// Removing a unit the product does not have changes nothing; its codes go
+/// with it.
+export async function removeUnit(product: ProductWithCodes, unitId: string) {
+	const where = { id: unitId, productId: product.id };
+	if (!(await prisma.productUnit.count({ where }))) return product;
+	return changeUnits(product, async (tx) => {
+		await tx.productUnit.deleteMany({ where });
+	});
 }
 
 /// Sets the image (a file of this catalog, checked by the policy).

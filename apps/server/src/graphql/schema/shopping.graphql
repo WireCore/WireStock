@@ -49,6 +49,8 @@ input ShoppingReceiveInput {
 	movementId: ID!
 	locationId: ID!
 	quantity: Decimal!
+	"quantity is in this unit of the item's product (see BookingInput)."
+	unitId: ID
 	expiresOn: Date
 }
 

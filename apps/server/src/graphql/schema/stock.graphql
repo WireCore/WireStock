@@ -56,6 +56,10 @@ type Movement {
 	movedLocation: Location
 	expiresOn: Date
 	note: String
+	"The unit of the booking, null when booked in the base unit."
+	unitName: String
+	"The amount as entered in unitName, never negative; for adjust the counted amount (quantity is the difference)."
+	unitQuantity: Decimal
 	userId: ID!
 	user: MovementUser!
 	occurredAt: DateTime!
@@ -94,6 +98,9 @@ the earliest best-before date goes first. empty: productId and locationId;
 expiresOn picks the row, without it every row of the product there becomes 0.
 move: productId, locationId, toLocationId (only move has one), quantity.
 adjust: the counted quantity of a row.
+unitId (not for empty): quantity is in that unit of the product and is
+converted to base units, rounded half up to 3 decimals. Without it quantity is
+in base units, also when code belongs to a unit (lookupCode tells the unit).
 stockItemId (not for receive): exactly that row instead, which must be of the
 product at locationId; consuming more than it holds makes it negative.
 """
@@ -109,6 +116,7 @@ input BookingInput {
 	toLocationId: ID
 	stockItemId: ID
 	quantity: Decimal
+	unitId: ID
 	expiresOn: Date
 	note: String
 	"When it happened on the device; default now."

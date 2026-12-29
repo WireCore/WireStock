@@ -180,6 +180,7 @@ export async function check(
 		movementId: string;
 		locationId: string;
 		quantity: string;
+		unitId?: string | null;
 		expiresOn?: Date | null;
 	} | null
 ) {
@@ -208,6 +209,7 @@ export async function check(
 			productUnit: item.productId ? null : item.unit,
 			locationId: receive.locationId,
 			quantity: receive.quantity,
+			unitId: receive.unitId,
 			expiresOn: receive.expiresOn,
 		},
 		{

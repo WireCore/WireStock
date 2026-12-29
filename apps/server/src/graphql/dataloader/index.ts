@@ -17,6 +17,19 @@ export function createLoaders(prisma: PrismaClient) {
 				);
 			}
 		),
+		/// The units of products with their codes.
+		unitsByProduct: new DataLoader(
+			async (productIds: readonly string[]) => {
+				const rows = await prisma.productUnit.findMany({
+					where: { productId: { in: [...productIds] } },
+					include: { codes: { orderBy: { code: 'asc' } } },
+					orderBy: [{ factor: 'asc' }, { name: 'asc' }],
+				});
+				return productIds.map((id) =>
+					rows.filter((u) => u.productId === id)
+				);
+			}
+		),
 		/// Id and name of users, for the history (never the e-mail).
 		userNames: new DataLoader(async (ids: readonly string[]) => {
 			const rows = await prisma.user.findMany({
