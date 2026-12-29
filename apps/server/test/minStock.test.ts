@@ -1,6 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/database.js';
+import { underBookingLocks } from '../src/services/MinStockService.js';
+import { lockCatalog } from '../src/services/ProductService.js';
+import { purgeRemoved } from '../src/services/ShoppingService.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -71,7 +74,7 @@ const MODULES = `mutation ($id: ID!, $modules: [String!]) {
 	updateSpace(id: $id, input: { modules: $modules }) { modules }
 }`;
 const CHANGES = `query ($spaceId: ID!, $since: String) {
-	changes(spaceId: $spaceId, since: $since) { cursor settings { ${S} } products { id } }
+	changes(spaceId: $spaceId, since: $since) { cursor settings { ${S} } products { id } deletedProductIds }
 }`;
 
 async function setup(modules = ['minStock', 'shopping']) {
@@ -489,9 +492,10 @@ describe('automatic entries', () => {
 		const { owner, set, book, list, mark } = await setup();
 		await set({ minQuantity: '4' });
 		const { id } = (await list())[0]!;
+		// Without a receipt the product stays away, unchecking ends that.
 		await ok(owner, CHECK, { input: { id } });
 		await book('consume', '1');
-		expect(await list()).toHaveLength(1);
+		expect(await list()).toEqual([]);
 		await ok(owner, UNCHECK, { id });
 		expect(await list()).toMatchObject([
 			{ id, source: 'minStock', quantity: '5' },
@@ -578,12 +582,142 @@ describe('automatic entries', () => {
 		expect(await prisma.shoppingItem.count()).toBe(1);
 	});
 
+	it('wait for the catalog lock, which unit changes hold alone', async () => {
+		const { owner, spaceId } = await setup();
+		let entered = false;
+		let waiting: Promise<void> | undefined;
+		await prisma.$transaction(async (tx) => {
+			await lockCatalog(tx, `u:${owner.userId}`);
+			waiting = underBookingLocks(spaceId, async () => {
+				entered = true;
+			});
+			await new Promise((resolve) => setTimeout(resolve, 500));
+			expect(entered).toBe(false);
+		});
+		await waiting;
+		expect(entered).toBe(true);
+	});
+
+	it('give way at once to a line added or unchecked by hand', async () => {
+		const { owner, key, set, list, mark } = await setup();
+		const input = { id: uuidv7(), ...key };
+		await set({ minQuantity: '4' });
+		await ok(owner, ADD, { input });
+		expect(await list()).toMatchObject([
+			{ id: input.id, source: 'manual' },
+		]);
+		// Checked off without a receipt: snoozed, so "almost empty" is new.
+		await ok(owner, CHECK, { input: { id: input.id } });
+		expect(await mark()).toMatchObject({ source: 'almostEmpty' });
+		// A retry of the add changes nothing.
+		const before = await prisma.shoppingItem.findMany();
+		await ok(owner, ADD, { input });
+		expect(await prisma.shoppingItem.findMany()).toEqual(before);
+		await ok(owner, UNCHECK, { id: input.id });
+		expect(await list()).toMatchObject([
+			{ id: input.id, source: 'manual' },
+		]);
+	});
+
+	it.each(['removed', 'checked off'])(
+		'stay away when a line of any kind is %s without a receipt',
+		async (how) => {
+			const { owner, key, set, book, list, mark } = await setup();
+			await set({ minQuantity: '4' });
+			const finish = (id: string) =>
+				how === 'removed'
+					? ok(owner, REMOVE, { id })
+					: ok(owner, CHECK, { input: { id } });
+			const refill = async () => {
+				await book('consume', '1');
+				expect(await list()).toEqual([]);
+				await book('receive', '9');
+				await book('adjust', '0');
+				expect(await list()).toMatchObject([{ source: 'minStock' }]);
+			};
+			// Edited, then almost empty, then added by hand.
+			const [item] = await list();
+			await ok(owner, EDIT, {
+				id: item!.id,
+				input: { quantity: '9', revision: item!.revision },
+			});
+			await finish(item!.id);
+			await refill();
+			await finish((await list())[0]!.id);
+			await finish((await mark()).id);
+			await refill();
+			const id = uuidv7();
+			await ok(owner, ADD, { input: { id, ...key } });
+			await finish(id);
+			await refill();
+		}
+	);
+
+	it('are still checked off by a phone that was offline', async () => {
+		const { owner, key, set, book, list, shelf } = await setup();
+		await set({ minQuantity: '4' });
+		const { id, revision } = (await list())[0]!;
+		await book('receive', '4');
+		expect(await list()).toEqual([]);
+		const all = `query ($spaceId: ID!) { shoppingList(spaceId: $spaceId, includeChecked: true) { id } }`;
+		expect(await ok(owner, all, key)).toEqual([]);
+		// Gone for everything but a check-off.
+		for (const [query, vars] of [
+			[REMOVE, { id }],
+			[UNCHECK, { id }],
+			[EDIT, { id, input: { quantity: '1', revision } }],
+		] as const) {
+			expect(codeOf(await gql(owner, query, vars))).toBe('NOT_FOUND');
+		}
+		const checked = `mutation ($input: CheckShoppingItemInput!) {
+			checkShoppingItem(input: $input) { id checkedAt checkedById }
+		}`;
+		const plain = await ok<Record<string, unknown>>(owner, checked, {
+			input: { id },
+		});
+		expect(plain).toMatchObject({ id, checkedById: owner.userId });
+		expect(plain.checkedAt).toEqual(expect.any(String));
+		expect(await ok(owner, all, key)).toEqual([]);
+		const receive = {
+			movementId: uuidv7(),
+			locationId: shelf.id,
+			quantity: '2',
+		};
+		const first = await ok(owner, checked, { input: { id, receive } });
+		expect(await ok(owner, checked, { input: { id, receive } })).toEqual(
+			first
+		);
+		const stock = await prisma.stockItem.findFirstOrThrow();
+		expect(stock.quantity.toString()).toBe('6');
+		expect(await ok(owner, all, key)).toEqual([{ id }]);
+		const other = await gql(owner, checked, {
+			input: { id, receive: { ...receive, movementId: uuidv7() } },
+		});
+		expect(codeOf(other)).toBe('VALIDATION');
+	});
+
+	it('are deleted 90 days after they went', async () => {
+		const { set, book, list } = await setup();
+		await set({ minQuantity: '4' });
+		await book('receive', '4');
+		await book('consume', '1');
+		const [open] = await list();
+		const days = (n: number) => new Date(Date.now() + n * 86_400_000);
+		await purgeRemoved(days(89));
+		expect(await prisma.shoppingItem.count()).toBe(2);
+		await purgeRemoved(days(91));
+		expect(await prisma.shoppingItem.findMany()).toMatchObject([
+			{ id: open!.id },
+		]);
+	});
+
 	it('a replayed booking does not write a second time', async () => {
 		const { owner, set, booking, list } = await setup();
 		await set({ minQuantity: '4' });
 		const input = booking('consume', '1');
 		await ok(owner, BOOK, { input });
-		await ok(owner, CHECK, { input: { id: (await list())[0]!.id } });
+		// As if the entry had never been written: only a booking brings it.
+		await prisma.shoppingItem.deleteMany();
 		await ok(owner, BOOK, { input });
 		expect(await list()).toEqual([]);
 	});
@@ -621,7 +755,7 @@ describe('automatic entries', () => {
 		);
 		expect(await list()).toEqual([]);
 		expect(await low()).toEqual([]);
-		expect(await prisma.productSpaceSetting.count()).toBe(0);
+		expect(await prisma.shoppingSnooze.count()).toBe(0);
 	});
 
 	it('go with a deleted space', async () => {
@@ -682,6 +816,71 @@ describe('almost empty', () => {
 		await ok(owner, MODULES, { id: spaceId, modules: [] });
 		expect(codeOf(await gql(owner, MARK, key))).toBe('VALIDATION');
 	});
+});
+
+it('tells a guest about a product known only by its setting, and its end', async () => {
+	const { owner, user, spaceId, key, set } = await setup();
+	const guest = await user('guest@example.com');
+	await prisma.spaceGrant.create({
+		data: { spaceId, userId: guest.userId, role: 'viewer' },
+	});
+	type Changes = {
+		cursor: string;
+		settings: unknown[];
+		products: { id: string }[];
+		deletedProductIds: string[];
+	};
+	const changes = (since?: string) =>
+		ok<Changes>(guest, CHANGES, { spaceId, since });
+	expect((await changes()).products).toEqual([]);
+	await set({ minQuantity: '4' });
+	const synced = await changes();
+	expect(synced.products).toEqual([{ id: key.productId }]);
+	expect(
+		await ok(
+			guest,
+			`query ($spaceId: ID!) { products(spaceId: $spaceId) { id } }`,
+			{ spaceId }
+		)
+	).toEqual([{ id: key.productId }]);
+	await ok(
+		owner,
+		`mutation ($spaceId: ID!, $id: ID!) { deleteProduct(spaceId: $spaceId, id: $id, revision: 1) }`,
+		{ spaceId, id: key.productId }
+	);
+	expect(await changes(synced.cursor)).toMatchObject({
+		settings: [],
+		products: [],
+		deletedProductIds: [key.productId],
+	});
+});
+
+it('loads the products of a list in one query', async () => {
+	const { owner, spaceId } = await setup();
+	for (const name of ['A', 'B', 'C']) {
+		const { id } = await prisma.product.create({
+			data: { ownerUserId: owner.userId, name, searchText: name },
+		});
+		await prisma.shoppingItem.create({
+			data: {
+				id: uuidv7(),
+				spaceId,
+				productId: id,
+				name,
+				createdById: owner.userId,
+			},
+		});
+	}
+	const spy = vi.spyOn(prisma.product, 'findMany');
+	const list = await ok<unknown[]>(
+		owner,
+		`query ($spaceId: ID!) { shoppingList(spaceId: $spaceId) { product { name } } }`,
+		{ spaceId }
+	);
+	expect(list).toHaveLength(3);
+	expect(list).toContainEqual({ product: { name: 'B' } });
+	expect(spy).toHaveBeenCalledTimes(1);
+	spy.mockRestore();
 });
 
 it('decides by role', async () => {

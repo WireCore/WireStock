@@ -4,7 +4,7 @@ import { conflictError } from '../graphql/errors.js';
 import { createFile, imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertWithinLimit } from './LimitService.js';
-import { syncMinStock } from './MinStockService.js';
+import { dropAutomatic, syncMinStock } from './MinStockService.js';
 import { fetchWcpdImage, searchByGtin } from './WcpdClient.js';
 
 function invalid(message: string, reason?: string): never {
@@ -406,17 +406,11 @@ export async function deleteProduct(
 			await tx.productCode.deleteMany({
 				where: { productId: product.id },
 			});
-			// Nothing keeps ordering it; lines a person wrote stay.
-			const ofProduct = { where: { productId: product.id } };
-			await tx.productSpaceSetting.deleteMany(ofProduct);
-			await tx.shoppingSnooze.deleteMany(ofProduct);
-			await tx.shoppingItem.deleteMany({
-				where: {
-					productId: product.id,
-					source: { not: 'manual' },
-					checkedAt: null,
-				},
-			});
+			// Nothing keeps ordering it; lines a person wrote stay. So do the
+			// settings: who saw the product through one must learn it is gone.
+			const ofProduct = { productId: product.id };
+			await tx.shoppingSnooze.deleteMany({ where: ofProduct });
+			await dropAutomatic(tx, ofProduct);
 		},
 		{ isolationLevel: 'ReadCommitted' }
 	);

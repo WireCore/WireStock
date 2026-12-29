@@ -2,7 +2,12 @@ import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
-import { isLow, syncMinStock, underBookingLocks } from './MinStockService.js';
+import {
+	isLow,
+	OPEN,
+	syncMinStock,
+	underBookingLocks,
+} from './MinStockService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { book } from './StockService.js';
 
@@ -75,7 +80,11 @@ export async function assertCatalogProduct(spaceId: string, id: string) {
 
 export function list(spaceId: string, includeChecked: boolean) {
 	return prisma.shoppingItem.findMany({
-		where: { spaceId, ...(!includeChecked && { checkedAt: null }) },
+		where: {
+			spaceId,
+			removedAt: null,
+			...(!includeChecked && { checkedAt: null }),
+		},
 		orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
 	});
 }
@@ -91,8 +100,8 @@ export async function add(ctx: Booker, input: AddInput) {
 	if (!name) invalid('Invalid name');
 	const unit = unitOf(input.unit);
 	if (unit && product) invalid('A product line has no unit');
-	try {
-		return await prisma.shoppingItem.create({
+	const create = (db: Prisma.TransactionClient) =>
+		db.shoppingItem.create({
 			data: {
 				id: input.id,
 				spaceId: input.spaceId,
@@ -103,6 +112,14 @@ export async function add(ctx: Booker, input: AddInput) {
 				unit,
 				createdById: userId,
 			},
+		});
+	try {
+		if (!product) return await create(prisma);
+		return await underBookingLocks(input.spaceId, async (tx) => {
+			const item = await create(tx);
+			// An automatic line of the product gives way to it.
+			await syncMinStock(tx, null, input.spaceId, [product.id]);
+			return item;
 		});
 	} catch (error) {
 		if (
@@ -141,71 +158,79 @@ export async function update(
 		if (data.unit && item.productId) invalid('A product line has no unit');
 	}
 	const { count } = await prisma.shoppingItem.updateMany({
-		where: { id: item.id, revision: input.revision },
+		where: { id: item.id, revision: input.revision, removedAt: null },
 		data,
 	});
-	const current = (await find(item.id)) ?? gone();
+	const current = await find(item.id);
+	if (!current || current.removedAt) gone();
 	if (!count) throw conflictError(current);
 	return current;
 }
 
 type Item = NonNullable<Awaited<ReturnType<typeof find>>>;
 
-/// Removing an open minimum-stock line keeps it away until the stock has
-/// reached the minimum once.
-export async function remove({ id, spaceId, productId, source }: Item) {
-	if (source === 'minStock' && productId) {
+/// A person decided about the product's line without a receipt: below the
+/// minimum no automatic one comes until the stock has reached it once.
+async function snooze(
+	tx: Prisma.TransactionClient,
+	key: { spaceId: string; productId: string }
+) {
+	if (!(await isLow(tx, key))) return;
+	await tx.shoppingSnooze.createMany({ data: [key], skipDuplicates: true });
+}
+
+export async function remove({ id, spaceId, productId }: Item) {
+	if (productId) {
 		await underBookingLocks(spaceId, async (tx) => {
 			const { count } = await tx.shoppingItem.deleteMany({
-				where: { id, source, checkedAt: null },
+				where: { id, ...OPEN },
 			});
-			if (count) {
-				await tx.shoppingSnooze.createMany({
-					data: [{ spaceId, productId }],
-					skipDuplicates: true,
-				});
-			}
+			if (count) await snooze(tx, { spaceId, productId });
 		});
 	}
-	await prisma.shoppingItem.deleteMany({ where: { id } });
+	await prisma.shoppingItem.deleteMany({ where: { id, removedAt: null } });
 	return true;
 }
 
 export async function uncheck(ctx: Booker, item: Item) {
 	const userId = ctx.user?.id ?? invalid('No user');
-	const { id, spaceId, productId } = item;
+	const { id, spaceId, productId, source } = item;
 	const where = { id, checkedAt: { not: null } };
 	const data = {
 		checkedAt: null,
 		checkedById: null,
 		revision: { increment: 1 },
 	};
-	if (item.source !== 'minStock' || !productId) {
+	if (!productId) {
 		await prisma.shoppingItem.updateMany({ where, data });
 	} else {
+		const key = { spaceId, productId };
 		await underBookingLocks(spaceId, async (tx) => {
-			// Back on the list by hand: when the stock no longer asks for it, or
-			// another line does, it stays there as a manual one.
+			// Back on the list by hand: an automatic line stays there as a
+			// manual one when another line asks for the product, or the stock
+			// no longer does.
 			const other = await tx.shoppingItem.count({
-				where: {
-					spaceId,
-					productId,
-					checkedAt: null,
-					source: { not: 'minStock' },
-				},
+				where: { ...key, ...OPEN, source: { not: 'minStock' } },
 			});
-			const low = !other && (await isLow(tx, { spaceId, productId }));
-			await tx.shoppingItem.updateMany({
+			const keep =
+				!other && (source !== 'minStock' || (await isLow(tx, key)));
+			const { count } = await tx.shoppingItem.updateMany({
 				where,
-				data: low ? data : { ...data, source: 'manual' },
+				data: keep ? data : { ...data, source: 'manual' },
 			});
-			await tx.shoppingSnooze.deleteMany({
-				where: { spaceId, productId },
-			});
+			if (!count) return;
+			await tx.shoppingSnooze.deleteMany({ where: key });
 			await syncMinStock(tx, userId, spaceId, [productId]);
 		});
 	}
 	return (await find(id)) ?? gone();
+}
+
+/// Deletes automatic lines that went more than 90 days ago.
+export async function purgeRemoved(now: Date) {
+	await prisma.shoppingItem.deleteMany({
+		where: { removedAt: { lt: new Date(now.getTime() - 90 * 86_400_000) } },
+	});
 }
 
 export async function clearChecked(spaceId: string) {
@@ -218,6 +243,8 @@ export async function clearChecked(spaceId: string) {
 /// Checks the item off. With `receive` the receipt is booked through
 /// `StockService` and the item is marked in the same transaction, under the
 /// booking's locks; a replay of the same movement returns the stored result.
+/// An automatic line may have gone while the phone was offline: the receipt is
+/// booked all the same, without one the line is answered as checked.
 export async function check(
 	ctx: Booker,
 	item: Item,
@@ -231,18 +258,30 @@ export async function check(
 	} | null
 ) {
 	const userId = ctx.user?.id ?? invalid('No user');
-	const mark = (db: Prisma.TransactionClient | typeof prisma) =>
+	const mark = (db: Prisma.TransactionClient, removedAt?: null) =>
 		db.shoppingItem.updateMany({
-			where: { id: item.id, checkedAt: null },
+			where: { id: item.id, checkedAt: null, removedAt },
 			data: {
+				removedAt: null,
 				checkedAt: new Date(),
 				checkedById: userId,
 				revision: { increment: 1 },
 			},
 		});
 	if (!receive) {
-		await mark(prisma);
-		return (await find(item.id)) ?? gone();
+		const { spaceId, productId } = item;
+		if (productId) {
+			await underBookingLocks(spaceId, async (tx) => {
+				const { count } = await mark(tx, null);
+				if (count) await snooze(tx, { spaceId, productId });
+			});
+		} else {
+			await mark(prisma);
+		}
+		const current = (await find(item.id)) ?? gone();
+		return current.removedAt
+			? { ...current, checkedAt: current.removedAt, checkedById: userId }
+			: current;
 	}
 	await book(
 		ctx,

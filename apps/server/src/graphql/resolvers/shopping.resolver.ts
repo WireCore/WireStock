@@ -1,22 +1,21 @@
 import type { ShoppingItem } from '../../generated/prisma/client.js';
 import * as MinStockService from '../../services/MinStockService.js';
-import { findProduct, ownerOfSpace } from '../../services/ProductService.js';
 import * as ShoppingService from '../../services/ShoppingService.js';
 import type { Context } from '../context.js';
 import { gqlError, requireUser, withHttpErrors } from '../errors.js';
-import {
-	assertProductRole,
-	visibleProductFilter,
-} from '../policies/product.policy.js';
+import { assertProductRole } from '../policies/product.policy.js';
 import { assertSpaceRole } from '../policies/space.policy.js';
 import { ErrorCodes } from '../../utils/ErrorCodes.js';
 
 /// The item, for a caller who is a member of its space; unknown ones and
-/// those of spaces the caller cannot read are both NOT_FOUND.
-async function itemFor(ctx: Context, id: string) {
+/// those of spaces the caller cannot read are both NOT_FOUND. So is a line that
+/// went by itself, except for a check-off (`removed`).
+async function itemFor(ctx: Context, id: string, removed = false) {
 	await requireUser(ctx);
 	const item = await ShoppingService.findItem(id);
-	if (!item) throw gqlError(ErrorCodes.NOT_FOUND);
+	if (!item || (item.removedAt && !removed)) {
+		throw gqlError(ErrorCodes.NOT_FOUND);
+	}
 	await assertSpaceRole(ctx, item.spaceId, 'member');
 	return item;
 }
@@ -33,19 +32,13 @@ const levelOf = async (item: ShoppingItem, ctx: Context) =>
 export const shoppingResolvers = {
 	ShoppingItem: {
 		/// As `product(id)`: only a product the caller may see in the catalog.
-		product: async (
-			item: { spaceId: string; productId: string | null },
+		product: (
+			{ spaceId, productId }: ShoppingItem,
 			_: unknown,
 			ctx: Context
 		) =>
-			item.productId
-				? findProduct(
-						await visibleProductFilter(
-							ctx,
-							await ownerOfSpace(item.spaceId)
-						),
-						{ id: item.productId }
-					)
+			productId
+				? ctx.loaders.visibleProduct.load({ spaceId, productId })
 				: null,
 		onHand: async (item: ShoppingItem, _: unknown, ctx: Context) =>
 			(await levelOf(item, ctx))?.onHand ?? null,
@@ -120,7 +113,7 @@ export const shoppingResolvers = {
 			},
 			ctx: Context
 		) => {
-			const item = await itemFor(ctx, input.id);
+			const item = await itemFor(ctx, input.id, true);
 			return withHttpErrors(
 				ShoppingService.check(ctx, item, input.receive)
 			);

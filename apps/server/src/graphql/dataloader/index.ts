@@ -1,11 +1,18 @@
 import DataLoader from 'dataloader';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { type InSpace, onHand } from '../../services/MinStockService.js';
-import { unitsQuery } from '../../services/ProductService.js';
+import {
+	ownerOfSpace,
+	type ProductWithCodes,
+	unitsQuery,
+	withCodes,
+} from '../../services/ProductService.js';
+import type { User } from '../context.js';
+import { visibleProductFilter } from '../policies/product.policy.js';
 
 /// The DataLoaders of one request; every resolver that would query per parent
 /// goes through one of them.
-export function createLoaders(prisma: PrismaClient) {
+export function createLoaders(prisma: PrismaClient, user: User | null) {
 	return {
 		/// The live locations of a space, so path and children cost one query.
 		locationsBySpace: new DataLoader(
@@ -34,6 +41,37 @@ export function createLoaders(prisma: PrismaClient) {
 				}
 				return productIds.map((id) => units.get(id) ?? []);
 			}
+		),
+		/// A live product the caller may see in the space's catalog, else null.
+		/// Batches only, like `stockLevel`.
+		visibleProduct: new DataLoader(
+			async (keys: readonly InSpace[]) => {
+				const found = new Map<string, ProductWithCodes>();
+				for (const spaceId of new Set(keys.map((k) => k.spaceId))) {
+					const visible = await visibleProductFilter(
+						{ prisma, user },
+						await ownerOfSpace(spaceId)
+					);
+					const ids = keys
+						.filter((k) => k.spaceId === spaceId)
+						.map((k) => k.productId);
+					const products = await prisma.product.findMany({
+						where: {
+							AND: [
+								visible,
+								{ id: { in: ids }, deletedAt: null },
+							],
+						},
+						include: withCodes,
+					});
+					for (const p of products)
+						found.set(`${spaceId}:${p.id}`, p);
+				}
+				return keys.map(
+					(k) => found.get(`${k.spaceId}:${k.productId}`) ?? null
+				);
+			},
+			{ cache: false }
 		),
 		/// Stock and minimum of a product in a space. Batches only: a later
 		/// mutation of the same request must not see an old amount.

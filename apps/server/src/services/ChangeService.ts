@@ -69,7 +69,7 @@ export async function changes(
 		where: { spaceId, updatedAt: { gt: at } },
 	});
 	const settings = await prisma.productSpaceSetting.findMany({
-		where: { spaceId, updatedAt: { gt: at } },
+		where: { spaceId, updatedAt: { gt: at }, product: { deletedAt: null } },
 	});
 	const used = [...movements, ...stockItems, ...settings].flatMap((r) =>
 		r.productId ? [r.productId] : []

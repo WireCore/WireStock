@@ -521,15 +521,15 @@ model Movement {
   @@index([spaceId, userId])
 }
 
-/// An entry of a space's shopping list. The id comes from the client, so an
-/// add retried books once. `name` stays when a product is set (its name when
-/// added), so a deleted product does not empty the line.
 enum ShoppingSource {
   manual
   minStock
   almostEmpty
 }
 
+/// An entry of a space's shopping list. The id comes from the client, so an
+/// add retried books once. `name` stays when a product is set (its name when
+/// added), so a deleted product does not empty the line.
 model ShoppingItem {
   id          String         @id @db.VarChar(36)
   spaceId     String
@@ -547,10 +547,14 @@ model ShoppingItem {
   createdAt   DateTime       @default(now())
   checkedAt   DateTime?
   checkedById String?        @db.VarChar(64)
+  /// An automatic line that went by itself: hidden, kept 90 days for the
+  /// check-offs of phones that were offline.
+  removedAt   DateTime?
   revision    Int            @default(1)
 
   @@index([spaceId, checkedAt])
   @@index([productId])
+  @@index([removedAt])
 }
 
 /// A person removed the minimum-stock line: no new one until the stock has

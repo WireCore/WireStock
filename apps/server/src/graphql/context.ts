@@ -29,11 +29,12 @@ declare module 'mercurius' {
 /// Cookie or `Authorization: Bearer` (the signed token of `set-auth-token`).
 export async function createContext(request: FastifyRequest): Promise<Context> {
 	const result = await sessionOf(fromNodeHeaders(request.headers));
+	const user = result?.user ?? null;
 	return {
-		user: result?.user ?? null,
+		user,
 		session: result?.session ?? null,
 		prisma,
-		loaders: createLoaders(prisma),
+		loaders: createLoaders(prisma, user),
 		request,
 	};
 }

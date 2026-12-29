@@ -23,6 +23,9 @@ function invalid(message: string): never {
 	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION), { message });
 }
 
+/// On the list: neither checked off nor gone by itself.
+export const OPEN = { checkedAt: null, removedAt: null };
+
 /// Runs `work` under the locks of a booking, in its order: the space, then the
 /// catalog. Whatever may create an automatic shopping entry needs both: the
 /// catalog against parallel bookings, the space because its new child row
@@ -75,11 +78,14 @@ export type InSpace = { spaceId: string; productId: string };
 /// The stock of products in spaces: the sum over all locations, negative rows
 /// included.
 export async function onHand(db: Tx, keys: readonly InSpace[]) {
+	if (!keys.length) return [];
+	const productIds = [...new Set(keys.map((k) => k.productId))];
 	const sums = await db.stockItem.groupBy({
 		by: ['spaceId', 'productId'],
 		where: {
 			spaceId: { in: [...new Set(keys.map((k) => k.spaceId))] },
-			productId: { in: [...new Set(keys.map((k) => k.productId))] },
+			// A statement takes 65,535 parameters: many products, all rows.
+			...(productIds.length <= 1000 && { productId: { in: productIds } }),
 		},
 		_sum: { quantity: true },
 	});
@@ -130,11 +136,19 @@ export const isLow = async (tx: Tx, key: InSpace) =>
 	active(await modulesOf(tx, key.spaceId)) &&
 	(await levels(tx, key)).some((l) => l.missing.gt(0));
 
+/// Takes automatic open entries off the list. The rows stay, so a phone that
+/// was offline can still check them off.
+export const dropAutomatic = (tx: Tx, where: Prisma.ShoppingItemWhereInput) =>
+	tx.shoppingItem.updateMany({
+		where: { ...where, source: { not: 'manual' }, ...OPEN },
+		data: { removedAt: new Date(), revision: { increment: 1 } },
+	});
+
 /// Brings the `minStock` entries of the space in line with stock, settings and
 /// modules (`productIds`: only of these products): one open entry per product
-/// below its minimum, unless a person removed it or another open entry names
-/// the product. `added`: stock was added, which ends the "almost empty"
-/// entries. The caller holds the booking locks; with `userId` null nothing is
+/// below its minimum, unless it is snoozed. Automatic entries give way to
+/// manual ones, `minStock` to `almostEmpty`. `added`: stock was added, which
+/// ends the "almost empty" entries. An entry that goes is marked as removed. The caller holds the booking locks; with `userId` null nothing is
 /// created and the catalog lock is enough.
 export async function syncMinStock(
 	tx: Tx,
@@ -147,59 +161,63 @@ export async function syncMinStock(
 		spaceId,
 		...(productIds && { productId: { in: productIds } }),
 	};
-	const low = (await levels(tx, scope)).filter((l) => l.missing.gt(0));
-	// The minimum was reached once, or there is none any more.
-	await tx.shoppingSnooze.deleteMany({
-		where: {
-			...scope,
-			NOT: { productId: { in: low.map((l) => l.productId) } },
-		},
-	});
+	const settings = await levels(tx, scope);
 	const open = await tx.shoppingItem.findMany({
-		where: { ...scope, checkedAt: null },
+		where: { ...scope, ...OPEN },
 		orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
 	});
-	const drop = open.filter((i) => added && i.source === 'almostEmpty');
-	const wanted = new Map<string, Level>();
-	if (active(await modulesOf(tx, spaceId))) {
-		for (const l of low) wanted.set(l.productId, l);
-		for (const s of await tx.shoppingSnooze.findMany({ where: scope })) {
-			wanted.delete(s.productId);
-		}
-		for (const i of open) {
-			if (i.source !== 'minStock' && i.productId && !drop.includes(i)) {
-				wanted.delete(i.productId);
-			}
-		}
+	// Most bookings end here; a snooze never outlives the setting.
+	if (!settings.length && open.every((i) => i.source === 'manual')) return;
+	const low = new Map(
+		settings
+			.filter((l) => l.missing.gt(0))
+			.map((l) => [l.productId, l] as const)
+	);
+	const wanted = active(await modulesOf(tx, spaceId))
+		? new Map(low)
+		: new Map<string, Level>();
+	const ended: string[] = [];
+	for (const { productId } of await tx.shoppingSnooze.findMany({
+		where: scope,
+	})) {
+		wanted.delete(productId);
+		// The minimum was reached once, or there is none any more.
+		if (!low.has(productId)) ended.push(productId);
 	}
-	for (const item of open) {
-		if (item.source !== 'minStock' || !item.productId) continue;
-		const level = wanted.get(item.productId);
-		if (!level) {
-			drop.push(item);
+	if (ended.length) {
+		await tx.shoppingSnooze.deleteMany({
+			where: { spaceId, productId: { in: ended } },
+		});
+	}
+	const drop: string[] = [];
+	// Products another entry asks for already.
+	const taken = new Set(
+		open.filter((i) => i.source === 'manual').map((i) => i.productId)
+	);
+	for (const item of open.filter((i) => i.source === 'almostEmpty')) {
+		if (added || taken.has(item.productId)) drop.push(item.id);
+		else taken.add(item.productId);
+	}
+	for (const item of open.filter((i) => i.source === 'minStock')) {
+		const level = item.productId && wanted.get(item.productId);
+		if (!level || taken.has(item.productId)) {
+			drop.push(item.id);
 			continue;
 		}
-		wanted.delete(item.productId);
+		taken.add(item.productId);
 		const { base } = suggestion(level);
 		if (item.quantity?.eq(base)) continue;
 		await tx.shoppingItem.updateMany({
 			// Not over an edit or a check-off that came in meanwhile.
-			where: { id: item.id, source: 'minStock', checkedAt: null },
+			where: { id: item.id, source: 'minStock', ...OPEN },
 			data: { quantity: base, revision: { increment: 1 } },
 		});
 	}
-	if (drop.length) {
-		await tx.shoppingItem.deleteMany({
-			where: {
-				id: { in: drop.map((i) => i.id) },
-				source: { not: 'manual' },
-				checkedAt: null,
-			},
-		});
-	}
-	if (userId && wanted.size) {
+	if (drop.length) await dropAutomatic(tx, { id: { in: drop } });
+	const missing = [...wanted.values()].filter((l) => !taken.has(l.productId));
+	if (userId && missing.length) {
 		await tx.shoppingItem.createMany({
-			data: [...wanted.values()].map((level) => ({
+			data: missing.map((level) => ({
 				id: randomUUID(),
 				spaceId,
 				productId: level.productId,
@@ -345,7 +363,7 @@ export async function markAlmostEmpty(
 		});
 		if (!live) invalid('Product is gone');
 		const open = await tx.shoppingItem.findFirst({
-			where: { ...key, checkedAt: null },
+			where: { ...key, ...OPEN },
 			orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
 		});
 		if (open) return open;
