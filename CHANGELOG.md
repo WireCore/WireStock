@@ -4,6 +4,21 @@ All notable changes to WireStock. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- Web: "Passwort vergessen?" on the sign-in page sends a reset link (local
+  accounts, on instances with e-mail).
+- Web: a location photo can be removed; `setLocationImage` accepts
+  `fileId: null`.
+- Web: the two-factor backup codes can be copied and downloaded.
+
+### Changed
+
+- The last manager grant of a space can no longer be removed or downgraded,
+  except by the space's owner; the server enforces it (`LAST_MANAGER`).
+
 ## [0.2.4] - 2026-12-29
 
 ### Changed

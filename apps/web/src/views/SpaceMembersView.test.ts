@@ -385,3 +385,27 @@ it('a failed role change puts the saved role back and says why', async () => {
 	failRole = false;
 	grants = [];
 });
+
+it('the server refusing the last manager says why', async () => {
+	role = 'manager';
+	grants = [
+		{
+			id: 'g1',
+			role: 'manager',
+			user: null,
+			team: { id: 't1', name: 'Crew' },
+		},
+	];
+	const wrapper = await mountView();
+	gql.mockRejectedValueOnce(
+		Object.assign(new Error('x'), {
+			code: 'VALIDATION',
+			reason: 'LAST_MANAGER',
+		})
+	);
+	await wrapper.find('[data-testid="grant"] button').trigger('click');
+	await flushPromises();
+	expect(wrapper.text()).toContain(
+		i18n.global.t('errors.reasons.LAST_MANAGER')
+	);
+});

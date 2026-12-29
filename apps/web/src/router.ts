@@ -39,6 +39,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 				component: () => import('./views/ResetPasswordView.vue'),
 			},
 			{
+				path: '/forgot-password',
+				name: 'forgot-password',
+				meta: { public: true },
+				component: () => import('./views/ForgotPasswordView.vue'),
+			},
+			{
 				path: '/two-factor-setup',
 				name: 'two-factor-setup',
 				component: () => import('./views/TwoFactorSetupView.vue'),
@@ -181,6 +187,7 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 				'setup',
 				'register',
 				'reset-password',
+				'forgot-password',
 				'two-factor-setup',
 			].includes(String(to.name))
 		)

@@ -342,6 +342,23 @@ it('photo: the label names the upload; a successful upload clears an old conflic
 	expect(body.text()).not.toContain('Someone changed this location');
 });
 
+it('photo: "remove" clears it; without a photo there is no such button', async () => {
+	state.answers.set('SetLocationImage', () => ({
+		setLocationImage: { id: 'k', imageUrl: null, revision: 2 },
+	}));
+	await open({ ...kitchen, imageUrl: '/old.png' }, null);
+	await field('location-image-remove').trigger('click');
+	await flushPromises();
+	expect(ops('SetLocationImage')[0]!.vars).toEqual({
+		id: 'k',
+		fileId: null,
+	});
+	expect(body.find('[data-testid="location-image"]').exists()).toBe(false);
+	expect(body.find('[data-testid="location-image-remove"]').exists()).toBe(
+		false
+	);
+});
+
 it('photo: a HEIC file is refused before uploading', async () => {
 	const fetchMock = vi.fn();
 	vi.stubGlobal('fetch', fetchMock);

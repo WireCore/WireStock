@@ -152,8 +152,14 @@
 		onError,
 	});
 
+	// Null removes the photo.
 	const upload = useMutation({
-		mutationFn: async (file: File) => {
+		mutationFn: async (file: File | null) => {
+			if (!file)
+				return gql(setLocationImageMutation, {
+					id: editing!.id,
+					fileId: null,
+				});
 			const problem = imageProblem(file);
 			if (problem)
 				throw Object.assign(new Error(problem), {
@@ -176,6 +182,11 @@
 		error.value = '';
 		savedNotMoved.value = false;
 		upload.mutate(files[0]);
+	}
+	function removePhoto() {
+		error.value = '';
+		savedNotMoved.value = false;
+		upload.mutate(null);
 	}
 
 	const remove = useMutation({
@@ -308,6 +319,15 @@
 							@files-change="picked"
 							@files-reject="(r) => picked(r.map((x) => x.file))"
 						/>
+						<Button
+							v-if="imageUrl"
+							type="button"
+							variant="text"
+							data-testid="location-image-remove"
+							:disabled="upload.isPending.value"
+							@click="removePhoto"
+							>{{ t('locations.photoRemove') }}</Button
+						>
 					</div>
 				</div>
 				<Field :label="t('locations.name')"

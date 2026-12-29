@@ -1,7 +1,7 @@
 <script setup lang="ts">
 	import { ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { useRoute, useRouter } from 'vue-router';
+	import { RouterLink, useRoute, useRouter } from 'vue-router';
 	import {
 		Alert,
 		Button,
@@ -123,6 +123,12 @@
 				required
 			/>
 		</Field>
+		<RouterLink
+			v-if="kind === 'login' && session.instance?.smtp"
+			:to="{ name: 'forgot-password' }"
+			class="text-primary -mt-2 self-end text-sm underline"
+			>{{ t('auth.forgotPassword') }}</RouterLink
+		>
 		<Alert v-if="error" status="danger" :title="t(`auth.${kind}Failed`)">{{
 			error
 		}}</Alert>

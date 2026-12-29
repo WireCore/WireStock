@@ -154,7 +154,8 @@
 			(error.value =
 				target.value === 'email' &&
 				space.value?.space?.owner.kind === 'organization' &&
-				(e as { code?: string }).code === 'VALIDATION'
+				(e as { code?: string }).code === 'VALIDATION' &&
+				!(e as { reason?: string }).reason
 					? t('spaces.orgMembersOnly')
 					: errorText(e)),
 	});

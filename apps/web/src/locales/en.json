@@ -44,7 +44,8 @@
 		"setupFailed": "Setup failed",
 		"loginWirecloud": "A WireCloud account for your own spaces and your company’s.",
 		"missingInviteTitle": "Invitation needed",
-		"invalidInviteTitle": "Invitation invalid"
+		"invalidInviteTitle": "Invitation invalid",
+		"forgotPassword": "Forgot password?"
 	},
 	"passkey": {
 		"signIn": "Sign in with a passkey",
@@ -78,7 +79,9 @@
 		"saved": "I have saved the codes",
 		"ready": "Two-factor authentication is active.",
 		"continue": "Continue",
-		"failed": "Setup failed"
+		"failed": "Setup failed",
+		"copy": "Copy codes",
+		"download": "Download"
 	},
 	"reset": {
 		"title": "Choose a new password",
@@ -115,7 +118,8 @@
 			"SIZE": "The image is too large. The limit is 10 MB.",
 			"WIRECLOUD": "This is managed in WireCloud.",
 			"PRIVATE_ACCESS": "This needs private access in WireCloud. Existing personal spaces are read-only; you can still export them.",
-			"SUSPENDED": "The WireCloud organisation is suspended. Its spaces are read-only; you can still export them."
+			"SUSPENDED": "The WireCloud organisation is suspended. Its spaces are read-only; you can still export them.",
+			"LAST_MANAGER": "First make another person a manager."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -251,7 +255,6 @@
 		"deleteTeamOf": "Delete team {name}",
 		"deleteTeamTitle": "Delete team {name}?",
 		"deleteTeamText": "Members lose access to spaces shared with the team.",
-		"deleteTeam": "Delete team",
 		"addToTeamOf": "Add to team {name}",
 		"memberToAdd": "Person for {name}",
 		"membersHidden": "Members are visible to team members only",
@@ -319,7 +322,8 @@
 		"moveFailed": "Moving failed",
 		"moveCount": "The container moves with all its contents: {count} item. | The container moves with all its contents: {count} items.",
 		"stockCheckFailed": "The stock could not be checked, so deleting is blocked.",
-		"savedNotMoved": "The other changes were saved."
+		"savedNotMoved": "The other changes were saved.",
+		"photoRemove": "Remove photo"
 	},
 	"stock": {
 		"tab": "Stock",
@@ -544,5 +548,13 @@
 		"readOnlyTitle": "This space is read-only",
 		"noPrivateTitle": "Personal spaces need private access in WireCloud",
 		"managedTitle": "Managed in WireCloud"
+	},
+	"forgot": {
+		"title": "Forgot password",
+		"subtitle": "We send you a link to set a new password.",
+		"submit": "Send link",
+		"sent": "If there is an account for this address, an e-mail with the link is on its way.",
+		"failed": "Sending failed",
+		"noMail": "This instance sends no e-mail. Ask your administrator for a reset link."
 	}
 }

@@ -2,6 +2,7 @@ import { flushPromises, mount } from '@vue/test-utils';
 import { h } from 'vue';
 import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter } from 'vue-router';
+import { CopyButton } from '@wirecore/wirelayer-vue';
 import { expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
 import ResetPasswordView from '../views/ResetPasswordView.vue';
@@ -102,4 +103,42 @@ it('2FA setup unlocks confirm once the codes are marked as saved', async () => {
 	expect(confirm().attributes('disabled')).toBeDefined();
 	await wrapper.find('input[type="checkbox"]').trigger('click');
 	expect(confirm().attributes('disabled')).toBeUndefined();
+});
+
+it('the backup codes can be copied and downloaded, one per line', async () => {
+	enable.mockResolvedValue({
+		data: {
+			totpURI: 'otpauth://totp/x?secret=ABC',
+			backupCodes: ['aaaa-bbbb', 'cccc-dddd'],
+		},
+	});
+	let file: { name: string; href: string } | undefined;
+	const click = vi
+		.spyOn(HTMLAnchorElement.prototype, 'click')
+		.mockImplementation(function (this: HTMLAnchorElement) {
+			file = { name: this.download, href: this.href };
+		});
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [{ path: '/', component: TwoFactorSetupView }],
+	});
+	await router.push('/');
+	const wrapper = mount(TwoFactorSetupView, {
+		global: { plugins: [createPinia(), router, i18n] },
+	});
+	await wrapper.find('input[type="password"]').setValue('pw-pw-pw-pw');
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(wrapper.findComponent(CopyButton).props('value')).toBe(
+		'aaaa-bbbb\ncccc-dddd'
+	);
+	await wrapper
+		.findAll('button')
+		.find((b) => b.text() === t('twoFactorSetup.download'))!
+		.trigger('click');
+	expect(file!.name).toBe('wirestock-backup-codes.txt');
+	expect(decodeURIComponent(file!.href.split(',')[1]!)).toBe(
+		'aaaa-bbbb\ncccc-dddd\n'
+	);
+	click.mockRestore();
 });

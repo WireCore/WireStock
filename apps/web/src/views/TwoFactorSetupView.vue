@@ -2,11 +2,13 @@
 	import { ref } from 'vue';
 	import QRCode from 'qrcode';
 	import { useI18n } from 'vue-i18n';
+	import { Download } from '@lucide/vue';
 	import { useRoute, useRouter } from 'vue-router';
 	import {
 		Alert,
 		Button,
 		Checkbox,
+		CopyButton,
 		Field,
 		Input,
 		PasswordInput,
@@ -71,6 +73,15 @@
 		}
 	}
 
+	function download() {
+		const link = document.createElement('a');
+		link.href = `data:text/plain;charset=utf-8,${encodeURIComponent(
+			backupCodes.value.join('\n') + '\n'
+		)}`;
+		link.download = 'wirestock-backup-codes.txt';
+		link.click();
+	}
+
 	async function signOut() {
 		await session.signOut();
 		await router.push({ name: 'login' });
@@ -132,6 +143,20 @@
 							{{ backup }}
 						</li>
 					</ul>
+					<div class="mt-2 flex items-center gap-2">
+						<CopyButton
+							:value="backupCodes.join('\n')"
+							:label="t('twoFactorSetup.copy')"
+						/>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							:leading-icon="Download"
+							@click="download"
+							>{{ t('twoFactorSetup.download') }}</Button
+						>
+					</div>
 				</section>
 			</div>
 			<span class="text-muted text-[13px]">{{
