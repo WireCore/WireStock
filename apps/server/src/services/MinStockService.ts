@@ -4,7 +4,9 @@ import { Prisma, type Product } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import {
+	idOrMerged,
 	lockCatalog,
+	type OwnerKey,
 	ownerOfSpace,
 	toBase,
 	unitOf,
@@ -29,15 +31,23 @@ export const OPEN = { checkedAt: null, removedAt: null };
 /// Runs `work` under the locks of a booking, in its order: the space, then the
 /// catalog. Whatever may create an automatic shopping entry needs both: the
 /// catalog against parallel bookings, the space because its new child row
-/// would otherwise wait for a booking that waits for the catalog.
+/// would otherwise wait for a booking that waits for the catalog. Several
+/// spaces (of the owner `ownerKey`) are locked by id, so two callers never
+/// wait for each other.
 export function underBookingLocks<T>(
-	spaceId: string,
+	spaces: string | { ids: string[]; ownerKey: OwnerKey },
 	work: (tx: Tx) => Promise<T>
 ): Promise<T> {
 	return prisma.$transaction(
 		async (tx) => {
-			await lockSpace(tx, spaceId);
-			await lockCatalog(tx, await ownerOfSpace(spaceId, tx));
+			const ids = typeof spaces === 'string' ? [spaces] : spaces.ids;
+			for (const id of [...new Set(ids)].sort()) await lockSpace(tx, id);
+			await lockCatalog(
+				tx,
+				typeof spaces === 'string'
+					? await ownerOfSpace(spaces, tx)
+					: spaces.ownerKey
+			);
 			return work(tx);
 		},
 		{ isolationLevel: 'ReadCommitted', timeout: 30_000 }
@@ -352,16 +362,16 @@ export async function setSetting(
 export async function markAlmostEmpty(
 	userId: string,
 	spaceId: string,
-	product: Pick<Product, 'id' | 'name'>
+	{ id }: Pick<Product, 'id'>
 ) {
-	const key = { spaceId, productId: product.id };
 	return underBookingLocks(spaceId, async (tx) => {
 		const modules = await modulesOf(tx, spaceId);
 		if (!modules.includes('shopping')) invalid('The shopping list is off');
-		const live = await tx.product.count({
-			where: { id: product.id, deletedAt: null },
-		});
-		if (!live) invalid('Product is gone');
+		const product =
+			(await tx.product.findFirst({
+				where: { ...idOrMerged(id), deletedAt: null },
+			})) ?? invalid('Product is gone');
+		const key = { spaceId, productId: product.id };
 		const open = await tx.shoppingItem.findFirst({
 			where: { ...key, ...OPEN },
 			orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],

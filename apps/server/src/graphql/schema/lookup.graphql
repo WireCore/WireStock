@@ -15,7 +15,11 @@ caller cannot see; booking by code still resolves it, so do not create it again.
 """
 type CodeLookup {
 	product: Product
-	"Set when the code belongs to a unit of the product; to book in it, pass its id as BookingInput.unitId."
+	"""
+	Set when the code belongs to a unit of the product; to book in it, pass its id
+	as BookingInput.unitId (with the code, if the caller cannot see the product:
+	then only this code is listed).
+	"""
 	unit: ProductUnit
 	suggestion: WcpdSuggestion
 	existsInCatalog: Boolean!
@@ -25,7 +29,12 @@ extend type Query {
 	lookupCode(spaceId: ID!, code: String!): CodeLookup!
 	"""
 	The first WCPD products whose name contains search (at least 3 characters),
-	without those the caller already sees in the catalog.
+	without those the caller already sees in the catalog unless includeKnown. A
+	GTIN finds its product too.
 	"""
-	searchProductDatabase(spaceId: ID!, search: String!): [WcpdSuggestion!]!
+	searchProductDatabase(
+		spaceId: ID!
+		search: String!
+		includeKnown: Boolean = false
+	): [WcpdSuggestion!]!
 }

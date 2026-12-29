@@ -63,6 +63,15 @@ export function ownerWhere(ownerKey: OwnerKey): {
 		: { ownerUserId: id };
 }
 
+/// The product `id` or, after a merge, the one that took it over (combine with
+/// `deletedAt: null`): requests of phones that were offline still name the old
+/// one. One step is enough, a merge also moves on what was merged into the
+/// dropped product. One query, so no merge can come between two.
+export const idOrMerged = (id: string) =>
+	({
+		OR: [{ id }, { merged: { some: { id } } }],
+	}) satisfies Prisma.ProductWhereInput;
+
 const keyOf = (p: {
 	ownerUserId: string | null;
 	organizationId: string | null;
@@ -328,18 +337,33 @@ export async function completeFromWcpd(
 				},
 			});
 		}
-		if (product.imageFileId || !hit.imageId) return;
-		const image = await fetchWcpdImage(hit.imageId);
-		if (!image) return;
-		const file = await createFile(ownerKey, userId, image, true);
-		const { count } = await prisma.product.updateMany({
-			where: { id: product.id, imageFileId: null, deletedAt: null },
-			data: { imageFileId: file.id, revision: { increment: 1 } },
-		});
-		// Another picture was faster: this one must not count as storage.
-		if (!count) await prisma.file.delete({ where: { id: file.id } });
+		await takeWcpdImage(ownerKey, userId, product, hit.imageId);
 	};
-	const done = work().catch((error: unknown) => {
+	await atMostTwoSeconds(work());
+}
+
+/// Gives a product without a picture the one of the WCPD.
+async function takeWcpdImage(
+	ownerKey: OwnerKey,
+	userId: string,
+	product: { id: string; imageFileId: string | null },
+	imageId: string | null
+) {
+	if (product.imageFileId || !imageId) return;
+	const image = await fetchWcpdImage(imageId);
+	if (!image) return;
+	const file = await createFile(ownerKey, userId, image, true);
+	const { count } = await prisma.product.updateMany({
+		where: { id: product.id, imageFileId: null, deletedAt: null },
+		data: { imageFileId: file.id, revision: { increment: 1 } },
+	});
+	// Another picture was faster: this one must not count as storage.
+	if (!count) await prisma.file.delete({ where: { id: file.id } });
+}
+
+/// Waits for `work` at most two seconds; it goes on after that and never fails.
+async function atMostTwoSeconds(work: Promise<void>) {
+	const done = work.catch((error: unknown) => {
 		// eslint-disable-next-line no-console -- no request logger here
 		console.error('wcpd completion failed', error);
 	});
@@ -351,7 +375,8 @@ export async function completeFromWcpd(
 	clearTimeout(timer);
 }
 
-const sameName = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const sameName = (a: string, b: string) =>
+	a.toLowerCase() === b.toLowerCase();
 
 /// Applies `input` when the caller saw the current revision, else CONFLICT.
 export async function updateProduct(
@@ -390,6 +415,104 @@ export async function updateProduct(
 	if (!current) invalid('Product is gone');
 	if (!count) throw conflictError(await currentView(current));
 	return current;
+}
+
+export const MAX_BULK = 200;
+
+/// Sets category and manufacturer and adds tags for products of one catalog:
+/// all of them or none. Empty fields stay as they are.
+export async function updateProducts(
+	ownerKey: OwnerKey,
+	ids: string[],
+	input: {
+		category?: string | null;
+		addTags?: string[] | null;
+		manufacturer?: string | null;
+	}
+) {
+	const unique = [...new Set(ids)];
+	if (!unique.length || unique.length > MAX_BULK) invalid('Invalid ids');
+	const { tags: added = [], ...data } = columns({
+		category: input.category?.trim() || undefined,
+		manufacturer: input.manufacturer?.trim() || undefined,
+		tags: input.addTags?.filter((tag) => tag.trim()),
+	});
+	if (!added.length && !Object.keys(data).length)
+		invalid('Nothing to change');
+	const where = { id: { in: unique } };
+	return prisma.$transaction(
+		async (tx) => {
+			await lockCatalog(tx, ownerKey);
+			// Locks the rows: no edit gets lost between reading and writing.
+			const { count } = await tx.product.updateMany({
+				where: { ...where, ...ownerWhere(ownerKey), deletedAt: null },
+				data: { revision: { increment: 1 } },
+			});
+			if (count !== unique.length) {
+				invalid('Product is gone', 'PRODUCT_GONE');
+			}
+			for (const p of await tx.product.findMany({ where })) {
+				const tags = [...new Set([...(p.tags as string[]), ...added])];
+				await tx.product.updateMany({
+					where: { id: p.id },
+					data: {
+						...data,
+						tags,
+						searchText: searchTextOf({ ...p, ...data, tags }),
+					},
+				});
+			}
+			return tx.product.findMany({
+				where,
+				include: withCodes,
+				orderBy: [{ name: 'asc' }, { id: 'asc' }],
+			});
+		},
+		{ isolationLevel: 'ReadCommitted', timeout: 30_000 }
+	);
+}
+
+/// Links the product to one of the WCPD: adds its code, and manufacturer and
+/// picture where there is none; the name only with `takeName`. The caller waits
+/// for the picture at most two seconds.
+export async function linkToWcpd(
+	product: ProductWithCodes,
+	userId: string,
+	input: { gtin: string; wcpdProductId: string; takeName: boolean }
+) {
+	const code = normalizeCode(input.gtin);
+	const hit =
+		(await searchByGtin(code)).find((h) => h.id === input.wcpdProductId) ??
+		invalid('Not in the product database', 'WCPD_GONE');
+	const ownerKey = keyOf(product);
+	const linked = await changeUnits(product, async (tx) => {
+		const existing = await tx.productCode.findUnique({
+			where: { ownerKey_code: { ownerKey, code } },
+		});
+		if (!existing) {
+			await tx.productCode.create({
+				data: { productId: product.id, code, ownerKey },
+			});
+		} else if (existing.productId !== product.id) {
+			invalid('Code already in this catalog', 'CODE_TAKEN');
+		}
+		const now = await tx.product.findUniqueOrThrow({
+			where: { id: product.id },
+		});
+		const data = columns({
+			wcpdProductId: hit.id,
+			manufacturer: now.manufacturer ?? hit.manufacturer,
+			...(input.takeName && { name: hit.name }),
+		});
+		await tx.product.updateMany({
+			where: { id: product.id },
+			data: { ...data, searchText: searchTextOf({ ...now, ...data }) },
+		});
+	});
+	await atMostTwoSeconds(
+		takeWcpdImage(ownerKey, userId, linked, hit.imageId)
+	);
+	return (await findProduct({ id: product.id })) ?? linked;
 }
 
 /// Soft delete; the product's codes are freed for reuse in the catalog.

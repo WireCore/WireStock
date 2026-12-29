@@ -50,14 +50,13 @@ export const lookupResolvers = {
 				await visibleProductFilter(ctx, ownerKey),
 				byCode
 			);
-			if (product) {
-				const unit = await ctx.prisma.productUnit.findFirst({
-					where: {
-						productId: product.id,
-						codes: { some: { code: clean } },
-					},
+			const unitOfCode = (productId: string) =>
+				ctx.prisma.productUnit.findFirst({
+					where: { productId, codes: { some: { code: clean } } },
 					include: unitsQuery.include,
 				});
+			if (product) {
+				const unit = await unitOfCode(product.id);
 				return {
 					product,
 					unit,
@@ -65,9 +64,13 @@ export const lookupResolvers = {
 					existsInCatalog: true,
 				};
 			}
-			if (await findProduct(ownerWhere(ownerKey), byCode)) {
+			const hidden = await findProduct(ownerWhere(ownerKey), byCode);
+			if (hidden) {
+				const unit = await unitOfCode(hidden.id);
 				return {
 					product: null,
+					// Enough to book the pack; its other codes stay unsaid.
+					unit: unit && { ...unit, codes: [{ code: clean }] },
 					suggestion: null,
 					existsInCatalog: true,
 				};
@@ -81,7 +84,11 @@ export const lookupResolvers = {
 		},
 		searchProductDatabase: async (
 			_: unknown,
-			{ spaceId, search }: { spaceId: string; search: string },
+			{
+				spaceId,
+				search,
+				includeKnown,
+			}: { spaceId: string; search: string; includeKnown: boolean },
 			ctx: Context
 		) => {
 			const user = await requireUser(ctx);
@@ -97,6 +104,7 @@ export const lookupResolvers = {
 				assertRateLimit(ctx.request, 'wcpdSearch', user.id)
 			);
 			const hits = await searchByName(term);
+			if (includeKnown) return hits.map(suggestionOf);
 			// Only what the caller sees above in the catalog is left out; a
 			// booking by code finds a product hidden from them.
 			const known = await ctx.prisma.productCode.findMany({

@@ -277,6 +277,129 @@ describe('lookupCode', () => {
 		expect(calls).toBe(0);
 	});
 
+	it('names the unit of a hidden product so that the pack is booked', async () => {
+		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
+		const bob = await signUpAndSignIn(app, { email: 'b@example.com' });
+		const shared = await space(alice, 'Shared');
+		await prisma.spaceGrant.create({
+			data: { spaceId: shared, userId: bob.userId, role: 'member' },
+		});
+		const nut = await product(alice, 'Eigene Nuss', GTIN);
+		const ownerKey = `u:${alice.userId}`;
+		const unit = await prisma.productUnit.create({
+			data: {
+				productId: nut.id,
+				name: 'Karton',
+				factor: 24,
+				codes: {
+					create: ['BOX', 'SECRET'].map((code) => ({
+						code,
+						ownerKey,
+						productId: nut.id,
+					})),
+				},
+			},
+		});
+		const res = await gql(
+			bob,
+			`query ($spaceId: ID!, $code: String!) { lookupCode(spaceId: $spaceId, code: $code) {
+				product { id } unit { id name factor codes } existsInCatalog
+			} }`,
+			{ spaceId: shared, code: 'BOX' }
+		);
+		expect(res.data!.lookupCode).toEqual({
+			product: null,
+			unit: { id: unit.id, name: 'Karton', factor: '24', codes: ['BOX'] },
+			existsInCatalog: true,
+		});
+		const shelf = await prisma.location.create({
+			data: { spaceId: shared, name: 'Shelf', type: 'shelf' },
+		});
+		const booked = await gql(
+			bob,
+			`mutation ($input: BookingInput!) { book(input: $input) { movement { quantity unitName } } }`,
+			{
+				input: {
+					movementId: randomUUID(),
+					spaceId: shared,
+					type: 'receive',
+					code: 'BOX',
+					locationId: shelf.id,
+					quantity: '2',
+					unitId: unit.id,
+					unitFactor: '24',
+				},
+			}
+		);
+		expect(booked.data!.book).toEqual({
+			movement: { quantity: '48', unitName: 'Karton' },
+		});
+	});
+
+	it('links a product to the WCPD, filling only what is empty', async () => {
+		await ensureBucket();
+		const alice = await signUpAndSignIn(app, { email: 'a@example.com' });
+		const home = await space(alice);
+		const plain = await product(alice, 'Nusscreme', 'own');
+		const LINK = `mutation ($spaceId: ID!, $id: ID!, $input: LinkProductInput!) {
+			linkProductToWcpd(spaceId: $spaceId, id: $id, input: $input) {
+				name manufacturer codes imageUrl wcpdProductId
+			}
+		}`;
+		const link = (id: string, input: object = {}) =>
+			gql(alice, LINK, {
+				spaceId: home,
+				id,
+				input: { gtin: GTIN, wcpdProductId: 'w-1', ...input },
+			});
+		const first = (await link(plain.id)).data!
+			.linkProductToWcpd as unknown as object;
+		expect(first).toEqual({
+			name: 'Nusscreme',
+			manufacturer: 'Ferrero',
+			codes: [GTIN, 'own'],
+			imageUrl: expect.stringContaining('/thumb'),
+			wcpdProductId: 'w-1',
+		});
+		// Again, now with the name: nothing else changes.
+		await prisma.product.update({
+			where: { id: plain.id },
+			data: { manufacturer: 'Meiner' },
+		});
+		expect(
+			(await link(plain.id, { takeName: true })).data!.linkProductToWcpd
+		).toEqual({
+			...first,
+			name: 'Nutella',
+			manufacturer: 'Meiner',
+		});
+		expect(await prisma.file.count()).toBe(1);
+		expect(
+			await prisma.product.findUnique({ where: { id: plain.id } })
+		).toMatchObject({ searchText: 'nutella\nmeiner' });
+
+		const other = await product(alice, 'Andere', 'x');
+		const reason = async (work: ReturnType<typeof link>) =>
+			(await work).errors?.[0]?.extensions;
+		expect(await reason(link(other.id))).toEqual({
+			code: 'VALIDATION',
+			reason: 'CODE_TAKEN',
+		});
+		expect(
+			await reason(link(other.id, { wcpdProductId: 'other' }))
+		).toEqual({ code: 'VALIDATION', reason: 'WCPD_GONE' });
+		expect(
+			await prisma.product.findUnique({ where: { id: other.id } })
+		).toMatchObject({ revision: 1, wcpdProductId: null });
+		// To link, the search also shows what the catalog has already.
+		const all = await gql(
+			alice,
+			`query ($spaceId: ID!) { searchProductDatabase(spaceId: $spaceId, search: "Nutella", includeKnown: true) { gtin } }`,
+			{ spaceId: home }
+		);
+		expect(all.data!.searchProductDatabase).toHaveLength(2);
+	});
+
 	const gql = async (
 		auth: Auth,
 		query: string,

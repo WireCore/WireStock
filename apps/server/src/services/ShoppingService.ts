@@ -8,7 +8,7 @@ import {
 	syncMinStock,
 	underBookingLocks,
 } from './MinStockService.js';
-import { ownerOfSpace, ownerWhere } from './ProductService.js';
+import { idOrMerged, ownerOfSpace, ownerWhere } from './ProductService.js';
 import { book } from './StockService.js';
 
 /// The units of a shopping line: the list the app offers for products. Keep in
@@ -66,12 +66,17 @@ function nameOf(value: string) {
 }
 
 /// A live product of the space owner's catalog (not only of what the caller
-/// sees; the policy checks that), else VALIDATION.
-export async function assertCatalogProduct(spaceId: string, id: string) {
-	const product = await prisma.product.findFirst({
+/// sees; the policy checks that), else VALIDATION. A merged one gives the
+/// product that was kept.
+export async function assertCatalogProduct(
+	spaceId: string,
+	id: string,
+	db: Prisma.TransactionClient = prisma
+) {
+	const product = await db.product.findFirst({
 		where: {
-			id,
-			...ownerWhere(await ownerOfSpace(spaceId)),
+			...idOrMerged(id),
+			...ownerWhere(await ownerOfSpace(spaceId, db)),
 			deletedAt: null,
 		},
 	});
@@ -100,12 +105,12 @@ export async function add(ctx: Booker, input: AddInput) {
 	if (!name) invalid('Invalid name');
 	const unit = unitOf(input.unit);
 	if (unit && product) invalid('A product line has no unit');
-	const create = (db: Prisma.TransactionClient) =>
+	const create = (db: Prisma.TransactionClient, productId: string | null) =>
 		db.shoppingItem.create({
 			data: {
 				id: input.id,
 				spaceId: input.spaceId,
-				productId: product?.id ?? null,
+				productId,
 				name,
 				quantity: quantityOf(input.quantity),
 				note: noteOf(input.note),
@@ -114,11 +119,17 @@ export async function add(ctx: Booker, input: AddInput) {
 			},
 		});
 	try {
-		if (!product) return await create(prisma);
+		if (!product) return await create(prisma, null);
 		return await underBookingLocks(input.spaceId, async (tx) => {
-			const item = await create(tx);
+			// It may have been merged since.
+			const { id } = await assertCatalogProduct(
+				input.spaceId,
+				product.id,
+				tx
+			);
+			const item = await create(tx, id);
 			// An automatic line of the product gives way to it.
-			await syncMinStock(tx, null, input.spaceId, [product.id]);
+			await syncMinStock(tx, null, input.spaceId, [id]);
 			return item;
 		});
 	} catch (error) {
@@ -169,6 +180,13 @@ export async function update(
 
 type Item = NonNullable<Awaited<ReturnType<typeof find>>>;
 
+/// The line's product under the booking locks: a merge may have changed it
+/// since the item was read.
+async function productNow(tx: Prisma.TransactionClient, item: Item) {
+	const now = await tx.shoppingItem.findUnique({ where: { id: item.id } });
+	return (now ?? item).productId!;
+}
+
 /// A person decided about the product's line without a receipt: below the
 /// minimum no automatic one comes until the stock has reached it once.
 async function snooze(
@@ -179,9 +197,11 @@ async function snooze(
 	await tx.shoppingSnooze.createMany({ data: [key], skipDuplicates: true });
 }
 
-export async function remove({ id, spaceId, productId }: Item) {
-	if (productId) {
+export async function remove(item: Item) {
+	const { id, spaceId } = item;
+	if (item.productId) {
 		await underBookingLocks(spaceId, async (tx) => {
+			const productId = await productNow(tx, item);
 			const { count } = await tx.shoppingItem.deleteMany({
 				where: { id, ...OPEN },
 			});
@@ -194,18 +214,19 @@ export async function remove({ id, spaceId, productId }: Item) {
 
 export async function uncheck(ctx: Booker, item: Item) {
 	const userId = ctx.user?.id ?? invalid('No user');
-	const { id, spaceId, productId, source } = item;
+	const { id, spaceId, source } = item;
 	const where = { id, checkedAt: { not: null } };
 	const data = {
 		checkedAt: null,
 		checkedById: null,
 		revision: { increment: 1 },
 	};
-	if (!productId) {
+	if (!item.productId) {
 		await prisma.shoppingItem.updateMany({ where, data });
 	} else {
-		const key = { spaceId, productId };
 		await underBookingLocks(spaceId, async (tx) => {
+			const productId = await productNow(tx, item);
+			const key = { spaceId, productId };
 			// Back on the list by hand: an automatic line stays there as a
 			// manual one when another line asks for the product, or the stock
 			// no longer does.
@@ -269,9 +290,10 @@ export async function check(
 			},
 		});
 	if (!receive) {
-		const { spaceId, productId } = item;
-		if (productId) {
+		const { spaceId } = item;
+		if (item.productId) {
 			await underBookingLocks(spaceId, async (tx) => {
+				const productId = await productNow(tx, item);
 				const { count } = await mark(tx, null);
 				if (count) await snooze(tx, { spaceId, productId });
 			});

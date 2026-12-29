@@ -44,7 +44,8 @@ const cursorOf = (seq: bigint, at: Date) =>
 	).toString('base64url');
 
 /// What changed in the space since the cursor: movements by seq (at most 500,
-/// `hasMore` beyond), stock items, settings, locations and the `visible`
+/// `hasMore` beyond), before them known ones that a merge gave another product,
+/// stock items, settings, locations and the `visible`
 /// products by updatedAt, plus the products of the returned rows.
 /// Bookings hold the space lock, so seq follows commit order within a space.
 export async function changes(
@@ -60,7 +61,15 @@ export async function changes(
 		orderBy: { seq: 'asc' },
 		take: PAGE + 1,
 	});
-	const movements = page.slice(0, PAGE);
+	const fresh = page.slice(0, PAGE);
+	// shortcut: not paged, a merge of a product with very many bookings sends
+	// them all at once; page them when that gets too large for a phone.
+	const remapped = await prisma.movement.findMany({
+		where: { spaceId, seq: { lte: seq }, mergedAt: { gt: at } },
+		include: movementInclude,
+		orderBy: { seq: 'asc' },
+	});
+	const movements = [...remapped, ...fresh];
 	const stockItems = await prisma.stockItem.findMany({
 		where: { spaceId, updatedAt: { gt: at } },
 		include: stockInclude,
@@ -77,14 +86,15 @@ export async function changes(
 	const products = await prisma.product.findMany({
 		where: {
 			AND: [
-				visible,
+				// Whoever sees the kept product learns that the other is gone.
+				{ OR: [visible, { mergedInto: { is: visible } }] },
 				{ OR: [{ updatedAt: { gt: at } }, { id: { in: used } }] },
 			],
 		},
 		include: withCodes,
 	});
 	return {
-		cursor: cursorOf(movements.at(-1)?.seq ?? seq, next > at ? next : at),
+		cursor: cursorOf(fresh.at(-1)?.seq ?? seq, next > at ? next : at),
 		hasMore: page.length > PAGE,
 		movements,
 		stockItems,

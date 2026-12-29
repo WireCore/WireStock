@@ -1,6 +1,7 @@
 import type { Prisma, SpaceRole } from '../../generated/prisma/client.js';
 import {
 	findProduct,
+	idOrMerged,
 	type OwnerKey,
 	ownerOfSpace,
 	ownerWhere,
@@ -80,17 +81,20 @@ export async function assertCatalogRole(
 }
 
 /// A visible product of the space's catalog, for a caller with `needed` in the
-/// space; unknown and invisible ones are both NOT_FOUND.
+/// space; unknown and invisible ones are both NOT_FOUND. With `late` a merged
+/// one gives the product that was kept: for what phones queue, never for edits
+/// of the product itself.
 export async function assertProductRole(
 	ctx: PolicyContext,
 	spaceId: string,
 	id: string,
-	needed: SpaceRole
+	needed: SpaceRole,
+	late = false
 ) {
 	const ownerKey = await assertCatalogRole(ctx, spaceId, needed);
 	const product = await findProduct(
 		await visibleProductFilter(ctx, ownerKey),
-		{ id }
+		late ? idOrMerged(id) : { id }
 	);
 	if (!product) throw gqlError(ErrorCodes.NOT_FOUND);
 	return product;

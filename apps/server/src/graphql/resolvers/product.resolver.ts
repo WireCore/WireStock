@@ -1,5 +1,6 @@
 import { imageUrl } from '../../services/FileService.js';
 import { withinLimit } from '../../services/LimitService.js';
+import * as MergeService from '../../services/MergeService.js';
 import * as MinStockService from '../../services/MinStockService.js';
 import * as ProductService from '../../services/ProductService.js';
 import { ownerOfSpace } from '../../services/ProductService.js';
@@ -7,6 +8,7 @@ import type {
 	ProductInput,
 	ProductWithCodes,
 } from '../../services/ProductService.js';
+import { assertRateLimit } from '../../lib/rateLimits.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import { assertFileAttachable } from '../policies/file.policy.js';
@@ -27,6 +29,7 @@ async function managed(ctx: Context, spaceId: string, productId: string) {
 }
 
 type OfProduct = { spaceId: string; productId: string };
+type MergeArgs = { spaceId: string; keepId: string; dropId: string };
 
 export const productResolvers = {
 	Product: {
@@ -74,6 +77,17 @@ export const productResolvers = {
 			await requireUser(ctx);
 			await assertProductRole(ctx, spaceId, productId, 'viewer');
 			return MinStockService.getSetting({ spaceId, productId });
+		},
+		mergePreview: async (
+			_: unknown,
+			{ spaceId, keepId, dropId }: MergeArgs,
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			const ownerKey = await assertCatalogRole(ctx, spaceId, 'manager');
+			return withHttpErrors(
+				MergeService.mergePreview(ownerKey, keepId, dropId)
+			);
 		},
 		productByCode: async (
 			_: unknown,
@@ -154,6 +168,62 @@ export const productResolvers = {
 				'manager'
 			);
 			return withHttpErrors(ProductService.updateProduct(product, input));
+		},
+		updateProducts: async (
+			_: unknown,
+			{
+				spaceId,
+				ids,
+				input,
+			}: {
+				spaceId: string;
+				ids: string[];
+				input: Parameters<typeof ProductService.updateProducts>[2];
+			},
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			const ownerKey = await assertCatalogRole(ctx, spaceId, 'manager');
+			return withHttpErrors(
+				ProductService.updateProducts(ownerKey, ids, input)
+			);
+		},
+		mergeProducts: async (
+			_: unknown,
+			{ spaceId, keepId, dropId }: MergeArgs,
+			ctx: Context
+		) => {
+			const user = await requireUser(ctx);
+			const ownerKey = await assertCatalogRole(ctx, spaceId, 'manager');
+			ctx.loaders.unitsByProduct.clear(keepId);
+			return withHttpErrors(
+				MergeService.mergeProducts(user.id, ownerKey, keepId, dropId)
+			);
+		},
+		linkProductToWcpd: async (
+			_: unknown,
+			{
+				spaceId,
+				id,
+				input,
+			}: InSpace & {
+				input: Parameters<typeof ProductService.linkToWcpd>[2];
+			},
+			ctx: Context
+		) => {
+			const user = await requireUser(ctx);
+			const product = await assertProductRole(
+				ctx,
+				spaceId,
+				id,
+				'manager'
+			);
+			await withHttpErrors(
+				assertRateLimit(ctx.request, 'lookup', user.id)
+			);
+			return withHttpErrors(
+				ProductService.linkToWcpd(product, user.id, input)
+			);
 		},
 		deleteProduct: async (
 			_: unknown,

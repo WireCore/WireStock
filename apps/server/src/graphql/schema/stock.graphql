@@ -101,12 +101,14 @@ type Changes {
 	cursor: String!
 	"More than 500 movements were left: call again with the cursor."
 	hasMore: Boolean!
+	"Also known ones again when a merge gave them another product."
 	movements: [Movement!]!
 	stockItems: [StockItem!]!
 	settings: [ProductSpaceSetting!]!
 	locations: [Location!]!
 	products: [Product!]!
 	deletedLocationIds: [ID!]!
+	"Merged ones included; what they had comes under the kept product."
 	deletedProductIds: [ID!]!
 }
 
@@ -132,6 +134,9 @@ saw. It is used for the conversion even if the unit's factor changed since; if
 the unit is gone, the booking is stored in base units without unitName and
 unitQuantity. A client that queues bookings must send it: without it the
 factor of the moment of arrival counts, and a removed unit refuses the booking.
+A product that was merged stands for the one that was kept, with its rows and
+units. A count or empty of a row that was joined into one of the kept product
+changes only the share it had there.
 stockItemId (not for receive): exactly that row instead, which must be of the
 product at locationId. If an unopened row holds less than consume or move takes,
 the missing part comes from the opened rows of the product there (its packs may
@@ -159,6 +164,25 @@ input BookingInput {
 	note: String
 	"When it happened on the device; default now."
 	occurredAt: DateTime
+}
+
+input MoveStockItemInput {
+	"Client-generated UUID (v7), one per row; a retry with the same ids books once."
+	movementId: ID!
+	stockItemId: ID!
+}
+
+input MoveStockInput {
+	spaceId: ID!
+	toLocationId: ID!
+	"1 to 200 different rows of the space."
+	items: [MoveStockItemInput!]!
+}
+
+type MoveStockResult {
+	movements: [Movement!]!
+	"Rows without a positive quantity, and rows already at the location."
+	skippedStockItemIds: [ID!]!
 }
 
 extend type Query {
@@ -194,4 +218,6 @@ extend type Query {
 extend type Mutation {
 	"Member."
 	book(input: BookingInput!): BookingResult!
+	"Member. Moves whole rows, all or none."
+	moveStock(input: MoveStockInput!): MoveStockResult!
 }

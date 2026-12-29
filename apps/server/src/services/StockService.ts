@@ -9,17 +9,18 @@ import {
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertWithinLimit } from './LimitService.js';
 import * as LocationService from './LocationService.js';
-import { syncMinStock } from './MinStockService.js';
+import { syncMinStock, underBookingLocks } from './MinStockService.js';
 import {
 	createProduct,
 	findOrCreateByName,
+	idOrMerged,
 	lockCatalog,
+	MAX_BULK,
 	normalizeCode,
 	ownerOfSpace,
 	ownerWhere,
 	productSearch,
 	toBase,
-	unitOf,
 	withCodes,
 } from './ProductService.js';
 import { lockSpace } from './SpaceService.js';
@@ -89,43 +90,55 @@ const hashOf = (userId: string, payload: unknown) =>
 		.update(JSON.stringify([userId, payload]))
 		.digest('hex');
 
+const idTaken = () => invalid('Movement id already used for another booking');
+
+/// The same id booked at the same time in another space.
+async function idUnique<T>(work: Promise<T>): Promise<T> {
+	try {
+		return await work;
+	} catch (error) {
+		if (
+			error instanceof Prisma.PrismaClientKnownRequestError &&
+			error.code === 'P2002'
+		) {
+			idTaken();
+		}
+		throw error;
+	}
+}
+
 /// Runs `work` once per movement id: under the space lock, a known id with the
-/// same payload hash gives `replay` (no second booking), another payload
-/// VALIDATION. READ COMMITTED, so reads after the lock see what the previous
-/// holder committed.
+/// same payload hash (or one of `sameAs`) gives `replay` (no second booking),
+/// another payload VALIDATION. READ COMMITTED, so reads after the lock see what
+/// the previous holder committed.
 async function once<T>(
 	spaceId: string,
 	movementId: string,
 	payloadHash: string,
 	replay: (tx: Tx, movement: Movement) => Promise<T>,
-	work: (tx: Tx) => Promise<T>
+	work: (tx: Tx) => Promise<T>,
+	sameAs?: (tx: Tx) => Promise<string[]>
 ): Promise<T> {
 	LocationService.assertMovementId(movementId);
-	try {
-		return await prisma.$transaction(
+	return idUnique(
+		prisma.$transaction(
 			async (tx) => {
 				await lockSpace(tx, spaceId);
 				const done = await tx.movement.findUnique({
 					where: { id: movementId },
 				});
 				if (!done) return work(tx);
-				if (done.payloadHash !== payloadHash) {
-					invalid('Movement id already used for another booking');
+				if (
+					done.payloadHash !== payloadHash &&
+					!(await sameAs?.(tx))?.includes(done.payloadHash)
+				) {
+					idTaken();
 				}
 				return replay(tx, done);
 			},
 			{ isolationLevel: 'ReadCommitted' }
-		);
-	} catch (error) {
-		// The same id booked at the same time in another space.
-		if (
-			error instanceof Prisma.PrismaClientKnownRequestError &&
-			error.code === 'P2002'
-		) {
-			invalid('Movement id already used for another booking');
-		}
-		throw error;
-	}
+		)
+	);
 }
 
 /// Opened amounts first, then by best-before date; ties keep their order.
@@ -152,6 +165,27 @@ async function rowFor(
 		(await tx.stockItem.findFirst({ where: key })) ??
 		tx.stockItem.create({ data: { spaceId, ...key, quantity: 0 } })
 	);
+}
+
+/// The space's row by id. One that a merge joined into a row of the kept
+/// product gives that row, with the `joined` amount it had there.
+async function rowById(
+	tx: Tx,
+	spaceId: string,
+	id: string
+): Promise<{ row: StockItem; joined: Decimal | null }> {
+	const row = await tx.stockItem.findFirst({
+		where: { id, spaceId },
+		include: { product: { select: { mergedIntoId: true } } },
+	});
+	if (!row) return invalid('Invalid stockItemId');
+	const keptId = row.product.mergedIntoId;
+	if (!keptId) return { row, joined: null };
+	const { locationId, expiresOn, openedOn, joinedQuantity: joined } = row;
+	return {
+		row: await rowFor(tx, spaceId, keptId, locationId, expiresOn, openedOn),
+		joined,
+	};
 }
 
 /// The rows to take from, opened ones first, then the earliest best-before
@@ -209,6 +243,9 @@ const change = (tx: Tx, row: StockItem, delta: Decimal, counted = false) => {
 	});
 };
 
+const setJoined = (tx: Tx, id: string, joinedQuantity: Decimal) =>
+	tx.stockItem.updateMany({ where: { id }, data: { joinedQuantity } });
+
 /// The day an amount is opened on and the best-before date it gets: the
 /// earlier of the row's and the entered one (absent: from `openedLifeDays`;
 /// null: the row's date stays).
@@ -250,7 +287,7 @@ async function productOf(tx: Tx, input: BookingInput) {
 	if (input.productId) {
 		const product = await tx.product.findFirst({
 			where: {
-				id: input.productId,
+				...idOrMerged(input.productId),
 				...ownerWhere(ownerKey),
 				deletedAt: null,
 			},
@@ -343,6 +380,13 @@ function checked(input: BookingInput) {
 	return { q: q ?? new Decimal(0), note };
 }
 
+/// The unit by id; one of a merged product too: a merge leaves a unit behind
+/// that the kept product already had.
+const ofProductOrMerged = (productId: string, unitId: string) => ({
+	id: unitId,
+	product: { OR: [{ id: productId }, { mergedIntoId: productId }] },
+});
+
 /// The entered quantity in base units, with what the movement keeps of the
 /// entry. A count of 0 stays 0; anything else must not round to it. With the
 /// factor the person saw, a booking whose unit is gone still arrives.
@@ -352,12 +396,10 @@ async function inBase(
 	{ unitId, unitFactor }: { unitId: string; unitFactor?: string | null },
 	entered: Decimal
 ) {
-	const unit =
-		unitFactor == null
-			? await unitOf(tx, productId, unitId)
-			: await tx.productUnit.findFirst({
-					where: { id: unitId, productId },
-				});
+	const unit = await tx.productUnit.findFirst({
+		where: ofProductOrMerged(productId, unitId),
+	});
+	if (!unit && unitFactor == null) invalid('Invalid unit');
 	return {
 		q: toBase(entered, unitFactor ?? unit!.factor),
 		...(unit && { unitName: unit.name, unitQuantity: entered }),
@@ -388,29 +430,34 @@ export async function book(
 	) {
 		invalid('Invalid unitFactor');
 	}
-	const payloadHash = hashOf(userId, {
-		spaceId: input.spaceId,
-		type: input.type,
-		productId: input.productId ?? null,
-		productName: input.productName?.trim() || null,
-		code: input.code?.replace(/\s+/g, '') || null,
-		locationId: input.locationId ?? null,
-		toLocationId: input.toLocationId ?? null,
-		// Left out when unset, so hashes of earlier bookings stay the same.
-		stockItemId: input.stockItemId ?? undefined,
-		shoppingItemId: link?.id,
-		unitId: unitId ?? undefined,
-		unitFactor:
-			unitFactor == null ? undefined : new Decimal(unitFactor).toString(),
-		quantity: input.quantity == null ? null : entered.toString(),
-		expiresOn: input.expiresOn?.toISOString().slice(0, 10) ?? null,
-		// For open null and absent are two bookings.
-		keepsDate:
-			(input.type === 'open' && input.expiresOn === null) || undefined,
-		openedOn: input.openedOn?.toISOString().slice(0, 10),
-		note,
-		occurredAt: input.occurredAt?.toISOString() ?? null,
-	});
+	const hashFor = (productId: string | null) =>
+		hashOf(userId, {
+			spaceId: input.spaceId,
+			type: input.type,
+			productId,
+			productName: input.productName?.trim() || null,
+			code: input.code?.replace(/\s+/g, '') || null,
+			locationId: input.locationId ?? null,
+			toLocationId: input.toLocationId ?? null,
+			// Left out when unset, so hashes of earlier bookings stay the same.
+			stockItemId: input.stockItemId ?? undefined,
+			shoppingItemId: link?.id,
+			unitId: unitId ?? undefined,
+			unitFactor:
+				unitFactor == null
+					? undefined
+					: new Decimal(unitFactor).toString(),
+			quantity: input.quantity == null ? null : entered.toString(),
+			expiresOn: input.expiresOn?.toISOString().slice(0, 10) ?? null,
+			// For open null and absent are two bookings.
+			keepsDate:
+				(input.type === 'open' && input.expiresOn === null) ||
+				undefined,
+			openedOn: input.openedOn?.toISOString().slice(0, 10),
+			note,
+			occurredAt: input.occurredAt?.toISOString() ?? null,
+		});
+	const payloadHash = hashFor(input.productId ?? null);
 	return once(
 		input.spaceId,
 		input.movementId,
@@ -432,16 +479,15 @@ export async function book(
 							{ unitId, unitFactor },
 							entered
 						);
-			const picked = input.stockItemId
-				? ((await tx.stockItem.findFirst({
-						where: {
-							id: input.stockItemId,
-							spaceId,
-							productId: product.id,
-							locationId: at.id,
-						},
-					})) ?? invalid('Invalid stockItemId'))
-				: null;
+			const { row: picked, joined } = input.stockItemId
+				? await rowById(tx, spaceId, input.stockItemId)
+				: { row: null, joined: null };
+			if (
+				picked &&
+				(picked.productId !== product.id || picked.locationId !== at.id)
+			) {
+				invalid('Invalid stockItemId');
+			}
 			if (
 				picked &&
 				input.type !== 'open' &&
@@ -468,9 +514,15 @@ export async function book(
 							at.id,
 							expiresOn
 						));
+					// A late count of a joined row says nothing about the rest.
 					if (input.type === 'adjust')
-						delta = q.minus(first.quantity);
-					await change(tx, first, delta, input.type === 'adjust');
+						delta = q.minus(joined ?? first.quantity);
+					await change(
+						tx,
+						first,
+						delta,
+						input.type === 'adjust' && !joined
+					);
 					break;
 				}
 				case 'empty': {
@@ -487,8 +539,9 @@ export async function book(
 					first = rows[0];
 					delta = new Decimal(0);
 					for (const row of rows) {
-						delta = delta.minus(row.quantity);
-						await change(tx, row, row.quantity.neg(), true);
+						const gone = joined ?? row.quantity;
+						delta = delta.minus(gone);
+						await change(tx, row, gone.neg(), !joined);
 					}
 					break;
 				}
@@ -564,6 +617,17 @@ export async function book(
 					break;
 				}
 			}
+			if (joined) {
+				await setJoined(
+					tx,
+					input.stockItemId!,
+					input.type === 'adjust'
+						? q
+						: input.type === 'empty'
+							? new Decimal(0)
+							: joined.minus(q)
+				);
+			}
 			const into = ['receive', 'adjust', 'migration'].includes(
 				input.type
 			);
@@ -593,7 +657,123 @@ export async function book(
 				await syncMinStock(tx, userId, spaceId, [product.id], added);
 			}
 			return resultOf(tx, movement);
-		}
+		},
+		// A retry through a shopping line names the kept product after a merge,
+		// the stored booking the one it was merged from.
+		input.productId
+			? async (tx) =>
+					(
+						await tx.product.findMany({
+							where: { mergedIntoId: input.productId },
+							select: { id: true },
+						})
+					).map((p) => hashFor(p.id))
+			: undefined
+	);
+}
+
+/// Moves whole rows to one location, all in one transaction, one movement per
+/// row. Rows without a positive quantity and rows already there are skipped.
+/// A retry (any of the movement ids is known) changes nothing and gives the
+/// same answer.
+export async function moveStock(
+	ctx: Booker,
+	{
+		spaceId,
+		toLocationId,
+		items,
+	}: {
+		spaceId: string;
+		toLocationId: string;
+		items: { movementId: string; stockItemId: string }[];
+	}
+) {
+	const userId = ctx.user?.id ?? invalid('No user');
+	const ids = items.map((i) => i.movementId);
+	ids.forEach(LocationService.assertMovementId);
+	if (
+		!items.length ||
+		items.length > MAX_BULK ||
+		new Set(ids).size < items.length ||
+		new Set(items.map((i) => i.stockItemId)).size < items.length
+	) {
+		invalid('Invalid items');
+	}
+	const hashes = new Map(
+		items.map(({ movementId, stockItemId }) => [
+			movementId,
+			hashOf(userId, {
+				spaceId,
+				type: 'moveStock',
+				stockItemId,
+				toLocationId,
+			}),
+		])
+	);
+	const answer = async (tx: Tx) => {
+		const movements = await tx.movement.findMany({
+			where: { id: { in: ids } },
+			include: movementInclude,
+			orderBy: { seq: 'asc' },
+		});
+		const moved = new Set(movements.map((m) => m.id));
+		return {
+			movements,
+			skippedStockItemIds: items
+				.filter((i) => !moved.has(i.movementId))
+				.map((i) => i.stockItemId),
+		};
+	};
+	return idUnique(
+		underBookingLocks(spaceId, async (tx) => {
+			const done = await tx.movement.findMany({
+				where: { id: { in: ids } },
+			});
+			if (done.length) {
+				if (done.some((m) => m.payloadHash !== hashes.get(m.id)))
+					idTaken();
+				return answer(tx);
+			}
+			const to = await liveLocation(tx, spaceId, toLocationId);
+			for (const { movementId, stockItemId } of items) {
+				const { row, joined } = await rowById(tx, spaceId, stockItemId);
+				const quantity = Decimal.min(
+					row.quantity,
+					joined ?? row.quantity
+				);
+				if (quantity.lte(0) || row.locationId === to.id) continue;
+				await change(tx, row, quantity.neg());
+				const target = await rowFor(
+					tx,
+					spaceId,
+					row.productId,
+					to.id,
+					row.expiresOn,
+					row.openedOn
+				);
+				await change(tx, target, quantity);
+				if (joined)
+					await setJoined(tx, stockItemId, joined.minus(quantity));
+				await tx.movement.create({
+					data: {
+						id: movementId,
+						spaceId,
+						type: 'move',
+						productId: row.productId,
+						stockItemId: row.id,
+						quantity,
+						fromLocationId: row.locationId,
+						toLocationId: to.id,
+						expiresOn: row.expiresOn,
+						userId,
+						occurredAt: new Date(),
+						payloadHash: hashes.get(movementId)!,
+					},
+				});
+			}
+			// The space's total stays, and so its automatic shopping lines.
+			return answer(tx);
+		})
 	);
 }
 

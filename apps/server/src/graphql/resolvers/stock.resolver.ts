@@ -82,6 +82,15 @@ export const stockResolvers = {
 		},
 	},
 	Mutation: {
+		moveStock: async (
+			_: unknown,
+			{ input }: { input: Parameters<typeof StockService.moveStock>[1] },
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, input.spaceId, 'member');
+			return withHttpErrors(StockService.moveStock(ctx, input));
+		},
 		book: async (
 			_: unknown,
 			{ input }: { input: StockService.BookingInput },

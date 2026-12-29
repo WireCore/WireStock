@@ -328,7 +328,7 @@ describe('product units', () => {
 		expect(failed).toEqual([]);
 	});
 
-	it('tells no unit for the code of a hidden product', async () => {
+	it('names the unit but not the hidden product of a scanned code', async () => {
 		const { user, spaceId, addUnit } = await setup();
 		await addUnit('Karton', '120', '40001');
 		const member = await user('member@example.com');
@@ -337,7 +337,10 @@ describe('product units', () => {
 		});
 		expect(
 			(await ok(member, LOOKUP, { spaceId, code: '40001' })).lookupCode
-		).toEqual({ product: null, unit: null });
+		).toMatchObject({
+			product: null,
+			unit: { name: 'Karton', factor: '120' },
+		});
 	});
 
 	it('returns the units with a CONFLICT', async () => {

@@ -102,7 +102,39 @@ input ProductSettingInput {
 	revision: Int!
 }
 
+"What there is of a product in all spaces of the catalog."
+type ProductUsage {
+	product: Product!
+	"In base units."
+	stock: Decimal!
+	codes: Int!
+	movements: Int!
+}
+
+type MergePreview {
+	keep: ProductUsage!
+	drop: ProductUsage!
+	result: ProductUsage!
+}
+
+"Empty and absent fields stay as they are; at least one must be set."
+input UpdateProductsInput {
+	category: String
+	addTags: [String!]
+	manufacturer: String
+}
+
+input LinkProductInput {
+	"Both from searchProductDatabase."
+	gtin: String!
+	wcpdProductId: ID!
+	"Take the name of the product database too."
+	takeName: Boolean! = false
+}
+
 extend type Query {
+	"Manager. Refuses what mergeProducts refuses, except for too many units."
+	mergePreview(spaceId: ID!, keepId: ID!, dropId: ID!): MergePreview!
 	productSetting(spaceId: ID!, productId: ID!): ProductSpaceSetting!
 	"The visible products of the space's catalog; search covers name, category, manufacturer, tags and codes."
 	products(
@@ -125,6 +157,29 @@ extend type Mutation {
 	): ProductSpaceSetting!
 	createProduct(spaceId: ID!, input: CreateProductInput!): Product!
 	updateProduct(spaceId: ID!, id: ID!, input: UpdateProductInput!): Product!
+	"Manager. At most 200 products of this catalog, all or none (PRODUCT_GONE)."
+	updateProducts(
+		spaceId: ID!
+		ids: [ID!]!
+		input: UpdateProductsInput!
+	): [Product!]!
+	"""
+	Manager. Moves codes, units, stock, bookings, shopping lines and settings of
+	dropId to keepId in all spaces and deletes dropId; cannot be undone. Both need
+	the same base unit (reason BASE_UNIT). Of the fields only an empty picture and
+	empty openedLifeDays are filled. Stock rows of the same location, best-before
+	date and opening day become one; a unit of the same name and factor too, with
+	another factor it gets a number: "Karton (2)". Later requests that name dropId
+	in book, addShoppingItem and markAlmostEmpty act on keepId, also with its old
+	stock rows and units.
+	"""
+	mergeProducts(spaceId: ID!, keepId: ID!, dropId: ID!): Product!
+	"""
+	Manager. Adds the code of a product of the product database, and manufacturer
+	and picture where there is none. Reasons: CODE_TAKEN (another product of the
+	catalog has the code; productByCode tells which), WCPD_GONE.
+	"""
+	linkProductToWcpd(spaceId: ID!, id: ID!, input: LinkProductInput!): Product!
 	deleteProduct(spaceId: ID!, id: ID!, revision: Int!): Boolean!
 	"Manager. The file is an upload of this catalog's owner (POST /api/v1/files)."
 	setProductImage(spaceId: ID!, id: ID!, fileId: ID!): Product!

@@ -372,6 +372,11 @@ model Product {
   searchText         String                @db.Text
   revision           Int                   @default(1)
   deletedAt          DateTime?
+  /// Set with `deletedAt` by a merge: the product that took everything over.
+  /// Always the last one of a chain of merges.
+  mergedIntoId       String?
+  mergedInto         Product?              @relation("Merged", fields: [mergedIntoId], references: [id], onDelete: SetNull)
+  merged             Product[]             @relation("Merged")
   createdAt          DateTime              @default(now())
   updatedAt          DateTime              @updatedAt
   codes              ProductCode[]
@@ -462,20 +467,23 @@ model File {
 /// the bookings find the row under the space lock. Written in the same
 /// transaction as the movement that changes it.
 model StockItem {
-  id          String    @id @default(uuid())
-  spaceId     String
-  space       Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  productId   String
-  product     Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
-  locationId  String
-  location    Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
-  expiresOn   DateTime? @db.Date
+  id             String    @id @default(uuid())
+  spaceId        String
+  space          Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  locationId     String
+  location       Location  @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  expiresOn      DateTime? @db.Date
   /// Set: this amount was opened on that day.
-  openedOn    DateTime? @db.Date
-  quantity    Decimal   @db.Decimal(18, 3)
+  openedOn       DateTime? @db.Date
+  quantity       Decimal   @db.Decimal(18, 3)
   /// Set when a booking left the quantity negative; a count (adjust, empty) clears it.
-  needsReview Boolean   @default(false)
-  updatedAt   DateTime  @updatedAt
+  needsReview    Boolean   @default(false)
+  /// Only on a row that a merge joined into the same row of the kept product
+  /// (it stays here with quantity 0): its share there, for late counts.
+  joinedQuantity Decimal?  @db.Decimal(18, 3)
+  updatedAt      DateTime  @updatedAt
 
   @@index([spaceId, updatedAt])
   @@index([locationId, productId])
@@ -523,8 +531,11 @@ model Movement {
   createdAt       DateTime     @default(now())
   /// sha256 of the normalised input: a retry must send the same booking.
   payloadHash     String       @db.VarChar(64)
+  /// When a merge gave the booking its product, so sync sends it again.
+  mergedAt        DateTime?
 
   @@index([spaceId, seq])
+  @@index([spaceId, mergedAt])
   @@index([spaceId, userId])
 }
 

@@ -77,7 +77,8 @@ export const shoppingResolvers = {
 					ctx,
 					input.spaceId,
 					input.productId,
-					'member'
+					'member',
+					true
 				);
 			}
 			return withHttpErrors(ShoppingService.add(ctx, input));
@@ -136,7 +137,8 @@ export const shoppingResolvers = {
 				ctx,
 				spaceId,
 				productId,
-				'member'
+				'member',
+				true
 			);
 			return withHttpErrors(
 				MinStockService.markAlmostEmpty(user.id, spaceId, product)
