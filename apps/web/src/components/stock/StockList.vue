@@ -39,6 +39,7 @@
 	import TabularNum from '../TabularNum.vue';
 	import { gql } from '../../lib/graphql';
 	import { mySettingsQuery } from '../../lib/settings';
+	import { vTableRoles } from '../../lib/tableRoles';
 	import {
 		canBook,
 		locationLabel,
@@ -148,13 +149,14 @@
 			id: 'product',
 			header: t('stock.product'),
 			accessor: (r) => r.product.name,
-			cellClass: 'font-semibold',
+			cellClass: 'font-semibold max-sm:wrap-anywhere',
 		},
 		{
 			id: 'location',
 			header: t('stock.location'),
 			accessor: (r) => r.location.name,
-			cellClass: 'max-sm:col-start-1 max-sm:text-muted',
+			cellClass:
+				'max-sm:col-start-1 max-sm:text-muted max-sm:wrap-anywhere',
 		},
 		...(props.expiry
 			? [
@@ -207,6 +209,15 @@
 		{ value: 'adjust', label: t('stock.adjust'), icon: ClipboardList },
 		{ value: 'empty', label: t('stock.title.empty'), icon: PackageX },
 	];
+
+	const openedText = (openedOn: string) =>
+		t('stock.opened', {
+			date: formatShortExpiry(
+				openedOn,
+				today.value,
+				locale.value === 'de' ? 'de' : 'en'
+			),
+		});
 
 	const rowId = (r: StockRow) => r.id;
 	const quantityText = (r: StockRow) =>
@@ -289,6 +300,7 @@
 				:warn-days="warnDays"
 			/>
 			<section
+				v-table-roles
 				:aria-label="t('stock.tab')"
 				class="flex min-w-0 flex-col gap-3"
 			>
@@ -341,9 +353,27 @@
 					:classes="cards"
 					class="ws-touch"
 				>
+					<template #cell-product="{ row }">
+						<div class="flex flex-wrap items-center gap-1.5">
+							{{ row.product.name }}
+							<!-- Opened before the module was switched off: it
+							     tells the two rows of the product apart. -->
+							<Badge
+								v-if="!expiry && row.openedOn"
+								variant="info"
+								>{{ openedText(row.openedOn) }}</Badge
+							>
+						</div>
+					</template>
 					<template #cell-expiresOn="{ row }">
 						<div class="flex flex-wrap items-center gap-1.5">
 							<template v-if="row.expiresOn">
+								<!-- On phones the header is not visible. -->
+								<span
+									class="text-muted sm:hidden"
+									aria-hidden="true"
+									>{{ t('stock.bestBefore') }}</span
+								>
 								<Badge
 									v-if="
 										state(row) === 'expired' ||
@@ -371,13 +401,7 @@
 								/>
 							</template>
 							<Badge v-if="row.openedOn" variant="info">{{
-								t('stock.opened', {
-									date: formatShortExpiry(
-										row.openedOn,
-										today,
-										locale === 'de' ? 'de' : 'en'
-									),
-								})
+								openedText(row.openedOn)
 							}}</Badge>
 						</div>
 					</template>

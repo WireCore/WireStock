@@ -26,7 +26,7 @@
 	} from '../../lib/catalog';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
-	import { bookMutation } from '../../lib/stock';
+	import { bookMutation, stockQuery } from '../../lib/stock';
 	import { useEntryUnit } from '../../lib/units';
 	import type { StockRow } from './types';
 
@@ -51,7 +51,7 @@
 	const movementId = newMovementId();
 
 	const product = props.item.product;
-	const onHand = Number(props.item.quantity);
+	const onHand = ref(Number(props.item.quantity));
 	const oldDate = props.item.expiresOn?.slice(0, 10) ?? null;
 	const suggestedDays = product.openedLifeDays ?? null;
 	// en-CA writes YYYY-MM-DD.
@@ -61,7 +61,7 @@
 
 	const openedOn = ref<string | null>(today);
 	const days = ref<number | null>(suggestedDays);
-	const quantity = ref<number | null>(Math.min(1, onHand));
+	const quantity = ref<number | null>(Math.min(1, onHand.value));
 	const saveDays = ref(false);
 	const entry = useEntryUnit(
 		() => product,
@@ -125,8 +125,8 @@
 		quantity.value === null ? null : parseQuantity(String(quantity.value))
 	);
 	const quantityError = computed(() => {
-		if (entry.toBase(quantity.value ?? 0) > onHand)
-			return t('stock.openTooMuch', { quantity: amount(onHand) });
+		if (entry.toBase(quantity.value ?? 0) > onHand.value)
+			return t('stock.openTooMuch', { quantity: amount(onHand.value) });
 		return submitted.value && !Number(parsed.value)
 			? t('stock.quantityInvalid')
 			: '';
@@ -134,8 +134,9 @@
 	const quantityHelper = computed(() => {
 		// Rounded to the 3 decimals a quantity has.
 		const rest =
-			Math.round((onHand - entry.toBase(quantity.value ?? 0)) * 1000) /
-			1000;
+			Math.round(
+				(onHand.value - entry.toBase(quantity.value ?? 0)) * 1000
+			) / 1000;
 		return [
 			entry.sum(quantity.value),
 			rest > 0 &&
@@ -213,7 +214,19 @@
 			await queryClient.invalidateQueries({ queryKey: ['movements'] });
 			emit('done');
 		},
-		onError: (e) => (error.value = errorText(e)),
+		onError: async (e) => {
+			error.value = errorText(e);
+			if ((e as { reason?: string }).reason !== 'NOT_ENOUGH') return;
+			// Someone else took from the row: go on with what is left.
+			void queryClient.invalidateQueries({ queryKey: ['stock'] });
+			const { stock } = await gql(stockQuery, {
+				spaceId: props.spaceId,
+				locationId: props.item.location.id,
+			});
+			onHand.value = Number(
+				stock.find((r) => r.id === props.item.id)?.quantity ?? 0
+			);
+		},
 	});
 </script>
 

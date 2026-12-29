@@ -34,6 +34,7 @@
 		type ShoppingRow,
 	} from '../../lib/shopping';
 	import { locationLabel, type LocationRow } from '../../lib/stock';
+	import { vTableRoles } from '../../lib/tableRoles';
 
 	const props = defineProps<{
 		spaceId: string;
@@ -235,6 +236,7 @@
 	<Alert v-if="loadError" status="danger">{{ errorText(loadError) }}</Alert>
 	<section
 		v-else-if="rows.length"
+		v-table-roles
 		class="flex min-w-0 flex-col gap-6"
 		:aria-label="t('reorder.caption')"
 		data-testid="reorder"

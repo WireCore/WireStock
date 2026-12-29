@@ -51,7 +51,11 @@ export type AddShoppingItemInput = {
  * unitQuantity. A client that queues bookings must send it: without it the
  * factor of the moment of arrival counts, and a removed unit refuses the booking.
  * stockItemId (not for receive): exactly that row instead, which must be of the
- * product at locationId; consuming more than it holds makes it negative.
+ * product at locationId. If an unopened row holds less than consume or move takes,
+ * the missing part comes from the opened rows of the product there (its packs may
+ * have been opened meanwhile), and only then the row becomes negative.
+ * Known limit: empty and adjust change the named row only, so what was opened from
+ * it in the meantime stays in stock until it is counted too.
  */
 export type BookingInput = {
   code?: string | null | undefined;

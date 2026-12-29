@@ -49,17 +49,22 @@
 			.sort((a, b) => a.days - b.days)
 	);
 	const ticks = computed(() =>
-		[0, 4, 8, 12].map((day) => ({
-			day,
-			left: `${(day / DAYS) * 100}%`,
-			label: day
+		[0, 4, 8, 12].map((day) => {
+			const label = day
 				? new Intl.DateTimeFormat(locale.value, {
 						day: '2-digit',
 						month: '2-digit',
 						timeZone: 'UTC',
 					}).format(new Date(Date.parse(props.today) + day * dayMs))
-				: t('stock.today'),
-		}))
+				: t('stock.today');
+			return {
+				day,
+				label,
+				// In a monospaced font a label is `length` ch wide: the last
+				// one stays inside on a phone.
+				left: `min(${(day / DAYS) * 100}%, calc(100% - ${label.length}ch))`,
+			};
+		})
 	);
 </script>
 
@@ -87,10 +92,12 @@
 				aria-hidden="true"
 				data-testid="timeline-axis"
 			>
+				<!-- Four dates do not fit side by side on a phone. -->
 				<span
 					v-for="tick in ticks"
 					:key="tick.day"
 					class="absolute"
+					:class="{ 'max-sm:hidden': tick.day === 8 }"
 					:style="{ left: tick.left }"
 					>{{ tick.label }}</span
 				>

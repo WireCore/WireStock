@@ -33,6 +33,7 @@
 		movementUsersQuery,
 		type LocationRow,
 	} from '../../lib/stock';
+	import { vTableRoles } from '../../lib/tableRoles';
 
 	const props = defineProps<{
 		spaceId: string;
@@ -90,7 +91,7 @@
 			id: 'product',
 			header: t('history.product'),
 			accessor: (m) => m.product?.name ?? m.movedLocation?.name ?? '',
-			cellClass: 'max-sm:row-start-2',
+			cellClass: 'max-sm:row-start-2 max-sm:wrap-anywhere',
 		},
 		{
 			id: 'location',
@@ -99,7 +100,8 @@
 				[m.fromLocation?.name, m.toLocation?.name]
 					.filter(Boolean)
 					.join(' → '),
-			cellClass: 'max-sm:row-start-3 max-sm:text-muted',
+			cellClass:
+				'max-sm:row-start-3 max-sm:text-muted max-sm:wrap-anywhere',
 		},
 		{
 			id: 'quantity',
@@ -177,7 +179,7 @@
 </script>
 
 <template>
-	<div class="flex flex-col gap-6">
+	<div v-table-roles class="flex flex-col gap-6">
 		<EmptyState
 			v-if="data && !movements.length && !filtered"
 			variant="dashed"

@@ -175,8 +175,8 @@ async function rowsFrom(
 }
 
 /// How much to take from which row (FEFO): positive rows in order; what is
-/// left after them makes the last row negative.
-function split(rows: StockItem[], quantity: Decimal) {
+/// left after them makes `short` negative (the last row by default).
+function split(rows: StockItem[], quantity: Decimal, short = rows.at(-1)) {
 	const parts = new Map<string, { row: StockItem; take: Decimal }>();
 	let rest = quantity;
 	for (const row of rows) {
@@ -186,11 +186,10 @@ function split(rows: StockItem[], quantity: Decimal) {
 		parts.set(row.id, { row, take });
 		rest = rest.minus(take);
 	}
-	const last = rows.at(-1);
-	if (rest.gt(0) && last) {
-		const part = parts.get(last.id);
-		parts.set(last.id, {
-			row: last,
+	if (rest.gt(0) && short) {
+		const part = parts.get(short.id);
+		parts.set(short.id, {
+			row: short,
 			take: (part?.take ?? new Decimal(0)).plus(rest),
 		});
 	}
@@ -529,8 +528,24 @@ export async function book(
 								at.id,
 								expiresOn
 							);
-					const parts = split(rows, q);
-					first = parts[0]?.row;
+					// Packs of the named row may have been opened meanwhile
+					// (an offline phone): the missing part comes from there.
+					if (picked && !picked.openedOn && q.gt(picked.quantity)) {
+						rows.push(
+							...fefo(
+								await tx.stockItem.findMany({
+									where: {
+										productId: product.id,
+										locationId: at.id,
+										openedOn: { not: null },
+									},
+									orderBy: { openedOn: 'asc' },
+								})
+							)
+						);
+					}
+					const parts = split(rows, q, picked ?? undefined);
+					first = picked ?? parts[0]?.row;
 					for (const { row, take } of parts) {
 						await change(tx, row, take.neg());
 						if (to) {

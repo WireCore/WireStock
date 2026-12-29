@@ -81,19 +81,26 @@
 		const l = props.locations.find((l) => l.id === props.item.location.id);
 		return l ? locationLabel(l) : props.item.location.name;
 	});
-	const description = computed(() =>
-		props.type === 'consume' && props.item.expiresOn
-			? t('stock.expiresDescription', {
-					name: props.item.product.name,
-					date: new Intl.DateTimeFormat(locale.value, {
-						day: '2-digit',
-						month: '2-digit',
-						year: 'numeric',
-						timeZone: 'UTC',
-					}).format(new Date(props.item.expiresOn)),
-				})
-			: props.item.product.name
-	);
+	const dateText = (iso: string) =>
+		new Intl.DateTimeFormat(locale.value, {
+			day: '2-digit',
+			month: '2-digit',
+			year: 'numeric',
+			timeZone: 'UTC',
+		}).format(new Date(iso));
+	const description = computed(() => {
+		const { product, expiresOn, openedOn } = props.item;
+		const text =
+			props.type === 'consume' && expiresOn
+				? t('stock.expiresDescription', {
+						name: product.name,
+						date: dateText(expiresOn),
+					})
+				: product.name;
+		return openedOn
+			? `${text}, ${t('stock.opened', { date: dateText(openedOn) })}`
+			: text;
+	});
 	const targets = computed(() => [
 		{ value: '', label: '–' },
 		...props.locations

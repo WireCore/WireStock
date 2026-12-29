@@ -124,6 +124,19 @@ it('consume: a dialog with the product, the location fixed and what is on hand',
 	expect(wrapper.emitted('done')).toHaveLength(1);
 });
 
+it('says when the row is an opened one', async () => {
+	const opened = { ...item, openedOn: '2026-12-20' };
+	const consume = await open('consume', { item: opened });
+	expect(body.get('[role="dialog"]').text()).toContain(
+		'Milk, best before 12/23/2026, opened 12/20/2026'
+	);
+	consume.unmount();
+	await open('adjust', { item: opened });
+	expect(body.get('[role="dialog"]').text()).toContain(
+		'Milk, opened 12/20/2026'
+	);
+});
+
 it('move: "From" is fixed, "To" offers the other locations only', async () => {
 	const wrapper = await open('move');
 	expect(body.text()).toContain('From');

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/database.js';
 import { env } from '../src/lib/env.js';
 import { runDigest } from '../src/services/ReminderService.js';
@@ -19,6 +19,11 @@ vi.mock('../src/lib/mailer.js', () => ({
 
 const app = buildServer();
 beforeEach(resetDb);
+const smtpHost = env.SMTP_HOST;
+afterEach(() => {
+	env.SMTP_HOST = smtpHost;
+	vi.useRealTimers();
+});
 
 type Auth = { token: string; userId: string };
 type Item = {
@@ -313,6 +318,40 @@ describe('opened packs', () => {
 		]);
 	});
 
+	it('a unit is rounded half up to 3 decimals, on both rows', async () => {
+		const { open, rows, productId } = await setup();
+		const unit = await prisma.productUnit.create({
+			data: { productId, name: 'Spoon', factor: '0.333' },
+		});
+		// 1.5 * 0.333 = 0.4995
+		const { movement } = await open({
+			quantity: '1.5',
+			unitId: unit.id,
+			unitFactor: '0.333',
+		});
+		expect(movement.quantity).toBe('0.5');
+		expect(await rows()).toEqual([
+			['0.5', day(3), day(0)],
+			['3.5', day(10), null],
+		]);
+	});
+
+	it("today is the one of the space's time zone", async () => {
+		// 00:30 on the 11th in Berlin.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2027-01-10T23:30:00Z'));
+		const { open, refused, rows } = await setup();
+		await open();
+		await open({ openedOn: '2027-01-11' });
+		expect(await rows()).toEqual([
+			['2', '2027-01-14', '2027-01-11'],
+			['2', '2027-01-21', null],
+		]);
+		expect((await refused({ openedOn: '2027-01-12' }))?.code).toBe(
+			'VALIDATION'
+		);
+	});
+
 	it('receiving the same date does not join the opened row', async () => {
 		const { open, receive, rows } = await setup();
 		await open();
@@ -377,6 +416,129 @@ describe('opened packs', () => {
 		]);
 	});
 
+	/// One pack, opened on the web; an offline phone still names its row.
+	const openedMeanwhile = async () => {
+		const s = await setup();
+		await s.book({ type: 'consume', quantity: '3' });
+		await s.open();
+		return s;
+	};
+	const reviews = () =>
+		prisma.stockItem.count({ where: { needsReview: true } });
+
+	it('consume on the row of a pack opened meanwhile uses that pack up', async () => {
+		const { book, rows, row, spaceId } = await openedMeanwhile();
+		const movementId = uuidv7();
+		const consume = () =>
+			book({
+				type: 'consume',
+				quantity: '1',
+				stockItemId: row,
+				movementId,
+			});
+		const first = await consume();
+		expect(first.movement).toMatchObject({ quantity: '-1' });
+		expect(await rows()).toEqual([]);
+		// The retry books nothing more.
+		expect((await consume()).movement).toEqual(first.movement);
+		expect(await rows()).toEqual([]);
+		expect(await reviews()).toBe(0);
+		expect(
+			await prisma.movement.findMany({
+				where: { spaceId, type: 'consume' },
+				select: { stockItemId: true, quantity: true },
+				orderBy: { createdAt: 'desc' },
+				take: 1,
+			})
+		).toMatchObject([{ stockItemId: row }]);
+		expect(await prisma.movement.count({ where: { spaceId } })).toBe(4);
+	});
+
+	it('move on that row takes the opened pack along with its dates', async () => {
+		const { book, row, cellar, owner, spaceId } = await openedMeanwhile();
+		const movementId = uuidv7();
+		const move = () =>
+			book({
+				type: 'move',
+				toLocationId: cellar,
+				quantity: '1',
+				stockItemId: row,
+				movementId,
+			});
+		const { movement } = await move();
+		expect(movement).toMatchObject({ quantity: '1' });
+		await move();
+		expect(await ok<Item[]>(owner, STOCK, { spaceId })).toMatchObject([
+			{
+				quantity: '1',
+				expiresOn: day(3),
+				openedOn: day(0),
+				location: { id: cellar },
+			},
+		]);
+		expect(await reviews()).toBe(0);
+	});
+
+	it('partly covered: the row first, then opened ones by date, then negative', async () => {
+		const { book, open, rows, row, cellar } = await setup();
+		await open({ openedOn: day(-1), expiresOn: day(5) });
+		await open({ expiresOn: day(2) });
+		// An opened one elsewhere stays out of it.
+		const other = (await open({ expiresOn: day(4) })).stockItems.find(
+			(i) => i.expiresOn === day(4)
+		)!;
+		await book({
+			type: 'move',
+			toLocationId: cellar,
+			quantity: '1',
+			stockItemId: other.id,
+		});
+		await book({ type: 'consume', quantity: '2', stockItemId: row });
+		expect(await rows()).toEqual([
+			['1', day(4), day(0)],
+			['1', day(5), day(-1)],
+		]);
+		await book({ type: 'consume', quantity: '3', stockItemId: row });
+		// 1 more was opened here, 2 are missing: at the named row.
+		expect(await rows()).toEqual([
+			['1', day(4), day(0)],
+			['-2', day(10), null],
+		]);
+		expect(await reviews()).toBe(1);
+	});
+
+	it('a named opened row never takes from an unopened one', async () => {
+		const { book, open, rows } = await setup();
+		const opened = (await open()).stockItems.find((i) => i.openedOn)!;
+		await book({
+			type: 'consume',
+			quantity: '2',
+			stockItemId: opened.id,
+		});
+		expect(await rows()).toEqual([
+			['-1', day(3), day(0)],
+			['3', day(10), null],
+		]);
+	});
+
+	it('an open racing a consume of the last pack leaves nothing behind', async () => {
+		const { owner, input, book, rows, row } = await setup();
+		await book({ type: 'consume', quantity: '3' });
+		const send = (type: string) =>
+			gql(owner, BOOK, {
+				input: input({ type, stockItemId: row, quantity: '1' }),
+			});
+		const [opened, consumed] = await Promise.all([
+			send('open'),
+			send('consume'),
+		]);
+		expect(consumed.errors).toBeUndefined();
+		// Whoever is first: opened and used up, or nothing left to open.
+		if (opened.errors) expect(errorOf(opened)?.reason).toBe('NOT_ENOUGH');
+		expect(await rows()).toEqual([]);
+		expect(await reviews()).toBe(0);
+	});
+
 	it('counting and emptying act on the named row', async () => {
 		const { open, book, rows } = await setup();
 		const opened = (await open({ quantity: '2' })).stockItems.find(
@@ -415,10 +577,12 @@ describe('opened packs', () => {
 			}`,
 			{ spaceId, productId }
 		);
+		await prisma.shoppingSnooze.create({ data: { spaceId, productId } });
 		const before = await entry();
 		expect(before).toMatchObject([{ source: 'almostEmpty' }]);
 		await open();
 		expect(await entry()).toEqual(before);
+		expect(await prisma.shoppingSnooze.count()).toBe(1);
 		expect(
 			await ok(
 				owner,

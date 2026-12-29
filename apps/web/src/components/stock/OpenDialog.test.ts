@@ -20,6 +20,8 @@ const api = vi.hoisted(() => ({
 	/// The product as it is when the days are saved.
 	days: null as number | null,
 	failBook: false,
+	/// The rows there are after a refused booking.
+	stock: [] as unknown[],
 	failUpdate: false,
 }));
 vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
@@ -43,6 +45,8 @@ vi.mock('../../lib/graphql', () => ({
 								})
 							)
 						: Promise.resolve({ book: { movement: { id: 'm' } } });
+				case 'Stock':
+					return Promise.resolve({ stock: api.stock });
 				case 'ProductOpenedDays':
 					return Promise.resolve({
 						product: {
@@ -131,6 +135,7 @@ beforeEach(() => {
 	api.books = [];
 	api.updates = [];
 	api.days = null;
+	api.stock = [];
 	api.failBook = api.failUpdate = false;
 	vi.mocked(toast).mockClear();
 });
@@ -165,6 +170,15 @@ it('suggests the days of the product, names the new date and books it', async ()
 		},
 	]);
 	expect(wrapper.emitted('done')).toHaveLength(1);
+});
+
+it('today is the one of the space, also late in the evening', async () => {
+	// 00:30 on the 23rd in Berlin.
+	vi.setSystemTime(new Date('2026-12-22T23:30:00Z'));
+	await open({ expiresOn: null });
+	expect(body.text()).toContain('Neues Datum: 26.12.2026.');
+	await submit();
+	expect(api.books[0]).toMatchObject({ openedOn: '2026-12-23' });
 });
 
 it('the date follows the day of opening and the days', async () => {
@@ -300,10 +314,21 @@ it('days set meanwhile stay, a failure to save them only tells', async () => {
 
 it('a refused booking says why; the retry keeps the movement id', async () => {
 	api.failBook = true;
+	api.stock = [
+		{ id: 'other', quantity: '9' },
+		{ id: 'row1', quantity: '1' },
+	];
 	const wrapper = await open();
+	await set(wrapper, 'quantity', 2);
+	expect(body.text()).toContain('Die übrigen 2 Becher');
 	await submit();
 	expect(body.text()).toContain('nicht mehr ungeöffnet');
+	// Someone else took 3 of the 4: the dialog goes on with what is left.
+	expect(body.text()).toContain('Ungeöffnet sind nur 1 Becher da.');
+	expect(body.text()).not.toContain('übrigen');
+	await set(wrapper, 'quantity', 1);
 	await submit();
+	expect(api.books[1]).toMatchObject({ quantity: '1' });
 	expect(api.books[0]!.movementId).toBe(api.books[1]!.movementId);
 	expect(wrapper.emitted('done')).toBeUndefined();
 });

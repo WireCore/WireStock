@@ -264,6 +264,22 @@ it('an opened row says when, in the list and on the timeline by its new date', a
 	expect(await menuOf(wrapper)).not.toContain('Mark as opened');
 });
 
+it('stays a table for screen readers when the rows stack', async () => {
+	const queryClient = new QueryClient();
+	const wrapper = await mountList('member', true, queryClient);
+	api.rows = [row('i1', 'Milk', null), row('i2', 'Rice', null)];
+	await queryClient.refetchQueries({ queryKey: ['stock'] });
+	await flushPromises();
+	expect(wrapper.find('table').attributes('role')).toBe('table');
+	const rows = wrapper.findAll('tbody tr');
+	expect(rows).toHaveLength(2);
+	for (const r of rows) {
+		expect(r.attributes('role')).toBe('row');
+		expect(r.find('td').attributes('role')).toBe('cell');
+	}
+	expect(wrapper.find('th').attributes('role')).toBe('columnheader');
+});
+
 it('nothing to open in a negative row', async () => {
 	api.rows = [row('a', 'Eggs', null, '-2')];
 	expect(await menuOf(await mountList('member'))).not.toContain(
@@ -271,13 +287,16 @@ it('nothing to open in a negative row', async () => {
 	);
 });
 
-it('without the expiry module nothing of opening shows', async () => {
+it('without the expiry module only what is opened already says so', async () => {
 	api.rows = [
 		{ ...row('a', 'Yoghurt', '2026-12-24'), openedOn: '2026-12-21' },
 		row('b', 'Milk', '2026-12-24'),
 	];
 	const wrapper = await mountList('member', false);
-	expect(wrapper.text()).not.toContain('opened');
+	const rows = wrapper.findAll('tbody tr').map((r) => r.text());
+	expect(rows[0]).toContain('opened 12/21');
+	expect(rows[1]).not.toContain('opened');
+	expect(wrapper.text()).not.toContain('12/24');
 	await wrapper.findAll('[data-testid="more"]')[1]!.trigger('click');
 	await flushPromises();
 	expect(document.body.textContent).toContain('Mark empty');

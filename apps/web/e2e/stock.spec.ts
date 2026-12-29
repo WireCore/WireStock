@@ -366,6 +366,16 @@ test('opened packs flow', async ({ page }) => {
 		`geöffnet ${german(inDays(0)).slice(0, 6)}`
 	);
 	expect(await wide()).toBe(390);
+	// Stacked, but still a table; the timeline's last date stays inside.
+	await expect(opened.getByRole('cell')).toHaveCount(5);
+	const axis = page.getByTestId('timeline-axis');
+	const right = async (l: typeof axis) => {
+		const box = (await l.boundingBox())!;
+		return box.x + box.width;
+	};
+	expect(await right(axis.locator('span').last())).toBeLessThanOrEqual(
+		(await right(axis)) + 0.5
+	);
 
 	// The next one comes with the days, and joins the opened row.
 	const unopened = rows.filter({ hasNotText: 'geöffnet' });
