@@ -84,8 +84,14 @@ export const lookupResolvers = {
 				assertRateLimit(ctx.request, 'wcpdSearch', user.id)
 			);
 			const hits = await searchByName(term);
+			// Only what the caller sees above in the catalog is left out; a
+			// booking by code finds a product hidden from them.
 			const known = await ctx.prisma.productCode.findMany({
-				where: { ownerKey, code: { in: hits.map((h) => h.gtin) } },
+				where: {
+					ownerKey,
+					code: { in: hits.map((h) => h.gtin) },
+					product: await visibleProductFilter(ctx, ownerKey),
+				},
 				select: { code: true },
 			});
 			const codes = new Set(known.map((c) => c.code));

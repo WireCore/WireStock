@@ -16,22 +16,25 @@ const MAX_IMAGE_JOBS = 2;
 
 // Little RAM: one libvips thread per job, at most two jobs at once.
 sharp.concurrency(1);
-let imageJobs = 0;
-const waitingJobs: (() => void)[] = [];
 
-/// Runs `job` once fewer than `MAX_IMAGE_JOBS` image jobs are running.
-export async function inImageSlot<T>(job: () => Promise<T>): Promise<T> {
-	if (imageJobs < MAX_IMAGE_JOBS) imageJobs++;
-	else await new Promise<void>((resolve) => waitingJobs.push(resolve));
-	try {
-		return await job();
-	} finally {
-		// The slot passes straight to the next waiting job.
-		const next = waitingJobs.shift();
-		if (next) next();
-		else imageJobs--;
-	}
+/// Runs each job once fewer than `max` jobs of this pool are running.
+export function slots(max: number) {
+	let running = 0;
+	const waiting: (() => void)[] = [];
+	return async <T>(job: () => Promise<T>): Promise<T> => {
+		if (running < max) running++;
+		else await new Promise<void>((resolve) => waiting.push(resolve));
+		try {
+			return await job();
+		} finally {
+			// The slot passes straight to the next waiting job.
+			const next = waiting.shift();
+			if (next) next();
+			else running--;
+		}
+	};
 }
+export const inImageSlot = slots(MAX_IMAGE_JOBS);
 
 // HEIC/HEIF is refused: the prebuilt libvips of sharp decodes AV1 (AVIF) only,
 // not HEVC, and a native build is out of scope.

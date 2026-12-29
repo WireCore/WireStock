@@ -92,8 +92,15 @@
 	const quantityError = ref(false);
 	const nameError = ref(false);
 	const looking = ref(false);
+	// The latest code lookup wins; typing on or leaving the step drops it.
+	let lookupRun = 0;
+	function cancelLookup() {
+		lookupRun++;
+		looking.value = false;
+	}
 
 	async function go(to: 'search' | 'scan' | 'details') {
+		cancelLookup();
 		error.value = '';
 		step.value = to;
 		await nextTick();
@@ -140,8 +147,8 @@
 		});
 
 	async function lookUp(value: string) {
-		if (looking.value) return;
-		const from = step.value;
+		cancelLookup();
+		const run = lookupRun;
 		code.value = value;
 		error.value = '';
 		looking.value = true;
@@ -150,8 +157,7 @@
 				spaceId: props.spaceId,
 				code: value,
 			});
-			// Gone elsewhere meanwhile.
-			if (step.value !== from) return;
+			if (run !== lookupRun) return;
 			if (lookupCode.product) {
 				const p = lookupCode.product;
 				pick(
@@ -183,18 +189,22 @@
 				});
 			}
 		} catch (e) {
-			error.value = errorText(e);
+			if (run === lookupRun) error.value = errorText(e);
 		} finally {
-			looking.value = false;
+			if (run === lookupRun) looking.value = false;
 		}
 	}
 
-	const active = ref(0);
+	// The row chosen with the arrow keys or the mouse, by key: rows move while
+	// results come in. Without one the first row is active.
+	const chosen = ref('');
 	// The search text the queries use, after a short typing pause.
 	const term = ref('');
 	let typing: ReturnType<typeof setTimeout> | undefined;
 	watch(search, (value) => {
-		active.value = 0;
+		chosen.value = '';
+		cancelLookup();
+		error.value = '';
 		clearTimeout(typing);
 		typing = setTimeout(() => (term.value = value.trim()), 250);
 	});
@@ -272,6 +282,7 @@
 		detail: string;
 		imageUrl?: string | null;
 		icon?: typeof Plus;
+		own?: boolean;
 		run: () => void;
 	};
 	// Own products first, then the product database, then what always works.
@@ -284,6 +295,7 @@
 		).map((p) => ({
 			key: p.id,
 			testId: 'product-option',
+			own: true,
 			label: p.name,
 			detail: productLine(p),
 			imageUrl: p.imageUrl,
@@ -354,7 +366,14 @@
 				database.isFetching.value)
 	);
 	const nothing = computed(
-		() => !!term.value && !loading.value && groups.value.length === 1
+		() =>
+			!!term.value &&
+			!loading.value &&
+			!!catalog.data.value &&
+			groups.value.length === 1
+	);
+	const active = computed(
+		() => rows.value.find((r) => r.key === chosen.value) ?? rows.value[0]
 	);
 
 	const optionId = (row: Row | undefined) =>
@@ -363,23 +382,26 @@
 		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
 			event.preventDefault();
 			const n = rows.value.length;
-			active.value =
-				(active.value + (event.key === 'ArrowDown' ? 1 : n - 1)) % n;
+			const at = rows.value.findIndex((r) => r === active.value);
+			const next =
+				rows.value[(at + (event.key === 'ArrowDown' ? 1 : n - 1)) % n];
+			chosen.value = next?.key ?? '';
 			void nextTick(() =>
 				document
-					.getElementById(optionId(rows.value[active.value]) ?? '')
+					.getElementById(optionId(next) ?? '')
 					?.scrollIntoView?.({ block: 'nearest' })
 			);
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
 			// A typed or hand-scanned barcode: straight to what it is.
-			if (asCode.value && active.value === 0) {
+			if (asCode.value && !chosen.value) {
 				void lookUp(asCode.value);
 				return;
 			}
-			const row = rows.value[active.value];
-			// While results load, Enter must not create what may exist.
-			if (row && !(loading.value && row.key === 'new')) row.run();
+			// While results load, a quick Enter only takes an own product: what
+			// it would create may be about to appear.
+			const row = active.value;
+			if (chosen.value || !loading.value || row?.own) row?.run();
 		}
 	}
 
@@ -459,7 +481,7 @@
 						role="combobox"
 						aria-expanded="true"
 						:aria-controls="listId"
-						:aria-activedescendant="optionId(rows[active])"
+						:aria-activedescendant="optionId(active)"
 						autocomplete="off"
 						data-testid="product-search"
 						data-autofocus
@@ -481,6 +503,7 @@
 						:label="t('stock.backToSearch')"
 						variant="text"
 						data-testid="receive-back"
+						:disabled="book.isPending.value"
 						@click="go('search')"
 					/>
 					<span
@@ -503,6 +526,12 @@
 			>
 
 			<div v-if="step === 'search'" class="-mx-2 flex flex-col gap-1">
+				<Alert
+					v-if="catalog.error.value && !loading"
+					status="danger"
+					class="mx-2"
+					>{{ errorText(catalog.error.value) }}</Alert
+				>
 				<p v-if="!search.trim()" class="px-2.5 py-2 text-sm text-muted">
 					{{ t('stock.searchHint') }}
 				</p>
@@ -536,11 +565,11 @@
 							:id="optionId(row)"
 							:key="row.key"
 							role="option"
-							:aria-selected="row === rows[active]"
+							:aria-selected="row === active"
 							class="flex min-h-14 cursor-pointer items-center gap-3 rounded-lg px-2.5 py-1.5 text-sm"
-							:class="{ 'bg-line': row === rows[active] }"
+							:class="{ 'bg-line': row === active }"
 							:data-testid="row.testId"
-							@mousemove="active = rows.indexOf(row)"
+							@mousemove="chosen = row.key"
 							@mousedown.prevent
 							@click="row.run()"
 						>
@@ -588,7 +617,7 @@
 					<Button
 						type="submit"
 						variant="outline"
-						:disabled="!code.trim() || looking"
+						:disabled="!code.trim()"
 						data-testid="code-use"
 						>{{ t('scan.use') }}</Button
 					>
@@ -637,6 +666,7 @@
 						variant="outline"
 						size="sm"
 						type="button"
+						:disabled="book.isPending.value"
 						@click="go('search')"
 						>{{ t('stock.change') }}</Button
 					>

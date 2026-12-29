@@ -12,10 +12,14 @@ import {
 	createFile,
 	MAX_FILE_SIZE,
 	previewOf,
+	slots,
 } from '../services/FileService.js';
 import { fetchWcpdImage } from '../services/WcpdClient.js';
 import { assertTwoFactorSetUp } from '../services/TwoFactorPolicyService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+
+// Each may hold up to `MAX_FILE_SIZE` in memory.
+const inDownloadSlot = slots(4);
 
 const STATUS: Partial<Record<string, number>> = {
 	[ErrorCodes.AUTH]: 401,
@@ -92,11 +96,13 @@ export function registerFileRoutes(app: FastifyInstance): void {
 			const user = await requireUser(request);
 			await assertRateLimit(request, 'wcpdImage', user.id);
 			const { id } = request.params;
-			const data = /^[\da-f-]{36}$/i.test(id)
-				? await fetchWcpdImage(id)
-				: null;
-			if (!data) throw new HttpError(404, ErrorCodes.NOT_FOUND);
-			const preview = await previewOf(data);
+			if (!/^[\da-f-]{36}$/i.test(id))
+				throw new HttpError(404, ErrorCodes.NOT_FOUND);
+			const preview = await inDownloadSlot(async () => {
+				const data = await fetchWcpdImage(id);
+				return data && previewOf(data);
+			});
+			if (!preview) throw new HttpError(404, ErrorCodes.NOT_FOUND);
 			reply.header('Cache-Control', 'private, max-age=86400');
 			reply.header('X-Content-Type-Options', 'nosniff');
 			reply.header('Content-Type', 'image/webp');

@@ -11,6 +11,8 @@ let failFirst = false;
 let lookup: Record<string, unknown> = {};
 let totalsFail = false;
 let noProducts = false;
+let products: Promise<unknown> | undefined;
+let lookupGate = Promise.resolve();
 let known: Record<string, unknown>[] = [];
 let lookups: string[] = [];
 const catalogMilk = {
@@ -40,16 +42,17 @@ vi.mock('../../lib/graphql', () => ({
 			}
 			if (name === 'ProductDatabase')
 				return Promise.resolve({ searchProductDatabase: known });
+			if (name === 'Products' && products) return products;
 			if (name === 'LookupCode') {
 				lookups.push((vars as unknown as { code: string }).code);
-				return Promise.resolve({
+				return lookupGate.then(() => ({
 					lookupCode: {
 						product: null,
 						existsInCatalog: false,
 						suggestion: null,
 						...lookup,
 					},
-				});
+				}));
 			}
 			if (name === 'StockTotals')
 				return totalsFail
@@ -105,7 +108,14 @@ async function open(props: Record<string, unknown> = {}) {
 		props: { spaceId: 's1', locations, ...props },
 		global: {
 			plugins: [
-				[VueQueryPlugin, { queryClient: new QueryClient() }],
+				[
+					VueQueryPlugin,
+					{
+						queryClient: new QueryClient({
+							defaultOptions: { queries: { retry: false } },
+						}),
+					},
+				],
 				i18n,
 			],
 		},
@@ -155,6 +165,8 @@ beforeEach(() => {
 	totalsFail = false;
 	noProducts = false;
 	known = [];
+	products = undefined;
+	lookupGate = Promise.resolve();
 });
 afterEach(() => {
 	vi.useRealTimers();
@@ -268,6 +280,59 @@ it('Enter while results are loading does not create the product', async () => {
 	await field('product-search').setValue('milk');
 	await key('Enter');
 	expect(body.find('[data-testid="product-name"]').exists()).toBe(false);
+});
+
+it('a chosen row stays chosen when results come in above it', async () => {
+	let answer: (v: unknown) => void = () => {};
+	products = new Promise((resolve) => (answer = resolve));
+	await open();
+	await type('milk');
+	await key('ArrowDown');
+	expect(options().find((o) => o.active)?.text).toContain('Scan code');
+	answer({ products: [{ id: 'p1', name: 'Milk', baseUnit: 'l' }] });
+	await flushPromises();
+	expect(options()[0]!.text).toContain('Milk');
+	expect(options().find((o) => o.active)?.text).toContain('Scan code');
+});
+
+it('Enter waits for the own catalog before it takes a database product', async () => {
+	let answer: (v: unknown) => void = () => {};
+	products = new Promise((resolve) => (answer = resolve));
+	known = [nutella];
+	await open();
+	await type('nutella');
+	expect(options()[0]!.text).toContain('Nutella 450g');
+	await key('Enter');
+	expect(body.find('[data-testid="product-name"]').exists()).toBe(false);
+	answer({ products: [{ id: 'p9', name: 'My Nutella', baseUnit: 'g' }] });
+	await flushPromises();
+	await key('Enter');
+	expect(field('picked-product').text()).toContain('My Nutella');
+});
+
+it('a failed catalog search shows an error, not "nothing found"', async () => {
+	products = Promise.reject(
+		Object.assign(new Error('x'), { code: 'INTERNAL' })
+	);
+	await open();
+	await type('milk');
+	expect(body.find('[role="alert"]').exists()).toBe(true);
+	expect(body.find('[data-testid="search-none"]').exists()).toBe(false);
+});
+
+it('typing on drops a running code lookup', async () => {
+	lookup = catalogMilk;
+	let answer = () => {};
+	lookupGate = new Promise((resolve) => (answer = resolve));
+	await open();
+	await field('product-search').setValue('3017620422003');
+	await key('Enter');
+	expect(lookups).toHaveLength(1);
+	await field('product-search').setValue('Rice');
+	answer();
+	await flushPromises();
+	expect(body.find('[data-testid="picked-product"]').exists()).toBe(false);
+	expect(value('product-search')).toBe('Rice');
 });
 
 it('a barcode in the search is looked up with Enter', async () => {

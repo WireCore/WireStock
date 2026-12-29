@@ -23,7 +23,7 @@ extend type Query {
 	lookupCode(spaceId: ID!, code: String!): CodeLookup!
 	"""
 	The first WCPD products whose name contains search (at least 3 characters),
-	without those whose code is already in the catalog.
+	without those the caller already sees in the catalog.
 	"""
 	searchProductDatabase(spaceId: ID!, search: String!): [WcpdSuggestion!]!
 }

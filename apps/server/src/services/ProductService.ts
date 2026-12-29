@@ -273,34 +273,34 @@ export async function completeFromWcpd(
 		const product = await findProduct(ownerWhere(ownerKey), {
 			codes: { some: { code: clean } },
 		});
-		if (!product || product.imageFileId) return;
-		const image = hit.imageId && (await fetchWcpdImage(hit.imageId));
-		const file = image
-			? await createFile(ownerKey, userId, image, true).catch(
-					(error: unknown) => {
-						// eslint-disable-next-line no-console -- no request logger here
-						console.warn('wcpd picture not stored', error);
-						return null;
-					}
-				)
-			: null;
-		const manufacturer = product.manufacturer ?? hit.manufacturer;
-		if (!file && product.wcpdProductId && product.manufacturer) return;
-		// Not over an edit or a picture that came in meanwhile.
-		await prisma.product.updateMany({
-			where: {
-				id: product.id,
-				revision: product.revision,
-				deletedAt: null,
-			},
-			data: {
-				wcpdProductId: product.wcpdProductId ?? hit.id,
-				manufacturer,
-				searchText: searchTextOf({ ...product, manufacturer }),
-				...(file && { imageFileId: file.id }),
-				revision: { increment: 1 },
-			},
+		if (!product) return;
+		if (!product.wcpdProductId || !product.manufacturer) {
+			const manufacturer = product.manufacturer ?? hit.manufacturer;
+			// Not over an edit that came in meanwhile.
+			await prisma.product.updateMany({
+				where: {
+					id: product.id,
+					revision: product.revision,
+					deletedAt: null,
+				},
+				data: {
+					wcpdProductId: product.wcpdProductId ?? hit.id,
+					manufacturer,
+					searchText: searchTextOf({ ...product, manufacturer }),
+					revision: { increment: 1 },
+				},
+			});
+		}
+		if (product.imageFileId || !hit.imageId) return;
+		const image = await fetchWcpdImage(hit.imageId);
+		if (!image) return;
+		const file = await createFile(ownerKey, userId, image, true);
+		const { count } = await prisma.product.updateMany({
+			where: { id: product.id, imageFileId: null, deletedAt: null },
+			data: { imageFileId: file.id, revision: { increment: 1 } },
 		});
+		// Another picture was faster: this one must not count as storage.
+		if (!count) await prisma.file.delete({ where: { id: file.id } });
 	};
 	const done = work().catch((error: unknown) => {
 		// eslint-disable-next-line no-console -- no request logger here

@@ -254,6 +254,7 @@
 								<div class="flex min-h-12 items-center gap-3">
 									<Avatar
 										:name="m.user.name"
+										:src="m.user.image ?? undefined"
 										size="md"
 										aria-hidden="true"
 									/>

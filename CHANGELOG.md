@@ -14,8 +14,8 @@ All notable changes to WireStock. The format follows
 - Pictures from the product database (WCPD) appear in the search. An item
   created with a code the database knows takes over its picture and
   manufacturer.
-- WireCloud mode: the avatar menu shows the WireCloud profile picture, taken
-  over at each sign-in.
+- WireCloud mode: the avatar menu and the organisation's member list show the
+  WireCloud profile picture, taken over at each sign-in.
 
 ### Changed
 
