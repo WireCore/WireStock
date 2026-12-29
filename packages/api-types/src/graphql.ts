@@ -30,6 +30,11 @@ export type AddShoppingItemInput = {
  * unitId (not for empty): quantity is in that unit of the product and is
  * converted to base units, rounded half up to 3 decimals. Without it quantity is
  * in base units, also when code belongs to a unit (lookupCode tells the unit).
+ * unitFactor (only with unitId, greater than 0): the unit's factor the person
+ * saw. It is used for the conversion even if the unit's factor changed since; if
+ * the unit is gone, the booking is stored in base units without unitName and
+ * unitQuantity. A client that queues bookings must send it: without it the
+ * factor of the moment of arrival counts, and a removed unit refuses the booking.
  * stockItemId (not for receive): exactly that row instead, which must be of the
  * product at locationId; consuming more than it holds makes it negative.
  */
@@ -49,6 +54,7 @@ export type BookingInput = {
   stockItemId?: string | number | null | undefined;
   toLocationId?: string | number | null | undefined;
   type: BookingType;
+  unitFactor?: string | null | undefined;
   unitId?: string | number | null | undefined;
 };
 
@@ -143,6 +149,8 @@ export type ShoppingReceiveInput = {
   /** Client-generated UUID (v7); a retry with the same id books once. */
   movementId: string | number;
   quantity: string;
+  /** The unit's factor the person saw; queuing clients must send it (see BookingInput). */
+  unitFactor?: string | null | undefined;
   /** quantity is in this unit of the item's product (see BookingInput). */
   unitId?: string | number | null | undefined;
 };

@@ -2,6 +2,7 @@ import {
 	findProduct,
 	normalizeCode,
 	ownerWhere,
+	unitsQuery,
 } from '../../services/ProductService.js';
 import { assertRateLimit } from '../../lib/rateLimits.js';
 import {
@@ -55,7 +56,7 @@ export const lookupResolvers = {
 						productId: product.id,
 						codes: { some: { code: clean } },
 					},
-					include: { codes: { orderBy: { code: 'asc' } } },
+					include: unitsQuery.include,
 				});
 				return {
 					product,

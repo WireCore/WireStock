@@ -3,6 +3,13 @@ import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/database.js';
 import { buildServer } from '../src/server.js';
+import {
+	addCode,
+	addUnit as createUnit,
+	findProduct,
+	removeCode,
+	setImage,
+} from '../src/services/ProductService.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
 import { uuidv7 } from './helpers/uuid.js';
@@ -243,8 +250,13 @@ describe('product units', () => {
 			[ADD, { input: { name: 'Kiste', factor: '2' } }],
 			[UPDATE, { unitId: unit.id, input: { factor: '2' } }],
 			[REMOVE, { unitId: unit.id }],
-		] as const;
-		for (const role of ['viewer', 'member', null] as const) {
+		] as [string, object][];
+		calls.push([ADD_CODE, { id: p.id, code: '1', unitId: unit.id }]);
+		for (const [role, refusal] of [
+			['viewer', 'A-FORBIDDEN'],
+			['member', 'A-FORBIDDEN'],
+			[null, 'NOT_FOUND'],
+		] as const) {
 			const who = await user(`${role}@example.com`);
 			if (role) {
 				await prisma.spaceGrant.create({
@@ -257,17 +269,98 @@ describe('product units', () => {
 					productId: p.id,
 					...vars,
 				});
-				expect(['A-FORBIDDEN', 'NOT_FOUND']).toContain(codeOf(res));
+				expect(codeOf(res)).toBe(refusal);
 			}
 		}
 		const manager = await user('manager@example.com');
 		await prisma.spaceGrant.create({
 			data: { spaceId, userId: manager.userId, role: 'manager' },
 		});
-		for (const [query, vars] of calls) {
+		for (const [query, vars] of [calls[3]!, ...calls.slice(0, 3)]) {
 			await ok(manager, query, { spaceId, productId: p.id, ...vars });
 		}
 		await ok(owner, PRODUCTS, { spaceId });
+	});
+
+	it('moves a code of the same product between it and its units', async () => {
+		const { owner, spaceId, p, product, addUnit } = await setup();
+		const box = await addUnit('Karton', '120');
+		const code = async (id: string, unitId?: string) =>
+			gql(owner, ADD_CODE, { spaceId, id, code: '40001', unitId });
+		const unitCodes = async (id: string, unitId?: string) => {
+			const res = await code(id, unitId);
+			expect(res.errors).toBeUndefined();
+			const after = res.data!.addProductCode as Product;
+			expect(after.codes).toEqual(['40001']);
+			return after.units[0]?.codes;
+		};
+		expect(await unitCodes(p.id)).toEqual([]);
+		expect(await unitCodes(p.id, box.id)).toEqual(['40001']);
+		expect(await unitCodes(p.id)).toEqual([]);
+		const other = await product('Fanta');
+		expect(codeOf(await code(other.id))).toBe('VALIDATION');
+		expect(codeOf(await code(p.id, ''))).toBe('VALIDATION');
+		expect(await prisma.productCode.count()).toBe(1);
+	});
+
+	it('keeps image writes and parallel unit and code changes apart', async () => {
+		const { p, addUnit } = await setup();
+		await addUnit('Karton', '120');
+		const product = (await findProduct({ id: p.id }))!;
+		// One image write after the other (they collide among themselves),
+		// all of them against parallel unit and code changes.
+		const images = async () => {
+			for (let i = 0; i < 40; i++) await setImage(product, `file${i}`);
+		};
+		const work: Promise<unknown>[] = [images()];
+		for (let i = 0; i < 15; i++) {
+			work.push(
+				addCode(product, `7${i}`),
+				addCode(product, `8${i}`).then(() =>
+					removeCode(product, `8${i}`)
+				),
+				createUnit(product, { name: `U${i}`, factor: '2' })
+			);
+		}
+		const failed = (await Promise.allSettled(work)).flatMap((r) =>
+			r.status === 'rejected' ? [String(r.reason)] : []
+		);
+		expect(failed).toEqual([]);
+	});
+
+	it('tells no unit for the code of a hidden product', async () => {
+		const { user, spaceId, addUnit } = await setup();
+		await addUnit('Karton', '120', '40001');
+		const member = await user('member@example.com');
+		await prisma.spaceGrant.create({
+			data: { spaceId, userId: member.userId, role: 'member' },
+		});
+		expect(
+			(await ok(member, LOOKUP, { spaceId, code: '40001' })).lookupCode
+		).toEqual({ product: null, unit: null });
+	});
+
+	it('returns the units with a CONFLICT', async () => {
+		const { owner, spaceId, p, addUnit } = await setup();
+		const box = await addUnit('Karton', '120', '40001');
+		const res = await gql(owner, UPDATE_PRODUCT, {
+			spaceId,
+			id: p.id,
+			input: { name: 'New', revision: 1 },
+		});
+		expect(res.errors?.[0]?.extensions).toMatchObject({
+			code: 'CONFLICT',
+			current: {
+				units: [
+					{
+						id: box.id,
+						name: 'Karton',
+						factor: '120',
+						codes: ['40001'],
+					},
+				],
+			},
+		});
 	});
 
 	it('loads the units of a list in one query', async () => {
@@ -315,7 +408,7 @@ describe('product units', () => {
 
 describe('booking in a unit', () => {
 	it('converts every type and rounds half up', async () => {
-		const { location, addUnit, book, spaceId } = await setup();
+		const { addUnit, book, spaceId } = await setup();
 		const box = await addUnit('Karton', '120');
 		const half = await addUnit('Drittel', '0.333');
 		const unitId = box.id;
@@ -354,7 +447,6 @@ describe('booking in a unit', () => {
 			unitName: null,
 			unitQuantity: null,
 		});
-		expect(location.id).toBeTruthy();
 	});
 
 	it('refuses foreign units, a zero result, overflow and empty', async () => {
@@ -396,6 +488,55 @@ describe('booking in a unit', () => {
 			input: { ...input, unitId: undefined },
 		});
 		expect(codeOf(res)).toBe('VALIDATION');
+	});
+
+	it('converts with the factor the person saw', async () => {
+		const { owner, spaceId, p, addUnit, booking, book } = await setup();
+		const box = await addUnit('Karton', '120');
+		const seen = { unitId: box.id, unitFactor: '120', quantity: '2' };
+		await ok(owner, UPDATE, {
+			spaceId,
+			productId: p.id,
+			unitId: box.id,
+			input: { factor: '100' },
+		});
+		expect(await book(seen)).toEqual({
+			quantity: '240',
+			unitName: 'Karton',
+			unitQuantity: '2',
+		});
+		const input = booking(seen);
+		await ok(owner, BOOK, { input });
+		// Another factor is another booking.
+		expect(
+			codeOf(
+				await gql(owner, BOOK, {
+					input: { ...input, unitFactor: '100' },
+				})
+			)
+		).toBe('VALIDATION');
+		await ok(owner, REMOVE, { spaceId, productId: p.id, unitId: box.id });
+		// A stored booking still replays; a queued one still arrives.
+		await ok(owner, BOOK, { input });
+		expect(await book(seen)).toEqual({
+			quantity: '240',
+			unitName: null,
+			unitQuantity: null,
+		});
+		expect(await prisma.movement.count()).toBe(3);
+		for (const bad of [
+			{ unitId: box.id, quantity: '1' },
+			{ unitId: box.id, unitFactor: '0', quantity: '1' },
+			{ unitId: box.id, unitFactor: '-2', quantity: '1' },
+			{ unitFactor: '2', quantity: '1' },
+			{ unitId: '', quantity: '1' },
+			{ unitId: '', unitFactor: '2', quantity: '1' },
+			{ type: 'empty', unitId: '' },
+		]) {
+			const res = await gql(owner, BOOK, { input: booking(bad) });
+			expect(codeOf(res)).toBe('VALIDATION');
+		}
+		expect(await prisma.movement.count()).toBe(3);
 	});
 
 	it('keeps the hash of a booking without a unit', async () => {
@@ -449,12 +590,14 @@ describe('booking in a unit', () => {
 						locationId: location.id,
 						quantity: '2',
 						unitId: box.id,
+						// The factor seen, not today's.
+						unitFactor: '100',
 					},
 				},
 			}
 		);
 		const movement = await prisma.movement.findFirstOrThrow();
-		expect(movement.quantity?.toString()).toBe('240');
+		expect(movement.quantity?.toString()).toBe('200');
 		expect(movement.unitName).toBe('Karton');
 	});
 

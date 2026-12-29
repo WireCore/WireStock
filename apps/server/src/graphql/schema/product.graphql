@@ -88,7 +88,10 @@ extend type Mutation {
 	deleteProduct(spaceId: ID!, id: ID!, revision: Int!): Boolean!
 	"Manager. The file is an upload of this catalog's owner (POST /api/v1/files)."
 	setProductImage(spaceId: ID!, id: ID!, fileId: ID!): Product!
-	"With unitId the code stands for that unit of the product."
+	"""
+	With unitId the code stands for that unit of the product. A code the product
+	already has moves to the unit, or without unitId back to the product.
+	"""
 	addProductCode(spaceId: ID!, id: ID!, code: String!, unitId: ID): Product!
 	removeProductCode(spaceId: ID!, id: ID!, code: String!): Product!
 	"Manager."

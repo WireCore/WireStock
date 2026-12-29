@@ -196,6 +196,7 @@ export const productResolvers = {
 				id,
 				'manager'
 			);
+			ctx.loaders.unitsByProduct.clear(product.id);
 			return withHttpErrors(ProductService.removeCode(product, code));
 		},
 		addProductUnit: async (

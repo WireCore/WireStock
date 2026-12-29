@@ -82,6 +82,32 @@ export const view = (p: ProductWithCodes) => ({
 	revision: p.revision,
 });
 
+/// How units are read everywhere: with their codes, smallest first.
+export const unitsQuery = {
+	include: { codes: { orderBy: { code: 'asc' } } },
+	orderBy: [{ factor: 'asc' }, { name: 'asc' }],
+} satisfies Prisma.ProductUnitFindManyArgs;
+
+/// The `extensions.current` of a CONFLICT: the product with its units.
+async function currentView(
+	p: ProductWithCodes,
+	db: Prisma.TransactionClient = prisma
+) {
+	const units = await db.productUnit.findMany({
+		where: { productId: p.id },
+		...unitsQuery,
+	});
+	return {
+		...view(p),
+		units: units.map((u) => ({
+			id: u.id,
+			name: u.name,
+			factor: u.factor.toString(),
+			codes: u.codes.map((c) => c.code),
+		})),
+	};
+}
+
 function text(value: string, what: string, max: number): string {
 	const trimmed = value.trim();
 	if (!trimmed || trimmed.length > max) invalid(`Invalid ${what}`);
@@ -351,7 +377,7 @@ export async function updateProduct(
 	);
 	const current = await findProduct({ id: product.id });
 	if (!current) invalid('Product is gone');
-	if (!count) throw conflictError(view(current));
+	if (!count) throw conflictError(await currentView(current));
 	return current;
 }
 
@@ -373,7 +399,9 @@ export async function deleteProduct(
 				where: { id: product.id, revision, deletedAt: null },
 				data: { deletedAt: new Date(), revision: { increment: 1 } },
 			});
-			if (!count) throw conflictError(view(product));
+			if (!count) {
+				throw conflictError(await currentView(product, tx));
+			}
 			await tx.productCode.deleteMany({
 				where: { productId: product.id },
 			});
@@ -389,16 +417,28 @@ export async function addCode(
 	unitId?: string | null
 ) {
 	const clean = normalizeCode(code);
+	const ownerKey = keyOf(product);
 	return changeUnits(product, async (tx) => {
-		if (unitId) await unitOf(tx, product.id, unitId);
-		await tx.productCode.create({
-			data: {
-				productId: product.id,
-				unitId,
-				code: clean,
-				ownerKey: keyOf(product),
-			},
+		if (unitId != null) await unitOf(tx, product.id, unitId);
+		const existing = await tx.productCode.findUnique({
+			where: { ownerKey_code: { ownerKey, code: clean } },
 		});
+		// A code of this product moves to the unit, or back to the product.
+		if (existing?.productId === product.id) {
+			await tx.productCode.update({
+				where: { id: existing.id },
+				data: { unitId: unitId ?? null },
+			});
+		} else {
+			await tx.productCode.create({
+				data: {
+					productId: product.id,
+					unitId,
+					code: clean,
+					ownerKey,
+				},
+			});
+		}
 	});
 }
 
@@ -414,10 +454,14 @@ async function changeUnits(
 		prisma.$transaction(
 			async (tx) => {
 				await lockCatalog(tx, keyOf(product));
-				await work(tx);
-				return tx.product.update({
+				const { count } = await tx.product.updateMany({
 					where: { id: product.id, deletedAt: null },
 					data: { revision: { increment: 1 } },
+				});
+				if (!count) invalid('Product is gone');
+				await work(tx);
+				return tx.product.findUniqueOrThrow({
+					where: { id: product.id },
 					include: withCodes,
 				});
 			},
@@ -520,7 +564,9 @@ export async function removeUnit(product: ProductWithCodes, unitId: string) {
 
 /// Sets the image (a file of this catalog, checked by the policy).
 export async function setImage(product: ProductWithCodes, fileId: string) {
-	await prisma.product.update({
+	// updateMany is one statement: `update` reads first, and MariaDB refuses
+	// (1020) when the row changed in between.
+	await prisma.product.updateMany({
 		where: { id: product.id },
 		data: { imageFileId: fileId, revision: { increment: 1 } },
 	});
@@ -531,19 +577,12 @@ export async function setImage(product: ProductWithCodes, fileId: string) {
 
 /// Removing a code the product does not have changes nothing.
 export async function removeCode(product: ProductWithCodes, code: string) {
-	const { count } = await prisma.productCode.deleteMany({
-		where: { productId: product.id, code: normalizeCode(code) },
+	const where = { productId: product.id, code: normalizeCode(code) };
+	if (!(await prisma.productCode.count({ where }))) return product;
+	return changeUnits(product, async (tx) => {
+		await tx.productCode.deleteMany({ where });
 	});
-	return count ? bump(product.id) : product;
 }
-
-/// A code change is a change of the product, so sync sees it.
-const bump = (id: string) =>
-	prisma.product.update({
-		where: { id },
-		data: { revision: { increment: 1 } },
-		include: withCodes,
-	});
 
 /// The live product of the catalog with this name (case-insensitive, accents
 /// count), else a new one. Bookings use it for free-text articles, inside a

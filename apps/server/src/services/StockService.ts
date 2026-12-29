@@ -60,6 +60,8 @@ export type BookingInput = {
 	quantity?: string | null;
 	/// `quantity` is in this unit of the product.
 	unitId?: string | null;
+	/// The unit's factor the person saw; it wins over today's.
+	unitFactor?: string | null;
 	expiresOn?: Date | null;
 	note?: string | null;
 	occurredAt?: Date | null;
@@ -296,21 +298,30 @@ function checked(input: BookingInput) {
 }
 
 /// The entered quantity in base units, with what the movement keeps of the
-/// entry. A count of 0 stays 0; anything else must not round to it.
+/// entry. A count of 0 stays 0; anything else must not round to it. With the
+/// factor the person saw, a booking whose unit is gone still arrives.
 async function inBase(
 	tx: Tx,
 	productId: string,
-	unitId: string,
+	{ unitId, unitFactor }: { unitId: string; unitFactor?: string | null },
 	entered: Decimal
 ) {
-	const unit = await unitOf(tx, productId, unitId);
+	const unit =
+		unitFactor == null
+			? await unitOf(tx, productId, unitId)
+			: await tx.productUnit.findFirst({
+					where: { id: unitId, productId },
+				});
 	const q = entered
-		.times(unit.factor)
+		.times(unitFactor ?? unit!.factor)
 		.toDecimalPlaces(3, Decimal.ROUND_HALF_UP);
 	if ((q.isZero() && !entered.isZero()) || q.gte('1e15')) {
 		invalid('Invalid quantity');
 	}
-	return { q, unitName: unit.name, unitQuantity: entered };
+	return {
+		q,
+		...(unit && { unitName: unit.name, unitQuantity: entered }),
+	};
 }
 
 /// One entry for every booking type; idempotent on `movementId`, one
@@ -327,7 +338,16 @@ export async function book(
 ) {
 	const userId = ctx.user?.id ?? invalid('No user');
 	const { q: entered, note } = checked(input);
-	if (input.unitId && input.type === 'empty') invalid('Invalid unitId');
+	const { unitId, unitFactor } = input;
+	if (unitId != null && (!unitId || input.type === 'empty')) {
+		invalid('Invalid unitId');
+	}
+	if (
+		unitFactor != null &&
+		(unitId == null || !new Decimal(unitFactor).gt(0))
+	) {
+		invalid('Invalid unitFactor');
+	}
 	const payloadHash = hashOf(userId, {
 		spaceId: input.spaceId,
 		type: input.type,
@@ -339,7 +359,9 @@ export async function book(
 		// Left out when unset, so hashes of earlier bookings stay the same.
 		stockItemId: input.stockItemId ?? undefined,
 		shoppingItemId: link?.id,
-		unitId: input.unitId ?? undefined,
+		unitId: unitId ?? undefined,
+		unitFactor:
+			unitFactor == null ? undefined : new Decimal(unitFactor).toString(),
 		quantity: input.quantity == null ? null : entered.toString(),
 		expiresOn: input.expiresOn?.toISOString().slice(0, 10) ?? null,
 		note,
@@ -357,9 +379,15 @@ export async function book(
 				? await liveLocation(tx, spaceId, input.toLocationId)
 				: null;
 			const product = await productOf(tx, input);
-			const { q, ...unit } = input.unitId
-				? await inBase(tx, product.id, input.unitId, entered)
-				: { q: entered };
+			const { q, ...unit } =
+				unitId == null
+					? { q: entered }
+					: await inBase(
+							tx,
+							product.id,
+							{ unitId, unitFactor },
+							entered
+						);
 			const picked = input.stockItemId
 				? ((await tx.stockItem.findFirst({
 						where: {

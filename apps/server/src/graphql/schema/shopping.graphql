@@ -51,6 +51,8 @@ input ShoppingReceiveInput {
 	quantity: Decimal!
 	"quantity is in this unit of the item's product (see BookingInput)."
 	unitId: ID
+	"The unit's factor the person saw; queuing clients must send it (see BookingInput)."
+	unitFactor: Decimal
 	expiresOn: Date
 }
 

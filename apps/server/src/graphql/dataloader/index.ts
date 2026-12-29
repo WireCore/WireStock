@@ -1,5 +1,6 @@
 import DataLoader from 'dataloader';
 import type { PrismaClient } from '../../generated/prisma/client.js';
+import { unitsQuery } from '../../services/ProductService.js';
 
 /// The DataLoaders of one request; every resolver that would query per parent
 /// goes through one of them.
@@ -22,12 +23,15 @@ export function createLoaders(prisma: PrismaClient) {
 			async (productIds: readonly string[]) => {
 				const rows = await prisma.productUnit.findMany({
 					where: { productId: { in: [...productIds] } },
-					include: { codes: { orderBy: { code: 'asc' } } },
-					orderBy: [{ factor: 'asc' }, { name: 'asc' }],
+					...unitsQuery,
 				});
-				return productIds.map((id) =>
-					rows.filter((u) => u.productId === id)
-				);
+				const units = new Map<string, typeof rows>();
+				for (const row of rows) {
+					const list = units.get(row.productId);
+					if (list) list.push(row);
+					else units.set(row.productId, [row]);
+				}
+				return productIds.map((id) => units.get(id) ?? []);
 			}
 		),
 		/// Id and name of users, for the history (never the e-mail).

@@ -181,6 +181,7 @@ export async function check(
 		locationId: string;
 		quantity: string;
 		unitId?: string | null;
+		unitFactor?: string | null;
 		expiresOn?: Date | null;
 	} | null
 ) {
@@ -210,6 +211,7 @@ export async function check(
 			locationId: receive.locationId,
 			quantity: receive.quantity,
 			unitId: receive.unitId,
+			unitFactor: receive.unitFactor,
 			expiresOn: receive.expiresOn,
 		},
 		{
