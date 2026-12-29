@@ -11,6 +11,7 @@ export type StockRow = {
 	product: {
 		id: string;
 		name: string;
+		category?: string | null;
 		baseUnit: string;
 		shelfLifeDays?: number | null;
 		openedLifeDays?: number | null;

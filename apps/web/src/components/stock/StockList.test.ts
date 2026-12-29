@@ -3,7 +3,7 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { Badge } from '@wirecore/wirelayer-vue';
+import { Badge, toast } from '@wirecore/wirelayer-vue';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import StockList from './StockList.vue';
@@ -28,6 +28,15 @@ const api = vi.hoisted(() => ({
 	stock: [] as Record<string, unknown>[],
 	rows: [] as unknown[],
 	expiryDays: 3,
+	ops: [] as { name: string; vars: Record<string, unknown> }[],
+	/// Product ids with an open shopping line.
+	listed: [] as string[],
+	fail: '',
+	skipped: [] as string[],
+}));
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
+	toast: vi.fn(),
 }));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode, vars: Record<string, unknown>) => {
@@ -35,6 +44,22 @@ vi.mock('../../lib/graphql', () => ({
 			return Promise.resolve({
 				mySettings: { expiryDigest: true, expiryDays: api.expiryDays },
 			});
+		const name = operationName(document);
+		if (name !== 'Stock') {
+			api.ops.push({ name, vars });
+			if (api.fail === name) {
+				api.fail = '';
+				return Promise.reject(new Error('down'));
+			}
+			const { items } = (vars.input ?? {}) as { items?: unknown[] };
+			return Promise.resolve({
+				shoppingList: api.listed.map((id) => ({ product: { id } })),
+				moveStock: {
+					movements: (items ?? []).slice(api.skipped.length),
+					skippedStockItemIds: api.skipped,
+				},
+			});
+		}
 		api.stock.push(vars);
 		// The server filters by search; a miss returns nothing.
 		return Promise.resolve({ stock: vars.search ? [] : api.rows });
@@ -45,6 +70,11 @@ beforeEach(() => {
 	vi.useFakeTimers({ toFake: ['Date'] });
 	vi.setSystemTime(new Date('2026-12-22T10:00:00'));
 	api.stock = [];
+	api.ops = [];
+	api.listed = [];
+	api.skipped = [];
+	api.fail = '';
+	vi.mocked(toast).mockClear();
 	api.expiryDays = 3;
 	api.rows = [row('i1', 'Milk', '2026-12-20')];
 });
@@ -76,6 +106,7 @@ async function mountList(
 			locationId: null,
 			role,
 			expiry,
+			shopping: true,
 			spaceName: 'Home',
 			locations: [
 				{
@@ -301,4 +332,141 @@ it('without the expiry module only what is opened already says so', async () => 
 	await flushPromises();
 	expect(document.body.textContent).toContain('Mark empty');
 	expect(document.body.textContent).not.toContain('Mark as opened');
+});
+
+type List = Awaited<ReturnType<typeof mountList>>;
+const ticks = (w: List) => w.findAll('tbody input[type="checkbox"]');
+const bodyButton = (id: string) =>
+	document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+async function press(id: string) {
+	bodyButton(id)!.click();
+	await flushPromises();
+}
+const three = () => [
+	row('a', 'Milk', null),
+	{
+		...row('b', 'Milk', '2026-12-30'),
+		product: row('a', 'Milk', null).product,
+	},
+	row('c', 'Rice', null),
+];
+
+it('ticks rows, all of them in the header, and ends with search or filter', async () => {
+	api.rows = three();
+	const w = await mountList('member');
+	expect(bodyButton('action-bar')).toBeNull();
+	await ticks(w)[0]!.trigger('click');
+	expect(bodyButton('action-bar')!.textContent).toContain('1 selected');
+	await w.get('thead input[type="checkbox"]').trigger('click');
+	expect(bodyButton('action-bar')!.textContent).toContain('3 selected');
+	await w.get('[data-testid="expiring"]').trigger('click');
+	await flushPromises();
+	expect(bodyButton('action-bar')).toBeNull();
+	await w.get('[data-testid="select-all"]').trigger('click');
+	expect(bodyButton('action-bar')!.textContent).toContain('3 selected');
+	await w.get('[data-testid="search"]').setValue('x');
+	await flushPromises();
+	expect(bodyButton('action-bar')).toBeNull();
+});
+
+it('offers each role its actions only', async () => {
+	expect(ticks(await mountList('viewer'))).toHaveLength(0);
+	document.body.innerHTML = '';
+	const member = await mountList('member');
+	await ticks(member)[0]!.trigger('click');
+	expect(bodyButton('bulk-open-move')).not.toBeNull();
+	expect(bodyButton('bulk-shopping')).not.toBeNull();
+	expect(bodyButton('bulk-open-edit')).toBeNull();
+	await member.setProps({ role: 'manager', shopping: false });
+	expect(bodyButton('bulk-open-edit')).not.toBeNull();
+	expect(bodyButton('bulk-shopping')).toBeNull();
+});
+
+it('moves the ticked rows, a retry with the same movement ids', async () => {
+	api.rows = three();
+	api.skipped = ['c'];
+	api.fail = 'MoveStock';
+	const w = await mountList('member');
+	await w.get('thead input[type="checkbox"]').trigger('click');
+	await press('bulk-open-move');
+	expect(document.body.textContent).toContain('Move 3 entries');
+	const target = bodyButton('bulk-target') as HTMLSelectElement;
+	target.value = 'l1';
+	target.dispatchEvent(new Event('change', { bubbles: true }));
+	await flushPromises();
+	await press('bulk-move');
+	expect(document.body.textContent).toContain('Moving failed');
+	await press('bulk-move');
+	const [first, second] = api.ops.map((o) => o.vars.input) as {
+		toLocationId: string;
+		items: { stockItemId: string }[];
+	}[];
+	expect(first!.toLocationId).toBe('l1');
+	expect(first!.items.map((i) => i.stockItemId)).toEqual(['a', 'b', 'c']);
+	expect(second).toEqual(first);
+	expect(toast).toHaveBeenCalledWith({
+		type: 'success',
+		title: '2 entries moved.',
+		description: '1 skipped: no stock, negative or already there.',
+	});
+	expect(bodyButton('action-bar')).toBeNull();
+});
+
+it('edits each product once and sends only what was typed', async () => {
+	api.rows = three();
+	const w = await mountList('manager');
+	await w.get('thead input[type="checkbox"]').trigger('click');
+	await press('bulk-open-edit');
+	expect(document.body.textContent).toContain('Edit 2 items');
+	const save = bodyButton('bulk-save') as HTMLButtonElement;
+	expect(save.disabled).toBe(true);
+	const tags = bodyButton('bulk-tags') as HTMLInputElement;
+	tags.value = ' cold, , fresh';
+	tags.dispatchEvent(new Event('input', { bubbles: true }));
+	await flushPromises();
+	await press('bulk-save');
+	expect(api.ops).toEqual([
+		{
+			name: 'UpdateProducts',
+			vars: {
+				spaceId: 's1',
+				ids: ['pa', 'pc'],
+				input: {
+					category: '',
+					addTags: ['cold', 'fresh'],
+					manufacturer: '',
+				},
+			},
+		},
+	]);
+	expect(bodyButton('action-bar')).toBeNull();
+});
+
+it('puts ticked products on the shopping list unless they are on it', async () => {
+	api.rows = three();
+	api.listed = ['pa'];
+	const w = await mountList('member');
+	await w.get('thead input[type="checkbox"]').trigger('click');
+	await press('bulk-shopping');
+	expect(
+		api.ops
+			.filter((o) => o.name === 'AddShoppingItem')
+			.map((o) => (o.vars.input as { productId: string }).productId)
+	).toEqual(['pc']);
+	expect(toast).toHaveBeenCalledWith({
+		type: 'success',
+		title: '1 item put on the shopping list.',
+		description: '1 item was already on it.',
+	});
+});
+
+it('sends no more than 200 rows at once', async () => {
+	api.rows = Array.from({ length: 201 }, (_, i) => row(`r${i}`, 'X', null));
+	const w = await mountList('member');
+	await w.get('thead input[type="checkbox"]').trigger('click');
+	await press('bulk-open-move');
+	expect(bodyButton('bulk-target')).toBeNull();
+	expect(toast).toHaveBeenCalledWith(
+		expect.objectContaining({ type: 'error' })
+	);
 });

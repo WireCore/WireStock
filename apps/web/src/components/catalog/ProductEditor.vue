@@ -2,7 +2,7 @@
 	import { computed, onMounted, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQueryClient } from '@tanstack/vue-query';
-	import { ImageUp, ScanBarcode, Trash2 } from '@lucide/vue';
+	import { ImageUp, Layers, Link, ScanBarcode, Trash2 } from '@lucide/vue';
 	import {
 		Alert,
 		Button,
@@ -12,8 +12,11 @@
 		Input,
 		NativeSelect,
 		NumberInput,
+		toast,
 	} from '@wirecore/wirelayer-vue';
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
+	import LinkDialog from './LinkDialog.vue';
+	import MergeDialog from './MergeDialog.vue';
 	import ProductSetting from './ProductSetting.vue';
 	import ProductUnits from './ProductUnits.vue';
 	import {
@@ -57,6 +60,7 @@
 	const codeUnitId = ref('');
 	const unitsOn = computed(() => !!props.modules?.includes('units'));
 	const setting = ref<{ save: () => Promise<void> }>();
+	const wcpdProductId = ref(props.product.wcpdProductId);
 	const imageUrl = ref(props.product.imageUrl ?? null);
 	// The revision this form saves against; a CONFLICT or a code/image change
 	// replaces it.
@@ -235,6 +239,18 @@
 		await queryClient.invalidateQueries({ queryKey: ['catalog'] });
 	}
 
+	const linking = ref(false);
+	/// Open with or without the other product chosen.
+	const merging = ref<{ otherId?: string }>();
+	function linked(p: ProductRow, nameTaken: boolean) {
+		linking.value = false;
+		if (nameTaken) name.value = p.name;
+		manufacturer.value ||= p.manufacturer ?? '';
+		take(p);
+		wcpdProductId.value = p.wcpdProductId;
+		toast({ type: 'success', title: t('link.done') });
+	}
+
 	function scanned(code: string) {
 		scanning.value = false;
 		addCode.mutate(code);
@@ -256,7 +272,31 @@
 		:aria-label="t('catalog.edit', { name: savedName })"
 		@submit.prevent="save.mutate()"
 	>
-		<h2 class="text-base font-semibold">{{ savedName }}</h2>
+		<div class="flex flex-wrap items-center justify-between gap-3">
+			<h2 class="text-base font-semibold wrap-anywhere">
+				{{ savedName }}
+			</h2>
+			<div v-if="canEdit" class="flex flex-wrap gap-2">
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					:leading-icon="Link"
+					data-testid="link"
+					@click="linking = true"
+					>{{ t('link.action') }}</Button
+				>
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					:leading-icon="Layers"
+					data-testid="merge"
+					@click="merging = {}"
+					>{{ t('merge.action') }}</Button
+				>
+			</div>
+		</div>
 		<Alert v-if="error" status="danger">{{ error }}</Alert>
 		<Alert
 			v-if="conflict"
@@ -474,4 +514,26 @@
 			>
 		</div>
 	</form>
+	<LinkDialog
+		v-if="linking"
+		:space-id="spaceId"
+		:product="{ id: product.id, name: savedName }"
+		:free-name="!codes.length && !wcpdProductId"
+		@linked="linked"
+		@merge="
+			(otherId) => {
+				linking = false;
+				merging = { otherId };
+			}
+		"
+		@cancel="linking = false"
+	/>
+	<MergeDialog
+		v-if="merging"
+		:space-id="spaceId"
+		:product="{ id: product.id, name: savedName }"
+		:other-id="merging.otherId"
+		@done="emit('done')"
+		@cancel="merging = undefined"
+	/>
 </template>

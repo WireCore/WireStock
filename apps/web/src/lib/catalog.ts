@@ -20,6 +20,7 @@ export const catalogQuery = graphql(`
 				codes
 			}
 			imageUrl
+			wcpdProductId
 			revision
 		}
 	}
@@ -43,6 +44,8 @@ export const lookupCodeQuery = graphql(`
 			}
 			unit {
 				id
+				name
+				factor
 			}
 			suggestion {
 				name
@@ -55,10 +58,19 @@ export const lookupCodeQuery = graphql(`
 	}
 `);
 
-/// Products of the product database (WCPD) that are not in the catalog yet.
+/// Products of the product database (WCPD), without those already in the catalog
+/// unless `includeKnown`.
 export const productDatabaseQuery = graphql(`
-	query ProductDatabase($spaceId: ID!, $search: String!) {
-		searchProductDatabase(spaceId: $spaceId, search: $search) {
+	query ProductDatabase(
+		$spaceId: ID!
+		$search: String!
+		$includeKnown: Boolean
+	) {
+		searchProductDatabase(
+			spaceId: $spaceId
+			search: $search
+			includeKnown: $includeKnown
+		) {
 			name
 			manufacturer
 			gtin
@@ -284,6 +296,86 @@ export const setProductImageMutation = graphql(`
 	}
 `);
 
+export const linkProductMutation = graphql(`
+	mutation LinkProduct($spaceId: ID!, $id: ID!, $input: LinkProductInput!) {
+		linkProductToWcpd(spaceId: $spaceId, id: $id, input: $input) {
+			id
+			name
+			category
+			baseUnit
+			manufacturer
+			manufacturerNumber
+			shelfLifeDays
+			openedLifeDays
+			codes
+			units {
+				id
+				name
+				factor
+				codes
+			}
+			imageUrl
+			wcpdProductId
+			revision
+		}
+	}
+`);
+
+export const mergePreviewQuery = graphql(`
+	query MergePreview($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
+		mergePreview(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) {
+			keep {
+				product {
+					id
+					name
+					baseUnit
+				}
+				stock
+				codes
+				movements
+			}
+			drop {
+				product {
+					id
+					name
+					baseUnit
+				}
+				stock
+				codes
+				movements
+			}
+			result {
+				product {
+					baseUnit
+				}
+				stock
+				codes
+				movements
+			}
+		}
+	}
+`);
+
+export const mergeProductsMutation = graphql(`
+	mutation MergeProducts($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
+		mergeProducts(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) {
+			id
+		}
+	}
+`);
+
+export const updateProductsMutation = graphql(`
+	mutation UpdateProducts(
+		$spaceId: ID!
+		$ids: [ID!]!
+		$input: UpdateProductsInput!
+	) {
+		updateProducts(spaceId: $spaceId, ids: $ids, input: $input) {
+			id
+		}
+	}
+`);
+
 export const deleteProductMutation = graphql(`
 	mutation DeleteProduct($spaceId: ID!, $id: ID!, $revision: Int!) {
 		deleteProduct(spaceId: $spaceId, id: $id, revision: $revision)
@@ -303,6 +395,7 @@ export type ProductRow = {
 	/// Smallest first.
 	units?: ProductUnitRow[];
 	imageUrl?: string | null;
+	wcpdProductId?: string | null;
 	revision: number;
 };
 

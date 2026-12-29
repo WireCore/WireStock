@@ -1,0 +1,238 @@
+<script setup lang="ts">
+	import { computed, ref, useId } from 'vue';
+	import { useI18n } from 'vue-i18n';
+	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+	import { Layers, Package, Search } from '@lucide/vue';
+	import { formatQuantity } from '@wirestock/client';
+	import {
+		Alert,
+		Button,
+		Dialog,
+		DialogContent,
+		Input,
+		RadioCard,
+		RadioGroup,
+		Spinner,
+		toast,
+	} from '@wirecore/wirelayer-vue';
+	import PickList from './PickList.vue';
+	import {
+		catalogQuery,
+		mergePreviewQuery,
+		mergeProductsMutation,
+	} from '../../lib/catalog';
+	import { useDebounced } from '../../lib/debounced';
+	import { errorText } from '../../lib/errorText';
+	import { gql } from '../../lib/graphql';
+
+	const props = defineProps<{
+		spaceId: string;
+		product: { id: string; name: string };
+		/// Chosen already, e.g. the product that has a wanted code.
+		otherId?: string;
+	}>();
+	const emit = defineEmits<{ done: []; cancel: [] }>();
+	const { t, locale } = useI18n();
+	const queryClient = useQueryClient();
+	const formId = useId();
+
+	const otherId = ref(props.otherId);
+	const keepId = ref(props.product.id);
+
+	const search = ref('');
+	const term = useDebounced(search);
+	const { data: found, error: searchError } = useQuery({
+		queryKey: computed(() => ['catalog', props.spaceId, term.value]),
+		queryFn: () =>
+			gql(catalogQuery, {
+				spaceId: props.spaceId,
+				search: term.value || null,
+			}),
+		enabled: () => !otherId.value,
+	});
+	const items = computed(() =>
+		(found.value?.products ?? [])
+			.filter((p) => p.id !== props.product.id)
+			.map((p) => ({
+				key: p.id,
+				name: p.name,
+				detail: [p.category, p.baseUnit].filter(Boolean).join(', '),
+				imageUrl: p.imageUrl,
+			}))
+	);
+
+	// Which one stays only changes the name of the result.
+	const { data: preview, error: previewError } = useQuery({
+		queryKey: computed(() => [
+			'mergePreview',
+			props.spaceId,
+			props.product.id,
+			otherId.value,
+		]),
+		queryFn: () =>
+			gql(mergePreviewQuery, {
+				spaceId: props.spaceId,
+				keepId: props.product.id,
+				dropId: otherId.value!,
+			}),
+		enabled: () => !!otherId.value,
+		retry: false,
+		gcTime: 0,
+	});
+	const both = computed(() =>
+		preview.value
+			? [preview.value.mergePreview.keep, preview.value.mergePreview.drop]
+			: []
+	);
+	const kept = computed(() =>
+		both.value.find((u) => u.product.id === keepId.value)
+	);
+	const amounts = (u: {
+		product: { baseUnit: string };
+		stock: string;
+		codes: number;
+		movements: number;
+	}) => ({
+		stock: formatQuantity(
+			Number(u.stock),
+			u.product.baseUnit,
+			locale.value
+		),
+		codes: t('merge.codes', u.codes),
+		movements: t('merge.movements', u.movements),
+	});
+
+	function back() {
+		otherId.value = undefined;
+		keepId.value = props.product.id;
+		merge.reset();
+	}
+
+	const merge = useMutation({
+		mutationFn: () =>
+			gql(mergeProductsMutation, {
+				spaceId: props.spaceId,
+				keepId: keepId.value,
+				dropId:
+					keepId.value === props.product.id
+						? otherId.value!
+						: props.product.id,
+			}),
+		onSuccess: async () => {
+			toast({
+				type: 'success',
+				title: t('merge.done', { name: kept.value?.product.name }),
+			});
+			emit('done');
+			// Stock, history, lists and settings all name products.
+			await queryClient.invalidateQueries();
+		},
+	});
+	const error = computed(
+		() => merge.error.value ?? previewError.value ?? searchError.value
+	);
+</script>
+
+<template>
+	<Dialog :open="true" @update:open="(open) => !open && emit('cancel')">
+		<DialogContent
+			:title="t('merge.title')"
+			:description="
+				otherId
+					? t('merge.text')
+					: t('merge.choose', { name: product.name })
+			"
+			:icon="Layers"
+			size="lg"
+			class="ws-touch"
+			scroll-behavior="inside"
+		>
+			<form
+				:id="formId"
+				class="flex flex-col gap-4"
+				@submit.prevent="merge.mutate()"
+			>
+				<Alert v-if="error" status="danger">{{
+					errorText(error)
+				}}</Alert>
+				<template v-if="!otherId">
+					<Input
+						v-model="search"
+						type="search"
+						:leading-icon="Search"
+						:placeholder="t('catalog.search')"
+						:aria-label="t('catalog.search')"
+						data-testid="merge-search"
+						data-autofocus
+						@keydown.enter.prevent
+					/>
+					<p v-if="found && !items.length" class="text-muted">
+						{{ t('stock.noMatch') }}
+					</p>
+					<PickList
+						:items="items"
+						:label="t('stock.results')"
+						@pick="otherId = $event"
+					/>
+				</template>
+				<template v-else>
+					<Spinner
+						v-if="!preview && !error"
+						:label="t('stock.searching')"
+					/>
+					<RadioGroup
+						v-if="preview"
+						v-model="keepId"
+						required
+						:aria-label="t('merge.keep')"
+					>
+						<RadioCard
+							v-for="u in both"
+							:key="u.product.id"
+							:value="u.product.id"
+							:title="u.product.name"
+							:description="t('merge.has', amounts(u))"
+							:icon="Package"
+							class="w-full"
+							:data-testid="`merge-keep-${u.product.id}`"
+						/>
+					</RadioGroup>
+					<Alert
+						v-if="preview && kept"
+						status="info"
+						:title="t('merge.result', { name: kept.product.name })"
+						data-testid="merge-result"
+						>{{
+							t(
+								'merge.resultText',
+								amounts(preview.mergePreview.result)
+							)
+						}}</Alert
+					>
+					<Button
+						type="button"
+						variant="text"
+						size="sm"
+						class="self-start"
+						data-testid="merge-back"
+						:disabled="merge.isPending.value"
+						@click="back"
+						>{{ t('merge.other') }}</Button
+					>
+				</template>
+			</form>
+			<template #footer>
+				<Button variant="outline" @click="emit('cancel')">{{
+					t('common.cancel')
+				}}</Button>
+				<Button
+					type="submit"
+					:form="formId"
+					:disabled="!otherId || !preview || merge.isPending.value"
+					data-testid="merge-confirm"
+					>{{ t('merge.action') }}</Button
+				>
+			</template>
+		</DialogContent>
+	</Dialog>
+</template>

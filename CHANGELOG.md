@@ -27,6 +27,19 @@ All notable changes to WireStock. The format follows
   earlier of the old best-before date and the days it keeps after opening. The
   days can be stored with the product. Opened amounts are used first; the
   timeline and the reminder mail follow the new date.
+- Catalog care for managers: two products can be merged (stock, codes, units,
+  history, shopping entries and settings of one move to the other; bookings that
+  arrive late for the merged product still count), and a product can be linked to
+  the product database, which adds its code and fills an empty manufacturer and
+  picture.
+- Web: stock rows can be ticked to move them together, to set category, tags and
+  manufacturer of their products, or to put them on the shopping list. Without
+  best-before dates the stock list shows the category.
+- Scanning the code of a pack whose product is hidden from you books that pack
+  instead of a single piece.
+- API: `mergePreview`, `mergeProducts`, `linkProductToWcpd`, `updateProducts`,
+  `moveStock`, `searchProductDatabase(includeKnown)`; `lookupCode` names the
+  unit of a hidden product.
 - API: `Product.units`, `productSetting`, `lowStock`, `markAlmostEmpty`,
   `unitId` and `unitFactor` when booking, the booking type `open` with `openedOn`,
   `StockItem.openedOn`, `Product.openedLifeDays`; `apiRevision` is 3.

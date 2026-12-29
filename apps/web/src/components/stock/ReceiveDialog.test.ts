@@ -421,6 +421,34 @@ it('a hidden catalog code books by code without a new name', async () => {
 	expect(calls.books[0]).not.toHaveProperty('productName');
 });
 
+it('the code of a hidden pack is booked as that pack', async () => {
+	const unit = { id: 'u1', name: 'Box', factor: '120' };
+	lookup = { existsInCatalog: true, unit };
+	await open({ initialMode: 'code', units: true });
+	await field('fake-scan').trigger('click');
+	await flushPromises();
+	await fill();
+	await submit();
+	expect(calls.books[0]).toMatchObject({
+		code: '3017620422003',
+		unitId: 'u1',
+	});
+});
+
+it('without units a hidden pack code says that base units count', async () => {
+	const unit = { id: 'u1', name: 'Box', factor: '120' };
+	lookup = { existsInCatalog: true, unit };
+	await open({ initialMode: 'code', units: false });
+	await field('fake-scan').trigger('click');
+	await flushPromises();
+	expect(field('picked-product').text()).toContain(
+		'The code stands for 1 Box (120 in the base unit)'
+	);
+	await fill();
+	await submit();
+	expect(calls.books[0]).not.toHaveProperty('unitId');
+});
+
 it('a typed unknown code asks for a name', async () => {
 	await open();
 	await field('receive-scan').trigger('click');

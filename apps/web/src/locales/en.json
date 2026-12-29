@@ -121,7 +121,13 @@
 			"SUSPENDED": "The WireCloud organisation is suspended. Its spaces are read-only; you can still export them.",
 			"LAST_MANAGER": "First make another person a manager.",
 			"DECIMALS": "Enter amounts with up to 3 decimals.",
-			"NOT_ENOUGH": "That much is no longer unopened. Check the quantity."
+			"NOT_ENOUGH": "That much is no longer unopened. Check the quantity.",
+			"BASE_UNIT": "The two items have different units. Only items with the same unit can be merged.",
+			"SAME_PRODUCT": "This is the same item.",
+			"TOO_MANY_UNITS": "Together the items would have more than 20 units. Remove some first.",
+			"PRODUCT_GONE": "An item was deleted or merged in the meantime. Nothing was changed.",
+			"CODE_TAKEN": "The code already belongs to another item.",
+			"WCPD_GONE": "The product database does not answer or no longer knows the item. Please try again later."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -514,7 +520,8 @@
 		"exists": "You cannot see the item here. Booking still assigns it correctly instead of creating it again.",
 		"camera": "Camera image",
 		"noCameraTitle": "Camera not available",
-		"existsTitle": "This code is already in the catalog"
+		"existsTitle": "This code is already in the catalog",
+		"existsUnit": "The code stands for 1 {unit} ({factor} in the base unit); the quantity here is in the base unit."
 	},
 	"shopping": {
 		"tab": "Shopping list",
@@ -634,5 +641,53 @@
 		"orderUnit": "Order unit",
 		"save": "Save amount",
 		"saveOf": "Save amount: {name}"
+	},
+	"merge": {
+		"action": "Merge",
+		"title": "Merge items",
+		"choose": "Which item do you want to merge “{name}” with?",
+		"text": "Choose which item stays. Stock, codes and history of the other one move to it.",
+		"keep": "Item that stays",
+		"codes": "no code | {n} code | {n} codes",
+		"movements": "no bookings | {n} booking | {n} bookings",
+		"has": "{stock}, {codes}, {movements}",
+		"result": "Result: {name}",
+		"resultText": "{stock} in stock, {codes}, {movements}, across all spaces of this catalog. This cannot be undone.",
+		"other": "Choose another item",
+		"done": "Merged into {name}."
+	},
+	"link": {
+		"action": "Link",
+		"title": "Link to the product database",
+		"freeName": "“{name}” was created as a free name.",
+		"text": "Adds to “{name}” what the product database knows.",
+		"search": "Search",
+		"tooShort": "Enter at least 3 characters or a code.",
+		"none": "Nothing found in the product database.",
+		"takeName": "Take the name of the product database",
+		"hint": "The code is added, manufacturer and picture only where there is none. Your own changes stay and are not overwritten.",
+		"taken": "The code {code} already belongs to “{name}”",
+		"takenText": "If it is the same item, merge the two.",
+		"done": "Linked to the product database."
+	},
+	"bulk": {
+		"selectAll": "Select all",
+		"actions": "Actions for {n} selected item | Actions for {n} selected items",
+		"clear": "Clear selection",
+		"tooMany": "At most 200 at once. Please select fewer.",
+		"editTitle": "Edit {n} item | Edit {n} items",
+		"editText": "Empty fields stay as they are.",
+		"unchanged": "Unchanged",
+		"tags": "Add tags",
+		"tagsHint": "Separate several with commas.",
+		"tagsPlaceholder": "For example consumables",
+		"save": "Save for {n} item | Save for {n} items",
+		"saved": "{n} item saved. | {n} items saved.",
+		"moveTitle": "Move {n} entry | Move {n} entries",
+		"moveText": "The whole stock of the selected entries moves.",
+		"moved": "Nothing moved. | {n} entry moved. | {n} entries moved.",
+		"skipped": "{n} skipped: no stock, negative or already there. | {n} skipped: no stock, negative or already there.",
+		"added": "Nothing added. | {n} item put on the shopping list. | {n} items put on the shopping list.",
+		"onList": "{n} item was already on it. | {n} items were already on it."
 	}
 }

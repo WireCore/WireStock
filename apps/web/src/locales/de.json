@@ -121,7 +121,13 @@
 			"SUSPENDED": "Die WireCloud-Organisation ist gesperrt. Ihre Bereiche sind nur lesbar; exportieren geht weiterhin.",
 			"LAST_MANAGER": "Mache zuerst eine weitere Person zum Verwalter.",
 			"DECIMALS": "Bitte Mengen mit bis zu 3 Nachkommastellen eingeben.",
-			"NOT_ENOUGH": "So viel ist nicht mehr ungeöffnet da. Bitte prüfe die Menge."
+			"NOT_ENOUGH": "So viel ist nicht mehr ungeöffnet da. Bitte prüfe die Menge.",
+			"BASE_UNIT": "Die beiden Artikel haben verschiedene Einheiten. Zusammenführen geht nur bei gleicher Einheit.",
+			"SAME_PRODUCT": "Das ist derselbe Artikel.",
+			"TOO_MANY_UNITS": "Zusammen hätten die Artikel mehr als 20 Einheiten. Entferne zuerst einige.",
+			"PRODUCT_GONE": "Ein Artikel wurde inzwischen gelöscht oder zusammengeführt. Es wurde nichts geändert.",
+			"CODE_TAKEN": "Der Code gehört schon zu einem anderen Artikel.",
+			"WCPD_GONE": "Die Produktdatenbank antwortet nicht oder kennt den Artikel nicht mehr. Bitte versuche es später erneut."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -514,7 +520,8 @@
 		"exists": "Den Artikel kannst du hier nicht sehen. Beim Buchen wird er trotzdem richtig zugeordnet, nicht neu angelegt.",
 		"camera": "Kamerabild",
 		"noCameraTitle": "Kamera nicht verfügbar",
-		"existsTitle": "Dieser Code ist schon im Katalog"
+		"existsTitle": "Dieser Code ist schon im Katalog",
+		"existsUnit": "Der Code steht für 1 {unit} ({factor} in der Basiseinheit); die Menge gilt hier in der Basiseinheit."
 	},
 	"shopping": {
 		"tab": "Einkaufsliste",
@@ -634,5 +641,53 @@
 		"orderUnit": "Bestelleinheit",
 		"save": "Menge speichern",
 		"saveOf": "Menge speichern: {name}"
+	},
+	"merge": {
+		"action": "Zusammenführen",
+		"title": "Artikel zusammenführen",
+		"choose": "Mit welchem Artikel möchtest du „{name}“ zusammenführen?",
+		"text": "Wähle, welcher Artikel bleibt. Bestand, Codes und Verlauf des anderen gehen auf ihn über.",
+		"keep": "Artikel, der bleibt",
+		"codes": "kein Code | {n} Code | {n} Codes",
+		"movements": "keine Buchung | {n} Buchung | {n} Buchungen",
+		"has": "{stock}, {codes}, {movements}",
+		"result": "Ergebnis: {name}",
+		"resultText": "{stock} Bestand, {codes}, {movements}, über alle Bereiche dieses Katalogs. Das lässt sich nicht rückgängig machen.",
+		"other": "Anderen Artikel wählen",
+		"done": "Zusammengeführt zu {name}."
+	},
+	"link": {
+		"action": "Verknüpfen",
+		"title": "Mit Produktdatenbank verknüpfen",
+		"freeName": "„{name}“ ist als freier Name angelegt.",
+		"text": "Ergänzt bei „{name}“, was die Produktdatenbank kennt.",
+		"search": "Suchen",
+		"tooShort": "Gib mindestens 3 Zeichen oder einen Code ein.",
+		"none": "Nichts gefunden in der Produktdatenbank.",
+		"takeName": "Name aus der Produktdatenbank übernehmen",
+		"hint": "Der Code kommt dazu, Hersteller und Bild nur, wo noch nichts steht. Deine eigenen Änderungen bleiben erhalten und werden nicht überschrieben.",
+		"taken": "Der Code {code} gehört schon zu „{name}“",
+		"takenText": "Ist es derselbe Artikel, führe die beiden zusammen.",
+		"done": "Mit der Produktdatenbank verknüpft."
+	},
+	"bulk": {
+		"selectAll": "Alle auswählen",
+		"actions": "Aktionen für {n} ausgewählten Artikel | Aktionen für {n} ausgewählte Artikel",
+		"clear": "Auswahl aufheben",
+		"tooMany": "Höchstens 200 auf einmal. Bitte wähle weniger aus.",
+		"editTitle": "{n} Artikel bearbeiten | {n} Artikel bearbeiten",
+		"editText": "Leere Felder bleiben, wie sie sind.",
+		"unchanged": "Unverändert",
+		"tags": "Tags hinzufügen",
+		"tagsHint": "Mehrere mit Komma trennen.",
+		"tagsPlaceholder": "Zum Beispiel Verbrauchsmaterial",
+		"save": "Für {n} Artikel speichern | Für {n} Artikel speichern",
+		"saved": "{n} Artikel gespeichert. | {n} Artikel gespeichert.",
+		"moveTitle": "{n} Position verschieben | {n} Positionen verschieben",
+		"moveText": "Der ganze Bestand der ausgewählten Positionen zieht um.",
+		"moved": "Nichts verschoben. | {n} Position verschoben. | {n} Positionen verschoben.",
+		"skipped": "{n} ausgelassen: ohne Bestand, im Minus oder schon dort. | {n} ausgelassen: ohne Bestand, im Minus oder schon dort.",
+		"added": "Nichts hinzugefügt. | {n} Artikel auf die Einkaufsliste gesetzt. | {n} Artikel auf die Einkaufsliste gesetzt.",
+		"onList": "{n} Artikel stand schon darauf. | {n} Artikel standen schon darauf."
 	}
 }

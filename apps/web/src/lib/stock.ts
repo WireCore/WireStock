@@ -86,6 +86,7 @@ export const stockQuery = graphql(`
 			product {
 				id
 				name
+				category
 				baseUnit
 				shelfLifeDays
 				openedLifeDays
@@ -150,6 +151,17 @@ export const bookMutation = graphql(`
 			movement {
 				id
 			}
+		}
+	}
+`);
+
+export const moveStockMutation = graphql(`
+	mutation MoveStock($input: MoveStockInput!) {
+		moveStock(input: $input) {
+			movements {
+				id
+			}
+			skippedStockItemIds
 		}
 	}
 `);

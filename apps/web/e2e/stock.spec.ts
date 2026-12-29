@@ -1,12 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
 import { ensureAdminSignedIn } from './helpers';
 
-// Local date `YYYY-MM-DD`.
+// Date `YYYY-MM-DD` in the default time zone of a space, which the dialogs use;
+// this process (UTC) may be on another day.
 function inDays(days: number): string {
-	const d = new Date();
-	d.setDate(d.getDate() + days);
-	const p = (n: number) => String(n).padStart(2, '0');
-	return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+	const today = new Intl.DateTimeFormat('sv', {
+		timeZone: 'Europe/Berlin',
+	}).format(new Date());
+	const d = new Date(today);
+	d.setUTCDate(d.getUTCDate() + days);
+	return d.toISOString().slice(0, 10);
 }
 
 // A `YYYY-MM-DD` date as the German UI shows it (dd.mm.yyyy).
@@ -367,7 +370,7 @@ test('opened packs flow', async ({ page }) => {
 	);
 	expect(await wide()).toBe(390);
 	// Stacked, but still a table; the timeline's last date stays inside.
-	await expect(opened.getByRole('cell')).toHaveCount(5);
+	await expect(opened.getByRole('cell')).toHaveCount(6);
 	const axis = page.getByTestId('timeline-axis');
 	const right = async (l: typeof axis) => {
 		const box = (await l.boundingBox())!;
@@ -396,4 +399,116 @@ test('opened packs flow', async ({ page }) => {
 	await page.getByRole('link', { name: 'Katalog', exact: true }).click();
 	await page.getByRole('button', { name: 'Joghurt', exact: true }).click();
 	await expect(page.getByTestId('opened-life-days')).toHaveValue('3');
+});
+
+test('catalog care flow', async ({ page }) => {
+	await ensureAdminSignedIn(page);
+	const space = `Vorrat ${Date.now()}`;
+	await page.getByTestId('new-space').click();
+	await page.getByLabel('Name').fill(space);
+	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
+	await page.getByRole('main').getByRole('link', { name: space }).click();
+	await createLocation(page, 'Regal', '');
+	await createLocation(page, 'Keller', '');
+	// Unique: the catalog belongs to the person, not to the space.
+	const run = String(Date.now()).slice(-6);
+	const [keep, drop, other] = ['Milch', 'Vollmilch', 'Reis'].map(
+		(name) => `${name} ${run}`
+	) as [string, string, string];
+	for (const [name, quantity] of [
+		[keep, '4'],
+		[drop, '2'],
+		[other, '1'],
+	] as const) {
+		await page.getByTestId('book-receive').click();
+		await page.getByTestId('product-search').fill(name);
+		await page.getByTestId('receive-new').click();
+		await page.getByTestId('location').selectOption({ label: 'Regal' });
+		await page.getByTestId('quantity').fill(quantity);
+		await page.getByTestId('book-submit').click();
+		await expect(page.getByRole('dialog')).toHaveCount(0);
+	}
+	const rows = page.locator('tbody tr');
+	const bar = page.getByTestId('action-bar');
+	const dialog = page.getByRole('dialog');
+
+	// All rows by the tick in the header; the filter ends the selection.
+	const all = page.locator('thead label');
+	await all.click();
+	await expect(bar).toContainText('3 ausgewählt');
+	await page.locator('label', { has: page.getByTestId('expiring') }).click();
+	await expect(bar).toHaveCount(0);
+	await page.locator('label', { has: page.getByTestId('expiring') }).click();
+	await expect(rows).toHaveCount(3);
+	await all.click();
+	await page.getByTestId('bulk-open-move').click();
+	await page.getByTestId('bulk-target').selectOption({ label: 'Keller' });
+	await page.getByTestId('bulk-move').click();
+	await expect(page.getByText('3 Positionen verschoben.')).toBeVisible();
+	await expect(rows.filter({ hasText: 'Keller' })).toHaveCount(3);
+	await expect(bar).toHaveCount(0);
+
+	// On a phone the ticks, the bar and its buttons are big enough to touch.
+	await page.setViewportSize({ width: 390, height: 844 });
+	const wide = () =>
+		page.evaluate(() => document.documentElement.scrollWidth);
+	await rows.first().locator('label').click();
+	await expect(bar).toContainText('1 ausgewählt');
+	await page
+		.locator('label', { has: page.getByTestId('select-all') })
+		.click();
+	await expect(bar).toContainText('3 ausgewählt');
+	const targets = [
+		rows.first().locator('label'),
+		...(await bar.getByRole('button').all()),
+	];
+	expect(targets).toHaveLength(5);
+	for (const target of targets) {
+		// Not the bounding box: the bar grows while it opens.
+		const [width, height] = await target.evaluate((e) => [
+			(e as HTMLElement).offsetWidth,
+			(e as HTMLElement).offsetHeight,
+		]);
+		expect(height).toBeGreaterThanOrEqual(44);
+		expect(width).toBeGreaterThanOrEqual(44);
+	}
+	for (const button of await bar.getByRole('button').all())
+		await expect(button).toBeInViewport({ ratio: 1 });
+	expect(await wide()).toBe(390);
+	// The last row can be scrolled out from behind the bar.
+	await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+	const last = (await rows.last().boundingBox())!;
+	expect(last.y + last.height).toBeLessThanOrEqual(
+		(await bar.boundingBox())!.y
+	);
+
+	await page.getByTestId('bulk-open-edit').click();
+	await expect(dialog).toContainText('3 Artikel bearbeiten');
+	expect(await wide()).toBe(390);
+	await page.getByTestId('bulk-category').fill(`Vorrat ${run}`);
+	await page.getByTestId('bulk-save').click();
+	await expect(dialog).toHaveCount(0);
+
+	// Merge: the stock comes together under the name that stays.
+	await page.setViewportSize({ width: 1280, height: 720 });
+	await page.getByRole('link', { name: 'Katalog', exact: true }).click();
+	// The name of the button ends with the category.
+	await page
+		.getByRole('button', { name: `${keep} Vorrat ${run}`, exact: true })
+		.click();
+	await expect(page.getByLabel('Kategorie')).toHaveValue(`Vorrat ${run}`);
+	await page.getByTestId('merge').click();
+	await page.getByTestId('merge-search').fill(drop);
+	await expect(page.getByTestId('pick-option')).toHaveCount(1);
+	await page.getByTestId('pick-option').click();
+	await expect(page.getByTestId('merge-result')).toContainText(
+		`Ergebnis: ${keep}`
+	);
+	await expect(page.getByTestId('merge-result')).toContainText('6 Stück');
+	await page.getByTestId('merge-confirm').click();
+	await expect(dialog).toHaveCount(0);
+	await expect(page.getByRole('button', { name: drop })).toHaveCount(0);
+	await page.getByRole('link', { name: 'Bestand', exact: true }).click();
+	await expect(rows).toHaveCount(2);
+	await expect(rows.filter({ hasText: keep })).toContainText('6 Stück');
 });

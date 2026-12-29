@@ -2,7 +2,7 @@
 	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useRouter } from 'vue-router';
-	import { useQuery } from '@tanstack/vue-query';
+	import { useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		ArrowRightLeft,
 		ClipboardList,
@@ -13,14 +13,18 @@
 		PackagePlus,
 		PackageX,
 		Search,
+		ShoppingCart,
+		Tag,
 	} from '@lucide/vue';
 	import {
 		expiryState,
 		formatQuantity,
 		formatShortExpiry,
+		newMovementId,
 		todayIso,
 	} from '@wirestock/client';
 	import {
+		ActionBar,
 		Alert,
 		Badge,
 		Button,
@@ -30,6 +34,7 @@
 		Input,
 		Menu,
 		NativeSelect,
+		toast,
 	} from '@wirecore/wirelayer-vue';
 	import {
 		DataTable,
@@ -37,8 +42,13 @@
 	} from '@wirecore/wirelayer-vue/data-table';
 	import LocationDialog from '../locations/LocationDialog.vue';
 	import TabularNum from '../TabularNum.vue';
+	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { mySettingsQuery } from '../../lib/settings';
+	import {
+		addShoppingItemMutation,
+		shoppingListQuery,
+	} from '../../lib/shopping';
 	import { vTableRoles } from '../../lib/tableRoles';
 	import {
 		canBook,
@@ -46,7 +56,9 @@
 		stockQuery,
 		type LocationRow,
 	} from '../../lib/stock';
+	import BulkEditDialog from './BulkEditDialog.vue';
 	import ExpiryTimeline from './ExpiryTimeline.vue';
+	import MoveRowsDialog from './MoveRowsDialog.vue';
 	import type { BookingKind, StockRow } from './types';
 
 	const props = defineProps<{
@@ -56,6 +68,8 @@
 		role: string;
 		/// The space has the expiry module (best-before dates).
 		expiry: boolean;
+		/// The space has a shopping list.
+		shopping?: boolean;
 		locations: LocationRow[];
 		/// Names the space in the "New location" dialog.
 		spaceName: string;
@@ -127,6 +141,72 @@
 			list.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 		return list;
 	});
+
+	const queryClient = useQueryClient();
+	const selection = ref<string[]>([]);
+	// Another space or place mounts a new list; a sort order keeps the choice.
+	watch([search, expiring], () => (selection.value = []));
+	/// Without rows that went meanwhile.
+	const selected = computed(() =>
+		rows.value.filter((r) => selection.value.includes(r.id))
+	);
+	const selectedProducts = computed(() => [
+		...new Set(selected.value.map((r) => r.product.id)),
+	]);
+	const allTicked = computed(() =>
+		!selected.value.length
+			? false
+			: selected.value.length === rows.value.length || 'indeterminate'
+	);
+	const bulk = ref<'move' | 'edit'>();
+	/// The server takes 200 at once.
+	function start(run: () => void) {
+		if (selected.value.length > 200)
+			toast({ type: 'error', title: t('bulk.tooMany') });
+		else run();
+	}
+	function bulkDone() {
+		bulk.value = undefined;
+		selection.value = [];
+	}
+	const adding = ref(false);
+	/// Products with an open line stay as they are: a second line without an
+	/// amount would replace an automatic one that has one.
+	async function addToShopping() {
+		adding.value = true;
+		try {
+			const { shoppingList } = await gql(shoppingListQuery, {
+				spaceId: props.spaceId,
+				includeChecked: false,
+			});
+			const open = new Set(shoppingList.map((i) => i.product?.id));
+			const ids = selectedProducts.value;
+			const missing = ids.filter((id) => !open.has(id));
+			for (const productId of missing)
+				await gql(addShoppingItemMutation, {
+					input: {
+						id: newMovementId(),
+						spaceId: props.spaceId,
+						productId,
+					},
+				});
+			const known = ids.length - missing.length;
+			toast({
+				type: missing.length ? 'success' : 'info',
+				title: t('bulk.added', missing.length),
+				...(known && { description: t('bulk.onList', known) }),
+			});
+			selection.value = [];
+		} catch (e) {
+			toast({ type: 'error', title: errorText(e) });
+		} finally {
+			adding.value = false;
+			await queryClient.invalidateQueries({
+				queryKey: ['shopping', props.spaceId],
+			});
+		}
+	}
+
 	const filtered = computed(() => !!search.value || expiring.value);
 	const empty = computed(
 		() => !!data.value && !rows.value.length && !filtered.value
@@ -144,34 +224,45 @@
 					: { name: 'space', params: { id: props.spaceId } }
 			),
 	});
+	/// The tick keeps its own distance to the text beside it on phones.
+	const beside = computed(() => (booking.value ? 'max-sm:ps-0' : ''));
 	const columns = computed<DataTableColumn<StockRow>[]>(() => [
 		{
 			id: 'product',
 			header: t('stock.product'),
 			accessor: (r) => r.product.name,
-			cellClass: 'font-semibold max-sm:wrap-anywhere',
+			cellClass: `font-semibold max-sm:col-start-2 max-sm:col-end-4 max-sm:wrap-anywhere ${beside.value}`,
 		},
 		{
 			id: 'location',
 			header: t('stock.location'),
 			accessor: (r) => r.location.name,
-			cellClass:
-				'max-sm:col-start-1 max-sm:text-muted max-sm:wrap-anywhere',
+			cellClass: `max-sm:col-start-2 max-sm:text-muted max-sm:wrap-anywhere ${beside.value}`,
 		},
 		...(props.expiry
 			? [
 					{
 						id: 'expiresOn',
 						header: t('stock.bestBefore'),
-						cellClass: 'max-sm:col-start-1',
+						cellClass: `max-sm:col-start-2 ${beside.value}`,
 					},
 				]
-			: []),
+			: [
+					{
+						id: 'category',
+						header: t('catalog.category'),
+						accessor: (r: StockRow) => r.product.category ?? '–',
+						cellClass: (r: StockRow) =>
+							r.product.category
+								? `max-sm:col-start-2 max-sm:text-muted max-sm:wrap-anywhere ${beside.value}`
+								: 'text-muted max-sm:hidden!',
+					},
+				]),
 		{
 			id: 'quantity',
 			header: t('stock.quantity'),
 			align: 'end' as const,
-			cellClass: 'max-sm:col-start-2 max-sm:row-start-1',
+			cellClass: 'max-sm:col-start-4 max-sm:row-start-1',
 		},
 		...(booking.value
 			? [
@@ -180,17 +271,20 @@
 						header: t('stock.book'),
 						align: 'end' as const,
 						cellClass:
-							'max-sm:col-start-2 max-sm:row-start-2 max-sm:row-span-2 max-sm:self-end',
+							'max-sm:col-start-3 max-sm:col-end-5 max-sm:row-start-2 max-sm:row-span-2 max-sm:self-end',
 					},
 				]
 			: []),
 	]);
-	// On phones a row is a card: item and quantity, below them place and date
-	// beside the actions.
+	// On phones a row is a card: tick, item and quantity, below them place and
+	// date beside the actions. The name may reach over the actions' column.
 	const cards = {
 		table: 'max-sm:block max-sm:min-w-0 max-sm:[&>tbody]:block',
-		head: 'max-sm:sr-only',
-		row: 'max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:py-2 max-sm:border-b max-sm:border-line max-sm:*:border-b-0',
+		// Its tick is out of sight there; the one above the rows takes over.
+		head: 'max-sm:sr-only max-sm:[&_label]:hidden',
+		selectCell:
+			'max-sm:row-span-2 max-sm:w-auto max-sm:p-0! max-sm:[&_label]:min-h-11 max-sm:[&_label]:min-w-11 max-sm:[&_label]:items-center max-sm:[&_label]:justify-center',
+		row: 'max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)_auto_auto] max-sm:py-2 max-sm:border-b max-sm:border-line max-sm:*:border-b-0',
 		td: 'max-sm:block max-sm:py-1',
 	};
 	const canOpen = (r: StockRow) =>
@@ -220,6 +314,7 @@
 		});
 
 	const rowId = (r: StockRow) => r.id;
+	const rowLabel = (r: StockRow) => `${r.product.name}, ${r.location.name}`;
 	const quantityText = (r: StockRow) =>
 		formatQuantity(Number(r.quantity), r.product.baseUnit, locale.value);
 	const state = (r: StockRow) =>
@@ -303,6 +398,7 @@
 				v-table-roles
 				:aria-label="t('stock.tab')"
 				class="flex min-w-0 flex-col gap-3"
+				:class="{ 'pb-28': selected.length }"
 			>
 				<div class="flex flex-wrap items-center gap-x-4 gap-y-3">
 					<Input
@@ -344,8 +440,25 @@
 				<p v-else-if="data && !rows.length" class="text-muted">
 					{{ t('stock.noMatch') }}
 				</p>
+				<Checkbox
+					v-if="booking && rows.length"
+					:checked="allTicked"
+					class="sm:hidden"
+					:classes="{ base: 'min-h-11 items-center ps-3.5' }"
+					data-testid="select-all"
+					@update:checked="
+						(on) =>
+							(selection =
+								on === true ? rows.map((r) => r.id) : [])
+					"
+					>{{ t('bulk.selectAll') }}</Checkbox
+				>
 				<DataTable
-					v-else-if="rows.length"
+					v-if="rows.length"
+					v-model:selection="selection"
+					:selectable="booking"
+					:select-all-label="t('bulk.selectAll')"
+					:row-label="rowLabel"
 					:data="rows"
 					:columns="columns"
 					:caption="t('stock.tab')"
@@ -458,6 +571,57 @@
 					</template>
 				</DataTable>
 			</section>
+			<ActionBar
+				:count="selected.length"
+				:label="t('bulk.actions', selected.length)"
+				:clear-label="t('bulk.clear')"
+				class="ws-touch max-sm:flex-wrap max-sm:justify-center max-sm:ps-1.5"
+				data-testid="action-bar"
+				@clear="selection = []"
+			>
+				<Button
+					variant="text"
+					size="sm"
+					:leading-icon="ArrowRightLeft"
+					data-testid="bulk-open-move"
+					@click="start(() => (bulk = 'move'))"
+					>{{ t('stock.move') }}</Button
+				>
+				<Button
+					v-if="role === 'manager'"
+					variant="text"
+					size="sm"
+					:leading-icon="Tag"
+					data-testid="bulk-open-edit"
+					@click="start(() => (bulk = 'edit'))"
+					>{{ t('catalog.category') }}</Button
+				>
+				<Button
+					v-if="shopping"
+					variant="text"
+					size="sm"
+					:leading-icon="ShoppingCart"
+					:disabled="adding"
+					data-testid="bulk-shopping"
+					@click="start(addToShopping)"
+					>{{ t('shopping.tab') }}</Button
+				>
+			</ActionBar>
+			<MoveRowsDialog
+				v-if="bulk === 'move'"
+				:space-id="spaceId"
+				:stock-item-ids="selected.map((r) => r.id)"
+				:locations="locations"
+				@done="bulkDone"
+				@cancel="bulk = undefined"
+			/>
+			<BulkEditDialog
+				v-if="bulk === 'edit'"
+				:space-id="spaceId"
+				:product-ids="selectedProducts"
+				@done="bulkDone"
+				@cancel="bulk = undefined"
+			/>
 		</template>
 	</div>
 </template>

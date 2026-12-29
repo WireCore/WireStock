@@ -216,12 +216,35 @@
 					lookupCode.unit?.id
 				);
 			} else if (lookupCode.existsInCatalog) {
-				pick({
-					kind: 'hidden',
-					code: value,
-					name: t('scan.existsTitle'),
-					detail: t('scan.exists'),
-				});
+				// The pack is booked as one, or the person learns that it is not.
+				const { unit } = lookupCode;
+				const pack =
+					unit && !props.units
+						? t('scan.existsUnit', {
+								unit: unit.name,
+								factor: formatQuantity(
+									Number(unit.factor),
+									'',
+									locale.value
+								).trim(),
+							})
+						: '';
+				pick(
+					{
+						kind: 'hidden',
+						code: value,
+						name: t('scan.existsTitle'),
+						detail: [t('scan.exists'), pack]
+							.filter(Boolean)
+							.join(' '),
+						...(unit && {
+							unit: t('catalog.unitBase'),
+							units: [unit],
+						}),
+					},
+					null,
+					unit?.id
+				);
 			} else if (lookupCode.suggestion) {
 				pickSuggestion(lookupCode.suggestion);
 			} else {
