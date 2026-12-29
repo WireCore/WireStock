@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { ref } from 'vue';
+	import { nextTick, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink } from 'vue-router';
 	import { Alert, Button, Field, Input } from '@wirecore/wirelayer-vue';
@@ -14,6 +14,7 @@
 	const error = ref('');
 	const sent = ref(false);
 	const busy = ref(false);
+	const done = ref<HTMLElement>();
 
 	async function submit() {
 		error.value = '';
@@ -22,11 +23,18 @@
 			const result = await authClient.requestPasswordReset({
 				email: email.value,
 			});
-			// The limit is per address, so it says nothing about the account;
-			// every other answer reads the same, known address or not.
-			if (result.error?.status === 429)
-				error.value = t('errors.RATE_LIMIT');
-			else sent.value = true;
+			// The limit is per address and a failed send answers 200, so
+			// neither 429 nor 5xx says anything about the account; every other
+			// answer reads the same, known address or not.
+			const status = result.error?.status ?? 200;
+			if (status === 429) error.value = t('errors.RATE_LIMIT');
+			else if (status >= 500) error.value = t('errors.generic');
+			else {
+				sent.value = true;
+				// The form is gone: focus and announce the answer.
+				await nextTick();
+				done.value?.focus();
+			}
 		} catch {
 			error.value = t('errors.generic');
 		} finally {
@@ -40,7 +48,9 @@
 		<Alert v-if="!session.instance?.smtp" status="info">{{
 			t('forgot.noMail')
 		}}</Alert>
-		<Alert v-else-if="sent" status="success">{{ t('forgot.sent') }}</Alert>
+		<div v-else-if="sent" ref="done" tabindex="-1">
+			<Alert status="success">{{ t('forgot.sent') }}</Alert>
+		</div>
 		<form v-else class="flex flex-col gap-4" @submit.prevent="submit">
 			<Field :label="t('auth.email')">
 				<Input

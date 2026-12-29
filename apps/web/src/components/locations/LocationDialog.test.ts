@@ -357,6 +357,9 @@ it('photo: "remove" clears it; without a photo there is no such button', async (
 	expect(body.find('[data-testid="location-image-remove"]').exists()).toBe(
 		false
 	);
+	// The button is gone; the focus moves to the upload button beside it.
+	expect(document.activeElement?.tagName).toBe('BUTTON');
+	expect(document.activeElement?.textContent).toContain('Upload photo');
 });
 
 it('photo: a HEIC file is refused before uploading', async () => {

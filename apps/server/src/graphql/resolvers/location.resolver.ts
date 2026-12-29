@@ -102,7 +102,7 @@ export const locationResolvers = {
 			await requireUser(ctx);
 			const location = await assertLocationRole(ctx, id, 'manager');
 			// Null removes the photo.
-			if (fileId) {
+			if (fileId != null) {
 				await assertFileAttachable(
 					ctx,
 					await ownerOfSpace(location.spaceId),

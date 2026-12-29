@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, useId, watch } from 'vue';
+	import { computed, nextTick, ref, useId, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { MapPin, MapPinPlus, Trash2 } from '@lucide/vue';
@@ -57,6 +57,7 @@
 	const queryClient = useQueryClient();
 	const formId = useId();
 	const photoId = useId();
+	const photoGroup = ref<HTMLElement>();
 
 	const editing = props.location;
 	const name = ref(editing?.name ?? '');
@@ -186,8 +187,21 @@
 	function removePhoto() {
 		error.value = '';
 		savedNotMoved.value = false;
+		focusUpload = true;
 		upload.mutate(null);
 	}
+	// The "remove" button goes with the photo: the focus moves to the upload
+	// one, once that is enabled again.
+	let focusUpload = false;
+	watch(
+		() => upload.isPending.value,
+		async (pending) => {
+			if (pending || !focusUpload) return;
+			focusUpload = false;
+			await nextTick();
+			photoGroup.value?.querySelector('button')?.focus();
+		}
+	);
 
 	const remove = useMutation({
 		mutationFn: () =>
@@ -291,6 +305,7 @@
 				>
 				<div
 					v-if="editing"
+					ref="photoGroup"
 					role="group"
 					:aria-labelledby="photoId"
 					class="flex flex-col gap-1.5"

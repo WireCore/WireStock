@@ -410,6 +410,21 @@ describe('locations', () => {
 		expect(codeOf(await gql(bob, clear, { id: room.id }))).toBe(
 			'A-FORBIDDEN'
 		);
+		const carol = await grant(spaceId, 'carol@example.com', 'member');
+		expect(codeOf(await gql(carol, clear, { id: room.id }))).toBe(
+			'A-FORBIDDEN'
+		);
+		const eve = await signUpAndSignIn(app, { email: 'eve@example.com' });
+		expect(codeOf(await gql(eve, clear, { id: room.id }))).toBe(
+			'NOT_FOUND'
+		);
+		// An empty id is a file that does not exist, not "no photo".
+		const empty = `mutation ($id: ID!) {
+			setLocationImage(id: $id, fileId: "") { revision }
+		}`;
+		expect(codeOf(await gql(alice, empty, { id: room.id }))).toBe(
+			'NOT_FOUND'
+		);
 		const res = await gql(alice, clear, { id: room.id });
 		expect(res.errors).toBeUndefined();
 		expect(res.data).toEqual({

@@ -96,3 +96,19 @@ it('WireCloud: the page leads to the login', async () => {
 	const { router } = await mountView(ForgotPasswordView, true, true);
 	expect(router.currentRoute.value.name).toBe('login');
 });
+
+it('a server error is not reported as sent, and success takes the focus', async () => {
+	requestPasswordReset.mockResolvedValueOnce({ error: { status: 500 } });
+	const failed = await mountView(ForgotPasswordView, true);
+	await ask(failed.wrapper);
+	expect(failed.wrapper.text()).toContain(t('errors.generic'));
+	expect(failed.wrapper.text()).not.toContain(t('forgot.sent'));
+
+	requestPasswordReset.mockResolvedValueOnce({ error: null });
+	const { wrapper } = await mountView(ForgotPasswordView, true);
+	const element = wrapper.element as HTMLElement;
+	document.body.appendChild(element);
+	await ask(wrapper);
+	expect(document.activeElement?.textContent).toContain(t('forgot.sent'));
+	element.remove();
+});

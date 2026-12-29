@@ -64,7 +64,7 @@
 	type Grant = NonNullable<typeof grants.value>['spaceGrants'][number];
 	type Role = 'viewer' | 'member' | 'manager';
 	// Your own grant (when you do not own the space) is your access: losing
-	// it locks you out. The server does not prevent that (yet).
+	// it locks you out. The server refuses only the last manager grant.
 	const own = (g: Grant) => {
 		const user = me.value?.me;
 		const s = space.value?.space;

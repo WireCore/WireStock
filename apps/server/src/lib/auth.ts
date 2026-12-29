@@ -198,12 +198,11 @@ export const auth = betterAuth({
 				toLocale((user as { locale?: unknown }).locale),
 				{ link }
 			);
-			// The admin still has the link; better-auth logs a self-service error,
-			// so it must carry no recipient (nodemailer's `rejected`).
-			await sending.catch((e) => {
-				logMailError(e);
-				if (!scope) throw new Error('mail not sent');
-			});
+			// `logMailError` keeps the recipient out of the log. Self-service
+			// does not wait: the answer's timing would reveal the account.
+			const sent = sending.catch(logMailError);
+			// The admin's link waits for its mail.
+			if (scope) await sent;
 		},
 	},
 	emailVerification: {

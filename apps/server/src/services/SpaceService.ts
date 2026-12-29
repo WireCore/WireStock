@@ -423,8 +423,12 @@ export function underSpaceLock<T>(
 	spaceId: string,
 	work: (tx: Prisma.TransactionClient) => Promise<T>
 ): Promise<T> {
-	return prisma.$transaction(async (tx) => {
-		await lockSpace(tx, spaceId);
-		return work(tx);
-	});
+	return prisma.$transaction(
+		async (tx) => {
+			await lockSpace(tx, spaceId);
+			return work(tx);
+		},
+		// A booking or a delete may hold the lock for longer than 5 s.
+		{ timeout: 30_000 }
+	);
 }

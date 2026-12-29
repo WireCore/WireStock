@@ -8,6 +8,10 @@ import { bearerOf, signUp, tokenOf } from './helpers/auth.js';
 
 // This file runs with SMTP (setup.ts switches it off): better-auth then
 // demands confirmed addresses. The mails are caught, not sent.
+/// Replaced by a test to make the mail server slow or failing.
+const smtpServer = vi.hoisted(() => ({
+	answer: () => Promise.resolve(),
+}));
 const mails = vi.hoisted(() => {
 	process.env.SMTP_HOST = 'smtp.invalid';
 	return [] as { to: string; html: string }[];
@@ -15,7 +19,7 @@ const mails = vi.hoisted(() => {
 vi.mock('../src/lib/mailer.js', () => ({
 	sendMail: (to: string, _subject: string, html: string) => {
 		mails.push({ to, html });
-		return Promise.resolve();
+		return smtpServer.answer();
 	},
 }));
 
@@ -33,6 +37,7 @@ describe('sign-up with SMTP', () => {
 	beforeEach(async () => {
 		await resetDb();
 		mails.length = 0;
+		smtpServer.answer = () => Promise.resolve();
 	});
 
 	it('sign-up without invite is refused with A-REG', async () => {
@@ -105,4 +110,29 @@ describe('sign-up with SMTP', () => {
 		const mail = mails.find((m) => m.to === 'bob@example.com');
 		expect(mail?.html).toContain(`${env.PUBLIC_URL}/org-invite/${id}`);
 	});
+
+	it('a reset request does not wait for the mail server', async () => {
+		await adminId();
+		const ask = (email: string) =>
+			app.inject({
+				method: 'POST',
+				url: '/api/auth/request-password-reset',
+				headers: { origin: env.PUBLIC_URL },
+				payload: { email },
+			});
+		const unknown = await ask('nobody@example.com');
+		// Never settles until the test lets it fail.
+		let fail: (error: Error) => void = () => {};
+		smtpServer.answer = () =>
+			new Promise<void>((_, reject) => (fail = reject));
+		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+		const known = await ask('admin@example.com');
+		expect(known.statusCode).toBe(200);
+		expect(known.body).toBe(unknown.body);
+		expect(mails.map((m) => m.to)).toContain('admin@example.com');
+		fail(new Error('refused admin@example.com'));
+		await vi.waitFor(() => expect(log).toHaveBeenCalled());
+		expect(JSON.stringify(log.mock.calls)).not.toContain('example.com');
+		log.mockRestore();
+	}, 4000);
 });
