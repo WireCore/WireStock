@@ -128,7 +128,7 @@ export async function protocolPdf(
 			await prisma.lot.findMany({
 				where: { id: { in: [...new Set(lotIds)] } },
 			})
-		).map((l) => [l.id, `${t.lot[l.kind]} ${l.code}`])
+		).map((l) => [l.id, { ...l, name: `${t.lot[l.kind]} ${l.code}` }])
 	);
 
 	const doc = newPdf({
@@ -248,16 +248,17 @@ export async function protocolPdf(
 	y += mm(5);
 	head();
 
-	const rowName = (r: ShownLine['rows'][number]) =>
-		[
-			...(r.lotId ? [lots.get(r.lotId)] : []),
-			r.expiresOn
-				? `${t.until} ${date.format(new Date(r.expiresOn))}`
-				: t.noDate,
+	const rowName = (r: ShownLine['rows'][number]) => {
+		const lot = lots.get(r.lotId ?? '');
+		const until = r.expiresOn ?? lot?.expiresOn;
+		return [
+			...(lot ? [lot.name] : []),
+			until ? `${t.until} ${date.format(new Date(until))}` : t.noDate,
 			...(r.openedOn
 				? [`${t.opened} ${date.format(new Date(r.openedOn))}`]
 				: []),
 		].join(', ');
+	};
 	for (const line of lines) {
 		const { baseUnit } = line.product;
 		const cells: Cell[][] = [

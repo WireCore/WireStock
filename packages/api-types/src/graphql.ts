@@ -172,8 +172,10 @@ export type CountRowInput = {
    * all rows with these dates together; what is there beyond the known lots goes to
    * the row without one. A device is counted as 0 or 1 (SERIAL_COUNT).
    * Any lot of the product, also one this space never had: a device may turn up
-   * here. An unopened row of a lot has the lot's date: expiresOn may be left out,
-   * another one is refused (LOT_DATE), unless there is a row with exactly it.
+   * here. With expiresOn (null too) and openedOn of a row that is there it is that
+   * row. Without a date it is the lot's only row there; with several it is refused
+   * (LOT_ROWS), without one it gets the lot's date. Another date than the lot's is
+   * refused for an unopened row (LOT_DATE).
    */
   lotId?: string | number | null | undefined;
   openedOn?: string | null | undefined;

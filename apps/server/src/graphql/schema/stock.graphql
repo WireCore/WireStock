@@ -70,6 +70,7 @@ type MovementUser {
 type StockPart {
 	"Null: of no known lot."
 	lot: Lot
+	"Of the row; null also while only the lot has a date: show lot.expiresOn then."
 	expiresOn: Date
 	openedOn: Date
 	quantity: Decimal!

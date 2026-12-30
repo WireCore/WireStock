@@ -1,6 +1,7 @@
 import prisma from '../database.js';
 import {
 	type CountSession,
+	type Lot,
 	Prisma,
 	type Product,
 } from '../generated/prisma/client.js';
@@ -15,8 +16,9 @@ import {
 	type Line,
 	OPEN_COUNT,
 	openLines,
-	rowInStock,
 	rowKey,
+	type RowKey,
+	rowsOfLot,
 	type StoredRow,
 } from './CountState.js';
 import type { ExportLocale } from './ExportService.js';
@@ -528,24 +530,14 @@ export async function countLine(
 			const lotId = 'lotId' in key && key.lotId;
 			const lot = lotId ? await lotOf(tx, product.id, lotId) : null;
 			assertDevices(product, base.at(i)!, lot);
-			let { expiresOn } = key;
-			// The date belongs to the lot, but rows with another one are counted
-			// as they are.
-			if (
-				lot &&
-				!key.openedOn &&
-				expiresOn !== dayText(lot.expiresOn) &&
-				!(await rowInStock(tx, spaceId, place, at, {
-					...key,
-					lotId: lot.id,
-				}))
-			) {
-				if (expiresOn) otherLotDate(lot);
-				expiresOn = dayText(lot.expiresOn);
-			}
 			counted.push({
 				...key,
-				expiresOn,
+				...(lot &&
+					datesOf(
+						lot,
+						await rowsOfLot(tx, spaceId, place, at, lot.id),
+						input.rows!.at(i)!
+					)),
 				...(lot && { lotId: lot.id }),
 				...(lot?.kind === 'serial' && { serial: true }),
 				quantity: base.at(i)!.toString(),
@@ -578,6 +570,39 @@ export async function countLine(
 		}
 		return answer(product.id);
 	});
+}
+
+/// The dates of the row somebody counted of a lot. `held`: its rows there; one
+/// of them with exactly the dates sent (null is one, left out is not) is it.
+/// Without a date it is the only row, else the date belongs to the lot.
+function datesOf(
+	lot: Lot,
+	held: RowKey[],
+	sent: { expiresOn?: Date | null; openedOn?: Date | null }
+) {
+	const expiresOn = dayText(sent.expiresOn ?? null);
+	const openedOn = dayText(sent.openedOn ?? null);
+	const dates = { expiresOn, openedOn };
+	const fits = held.filter(
+		(r) => sent.openedOn === undefined || r.openedOn === openedOn
+	);
+	if (
+		sent.expiresOn !== undefined &&
+		fits.some((r) => r.expiresOn === expiresOn && r.openedOn === openedOn)
+	)
+		return dates;
+	if (expiresOn) {
+		if (!openedOn && expiresOn !== dayText(lot.expiresOn))
+			otherLotDate(lot);
+		return dates;
+	}
+	if (fits.length > 1) {
+		invalid('The lot lies in several rows here: name one', 'LOT_ROWS');
+	}
+	const [row] = fits;
+	return row
+		? { expiresOn: row.expiresOn, openedOn: row.openedOn }
+		: { expiresOn: dayText(lot.expiresOn), openedOn };
 }
 
 /// Somebody who counted before two products became one counted only one of

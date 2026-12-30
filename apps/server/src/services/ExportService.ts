@@ -2,7 +2,7 @@ import { Readable } from 'node:stream';
 import type { MovementType, Prisma } from '../generated/prisma/client.js';
 import prisma from '../database.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
-import { partsOf } from './StockService.js';
+import { expiryOf, partsOf } from './StockService.js';
 
 export type ExportKind = 'products' | 'stock' | 'movements';
 export type ExportLocale = 'de' | 'en';
@@ -315,7 +315,7 @@ export async function exportCsv(args: {
 				prisma.stockItem.findMany({
 					// A merged product keeps its joined rows, empty.
 					where: { spaceId, product: { deletedAt: null } },
-					include: { product: true },
+					include: { product: true, lot: true },
 					orderBy: { id: 'asc' },
 					take: BATCH,
 					...(cursor && { cursor, skip: 1 }),
@@ -328,7 +328,7 @@ export async function exportCsv(args: {
 						path(s.locationId),
 						f.num(s.quantity),
 						s.product.baseUnit,
-						f.date(s.expiresOn),
+						f.date(expiryOf(s)),
 						s.needsReview ? (locale === 'de' ? 'ja' : 'yes') : '',
 						f.date(s.openedOn),
 						...lotCells([s.lotId], lots),

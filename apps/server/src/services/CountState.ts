@@ -81,7 +81,7 @@ export const differs = (line: Line) =>
 	(!line.counted.eq(line.expected ?? 0) ||
 		line.rows.some((r) => r.counted && !r.counted.eq(r.expected)));
 
-const latestFirst = [
+export const latestFirst = [
 	{ countedAt: 'desc' },
 	{ seq: 'desc' },
 ] satisfies Prisma.CountEntryOrderByWithRelationInput[];
@@ -371,23 +371,30 @@ function result(states: State[], entry: CountEntry) {
 	return { rows, skipped, expected, counted: entry.quantity };
 }
 
-/// Whether the row held anything at `at` or does now.
-export async function rowInStock(
+/// The rows of the lot at the place that held anything at `at` or do now.
+export async function rowsOfLot(
 	tx: Tx,
 	spaceId: string,
 	place: Only,
 	at: Date,
-	key: RowKey
-) {
+	lotId: string
+): Promise<RowKey[]> {
 	const state = await stockSince(tx, spaceId, [place.locationId], at, place);
 	return state
 		.rowsAt(place, at)
-		.some(
-			(r) =>
-				rowKey(r) === rowKey(key) &&
-				!(r.now.isZero() && r.expected.isZero())
+		.filter(
+			(r) => r.lotId === lotId && !(r.now.isZero() && r.expected.isZero())
 		);
 }
+
+/// Whether the rows somebody counted cover this one; a sum names none.
+export const namesRow = (
+	counted: CountedRow[] | null | undefined,
+	row: RowKey
+) =>
+	!!counted?.some((r) =>
+		r.allLots ? datesKey(r) === datesKey(row) : rowKey(r) === rowKey(row)
+	);
 
 type Session = {
 	id: string;
@@ -537,8 +544,7 @@ export async function closedLines(
 /// somebody counted. `namedId` is the product the booking names, `productId`
 /// the one it was merged into since: a count of that one says something about
 /// the other only if it was made after the merge. `named`: the count named this
-/// row, it did not count several as a sum. `byDate`: it counted all rows with
-/// these dates as one.
+/// row, it did not count several as a sum.
 ///
 /// shortcut: after two merges in a row (A into B, then B into C) A only knows
 /// C and the time of its own merge, so counts of B, or of C between the two, are
@@ -550,9 +556,7 @@ export async function alreadyCounted(
 	productId: string,
 	at: Date,
 	changes: RowChange[]
-): Promise<
-	{ change: RowChange; sessionId: string; named: boolean; byDate: boolean }[]
-> {
+): Promise<{ change: RowChange; count: CountEntry; named: boolean }[]> {
 	const named =
 		namedId === productId
 			? null
@@ -582,11 +586,7 @@ export async function alreadyCounted(
 		const count = counts.find(
 			(c) =>
 				c.locationId === change.locationId &&
-				(c.rows as CountedRow[] | null)?.some((r) =>
-					r.allLots
-						? datesKey(r) === datesKey(change)
-						: rowKey(r) === rowKey(change)
-				) !== false
+				(!c.rows || namesRow(c.rows as CountedRow[], change))
 		);
 		return count ? [{ change, count }] : [];
 	});
@@ -609,11 +609,10 @@ export async function alreadyCounted(
 		.filter((_, i) => !missed.at(i))
 		.map(({ change, count }) => ({
 			change,
-			sessionId: count.sessionId,
+			count,
 			named: !!(count.rows as CountedRow[] | null)?.some(
 				(r) => !r.allLots && rowKey(r) === rowKey(change)
 			),
-			byDate: !!count.rows,
 		}));
 }
 

@@ -11,8 +11,11 @@ import {
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import {
 	alreadyCounted,
+	type CountedRow,
 	dayDate,
 	dayText,
+	latestFirst,
+	namesRow,
 	type RowChange,
 	rowKey,
 	type RowKey,
@@ -385,14 +388,15 @@ const changeOf = (
 	delta: delta.toString(),
 });
 
-/// Adds `delta`; a negative result marks the row for review, an empty row has
-/// nothing to review. A count (`counted`) sets the quantity and clears the
+/// Adds `delta`; a negative result marks the row for review, an empty one of a
+/// tracked product has nothing to review. A count (`counted`) sets the quantity and clears the
 /// mark. `changes` is what the movement keeps of it.
 const change = (
 	tx: Tx,
 	row: StockItem,
 	delta: Decimal,
 	changes: RowChange[],
+	{ tracking }: { tracking: string },
 	counted = false
 ) => {
 	changes.push({ ...changeOf(row, delta), ...(counted && { set: true }) });
@@ -404,7 +408,7 @@ const change = (
 			quantity,
 			needsReview:
 				!counted &&
-				!quantity.isZero() &&
+				!(tracking !== 'none' && quantity.isZero()) &&
 				(row.needsReview || quantity.isNeg()),
 		},
 	});
@@ -418,16 +422,18 @@ async function shift(
 	target: StockKey,
 	take: Decimal,
 	changes: RowChange[],
-	{ tracking }: { tracking: string }
+	product: { tracking: string }
 ) {
-	await change(tx, row, take.neg(), changes);
+	await change(tx, row, take.neg(), changes, product);
 	const to = await rowFor(tx, target);
-	const unnamed = row.needsReview && !row.lotId && tracking !== 'none';
+	const unnamed =
+		row.needsReview && !row.lotId && product.tracking !== 'none';
 	await change(
 		tx,
 		{ ...to, needsReview: to.needsReview || unnamed },
 		take,
-		changes
+		changes,
+		product
 	);
 }
 
@@ -689,18 +695,40 @@ export function assertDevices(
 		invalid('One serial number for each device', 'SERIAL_COUNT');
 }
 
+type Late = Awaited<ReturnType<typeof alreadyCounted>>[number];
+
 /// What takes a late booking back that a count had seen, as if it had arrived
 /// in time. A count that did not name the lot put what it found on the row
-/// without one; now the lot is known, so that one goes.
+/// without one; now the lot is known, so that one goes. What somebody set after
+/// the count stays: `open` says that a share was left out for that.
 async function takenBack(
 	tx: Tx,
 	productId: string,
-	late: Awaited<ReturnType<typeof alreadyCounted>>[number]
-): Promise<RowChange[]> {
-	const { change: seen, named } = late;
-	const back = { ...seen, delta: new Decimal(seen.delta).neg().toString() };
-	if (named || !seen.lotId) return [back];
-	if (new Decimal(seen.delta).isNeg()) return givenBack(tx, productId, late);
+	occurredAt: Date,
+	late: Late
+): Promise<{ back: RowChange[]; open: boolean }> {
+	const { change: seen, named, count } = late;
+	const delta = new Decimal(seen.delta);
+	const back = { ...seen, delta: delta.neg().toString() };
+	if (named || !seen.lotId) return { back: [back], open: false };
+	const setSince = await rowsSet(tx, productId, seen.locationId, occurredAt);
+	// Whoever set the row saw it after the booking was made. A count of all lots
+	// together did not see this one.
+	if (setSince(seen, occurredAt, false)) return { back: [back], open: false };
+	const corrected = await correctedBy(tx, productId, late);
+	const kept = (row: RowKey) => setSince(row, count.countedAt);
+	if (delta.isNeg()) return givenBack(tx, productId, late, corrected, kept);
+	const unnamed = { ...seen, lotId: null };
+	if (kept(unnamed)) {
+		const found = corrected.get(rowKey(unnamed))?.delta ?? new Decimal(0);
+		const share = Decimal.min(Decimal.max(found, 0), delta);
+		return {
+			back: share.eq(delta)
+				? []
+				: [{ ...seen, delta: share.minus(delta).toString() }],
+			open: share.gt(0),
+		};
+	}
 	const loose = await tx.stockItem.count({
 		where: {
 			productId,
@@ -711,28 +739,77 @@ async function takenBack(
 			quantity: { gte: seen.delta },
 		},
 	});
-	return [loose ? { ...back, lotId: null } : back];
+	return { back: [loose ? { ...back, lotId: null } : back], open: false };
 }
 
-/// A withdrawal that arrives after the count: what the count missed was this
-/// lot, so the rows it took from instead get that back, the one without a lot
-/// first. What it did not miss is a surplus nobody named.
-async function givenBack(
+/// Tells whether a row at the place was set after a moment (`since` or later):
+/// by hand, or by a closed count that named it.
+async function rowsSet(
 	tx: Tx,
 	productId: string,
-	{
-		change: seen,
-		sessionId,
-		byDate,
-	}: Awaited<ReturnType<typeof alreadyCounted>>[number]
-): Promise<RowChange[]> {
-	const { locationId, expiresOn, openedOn } = seen;
+	locationId: string,
+	since: Date
+) {
+	const movements = await tx.movement.findMany({
+		where: {
+			productId,
+			type: { in: ['adjust', 'empty'] },
+			countSessionId: null,
+			OR: [{ fromLocationId: locationId }, { toLocationId: locationId }],
+			occurredAt: { gt: since },
+			createdAt: { gt: since },
+		},
+	});
+	const counts = await tx.countEntry.findMany({
+		where: {
+			product: { OR: [{ id: productId }, { mergedIntoId: productId }] },
+			locationId,
+			countedAt: { gt: since },
+			session: { status: 'closed' },
+		},
+		orderBy: latestFirst,
+	});
+	// Of a session only the last count of the line was booked.
+	const valid = counts.filter(
+		(c, i) =>
+			counts.findIndex(
+				(o) =>
+					o.sessionId === c.sessionId && o.productId === c.productId
+			) === i
+	);
+	return (row: RowKey, after: Date, together = true) =>
+		movements.some(
+			(m) =>
+				m.occurredAt > after &&
+				m.createdAt > after &&
+				(m.rowChanges as RowChange[]).some(
+					(c) => c.set && rowKey(c) === rowKey(row)
+				)
+		) ||
+		valid.some(
+			(c) =>
+				c.countedAt > after &&
+				namesRow(
+					(c.rows as CountedRow[] | null)?.filter(
+						(r) => together || !r.allLots
+					),
+					row
+				)
+		);
+}
+
+/// What the count changed in each row of the place, by `rowKey`.
+async function correctedBy(
+	tx: Tx,
+	productId: string,
+	{ change: { locationId }, count }: Late
+) {
 	const net = new Map<string, { row: RowChange; delta: Decimal }>();
 	for (const { rowChanges } of await tx.movement.findMany({
 		where: {
 			productId,
 			toLocationId: locationId,
-			countSessionId: sessionId,
+			countSessionId: count.sessionId,
 		},
 		orderBy: { seq: 'asc' },
 	})) {
@@ -744,17 +821,36 @@ async function givenBack(
 			});
 		}
 	}
+	return net;
+}
+
+/// A withdrawal that arrives after the count: what the count missed was this
+/// lot, so the rows it took from instead get that back, the one without a lot
+/// first. What it did not miss is a surplus nobody named.
+async function givenBack(
+	tx: Tx,
+	productId: string,
+	{ change: seen, count }: Late,
+	corrected: Awaited<ReturnType<typeof correctedBy>>,
+	kept: (row: RowKey) => boolean
+): Promise<{ back: RowChange[]; open: boolean }> {
+	const { locationId, expiresOn, openedOn } = seen;
 	const stock = await tx.stockItem.findMany({
 		where: { productId, OR: [{ locationId }, { lot: { kind: 'serial' } }] },
 		include: withLot,
 		orderBy: { id: 'asc' },
 	});
 	let rest = new Decimal(seen.delta).neg();
+	let open = false;
 	const back: RowChange[] = [];
 	const give = (row: RowKey, most: Decimal) => {
 		const delta = Decimal.min(rest, most);
 		if (delta.lte(0)) return;
 		rest = rest.minus(delta);
+		if (kept(row)) {
+			open = true;
+			return;
+		}
 		const same = back.find((b) => rowKey(b) === rowKey(row));
 		if (same) same.delta = delta.plus(same.delta).toString();
 		else {
@@ -772,12 +868,12 @@ async function givenBack(
 	const own = here.find((r) => rowKey(changeOf(r, rest)) === rowKey(seen));
 	// The count had taken this one itself.
 	if (own) give(seen, own.quantity.neg());
-	const taken = [...net.values()].sort(
+	const taken = [...corrected.values()].sort(
 		(a, b) => Number(!!a.row.lotId) - Number(!!b.row.lotId)
 	);
 	for (const { row, delta } of taken) {
 		if (
-			byDate &&
+			count.rows &&
 			(row.expiresOn !== expiresOn || row.openedOn !== openedOn)
 		)
 			continue;
@@ -794,7 +890,7 @@ async function givenBack(
 		give(row, delta.neg());
 	}
 	give({ expiresOn, openedOn, lotId: null }, rest);
-	return back;
+	return { back, open };
 }
 
 /// The day an amount is opened on and the best-before date it gets: the
@@ -1080,7 +1176,13 @@ export async function bookIn(
 					lotId: l?.id,
 				});
 				first ??= row;
-				await change(tx, row, devices ? new Decimal(1) : q, changes);
+				await change(
+					tx,
+					row,
+					devices ? new Decimal(1) : q,
+					changes,
+					product
+				);
 			}
 			({ expiresOn } = first!);
 			// An app that knows no lots: somebody has to say which one it is.
@@ -1116,6 +1218,7 @@ export async function bookIn(
 				first,
 				delta,
 				changes,
+				product,
 				input.type === 'adjust' && !joined
 			);
 			break;
@@ -1130,7 +1233,7 @@ export async function bookIn(
 				first ??= row;
 				const gone = joined ? atMostLeft(row, joined) : row.quantity;
 				delta = delta.minus(gone);
-				await change(tx, row, gone.neg(), changes, !joined);
+				await change(tx, row, gone.neg(), changes, product, !joined);
 			}
 			break;
 		}
@@ -1167,7 +1270,7 @@ export async function bookIn(
 				if (to) {
 					const target = { ...row, locationId: to.id };
 					await shift(tx, row, target, take, changes, product);
-				} else await change(tx, row, take.neg(), changes);
+				} else await change(tx, row, take.neg(), changes, product);
 			}
 			if (input.type === 'consume') delta = q.neg();
 			break;
@@ -1214,14 +1317,32 @@ export async function bookIn(
 			input.occurredAt,
 			changes
 		)) {
+			const { back, open } = await takenBack(
+				tx,
+				product.id,
+				input.occurredAt,
+				late
+			);
 			await correctRows(tx, {
 				userId,
-				session: { id: late.sessionId, spaceId },
-				corrections: (await takenBack(tx, product.id, late)).map(
-					(c) => ({ ...c, productId: product.id })
-				),
+				session: { id: late.count.sessionId, spaceId },
+				corrections: back.map((c) => ({ ...c, productId: product.id })),
 				occurredAt: input.occurredAt,
 			});
+			if (open) {
+				const { locationId, expiresOn, openedOn, lotId } = late.change;
+				await tx.stockItem.updateMany({
+					where: {
+						productId: product.id,
+						locationId,
+						expiresOn: dayDate(expiresOn),
+						openedOn: dayDate(openedOn),
+						lotId,
+						quantity: { not: 0 },
+					},
+					data: { needsReview: true },
+				});
+			}
 		}
 	}
 	await assertSerials(tx, changes);
