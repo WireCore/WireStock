@@ -9,6 +9,7 @@ import { buildServer } from '../src/server.js';
 import { purgeChatClients } from '../src/services/ChatClientService.js';
 import { PASSWORD, tokenOf } from './helpers/auth.js';
 import {
+	authorize,
 	CLAUDE_CODE,
 	CLAUDE,
 	codeFor,
@@ -121,6 +122,15 @@ describe('what ends a chat client', () => {
 		).toBe(200);
 	});
 
+	it('an ordinary sign-out, for a client that cannot refresh', async () => {
+		const short = await connectChat(app, jana.cookie, {
+			scope: 'stock:read',
+		});
+		expect((await rpc(app, short.access_token)).statusCode).toBe(200);
+		await post('/api/auth/sign-out', {});
+		expect((await rpc(app, short.access_token)).statusCode).toBe(401);
+	});
+
 	it('nothing of another person', async () => {
 		const max = await signUpAndSignIn(app, { email: 'max@example.com' });
 		await connectChat(app, max.cookie);
@@ -220,6 +230,43 @@ describe('the settings page', () => {
 			await purgeChatClients(new Date());
 			expect(await prisma.oauthRefreshToken.count()).toBe(0);
 		}
+	});
+
+	it('a token from before a revocation stays dead when allowed again', async () => {
+		const { verifier, challenge } = pkce();
+		const code = await codeFor(app, jana.cookie, challenge);
+		await revoke((await list()).clients[0]!.id);
+		const late = await exchange(app, code, verifier);
+		expect(late.statusCode).toBe(200);
+		const { access_token } = late.json<Tokens>();
+		await new Promise((resolve) => setTimeout(resolve, 1100));
+		const again = await connectChat(app, jana.cookie);
+		expect((await rpc(app, again.access_token)).statusCode).toBe(200);
+		expect((await rpc(app, access_token)).statusCode).toBe(401);
+	});
+
+	it('forgets clients nobody allowed after a day', async () => {
+		const { challenge } = pkce();
+		await authorize(app, jana.cookie, challenge, {
+			client_id: CLAUDE_CODE,
+			redirect_uri: 'http://localhost:51234/callback',
+		});
+		const names = async () =>
+			(await prisma.oauthClient.findMany()).map((c) => c.name).sort();
+		const hours = (n: number) => new Date(Date.now() + n * 3_600_000);
+		await purgeChatClients(hours(23));
+		expect(await names()).toEqual(['Claude', 'Claude Code']);
+		await purgeChatClients(hours(25));
+		expect(await names()).toEqual(['Claude']);
+		// The connected one goes a day after it was revoked, not before.
+		await revoke((await list()).clients[0]!.id);
+		await purgeChatClients(new Date());
+		expect(await names()).toEqual(['Claude']);
+		await purgeChatClients(hours(25));
+		expect(await names()).toEqual([]);
+		// And can be connected afresh.
+		await connectChat(app, jana.cookie);
+		expect(await names()).toEqual(['Claude']);
 	});
 
 	it('names a client only once it is known', async () => {

@@ -173,7 +173,7 @@ export async function revokeChatClient(userId: string, consentId: string) {
 	return true;
 }
 
-/// Deletes calls after 30 days and expired tokens.
+/// Deletes calls after 30 days, expired tokens, and clients nobody allowed.
 export async function purgeChatClients(now: Date) {
 	const expired = { expiresAt: { lt: now } };
 	await prisma.chatCall.deleteMany({
@@ -188,4 +188,22 @@ export async function purgeChatClients(now: Date) {
 		LEFT JOIN OauthConsent c
 			ON c.userId = t.userId AND c.clientId = t.clientId
 		WHERE c.id IS NULL`;
+	// The answer kept for a repeated refresh is of no use after its 30 seconds.
+	await prisma.oauthRefreshToken.updateMany({
+		where: {
+			rotationReplayResponse: { not: null },
+			rotationReplayExpiresAt: { lt: now },
+		},
+		data: { rotationReplayResponse: null },
+	});
+	// A client is stored when the question is shown. `updatedAt` moves with
+	// each fetch of its description, so no question is open after a day.
+	await prisma.oauthClient.deleteMany({
+		where: {
+			updatedAt: { lt: new Date(now.getTime() - 86_400_000) },
+			consents: { none: {} },
+			accessTokens: { none: {} },
+			refreshTokens: { none: {} },
+		},
+	});
 }

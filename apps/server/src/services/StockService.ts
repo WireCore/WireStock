@@ -989,6 +989,7 @@ export async function listStock(
 		locationId?: string | null;
 		includeSublocations: boolean;
 		search?: string | null;
+		productId?: string;
 		expiringWithinDays?: number | null;
 		sort: 'NAME' | 'EXPIRES_ON';
 	}
@@ -1017,6 +1018,7 @@ export async function listStock(
 			...(days != null && {
 				expiresOn: { lte: await dayInSpace(spaceId, days) },
 			}),
+			productId: args.productId,
 			product: productSearch(args.search),
 		},
 		include: stockInclude,

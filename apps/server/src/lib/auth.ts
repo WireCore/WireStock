@@ -88,8 +88,9 @@ const chatClients = () => [
 		codeExpiresIn: 300,
 		accessTokenExpiresIn: 900,
 		refreshTokenExpiresIn: 30 * 86_400,
-		// Strict: a rotated token used again ends the client's access.
-		refreshTokenReuseInterval: 0,
+		// The package's default: whoever repeats a refresh within it gets the
+		// same answer again (one may get lost); later it counts as theft.
+		refreshTokenReuseInterval: 30,
 		// Everybody on claude.ai comes from a few addresses.
 		rateLimit: {
 			token: { window: 60, max: 120 },
@@ -102,6 +103,12 @@ const chatClients = () => [
 		metadataProfile: 'mcp-2026-07-28',
 		originBoundFields: ['redirect_uris', 'post_logout_redirect_uris'],
 		metadataStaleIfError: '24h',
+		// Higher than what one account and address can cause (`chatAsk`, and
+		// the token limit above), so that nobody uses it up for all.
+		metadataFetchPolicy: {
+			maximumFetchesPerMinute: 1200,
+			maximumConcurrentFetches: 64,
+		},
 	}),
 ];
 

@@ -260,6 +260,66 @@ describe('tools', () => {
 		expect(await search('Mondrakete')).toEqual([]);
 	});
 
+	it('puts the exact name first, whatever else matches', async () => {
+		const search = async (query: string) =>
+			(
+				await read<{ products: { name: string; match: string }[] }>(
+					owner,
+					'search_products',
+					{ query }
+				)
+			).products.map((p) => [p.name, p.match]);
+		for (let i = 10; i < 35; i++) {
+			await product(`Joghurt ${i}`, { category: 'Milchprodukte' });
+			await product(`Buttermilch ${i}`);
+		}
+		await product('Milch');
+		await product('Milch, haltbar');
+		const milk = await search('MILCH');
+		expect(milk).toHaveLength(20);
+		expect(milk.slice(0, 3)).toEqual([
+			['Milch', 'name'],
+			['Milch, haltbar', 'name'],
+			['Buttermilch 10', 'name'],
+		]);
+		// Found by the category only: not by its name.
+		const dairy = await search('Milchprodukte');
+		expect(dairy).toHaveLength(20);
+		expect(new Set(dairy.map(([, match]) => match))).toEqual(
+			new Set(['similar'])
+		);
+
+		for (let i = 10; i < 35; i++) await product(`Backöl ${i}`);
+		await product('Öl');
+		expect((await search('öl'))[0]).toEqual(['Öl', 'name']);
+		expect((await search('ÖL'))[0]).toEqual(['Öl', 'name']);
+
+		// Several words: the whole name, then every word in any order.
+		for (let i = 100; i < 310; i++) {
+			await prisma.product.create({
+				data: {
+					name: `Akku ${i}`,
+					ownerUserId: owner.userId,
+					tags: [],
+					searchText: `akku ${i}`,
+				},
+			});
+		}
+		await product('Winkelschleifer 18 V Akku');
+		await product('Akku Winkelschleifer');
+		expect((await search('akku  winkelschleifer')).slice(0, 2)).toEqual([
+			['Akku Winkelschleifer', 'name'],
+			['Winkelschleifer 18 V Akku', 'similar'],
+		]);
+		expect((await search('18 V Winkelschleifer'))[0]).toEqual([
+			'Winkelschleifer 18 V Akku',
+			'similar',
+		]);
+		// Placeholders of the database are plain characters.
+		expect(await search('%')).toEqual([]);
+		expect(await search('Mi_ch')).toEqual([]);
+	});
+
 	it('get_stock gives units, places, dates, opened packs and totals', async () => {
 		const milk = await product('Milch', { baseUnit: 'Liter' });
 		await put(milk, 1.5, { expiresOn: day(3) });
@@ -303,6 +363,14 @@ describe('tools', () => {
 			productId: milk,
 		});
 		expect(one.items).toHaveLength(2);
+		// Asked of the database, not picked out of everything.
+		await put(await product('Mehl'), 1);
+		const all_ = vi.spyOn(prisma.stockItem, 'findMany');
+		await read(owner, 'get_stock', { productId: milk });
+		expect(
+			(await (all_.mock.results[0]!.value as Promise<unknown[]>)).length
+		).toBe(2);
+		all_.mockRestore();
 	});
 
 	it('cuts long results and says so', async () => {
@@ -585,6 +653,64 @@ describe('limits', () => {
 		}
 	});
 
+	it('limits unknown callers per address, not the known ones there', async () => {
+		env.RATE_LIMITS = true;
+		const limited = buildServer();
+		try {
+			const from = (ip: string, url: string, token?: string) =>
+				limited.inject({
+					method: url === '/mcp' ? 'POST' : 'GET',
+					url,
+					remoteAddress: ip,
+					headers: {
+						accept: 'application/json, text/event-stream',
+						// Not trusted: TRUST_PROXY is off.
+						'x-forwarded-for': `203.0.113.${Math.random()}`,
+						...(token && { authorization: `Bearer ${token}` }),
+					},
+					...(url === '/mcp' && {
+						payload: {
+							jsonrpc: '2.0',
+							id: 1,
+							method: 'tools/list',
+						},
+					}),
+				});
+			for (let i = 0; i < 600; i++) {
+				const res = await from('198.51.100.1', '/mcp', `x${i}`);
+				expect(res.statusCode).toBe(401);
+			}
+			expect((await from('198.51.100.1', '/mcp', 'x')).statusCode).toBe(
+				429
+			);
+			for (const url of [
+				'/.well-known/oauth-protected-resource/mcp',
+				'/.well-known/oauth-authorization-server/api/auth',
+			]) {
+				expect((await from('198.51.100.1', url)).statusCode).toBe(429);
+				expect((await from('198.51.100.2', url)).statusCode).toBe(200);
+			}
+			for (const path of ['token', 'revoke']) {
+				const res = await limited.inject({
+					method: 'POST',
+					url: `/api/auth/oauth2/${path}`,
+					remoteAddress: '198.51.100.1',
+					headers: {
+						'content-type': 'application/x-www-form-urlencoded',
+					},
+					payload: 'client_id=unknown',
+				});
+				expect(res.statusCode).toBe(429);
+			}
+			expect(
+				(await from('198.51.100.1', '/mcp', owner.chat)).statusCode
+			).toBe(200);
+		} finally {
+			env.RATE_LIMITS = false;
+			await limited.close();
+		}
+	});
+
 	it('logs neither the token nor what was asked', async () => {
 		const lines: string[] = [];
 		const logged = buildServer({
@@ -610,6 +736,16 @@ describe('limits', () => {
 			arguments: 'geheimnis',
 		});
 		broken.mockRestore();
+		const unrecorded = vi
+			.spyOn(prisma.chatCall, 'create')
+			.mockRejectedValue(new Error('/srv/geheimnis.js: list_spaces'));
+		const early = await rpc(logged, owner.chat, 'tools/call', {
+			name: 'list_spaces',
+			arguments: {},
+		});
+		unrecorded.mockRestore();
+		expect(early.body).toContain('Something went wrong');
+		expect(early.body).not.toContain('geheimnis');
 		const log =
 			lines.join('') + JSON.stringify(spies.map((s) => s.mock.calls));
 		spies.forEach((s) => s.mockRestore());

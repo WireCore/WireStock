@@ -13,6 +13,10 @@ vi.mock('@better-auth/cimd/node', () => import('./helpers/mcp.js'));
 import prisma from '../src/database.js';
 import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
+import {
+	endChatClients,
+	purgeChatClients,
+} from '../src/services/ChatClientService.js';
 import { connectApp } from './helpers/auth.js';
 import {
 	authorize,
@@ -31,6 +35,7 @@ import {
 	RESOURCE,
 	rpc,
 	target,
+	type Tokens,
 } from './helpers/mcp.js';
 import { signUpAndSignIn } from './helpers/session.js';
 
@@ -120,9 +125,16 @@ describe('discovery', () => {
 			});
 			expect([path, res.statusCode]).toEqual([path, 404]);
 		}
-		for (const path of ['get-clients', 'get-consents', 'end-session']) {
+		for (const path of [
+			'oauth2/get-clients',
+			'oauth2/get-consents',
+			'oauth2/end-session',
+			// The filtered document stands at the root.
+			'.well-known/oauth-authorization-server',
+			'.well-known/openid-configuration',
+		]) {
 			const res = await app.inject({
-				url: `/api/auth/oauth2/${path}`,
+				url: `/api/auth/${path}`,
 				headers: { cookie },
 			});
 			expect([path, res.statusCode]).toEqual([path, 404]);
@@ -218,20 +230,49 @@ describe('authorize', () => {
 		expect(await prisma.oauthClient.count()).toBe(0);
 	});
 
-	it('refuses another audience, more rights and a missing PKCE', async () => {
-		const { challenge } = pkce();
-		for (const [over, error] of [
-			[{ resource: 'https://other.example/mcp' }, 'invalid_target'],
-			[{ scope: 'stock:read stock:write' }, 'invalid_scope'],
-			[{ scope: 'openid' }, 'invalid_scope'],
-			[{ code_challenge: undefined }, 'invalid_request'],
-			[{ code_challenge_method: 'plain' }, 'invalid_request'],
-		] as const) {
-			const back = target(await authorize(app, cookie, challenge, over));
-			expect(back.origin + back.pathname).toBe(CALLBACK);
-			expect(back.searchParams.get('error')).toBe(error);
-			expect(back.searchParams.get('state')).toBe('state-1');
-			expect(back.searchParams.has('code')).toBe(false);
+	it('refuses another audience, more rights and a missing PKCE on its own page', async () => {
+		// Allowed before or not: nobody is sent on without an answer.
+		for (const known of [false, true]) {
+			if (known) await connectChat(app, cookie);
+			const { challenge } = pkce();
+			for (const [over, error] of [
+				[{ resource: 'https://other.example/mcp' }, 'invalid_target'],
+				[{ scope: 'stock:read stock:write' }, 'invalid_scope'],
+				[{ scope: 'openid' }, 'invalid_scope'],
+				[{ code_challenge: undefined }, 'invalid_request'],
+				[{ code_challenge_method: 'plain' }, 'invalid_request'],
+				[{ response_type: 'token' }, 'invalid_request'],
+			] as const) {
+				const page = target(
+					await authorize(app, cookie, challenge, over)
+				);
+				expect(page.origin + page.pathname).toBe(
+					`${env.PUBLIC_URL}/connect-chat`
+				);
+				expect([...page.searchParams]).toEqual([['error', error]]);
+			}
+		}
+	});
+
+	it('one account cannot make it fetch without end', async () => {
+		env.RATE_LIMITS = true;
+		try {
+			const ask = async (i: number, who = cookie) =>
+				target(
+					await authorize(app, who, pkce().challenge, {
+						client_id: `https://many.example/${i}.json`,
+					})
+				).searchParams.get('error');
+			for (let i = 0; i < 10; i++) await ask(i);
+			expect(fetched).toHaveLength(10);
+			expect(await ask(10)).toBe('temporarily_unavailable');
+			expect(fetched).toHaveLength(10);
+			const max = await signUpAndSignIn(app, {
+				email: 'max@example.com',
+			});
+			expect(await ask(11, max.cookie)).toBe('invalid_client');
+		} finally {
+			env.RATE_LIMITS = false;
 		}
 	});
 
@@ -374,19 +415,85 @@ describe('token', () => {
 		expect((await refresh(app, first.refresh_token)).statusCode).toBe(400);
 	});
 
-	it('refreshing rotates; a replayed refresh token ends all of them', async () => {
+	/// As if the 30 seconds were over.
+	const afterReuse = () =>
+		prisma.oauthRefreshToken.updateMany({
+			where: { rotatedAt: { not: null } },
+			data: { rotationReplayExpiresAt: new Date(Date.now() - 1000) },
+		});
+
+	it('refreshing rotates; a refresh token used again later ends all of them', async () => {
 		const first = await connectChat(app, cookie);
-		const second = (await refresh(app, first.refresh_token)).json<
-			typeof first
-		>();
+		const second = (await refresh(app, first.refresh_token)).json<Tokens>();
 		expect(second.refresh_token).not.toBe(first.refresh_token);
 		expect((await rpc(app, second.access_token)).statusCode).toBe(200);
+		await afterReuse();
 		const replay = await refresh(app, first.refresh_token);
 		expect(replay.statusCode).toBe(400);
 		expect(replay.json()).toMatchObject({ error: 'invalid_grant' });
 		expect((await rpc(app, second.access_token)).statusCode).toBe(401);
 		const res = await refresh(app, second.refresh_token);
 		expect(res.json()).toMatchObject({ error: 'invalid_grant' });
+	});
+
+	it('a refresh repeated within 30 seconds gets the same answer', async () => {
+		const first = await connectChat(app, cookie);
+		const second = (await refresh(app, first.refresh_token)).json<Tokens>();
+		const again = await refresh(app, first.refresh_token);
+		expect(again.statusCode).toBe(200);
+		expect(again.json()).toMatchObject({
+			access_token: second.access_token,
+			refresh_token: second.refresh_token,
+		});
+		expect((await rpc(app, second.access_token)).statusCode).toBe(200);
+		// The kept answer is not readable in the database, and goes.
+		const row = await prisma.oauthRefreshToken.findFirstOrThrow({
+			where: { rotatedAt: { not: null } },
+		});
+		expect(row.rotationReplayResponse).toBeTruthy();
+		expect(row.rotationReplayResponse).not.toContain(second.refresh_token);
+		await afterReuse();
+		await purgeChatClients(new Date());
+		expect(
+			await prisma.oauthRefreshToken.count({
+				where: { rotationReplayResponse: { not: null } },
+			})
+		).toBe(0);
+		await refresh(app, first.refresh_token);
+		expect((await rpc(app, second.access_token)).statusCode).toBe(401);
+	});
+
+	it('parallel refreshes all get the same answer', async () => {
+		let { refresh_token } = await connectChat(app, cookie);
+		for (let round = 0; round < 4; round++) {
+			const answers = await Promise.all(
+				Array.from({ length: 5 }, () => refresh(app, refresh_token))
+			);
+			expect(answers.map((a) => a.statusCode)).toEqual(
+				Array(5).fill(200)
+			);
+			const tokens = answers.map((a) => a.json<Tokens>());
+			expect(new Set(tokens.map((t) => t.refresh_token)).size).toBe(1);
+			refresh_token = tokens[0]!.refresh_token;
+			expect((await rpc(app, tokens[0]!.access_token)).statusCode).toBe(
+				200
+			);
+		}
+	});
+
+	it('a refresh while the client is being ended is refused, not broken', async () => {
+		for (let round = 0; round < 6; round++) {
+			const { refresh_token } = await connectChat(app, cookie);
+			const [res] = await Promise.all([
+				refresh(app, refresh_token),
+				endChatClients(prisma, [userId]),
+			]);
+			expect([200, 400]).toContain(res.statusCode);
+			if (res.statusCode === 200) {
+				const { access_token } = res.json<Tokens>();
+				expect((await rpc(app, access_token)).statusCode).toBe(401);
+			}
+		}
 	});
 
 	it('refreshing cannot widen the rights or change the audience', async () => {

@@ -10,6 +10,7 @@ import * as MinStockService from '../services/MinStockService.js';
 import {
 	listProducts,
 	type OwnerKey,
+	productSearch,
 	type ProductWithCodes,
 } from '../services/ProductService.js';
 import * as ShoppingService from '../services/ShoppingService.js';
@@ -217,13 +218,12 @@ export function toolsFor(user: User) {
 					throw gqlError(ErrorCodes.NOT_FOUND);
 				within = place.spaceId;
 			}
-			const rows = (
-				await stockIn(await spaces(within), {
-					locationId,
-					search: query,
-					sort: 'NAME',
-				})
-			).filter((row) => !productId || row.productId === productId);
+			const rows = await stockIn(await spaces(within), {
+				locationId,
+				productId,
+				search: query,
+				sort: 'NAME',
+			});
 			const totals = new Map<string, Total>();
 			for (const row of rows) {
 				const key = `${row.spaceId}:${row.productId}`;
@@ -338,9 +338,10 @@ const words = (text: string) => [
 	),
 ];
 
-/// The products `visible` allows that carry the code, contain the whole
-/// search, or resemble it: by single words of it, or by the category and the
-/// tags of the ones found by name.
+/// The products `visible` allows, best first by score: with this code; named
+/// exactly so, then starting so, then containing it; with every word of it; and
+/// similar ones, by single words or by the category and the tags of the ones
+/// found by name.
 /// shortcut: compares words with LIKE like the catalog search, so spelling
 /// mistakes find nothing; a FULLTEXT or trigram index once catalogs outgrow it.
 async function matches(
@@ -360,14 +361,32 @@ async function matches(
 		);
 		if (product) return [{ product, match: 'gtin', score: 1000 }];
 	}
-	const named = await listProducts(visible, {
-		search: query,
-		take: MAX_PRODUCTS + 1,
-		skip: 0,
-	});
-	for (const product of named) {
-		const exact = product.name.toLowerCase() === query.trim().toLowerCase();
-		add(product, 'name', exact ? 900 : 800);
+	// Each cut on its own, so that many weaker hits never push out a better one.
+	// The database compares the names: without case and accents.
+	const phrase = query.trim().replace(/\s+/g, ' ');
+	const like = phrase.replace(/[\\%_]/g, '\\$&');
+	const best = (...filters: Prisma.ProductWhereInput[]) =>
+		listProducts(
+			{ AND: [visible, ...filters] },
+			{ take: MAX_PRODUCTS + 1, skip: 0 }
+		);
+	const named: ProductWithCodes[] = [];
+	for (const [name, score] of [
+		[{ equals: phrase }, 900],
+		[{ startsWith: like }, 850],
+		[{ contains: like }, 800],
+	] as const) {
+		const found = await best({ name });
+		named.push(...found);
+		for (const product of found) add(product, 'name', score);
+	}
+	// Every word of it, in any order, also in category, maker, tags and codes.
+	const parts = like.match(/\S*[\p{L}\p{N}]\S*/gu);
+	if (parts) {
+		for (const product of await best(
+			...parts.slice(0, 8).map(productSearch)
+		))
+			add(product, 'similar', 700);
 	}
 	const wanted = words(query);
 	for (const word of wanted.slice(0, 8)) {
@@ -380,7 +399,7 @@ async function matches(
 			add(
 				product,
 				'similar',
-				100 * wanted.filter((w) => text.includes(w)).length
+				80 * wanted.filter((w) => text.includes(w)).length
 			);
 		}
 	}

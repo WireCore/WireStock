@@ -79,6 +79,27 @@ function originAllowed(origin: string | undefined) {
 	);
 }
 
+const refreshing = new Map<string, Promise<unknown>>();
+
+/// Refreshes of one token one after the other: the first changes it, the others
+/// get its answer again. Together they would end in an error of the database or
+/// in `invalid_grant`, and the client would think it lost its access.
+/// shortcut: within this process; a lock in the database once WireStock runs as
+/// several instances.
+async function inTurn<T>(token: string, work: () => Promise<T>): Promise<T> {
+	const before = refreshing.get(token);
+	const turn = (async () => {
+		await before?.catch(() => {});
+		return work();
+	})();
+	refreshing.set(token, turn);
+	try {
+		return await turn;
+	} finally {
+		if (refreshing.get(token) === turn) refreshing.delete(token);
+	}
+}
+
 const callers = new WeakMap<FastifyRequest, ChatCaller>();
 
 /// Chat clients: discovery, sign-in, the MCP endpoint, and the settings page.
@@ -89,6 +110,7 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 		'/.well-known/oauth-authorization-server/api/auth',
 	]) {
 		app.get(path, async (request, reply) => {
+			await assertRateLimit(request, 'chatUnknown');
 			const response = await ask(request, path, {});
 			const document = (await response.json()) as object;
 			return reply
@@ -107,13 +129,19 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 	// sign in and comes back here. Until then nothing is fetched or stored.
 	app.get('/api/auth/oauth2/authorize', async (request, reply) => {
 		const query = request.url.split('?')[1] ?? '';
+		let userId: string;
 		try {
-			await requireWebSession(request);
+			userId = (await requireWebSession(request)).user.id;
 		} catch (error) {
 			if (!(error instanceof HttpError)) throw error;
 			return reply.redirect(
 				page({ request: Buffer.from(query).toString('base64url') })
 			);
+		}
+		try {
+			await assertRateLimit(request, 'chatAsk', userId);
+		} catch {
+			return reply.redirect(page({ error: 'temporarily_unavailable' }));
 		}
 		const params = askingQuery(query);
 		if ((params.get('client_id')?.length ?? 0) > MAX_CLIENT_ID) {
@@ -127,11 +155,12 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 		const location = response.headers.get('location');
 		if (location && response.status === 302) {
 			const to = new URL(location, env.PUBLIC_URL);
-			// better-auth's own error page: the request cannot go back to the
-			// client, as its address is not proven.
-			if (!to.href.startsWith(publicUrl('/api/auth/error'))) {
+			if (to.href.startsWith(publicUrl('/connect-chat?'))) {
 				return reply.redirect(to.href);
 			}
+			// An error, on better-auth's page or at the client's address. Anyone
+			// can publish a client, so nobody is sent there before they answered
+			// the question (RFC 9700, 4.11.2).
 			return reply.redirect(
 				page({
 					error: to.searchParams.get('error') ?? 'invalid_request',
@@ -185,18 +214,23 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 					'client_id'
 				);
 				if (ids.length !== 1 || (await clientName(ids[0]!)) === null) {
+					await assertRateLimit(request, 'chatUnknown');
 					return reply.status(401).send({ error: 'invalid_client' });
 				}
 				delete request.headers.cookie;
-				return relay(
-					reply,
-					await ask(request, path, {
+				const { body } = request;
+				const answer = () =>
+					ask(request, path, {
 						method: 'POST',
 						headers: {
 							'content-type': 'application/x-www-form-urlencoded',
 						},
-						body: request.body,
-					})
+						body,
+					});
+				const token = new URLSearchParams(body).get('refresh_token');
+				return relay(
+					reply,
+					await (token ? inTurn(token, answer) : answer())
 				);
 			});
 		}
@@ -218,6 +252,9 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 			)?.[1];
 			const caller = token ? await checkChatToken(token) : null;
 			if (!caller) {
+				// Only these count: a stranger at a shared address must not
+				// lock out the known clients there.
+				await assertRateLimit(request, 'chatUnknown');
 				return reply
 					.status(401)
 					.header(

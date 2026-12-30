@@ -15,8 +15,8 @@ const PER_ADDRESS =
 const LOCAL_ONLY =
 	/^\/api\/auth\/(sign-in\/email|sign-up\/|request-password-reset|reset-password|two-factor\/|passkey\/|organization\/invite-member)/;
 /// The authorization server for chat clients: `mcp.route.ts` lets through what
-/// it needs; client and consent management stay closed.
-const CHAT_CLIENTS = /^\/api\/auth\/(admin\/)?oauth2\//;
+/// it needs and serves the metadata; the rest stays closed.
+const CHAT_CLIENTS = /^\/api\/auth\/((admin\/)?oauth2|\.well-known)\//;
 const SSO_CALLBACK = /^\/api\/auth\/sso\/callback\b/;
 
 /// The decoded path of `url`, or null when it differs from the routed one

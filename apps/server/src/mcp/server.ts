@@ -227,8 +227,8 @@ function serverFor(caller: ChatCaller, log: FastifyBaseLogger) {
 				annotations: { readOnlyHint: true, openWorldHint: false },
 			},
 			async (input: object) => {
-				await recordCall(caller, name);
 				try {
+					await recordCall(caller, name);
 					// eslint-disable-next-line security/detect-object-injection -- own keys
 					const result = await run[name](input as never);
 					return {
