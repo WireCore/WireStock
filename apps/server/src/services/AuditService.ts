@@ -42,7 +42,7 @@ const json = (fields: Fields | null | undefined) =>
 export async function record(
 	tx: Tx,
 	scope: string,
-	by: { userId: string; viaSpaceId?: string } | null,
+	by: { userId: string; viaSpaceId?: string | null } | null,
 	...changes: Change[]
 ) {
 	if (!changes.length) return;
@@ -93,60 +93,65 @@ export function changed(before: Fields, after: Fields) {
 	return { before: pick(before), after: pick(after) };
 }
 
-export type ImportTally = {
-	created: number;
-	added: number;
-	set: number;
-	locations: number;
-};
-
-/// Adds what a batch of an import carried out to the import's one event, in the
-/// batch's transaction and under the space lock: a batch that comes again
-/// carries out nothing new, one that is rolled back leaves nothing, and an
-/// import that is never finished shows what it did.
+/// Adds what a batch of an import carried out to the import's two events, in
+/// the batch's transaction and under the booking locks: a batch that comes
+/// again carries out nothing new, one that is rolled back leaves nothing, and
+/// an import that is never finished shows what it did. The lines are the
+/// space's, the products the catalog's: other spaces of the owner see those.
 export async function recordImport(
 	tx: Tx,
 	{ userId, spaceId }: By,
+	ownerKey: string,
 	importId: string,
-	tally: ImportTally
+	lines: { added: number; set: number; filled: number; locations: number },
+	products: { created: number; completed: number }
 ) {
-	if (!Object.values(tally).some((n) => n > 0)) return;
-	const scope = spaceScope(spaceId);
-	const event = await tx.auditEvent.findFirst({
-		where: {
-			targetId: importId,
-			targetKind: 'import',
-			scope,
-			personId: userId,
-		},
-	});
-	if (!event) {
-		return record(
-			tx,
-			scope,
-			{ userId },
-			{
-				area: 'catalog',
-				kind: 'import',
-				id: importId,
-				name: '',
-				action: 'import',
-				after: tally,
-			}
-		);
-	}
-	const sum = event.after as ImportTally;
-	await tx.auditEvent.updateMany({
-		where: { id: event.id },
-		data: {
-			after: {
-				created: sum.created + tally.created,
-				added: sum.added + tally.added,
-				set: sum.set + tally.set,
-				locations: sum.locations + tally.locations,
+	const add = async (
+		scope: string,
+		viaSpaceId: string | null,
+		tally: Record<string, number>
+	) => {
+		if (!Object.values(tally).some((n) => n > 0)) return;
+		const event = await tx.auditEvent.findFirst({
+			where: {
+				targetId: importId,
+				targetKind: 'import',
+				scope,
+				viaSpaceId,
+				personId: userId,
 			},
-		},
-	});
+		});
+		if (!event) {
+			return record(
+				tx,
+				scope,
+				{ userId, viaSpaceId },
+				{
+					area: 'catalog',
+					kind: 'import',
+					id: importId,
+					name: '',
+					action: 'import',
+					after: tally,
+				}
+			);
+		}
+		const sum = event.after as Record<string, number>;
+		await tx.auditEvent.updateMany({
+			where: { id: event.id },
+			data: {
+				after: Object.fromEntries(
+					Object.entries(tally).map(([key, n]) => [
+						key,
+						// eslint-disable-next-line security/detect-object-injection -- our own keys
+						(sum[key] ?? 0) + n,
+					])
+				),
+			},
+		});
+	};
+	await add(spaceScope(spaceId), null, lines);
+	await add(ownerKey, spaceId, products);
 }
 
 /// What a caller may read (`auditView` of the policy): one filter per scope,
@@ -232,10 +237,16 @@ export async function auditPage(
 	}
 	const events = found.sort(newestFirst).slice(0, take);
 	const last = events.at(-1);
-	const ids = events.flatMap((e) => [e.personId, e.targetUserId]);
+	const inviterOf = (e: AuditEvent) =>
+		(e.after as { invitedBy?: string } | null)?.invitedBy ?? null;
+	const ids = events.flatMap((e) => [
+		e.personId,
+		e.targetUserId,
+		inviterOf(e),
+	]);
 	const people = await prisma.user.findMany({
 		where: { id: { in: ids.filter((id) => id !== null) } },
-		select: { id: true },
+		select: { id: true, name: true },
 	});
 	const gone = (id: string | null) =>
 		id !== null && !people.some((p) => p.id === id);
@@ -248,6 +259,7 @@ export async function auditPage(
 				personName: gone(e.personId) ? '' : e.personName,
 				hidden,
 				targetName: gone(e.targetUserId) ? '' : e.targetName,
+				inviterName: people.find((p) => p.id === inviterOf(e))?.name,
 			};
 		}),
 		cursor:
@@ -294,9 +306,32 @@ export async function auditSince(spaceId: string) {
 	return start > createdAt ? start : createdAt;
 }
 
+/// Ties invitations to the account that has their address (of one account or
+/// of all), so that the address goes when the account does.
+export async function tieInvites(db: Tx, userId?: string) {
+	// Read first: an UPDATE over the table would wait for every change that is
+	// just being recorded. The join by collation finds the account by its index,
+	// the binary one tells `a` from `á`.
+	// shortcut: reads the whole log, index `targetName` when that takes too long.
+	const found = await db.$queryRaw<{ id: bigint; userId: string }[]>`
+		SELECT e.id, u.id AS userId FROM AuditEvent e
+		JOIN \`User\` u ON u.email = e.targetName
+			AND BINARY LOWER(u.email) = BINARY LOWER(e.targetName)
+		WHERE e.targetKind = 'invite' AND e.targetUserId IS NULL
+			${userId ? Prisma.sql`AND u.id = ${userId}` : Prisma.empty}`;
+	for (const { id, userId } of found) {
+		await db.auditEvent.updateMany({
+			where: { id },
+			data: { targetUserId: userId },
+		});
+	}
+}
+
 /// Empties the stored names of accounts that are gone; reading hides them at
 /// once, as in the history.
 export async function forgetGoneAccounts() {
+	// Invitations to accounts that got the address or came some other way.
+	await tieInvites(prisma);
 	const people = await prisma.$queryRaw<{ id: string }[]>`
 		SELECT DISTINCT e.personId AS id FROM AuditEvent e
 		LEFT JOIN \`User\` u ON u.id = e.personId

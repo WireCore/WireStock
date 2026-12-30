@@ -30,7 +30,7 @@ type AuditPage {
 	cursor: String
 	"Since when changes are recorded here."
 	since: DateTime!
-	"The people the filter can name."
+	"The people the filter can name; on the first page only, else empty."
 	people: [MovementUser!]!
 }
 

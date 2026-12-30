@@ -942,8 +942,18 @@ export async function removeUnit(
 			});
 			await syncMinStock(tx, null, spaceId, [product.id]);
 		}
+		// The codes of the unit go with it.
+		const codes = await tx.productCode.findMany({
+			where: { unitId },
+			orderBy: { code: 'asc' },
+		});
 		await tx.productUnit.deleteMany({ where });
-		return { before: { unit: unitText(unit, product) } };
+		return {
+			before: {
+				unit: unitText(unit, product),
+				...(codes.length && { code: codes.map((c) => c.code) }),
+			},
+		};
 	});
 }
 

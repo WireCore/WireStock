@@ -5,12 +5,14 @@ import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import { auditView } from '../policies/audit.policy.js';
 
-type Page = { view: AuditService.AuditView };
+type Page = { view: AuditService.AuditView; first: boolean };
 
 export const auditResolvers = {
 	AuditPage: {
 		since: ({ view }: Page) => AuditService.auditSince(view.spaceId),
-		people: ({ view }: Page) => AuditService.auditPeople(view),
+		// Grouped over the whole log: not again with every page.
+		people: ({ view, first }: Page) =>
+			first ? AuditService.auditPeople(view) : [],
 	},
 	Query: {
 		auditLog: async (
@@ -33,6 +35,7 @@ export const auditResolvers = {
 			);
 			return {
 				view,
+				first: !cursor,
 				cursor: page.cursor,
 				entries: page.entries.map((entry) => ({
 					id: String(entry.id),

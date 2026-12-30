@@ -73,7 +73,9 @@ export async function recordingAccess<T>(
 	tx: Tx,
 	of: Of,
 	by: { userId: string } | null,
-	work: () => Promise<T>
+	work: () => Promise<T>,
+	/// Who invited `by`, if the change is that they accept an invitation.
+	invitedBy?: string
 ): Promise<T> {
 	const before = await accessOf(tx, of);
 	const result = await work();
@@ -85,11 +87,18 @@ export async function recordingAccess<T>(
 		const { scope, change } = (now ?? old)!;
 		const list = changes.get(scope) ?? [];
 		changes.set(scope, list);
+		const joins =
+			!old &&
+			!!invitedBy &&
+			change.kind === 'member' &&
+			change.id === by?.userId;
 		list.push({
 			...change,
-			action: old ? (now ? 'update' : 'remove') : 'add',
+			action: joins ? 'join' : old ? (now ? 'update' : 'remove') : 'add',
 			...(old?.role && { before: { role: old.role } }),
-			...(now?.role && { after: { role: now.role } }),
+			...(now?.role && {
+				after: { role: now.role, ...(joins && { invitedBy }) },
+			}),
 		});
 	}
 	for (const [scope, list] of changes) await record(tx, scope, by, ...list);
@@ -106,8 +115,8 @@ export const orgScope = new AsyncLocalStorage<{ tx: Tx }>();
 export const ORG_CHANGE =
 	/^\/api\/auth\/organization\/(remove-member|update-member-role|leave|accept-invitation|remove-team|add-team-member|remove-team-member)$/;
 
-/// The organizations the request can be about.
-async function organizationsOf(
+/// The organizations the request can be about, and who sent its invitation.
+async function subjectsOf(
 	body: Record<string, unknown>,
 	active: string | null | undefined
 ) {
@@ -126,7 +135,12 @@ async function organizationsOf(
 		invitation?.organizationId,
 		team?.organizationId,
 	];
-	return [...new Set(ids.filter((v): v is string => !!v))].sort();
+	return {
+		organizationIds: [
+			...new Set(ids.filter((v) => !!v)),
+		].sort() as string[],
+		invitedBy: invitation?.inviterId,
+	};
 }
 
 class Refused extends Error {
@@ -146,7 +160,7 @@ export async function inOrgChange(
 	},
 	handler: () => Promise<Response>
 ): Promise<Response> {
-	const organizationIds = await organizationsOf(
+	const { organizationIds, invitedBy } = await subjectsOf(
 		(body ?? {}) as Record<string, unknown>,
 		session.session.activeOrganizationId
 	);
@@ -164,7 +178,8 @@ export async function inOrgChange(
 						// better-auth answers errors as a response, not by throwing.
 						if (!response.ok) throw new Refused(response);
 						return response;
-					}
+					},
+					invitedBy
 				);
 			},
 			{ timeout: 20_000 }

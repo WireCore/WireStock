@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
-import type { SpaceRole } from '../src/generated/prisma/client.js';
+import { Prisma, type SpaceRole } from '../src/generated/prisma/client.js';
 import { env } from '../src/lib/env.js';
 import {
 	auditSince,
@@ -183,8 +183,14 @@ async function setup() {
 			orderBy: { id: 'asc' },
 			skip: seen,
 		});
+		const people = await prisma.user.findMany();
 		return events.map((e) => {
-			const { changed, what } = auditWords({ ...e, hidden: false }, 'de');
+			const { invitedBy } = (e.after ?? {}) as { invitedBy?: string };
+			const inviterName = people.find((p) => p.id === invitedBy)?.name;
+			const { changed, what } = auditWords(
+				{ ...e, hidden: false, inviterName },
+				'de'
+			);
 			return `${e.area} | ${changed} | ${what.join('; ')}`;
 		});
 	};
@@ -276,7 +282,7 @@ describe('who sees what', () => {
 		expect(await lines(here, shop)).toEqual([
 			'here@example.com | Vollmilch | Code hinzugefügt: 1',
 			'owner@example.com | Vollmilch | Name: „Milch“ → „Vollmilch“',
-			'Andere Person | Milch | Produkt angelegt',
+			'Andere Person | Milch | Artikel angelegt',
 		]);
 		const page = await log(here, shop);
 		expect(page.entries.at(-1)!.personId).toBeNull();
@@ -293,7 +299,7 @@ describe('who sees what', () => {
 		expect(csv.body).not.toMatch(/there@|Keller|gast@/);
 		// The owner sees who it was, and each space its own.
 		expect(await lines(owner, shop, { personId: there.userId })).toEqual([
-			'there@example.com | Milch | Produkt angelegt',
+			'there@example.com | Milch | Artikel angelegt',
 		]);
 		expect(await lines(there, flat)).toHaveLength(6);
 	});
@@ -348,14 +354,14 @@ describe('who sees what', () => {
 		});
 
 		expect(await lines(outside, a)).toEqual([
-			'Andere Person | Sichtbar | Produkt angelegt',
+			'Andere Person | Sichtbar | Artikel angelegt',
 		]);
 		expect(await lines(plain, a)).toEqual([
 			'boss@example.com | Verborgen | Code hinzugefügt: 1',
 			'boss@example.com | Sichtbar | Mit „Weg“ zusammengeführt',
-			'boss@example.com | Weg | Produkt angelegt',
-			'boss@example.com | Verborgen | Produkt angelegt',
-			'boss@example.com | Sichtbar | Produkt angelegt',
+			'boss@example.com | Weg | Artikel angelegt',
+			'boss@example.com | Verborgen | Artikel angelegt',
+			'boss@example.com | Sichtbar | Artikel angelegt',
 		]);
 		expect((await lines(boss, a))[0]).toBe(
 			'boss@example.com | Zugriff | plain@example.com in der Organisation: Mitglied → Admin'
@@ -369,7 +375,7 @@ describe('what is recorded', () => {
 		let id = '';
 		expect(
 			await recorded(async () => ({ id } = await product('Dosen HW')))
-		).toEqual(['catalog | Dosen HW | Produkt angelegt']);
+		).toEqual(['catalog | Dosen HW | Artikel angelegt']);
 		const { id: shelf } = await place('Regal 3');
 		const edit = (input: object) => () =>
 			prisma.product
@@ -446,7 +452,8 @@ describe('what is recorded', () => {
 					})(),
 			],
 			[
-				'Einheit entfernt: Karton = 10,5 Dose',
+				// Its codes go with it.
+				'Einheit entfernt: Karton = 10,5 Dose; Code entfernt: 4711; Code entfernt: 99',
 				async () =>
 					call('removeProductUnit', {
 						productId: id,
@@ -493,7 +500,7 @@ describe('what is recorded', () => {
 		});
 		expect(
 			await recorded(() => call('deleteProduct', { id, revision }))
-		).toEqual(['catalog | Hohlwanddosen | Produkt gelöscht']);
+		).toEqual(['catalog | Hohlwanddosen | Artikel gelöscht']);
 		// A booking that names a new product creates it, once.
 		const input = {
 			movementId: uuidv7(),
@@ -505,7 +512,7 @@ describe('what is recorded', () => {
 		};
 		const book = () => call('book', { input });
 		expect(await recorded(book)).toEqual([
-			'catalog | Neu | Produkt angelegt',
+			'catalog | Neu | Artikel angelegt',
 		]);
 		expect(await recorded(book)).toEqual([]);
 	});
@@ -707,39 +714,55 @@ describe('what is recorded', () => {
 			row(3, 'Alt', { quantity: 'x' }),
 			row(4, 'Alt', { mode: 'skip' }),
 		]);
-		const one =
-			'catalog | CSV-Import | 1 Produkt angelegt; 1 Zeile hinzugefügt; 1 Ort angelegt';
-		expect(await recorded(first)).toEqual([one]);
+		expect(await recorded(first)).toEqual([
+			'catalog | CSV-Import | 2 Zeilen hinzugefügt; 1 Ort angelegt',
+			'catalog | CSV-Import | 1 Artikel angelegt',
+		]);
 		expect(await recorded(first)).toEqual([]);
 		expect(await lines(owner, spaceId, { area: 'catalog' })).toEqual([
-			'owner@example.com | CSV-Import | 1 Produkt angelegt; 1 Zeile hinzugefügt; 1 Ort angelegt',
-			'owner@example.com | Alt | Produkt angelegt',
+			'owner@example.com | CSV-Import | 1 Artikel angelegt',
+			'owner@example.com | CSV-Import | 2 Zeilen hinzugefügt; 1 Ort angelegt',
+			'owner@example.com | Alt | Artikel angelegt',
 		]);
 		// The next batch, sent twice at once, belongs to the same event.
 		const second = batch([
 			row(5, 'B'),
 			row(6, 'Alt', { mode: 'set', quantity: '9' }),
-			row(3, 'Alt'),
+			row(3, 'Alt', { code: '1' }),
+			// Only master data, and the same article again.
+			row(7, 'Alt', { quantity: undefined, code: '2' }),
 		]);
 		expect(await recorded(() => Promise.all([second(), second()]))).toEqual(
 			[]
 		);
-		const sum =
-			'2 Produkte angelegt; 2 Zeilen hinzugefügt; 1 Bestand gesetzt; 1 Ort angelegt';
-		expect((await lines(owner, spaceId))[0]).toContain(sum);
+		const third = batch([
+			row(8, 'Alt', { quantity: undefined, code: '3' }),
+			// Made by this import: not completed by it as well.
+			row(9, 'A', { quantity: undefined, code: '4' }),
+			row(10, 'B'),
+		]);
+		expect(await recorded(third)).toEqual([]);
+		const sum = [
+			'owner@example.com | CSV-Import | 2 Artikel angelegt; 1 Artikel ergänzt',
+			'owner@example.com | CSV-Import | 5 Zeilen hinzugefügt; 1 Bestand gesetzt; 3 Zeilen nur mit Stammdaten; 1 Ort angelegt',
+		];
+		const top = async () => (await lines(owner, spaceId)).slice(0, 2);
+		expect(await top()).toEqual(sum);
 		// One that is rolled back adds nothing, a new import has its own.
 		await expect(
 			prisma.$transaction(async (tx) => {
 				await recordImport(
 					tx,
 					{ userId: owner.userId, spaceId },
+					`u:${owner.userId}`,
 					importId,
-					{ created: 5, added: 0, set: 0, locations: 0 }
+					{ added: 5, set: 0, filled: 0, locations: 0 },
+					{ created: 5, completed: 5 }
 				);
 				throw new Error('gone');
 			})
 		).rejects.toThrow('gone');
-		expect((await lines(owner, spaceId))[0]).toContain(sum);
+		expect(await top()).toEqual(sum);
 		expect(
 			await recorded(() =>
 				call('importRows', {
@@ -751,6 +774,64 @@ describe('what is recorded', () => {
 				})
 			)
 		).toEqual(['catalog | CSV-Import | 1 Zeile hinzugefügt']);
+	});
+
+	it('an import in every space of the catalog, without its space and person', async () => {
+		const boss = await user('boss');
+		await org('o', { [boss.userId]: 'owner' });
+		const [here, there, guest] = [
+			await user('here'),
+			await user('there'),
+			await user('guest'),
+		];
+		const shop = await spaceOf({ organizationId: 'o' }, 'Shop');
+		const secret = await spaceOf({ organizationId: 'o' }, 'Geheim');
+		await team('t', 'o', [guest.userId]);
+		await prisma.spaceGrant.create({
+			data: { spaceId: shop, teamId: 't', role: 'manager' },
+		});
+		const owner = await user('owner');
+		const home = await spaceOf({ ownerUserId: owner.userId }, 'Privat');
+		const flat = await spaceOf({ ownerUserId: owner.userId }, 'Wohnung');
+		await grant(home, here.userId, 'manager');
+		await grant(flat, there.userId, 'manager');
+		const load = (who: Auth, spaceId: string) =>
+			ok(who, M.importRows, {
+				input: {
+					importId: randomUUID(),
+					spaceId,
+					createLocations: true,
+					rows: [
+						{ line: 1, name: 'A', quantity: '2', location: 'Ort' },
+						{ line: 2, name: 'B' },
+					],
+				},
+			});
+		await load(there, flat);
+		// The catalog of a private owner: seen whole, the person is not.
+		const [entry, ...rest] = (await log(here, home)).entries;
+		expect(rest).toEqual([]);
+		expect(entry).toMatchObject({
+			personId: null,
+			person: 'Andere Person',
+			changed: 'CSV-Import',
+			what: ['2 Artikel angelegt'],
+		});
+		expect((await log(here, home)).people).toEqual([]);
+		expect(await lines(here, home, { personId: there.userId })).toEqual([]);
+		expect(await lines(owner, home)).toEqual([
+			'there@example.com | CSV-Import | 2 Artikel angelegt',
+		]);
+		expect(await lines(there, flat)).toEqual([
+			'there@example.com | CSV-Import | 2 Artikel angelegt',
+			'there@example.com | CSV-Import | 1 Zeile hinzugefügt; 1 Zeile nur mit Stammdaten; 1 Ort angelegt',
+		]);
+		// Guests of an organization do not see the whole catalog.
+		await load(boss, secret);
+		expect(await lines(guest, shop)).toEqual([]);
+		expect(await lines(boss, shop)).toEqual([
+			'boss@example.com | CSV-Import | 2 Artikel angelegt',
+		]);
 	});
 
 	it('who joins and leaves an organization and its teams', async () => {
@@ -788,7 +869,7 @@ describe('what is recorded', () => {
 		const accept = { invitationId: 'inv' };
 		const name = 'kim@example.com';
 		expect(await recorded(post(kim, 'accept-invitation', accept))).toEqual([
-			`access | Zugriff | ${name} als Mitglied in die Organisation aufgenommen`,
+			`access | Zugriff | ${name} hat die Einladung in die Organisation als Mitglied angenommen, eingeladen von boss@example.com`,
 		]);
 		const inTeam = { teamId: 'Monteure', userId: kim.userId };
 		await prisma.session.updateMany({
@@ -826,6 +907,95 @@ describe('what is recorded', () => {
 			await recorded(post(kim, 'leave', { organizationId: 'o' }))
 		).toEqual([`access | Zugriff | ${name} aus der Organisation entfernt`]);
 		expect(await lines(boss, space)).toHaveLength(5);
+		// By the link of the invitation, with a new account.
+		await prisma.invitation.create({
+			data: {
+				id: 'inv2',
+				organizationId: 'o',
+				email: 'lea@example.com',
+				role: 'admin',
+				status: 'pending',
+				expiresAt: new Date(Date.now() + 60_000),
+				inviterId: boss.userId,
+			},
+		});
+		expect(
+			await recorded(() =>
+				signUp(app, 'lea@example.com', { inviteToken: 'inv2' })
+			)
+		).toEqual([
+			'access | Zugriff | lea@example.com hat die Einladung in die Organisation als Admin angenommen, eingeladen von boss@example.com',
+		]);
+		// The name of the inviter goes with the account.
+		const lea = await signUpAndSignIn(app, { email: 'max@example.com' });
+		await prisma.member.create({
+			data: {
+				id: 'm',
+				organizationId: 'o',
+				userId: lea.userId,
+				role: 'owner',
+				createdAt: new Date(),
+			},
+		});
+		await prisma.user.delete({ where: { id: boss.userId } });
+		expect((await lines(lea, space))[0]).toBe(
+			'lea@example.com | Zugriff | lea@example.com hat die Einladung in die Organisation als Admin angenommen, eingeladen von Gelöschtes Konto'
+		);
+	});
+});
+
+describe('parallel changes in an organization', () => {
+	const post = (who: Auth, path: string, payload: object) =>
+		app
+			.inject({
+				method: 'POST',
+				url: `/api/auth/organization/${path}`,
+				headers: { ...headers(who), origin: env.PUBLIC_URL },
+				payload: { organizationId: 'o', ...payload },
+			})
+			.then((res) => res.statusCode);
+
+	it('two owners leave at once: one stays, one event', async () => {
+		const [a, b] = [await user('a'), await user('b')];
+		await org('o', { [a.userId]: 'owner', [b.userId]: 'owner' });
+		const codes = await Promise.all(
+			[a, b].map((w) => post(w, 'leave', {}))
+		);
+		expect(codes.sort()).toEqual([200, 400]);
+		expect(await prisma.member.count()).toBe(1);
+		expect(
+			await prisma.auditEvent.count({ where: { action: 'remove' } })
+		).toBe(1);
+	});
+
+	it('each role change records the one before', async () => {
+		const [boss, kim] = [await user('boss'), await user('kim')];
+		await org('o', { [boss.userId]: 'owner', [kim.userId]: 'member' });
+		const roles = ['admin', 'member', 'admin', 'owner', 'member', 'owner'];
+		const codes = await Promise.all(
+			roles.map((role) =>
+				post(boss, 'update-member-role', {
+					memberId: `o-${kim.userId}`,
+					role,
+				})
+			)
+		);
+		expect(codes).toEqual(roles.map(() => 200));
+		const steps = (
+			await prisma.auditEvent.findMany({ orderBy: { id: 'asc' } })
+		).map((e) => [
+			(e.before as { role: string }).role,
+			(e.after as { role: string }).role,
+		]);
+		let role = 'member';
+		for (const [before, after] of steps) {
+			expect(before).toBe(role);
+			expect(after).not.toBe(before);
+			role = after!;
+		}
+		expect(
+			await prisma.member.findFirst({ where: { userId: kim.userId } })
+		).toMatchObject({ role });
 	});
 });
 
@@ -946,6 +1116,8 @@ describe('reading', () => {
 		do {
 			const page: Page = await log(owner, spaceId, { cursor });
 			sizes.push(page.entries.length);
+			// Only the first page counts who is in the whole log.
+			expect(page.people).toHaveLength(cursor ? 0 : 1);
 			seen.push(...page.entries.map((e) => e.changed));
 			cursor = page.cursor;
 		} while (cursor);
@@ -984,9 +1156,24 @@ describe('reading', () => {
 			'shareSpace',
 			{ input: { email: 'anja@example.com', role: 'manager' } }
 		);
+		// Earlier ones: withdrawn, still open for another space, and one of
+		// somebody whose address only differs by an accent.
+		const more = async (email: string, space = spaceId) =>
+			(
+				await ok<{ invite: { id: string } }>(owner, M.shareSpace, {
+					spaceId: space,
+					input: { email, role: 'viewer' },
+				})
+			).invite.id;
+		await call('revokeSpaceInvite', { id: await more('Anja@Example.com') });
+		const cellar = await spaceOf({ ownerUserId: owner.userId }, 'Keller');
+		const open = await more('anja@example.com', cellar);
+		await more('ánja@example.com', cellar);
 		await signUp(app, 'anja@example.com', {
 			inviteToken: tokenOf(invite.link, 'invite'),
 		});
+		// Withdrawn when the account is there already.
+		await call('revokeSpaceInvite', { id: open });
 		const anja = await prisma.user.findUniqueOrThrow({
 			where: { email: 'anja@example.com' },
 		});
@@ -1006,8 +1193,10 @@ describe('reading', () => {
 		);
 		await prisma.user.delete({ where: { id: anja.id } });
 		const expected = [
-			'Gelöschtes Konto | Milch | Produkt angelegt',
+			'Gelöschtes Konto | Milch | Artikel angelegt',
 			'Gelöschtes Konto | Zugriff | Gelöschtes Konto hat die Einladung als Verwalter angenommen',
+			'owner@example.com | Zugriff | Einladung für Gelöschtes Konto zurückgezogen',
+			'owner@example.com | Zugriff | Gelöschtes Konto als Betrachter eingeladen',
 			'owner@example.com | Zugriff | Gelöschtes Konto als Verwalter eingeladen',
 		];
 		expect(await lines(owner, spaceId)).toEqual(expected);
@@ -1020,6 +1209,30 @@ describe('reading', () => {
 			stored.map((e) => [e.personName, e.targetName]).flat()
 		).not.toContain('anja@example.com');
 		expect(await lines(owner, spaceId)).toEqual(expected);
+		expect(
+			stored.filter((e) => e.targetName === 'ánja@example.com')
+		).toHaveLength(1);
+	});
+
+	it('ties an invitation to an account that got its address later', async () => {
+		const { spaceId, call } = await setup();
+		await call('shareSpace', {
+			input: { email: 'neu@example.com', role: 'viewer' },
+		});
+		const kim = await user('kim');
+		await prisma.user.updateMany({
+			where: { id: kim.userId },
+			data: { email: 'neu@example.com' },
+		});
+		await forgetGoneAccounts();
+		await prisma.user.delete({ where: { id: kim.userId } });
+		await forgetGoneAccounts();
+		expect(
+			await prisma.auditEvent.findMany({
+				where: { scope: spaceScope(spaceId) },
+				select: { targetName: true, targetUserId: true },
+			})
+		).toEqual([{ targetName: '', targetUserId: kim.userId }]);
 	});
 
 	it('exports the filtered changes, safe for spreadsheets', async () => {
@@ -1040,7 +1253,7 @@ describe('reading', () => {
 		expect(await get('area=catalog')).toEqual([
 			200,
 			'\ufeffZeit;Person;Bereich der Änderung;Geändert;Was\r\n' +
-				`${day} TIME;owner@example.com;Stammdaten;'=1+1;Produkt angelegt\r\n`,
+				`${day} TIME;owner@example.com;Stammdaten;'=1+1;Artikel angelegt\r\n`,
 		]);
 		expect((await get('area=locations'))[1]).toContain('"Halle; Nord"');
 		expect((await get('locale=en&area=locations'))[1]).toContain(
@@ -1168,5 +1381,79 @@ describe('reading', () => {
 			'X in das Team T aufgenommen',
 			'X added to the team T',
 		]);
+	});
+
+	it('has words for every field of what it records', () => {
+		// By the name in the event; false: never recorded. A new column fails
+		// until it has words here or a reason to be left out.
+		const own = {
+			id: false,
+			revision: false,
+			createdAt: false,
+			updatedAt: false,
+			deletedAt: false,
+			ownerUserId: false,
+			organizationId: false,
+		} as const;
+		const models: [string, object, Record<string, string | false>][] = [
+			[
+				'product',
+				Prisma.ProductScalarFieldEnum,
+				{
+					...own,
+					imageFileId: 'image',
+					tracking: false,
+					labelCode: false,
+					searchText: false,
+					mergedIntoId: false,
+				},
+			],
+			[
+				'product',
+				Prisma.ProductSpaceSettingScalarFieldEnum,
+				{
+					...own,
+					spaceId: false,
+					productId: false,
+					// Part of the reorder quantity.
+					reorderUnitId: false,
+					defaultLocationId: 'defaultLocation',
+				},
+			],
+			[
+				'location',
+				Prisma.LocationScalarFieldEnum,
+				{
+					...own,
+					spaceId: false,
+					code: false,
+					parentId: 'parent',
+					imageFileId: 'image',
+				},
+			],
+			['space', Prisma.SpaceScalarFieldEnum, own],
+		];
+		for (const [targetKind, columns, names] of models)
+			for (const column of Object.keys(columns)) {
+				const field = names[column] ?? column;
+				if (!field) continue;
+				for (const locale of ['de', 'en'] as const) {
+					const what = auditWords(
+						{
+							personId: 'p',
+							personName: 'P',
+							hidden: false,
+							targetKind,
+							targetName: 'X',
+							action: 'update',
+							before: { [field]: null },
+							after: { [field]: ['x'] },
+						},
+						locale
+					).what.join();
+					expect(what, column).not.toBe('');
+					expect(what.startsWith(`${field}:`), column).toBe(false);
+				}
+			}
 	});
 });

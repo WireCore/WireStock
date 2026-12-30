@@ -13,7 +13,7 @@ type Entry = Pick<
 	| 'action'
 	| 'before'
 	| 'after'
->;
+> & { inviterName?: string };
 
 /// The change log in words. `{x}` is the name of the target, `{role}`, `{team}`
 /// and `{merged}` are values of the change.
@@ -42,6 +42,7 @@ const TEXTS: Record<
 		linked: [added: string, replaced: string, removed: string];
 		codeUnit: string;
 		sublocations: [string, string];
+		invitedBy: string;
 		counts: Record<string, [string, string]>;
 		/// Values with a fixed set of words, by field.
 		values: Record<string, Words>;
@@ -71,8 +72,8 @@ const TEXTS: Record<
 			settings: 'Einstellungen',
 		},
 		actions: {
-			'product.create': 'Produkt angelegt',
-			'product.delete': 'Produkt gelöscht',
+			'product.create': 'Artikel angelegt',
+			'product.delete': 'Artikel gelöscht',
 			'product.merge': 'Mit {merged} zusammengeführt',
 			'location.create': 'Ort angelegt',
 			'location.delete': 'Ort gelöscht',
@@ -128,10 +129,16 @@ const TEXTS: Record<
 		],
 		codeUnit: 'Einheit des Codes {x}',
 		sublocations: ['mit 1 Unterort', 'mit {n} Unterorten'],
+		invitedBy: 'eingeladen von {x}',
 		counts: {
-			created: ['1 Produkt angelegt', '{n} Produkte angelegt'],
+			created: ['1 Artikel angelegt', '{n} Artikel angelegt'],
+			completed: ['1 Artikel ergänzt', '{n} Artikel ergänzt'],
 			added: ['1 Zeile hinzugefügt', '{n} Zeilen hinzugefügt'],
 			set: ['1 Bestand gesetzt', '{n} Bestände gesetzt'],
+			filled: [
+				'1 Zeile nur mit Stammdaten',
+				'{n} Zeilen nur mit Stammdaten',
+			],
 			locations: ['1 Ort angelegt', '{n} Orte angelegt'],
 		},
 		values: {
@@ -243,10 +250,16 @@ const TEXTS: Record<
 		],
 		codeUnit: 'Unit of the code {x}',
 		sublocations: ['with 1 sub-location', 'with {n} sub-locations'],
+		invitedBy: 'invited by {x}',
 		counts: {
 			created: ['1 product created', '{n} products created'],
+			completed: ['1 product completed', '{n} products completed'],
 			added: ['1 line added', '{n} lines added'],
 			set: ['1 stock amount set', '{n} stock amounts set'],
+			filled: [
+				'1 line with master data only',
+				'{n} lines with master data only',
+			],
 			locations: ['1 location created', '{n} locations created'],
 		},
 		values: {
@@ -379,9 +392,11 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 			const label = word(whole, field);
 			const v = now ?? old;
 			if (label) {
-				return [
-					`${label}: ${typeof v === 'string' ? v : value(field, v)}`,
-				];
+				// A unit takes its codes along.
+				return (Array.isArray(v) ? (v as unknown[]) : [v]).map(
+					(x) =>
+						`${label}: ${typeof x === 'string' ? x : value(field, x)}`
+				);
 			}
 		}
 		const label =
@@ -408,13 +423,16 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 			if (typeof n === 'number' && n > 0) what.push(plural(forms, n));
 		}
 	} else if (sentence) {
-		const { sublocations } = after;
-		what.push(
-			fill(sentence) +
-				(sublocations
-					? `, ${plural(w.sublocations, sublocations)}`
-					: '')
-		);
+		const { sublocations, invitedBy } = after;
+		const more = [
+			sublocations && plural(w.sublocations, sublocations),
+			invitedBy &&
+				w.invitedBy.replace(
+					'{x}',
+					() => entry.inviterName || w.goneAccount
+				),
+		];
+		what.push([fill(sentence), ...more].filter(Boolean).join(', '));
 	} else {
 		if (!['update', 'move'].includes(action)) what.push(action);
 		what.push(...fields.flatMap(change));

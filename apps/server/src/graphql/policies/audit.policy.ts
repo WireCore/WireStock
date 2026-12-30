@@ -12,7 +12,7 @@ import { isOrgAdmin } from './space.policy.js';
 /// What a manager of the space may read of the changes:
 /// - all of the space itself;
 /// - of its owner's catalog the products they see (a merge names two, so only
-///   with the whole catalog). Never of another owner;
+///   with the whole catalog, like an import). Never of another owner;
 /// - who joins or leaves the organization and its teams: its owners and admins.
 /// Who changed a product in a space they cannot read stays unnamed, except to
 /// the owner and the members of the organization.
@@ -37,6 +37,7 @@ export async function auditView(
 	const products = whole
 		? {}
 		: {
+				targetKind: 'product',
 				action: { not: 'merge' },
 				// shortcut: all ids in the query, join them in SQL when someone
 				// without the whole catalog sees tens of thousands of products.

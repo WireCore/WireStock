@@ -4,7 +4,7 @@ import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { HttpError } from '../utils/ErrorCodes.js';
-import { record, spaceScope } from './AuditService.js';
+import { record, spaceScope, tieInvites } from './AuditService.js';
 import { type InviteGrant, useInvite } from './InviteService.js';
 import { isRequired } from './TwoFactorPolicyService.js';
 
@@ -50,10 +50,14 @@ export async function describe() {
 /// Serializes every registration: the first statement of its transaction
 /// locks one row (created on first use). The next sign-up waits for the
 /// commit and then sees the account before it.
-async function lockRegistration(tx: Tx): Promise<void> {
+const lockRegistration = (tx: Tx) => lockInstance(tx, 'registration-lock');
+
+/// Locks one row of the instance, created on first use, until the end of the
+/// transaction. As its first statement, so it reads what the one before wrote.
+export async function lockInstance(tx: Tx, key: string): Promise<void> {
 	await tx.$executeRaw`SET STATEMENT innodb_lock_wait_timeout = 5 FOR
 		INSERT INTO InstanceSetting (\`key\`, value, updatedAt)
-		VALUES ('registration-lock', 'true', NOW(3))
+		VALUES (${key}, 'true', NOW(3))
 		ON DUPLICATE KEY UPDATE updatedAt = NOW(3)`;
 }
 
@@ -77,9 +81,11 @@ async function decideRole(
 /// account row).
 export async function grantInvitation(userId: string): Promise<void> {
 	const scope = registrationScope.getStore();
-	const grant = scope?.grant;
-	if (!scope || !grant) return;
-	const { tx } = scope;
+	if (!scope) return;
+	const { tx, grant } = scope;
+	// The address is this account's now and goes with it.
+	await tieInvites(tx, userId);
+	if (!grant) return;
 	const { name } = await tx.user.findUniqueOrThrow({ where: { id: userId } });
 	const joined = {
 		area: 'access',
@@ -90,7 +96,7 @@ export async function grantInvitation(userId: string): Promise<void> {
 		after: { role: grant.role },
 	} as const;
 	if ('spaceId' in grant) {
-		const { inviteId, spaceId, role } = grant;
+		const { spaceId, role } = grant;
 		await tx.spaceGrant.create({ data: { spaceId, role, userId } });
 		await record(
 			tx,
@@ -98,22 +104,24 @@ export async function grantInvitation(userId: string): Promise<void> {
 			{ userId },
 			{ ...joined, kind: 'user' }
 		);
-		// The address is this account's now and goes with it.
-		await tx.auditEvent.updateMany({
-			where: { targetId: inviteId, targetKind: 'invite' },
-			data: { targetUserId: userId },
-		});
 	} else {
 		// shortcut: better-auth's membershipLimit and accept-invitation hooks
 		// are skipped (none configured); revisit once one is configured.
+		const { organizationId, role, invitedBy } = grant;
 		await tx.member.create({
-			data: { id: randomUUID(), ...grant, userId, createdAt: new Date() },
+			data: {
+				id: randomUUID(),
+				organizationId,
+				role,
+				userId,
+				createdAt: new Date(),
+			},
 		});
 		await record(
 			tx,
-			`o:${grant.organizationId}`,
+			`o:${organizationId}`,
 			{ userId },
-			{ ...joined, kind: 'member' }
+			{ ...joined, kind: 'member', after: { role, invitedBy } }
 		);
 	}
 }

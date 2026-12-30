@@ -1,6 +1,7 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { gaveUp } from '../utils/gaveUp.js';
 import { uuidv7 } from '../utils/uuid.js';
 import { recordImport } from './AuditService.js';
 import { productsLeft } from './LimitService.js';
@@ -873,23 +874,8 @@ type Result = {
 	field?: Field;
 	booked?: string;
 };
-/// As stored, with the row a `set` counted.
-type Stored = Result & { counted?: string };
-
-/// The database ended the transaction or refused it for now (deadlock 1213,
-/// lock wait timeout 1205, changed row 1020, transaction timeout): the whole
-/// batch has to come again.
-function gaveUp(e: unknown): boolean {
-	const { code, meta } = e as {
-		code?: string;
-		meta?: { driverAdapterError?: { cause?: { originalCode?: string } } };
-	};
-	const native = meta?.driverAdapterError?.cause?.originalCode ?? '';
-	return (
-		['P2034', 'P2028'].includes(code ?? '') ||
-		['1205', '1213', '1020'].includes(native)
-	);
-}
+/// As stored, with the row a `set` counted and the product it changed.
+type Stored = Result & { counted?: string; product?: string };
 
 /// Imports lines in one transaction under the booking locks. A line that was
 /// carried out is remembered by import and line number, with its answer; a
@@ -923,7 +909,9 @@ export async function importRows(
 		const stored: Prisma.ImportLineCreateManyInput[] = [];
 		/// Whether stock was added, by product.
 		const touched = new Map<string, boolean>();
-		let locations = 0;
+		const lines = { added: 0, set: 0, filled: 0, locations: 0 };
+		const created = new Set<string>();
+		const completed = new Set<string>();
 
 		const run = async (row: ImportRow): Promise<Result> => {
 			const { line, mode } = row;
@@ -932,6 +920,7 @@ export async function importRows(
 			if (before) {
 				const result = { ...(before.result as Stored) };
 				delete result.counted;
+				delete result.product;
 				return before.payloadHash === hash
 					? result
 					: { line, outcome: 'failed', reason: 'LINE_USED' };
@@ -963,7 +952,12 @@ export async function importRows(
 				return { line, outcome: 'failed', reason: 'FAILED' };
 			}
 			commit(state, p);
-			locations += p.fresh.length;
+			const id = p.item.id!;
+			lines.locations += p.fresh.length;
+			if (!p.unchanged)
+				lines[!p.books ? 'filled' : p.sets ? 'set' : 'added']++;
+			if (p.isNew) created.add(id);
+			else if (p.completes && !created.has(id)) completed.add(id);
 			const result: Result = {
 				line,
 				outcome: p.isNew
@@ -982,6 +976,7 @@ export async function importRows(
 				payloadHash: hash,
 				result: {
 					...result,
+					...((p.isNew || p.completes) && { product: id }),
 					...(p.key &&
 						p.sets && {
 							counted: stockKey(
@@ -998,16 +993,25 @@ export async function importRows(
 		const results: Result[] = [];
 		for (const row of rows) results.push(await run(row));
 
+		// A product counts once per import, also over several batches.
+		const counted = completed.size
+			? await tx.$queryRaw<{ id: string }[]>`
+				SELECT DISTINCT JSON_VALUE(result, '$.product') AS id
+				FROM ImportLine WHERE importId = ${importId}
+				AND JSON_VALUE(result, '$.product') IN (${Prisma.join([...completed])})`
+			: [];
 		await tx.importLine.createMany({ data: stored });
-		const count = (outcome: Result['outcome']) =>
-			stored.filter((l) => (l.result as Stored).outcome === outcome)
-				.length;
-		await recordImport(tx, { userId: who.userId, spaceId }, importId, {
-			created: count('created'),
-			added: count('added'),
-			set: count('set'),
-			locations,
-		});
+		await recordImport(
+			tx,
+			{ userId: who.userId, spaceId },
+			who.ownerKey,
+			importId,
+			lines,
+			{
+				created: created.size,
+				completed: completed.size - counted.length,
+			}
+		);
 		for (const added of [true, false]) {
 			const ids = [...touched.keys()].filter(
 				(id) => touched.get(id) === added
