@@ -88,6 +88,8 @@
 	/// Switched on, but the plan lost it: it stays on until switched off.
 	const isPaused = (key: string) =>
 		!!space.value?.pausedModules.includes(key);
+	const wasOn = (key: string) =>
+		!!space.value?.modules.includes(key) || isPaused(key);
 	const lockedNames = computed(() =>
 		MODULES.filter(isLocked)
 			.map((key) => t(`modules.${key}`))
@@ -96,10 +98,19 @@
 	const lacksSerials = (key: string) =>
 		key === 'assignments' &&
 		(!modules.value.includes('serials') || isLocked('serials'));
+	/// Assignments go off with serials and come back with them until it is saved.
+	/// Not when they were stored without: saving must not drop them unseen.
+	const offWithSerials = (key: string) =>
+		key === 'assignments' &&
+		!modules.value.includes('serials') &&
+		!(isPaused(key) && !wasOn('serials'));
+	const isOn = (key: string) =>
+		modules.value.includes(key) && !offWithSerials(key);
 	/// What is on can always be switched off, and on again until it is saved.
 	const isDisabled = (key: string) =>
-		!modules.value.includes(key) &&
-		((isLocked(key) && !isPaused(key)) || lacksSerials(key));
+		!isOn(key) &&
+		(offWithSerials(key) ||
+			(!isPaused(key) && (isLocked(key) || lacksSerials(key))));
 	function hint(key: string) {
 		if (isLocked(key)) return t('modules.locked');
 		if (lacksSerials(key)) return t('modules.needsSerials');
@@ -111,12 +122,7 @@
 	function toggle(key: string, on: boolean) {
 		modules.value = on
 			? [...modules.value, key]
-			: modules.value.filter(
-					(m) =>
-						m !== key &&
-						// Assignments do not work without serials.
-						!(key === 'serials' && m === 'assignments')
-				);
+			: modules.value.filter((m) => m !== key);
 	}
 
 	const save = useMutation({
@@ -127,8 +133,12 @@
 					name: name.value,
 					mode: mode.value,
 					timezone: timezone.value,
-					modules: modules.value.filter((m) => !isPaused(m)),
-					pausedModules: modules.value.filter(isPaused),
+					modules: modules.value.filter(
+						(m) => isOn(m) && !isPaused(m)
+					),
+					pausedModules: modules.value.filter(
+						(m) => isOn(m) && isPaused(m)
+					),
 				},
 			}),
 		onSuccess: async () => {
@@ -244,7 +254,7 @@
 						<ul class="ws-list">
 							<li v-for="key in MODULES" :key="key" class="py-3">
 								<Switch
-									:checked="modules.includes(key)"
+									:checked="isOn(key)"
 									:disabled="isDisabled(key)"
 									:description="hint(key)"
 									@update:checked="

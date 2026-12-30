@@ -22,6 +22,7 @@ import { buildServer } from '../src/server.js';
 import { lowStock } from '../src/services/MinStockService.js';
 import { assertModule, MODULES } from '../src/services/modules.js';
 import { resetDb } from './helpers/db.js';
+import { uuidv7 } from './helpers/uuid.js';
 
 const app = buildServer();
 const mutable = env as { AUTH_MODE: string; WIRECLOUD_PLAN_LIMITS: boolean };
@@ -210,7 +211,14 @@ describe('the plan', () => {
 			});
 		};
 		await open();
-		for (const value of [undefined, null, 5, 'batches', { batches: 1 }]) {
+		for (const value of [
+			undefined,
+			null,
+			5,
+			'batches',
+			{ batches: 1 },
+			[1, null],
+		]) {
 			await plan(value);
 			await open();
 		}
@@ -274,6 +282,15 @@ describe('the plan', () => {
 		expect(await failure({ modules: ['assignments'] })).toMatchObject({
 			reason: 'NEEDS_SERIALS',
 		});
+	});
+
+	it('serials go off for a client that never saw the locked assignments', async () => {
+		await store(['shopping', 'serials', 'assignments']);
+		await plan(without('assignments'));
+		await updated({ modules: ['shopping', 'serials'] });
+		expect(await stored()).toEqual(['shopping', 'serials', 'assignments']);
+		await updated({ modules: ['shopping'] });
+		expect(await stored()).toEqual(['shopping']);
 	});
 
 	it('new spaces keep their defaults', async () => {
@@ -358,6 +375,77 @@ it('low stock and stock counts follow the plan', async () => {
 	expect(start.errors?.[0]?.extensions).toMatchObject({
 		reason: 'COUNT_MODULE_OFF',
 	});
+});
+
+it('automatic shopping entries and "almost empty" follow the plan', async () => {
+	await store(['minStock', 'shopping']);
+	const { id: productId } = await prisma.product.create({
+		data: { ownerUserId: olga.id, name: 'Rice', searchText: 'rice' },
+	});
+	const { id: locationId } = await prisma.location.create({
+		data: { spaceId, name: 'Shelf', type: 'shelf' },
+	});
+	await prisma.productSpaceSetting.create({
+		data: { spaceId, productId, minQuantity: 5 },
+	});
+	const run = async (query: string, variables: object) => {
+		const res = await gql(olga, query, { ...variables });
+		return res.errors?.[0]?.extensions.code;
+	};
+	const receive = () =>
+		run(
+			`mutation ($input: BookingInput!) { book(input: $input) { movement { id } } }`,
+			{
+				input: {
+					movementId: uuidv7(),
+					type: 'receive',
+					quantity: '1',
+					spaceId,
+					productId,
+					locationId,
+				},
+			}
+		);
+	const mark = () =>
+		run(
+			`mutation ($s: ID!, $p: ID!) { markAlmostEmpty(spaceId: $s, productId: $p) { id } }`,
+			{ s: spaceId, p: productId }
+		);
+	const remove = async () => {
+		const { id } = await prisma.shoppingItem.findFirstOrThrow({
+			where: { spaceId, checkedAt: null, removedAt: null },
+		});
+		return run(`mutation ($id: ID!) { removeShoppingItem(id: $id) }`, {
+			id,
+		});
+	};
+	const open = async () =>
+		(
+			await prisma.shoppingItem.findMany({
+				where: { spaceId, checkedAt: null, removedAt: null },
+			})
+		).map((i) => [i.source, i.quantity && Number(i.quantity)]);
+
+	expect(await receive()).toBeUndefined();
+	expect(await open()).toEqual([['minStock', 4]]);
+	// Without the module nothing is snoozed, the entry comes back with the plan.
+	await plan(['shopping']);
+	expect(await remove()).toBeUndefined();
+	expect(await prisma.shoppingSnooze.count()).toBe(0);
+	expect(await receive()).toBeUndefined();
+	expect(await open()).toEqual([]);
+	await plan(['shopping', 'minStock']);
+	expect(await receive()).toBeUndefined();
+	expect(await open()).toEqual([['minStock', 2]]);
+	// The next booking takes it off the list.
+	await plan(['shopping']);
+	expect(await receive()).toBeUndefined();
+	expect(await open()).toEqual([]);
+	// No amount from the minimum.
+	expect(await mark()).toBeUndefined();
+	expect(await open()).toEqual([['almostEmpty', null]]);
+	await plan(['minStock']);
+	expect(await mark()).toBe('VALIDATION');
 });
 
 it('assertModule refuses a module that is off or not in the plan', async () => {

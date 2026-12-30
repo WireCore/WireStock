@@ -231,3 +231,38 @@ it('assignments need serials and go off with them', async () => {
 	expect(isOff(wrapper, 'assignments')).toBe(true);
 	expect((await saveIt(wrapper)).modules).toEqual(['expiry']);
 });
+
+it('serials the plan lost go off and on again without losing assignments', async () => {
+	on.lockedModules = ['serials'];
+	on.pausedModules = ['serials', 'assignments'];
+	const wrapper = await mountView();
+	const hint = 'Needs the module Serial numbers.';
+	expect(isOn(wrapper, 'assignments')).toBe(true);
+	// It does not work at the moment, and this is why.
+	expect(itemOf(wrapper, 'assignments').text()).toContain(hint);
+	await flip(wrapper, 'serials');
+	expect(isOn(wrapper, 'assignments')).toBe(false);
+	expect(isOff(wrapper, 'assignments')).toBe(true);
+	expect(await saveIt(wrapper)).toMatchObject({
+		modules: ['expiry'],
+		pausedModules: [],
+	});
+	await flip(wrapper, 'serials');
+	expect(isOn(wrapper, 'assignments')).toBe(true);
+	await flip(wrapper, 'assignments');
+	await flip(wrapper, 'assignments');
+	expect(await saveIt(wrapper)).toMatchObject({
+		modules: ['expiry'],
+		pausedModules: ['serials', 'assignments'],
+	});
+});
+
+it('assignments stored without serials stay when something else is saved', async () => {
+	on.pausedModules = ['assignments'];
+	const wrapper = await mountView();
+	expect(isOn(wrapper, 'assignments')).toBe(true);
+	expect(await saveIt(wrapper)).toMatchObject({
+		modules: ['expiry'],
+		pausedModules: ['assignments'],
+	});
+});

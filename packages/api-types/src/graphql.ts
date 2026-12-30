@@ -461,7 +461,10 @@ export type UpdateSpaceInput = {
   name?: string | null | undefined;
   /**
    * Read together with `modules`: the `pausedModules` that stay switched on; the
-   * others are switched off. Without it all stay.
+   * others are switched off. Without it those paused at the time of saving stay
+   * on (`assignments` goes off with `serials`). A module that became active again
+   * after the client read `modules` is not paused: missing in an older list, it is
+   * switched off.
    */
   pausedModules?: Array<string> | null | undefined;
   timezone?: string | null | undefined;

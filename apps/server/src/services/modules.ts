@@ -30,7 +30,7 @@ export const moduleSelect = {
 type Stored = Prisma.SpaceGetPayload<{ select: typeof moduleSelect }>;
 
 /// Replaces the stored list by the ACTIVE modules: switched on and allowed by
-/// the owner's plan (`limits.modules`; no plan, no list, the flag off and local
+/// the owner's plan (`limits.modules`; no plan, no list of names, the flag off and local
 /// mode allow all), `assignments` only with `serials`. `lockedModules` are those
 /// the plan lacks, `pausedModules` those switched on but not active. One plan
 /// query for all spaces.
@@ -53,9 +53,11 @@ export async function withModules<S extends Stored>(db: Db, spaces: S[]) {
 	);
 	return spaces.map((space) => {
 		const allowed = lists.get(ownerOf(space));
-		const lockedModules: string[] = Array.isArray(allowed)
-			? MODULES.filter((m) => !allowed.includes(m))
-			: [];
+		const lockedModules: string[] =
+			Array.isArray(allowed) &&
+			(!allowed.length || allowed.some((m) => typeof m === 'string'))
+				? MODULES.filter((m) => !allowed.includes(m))
+				: [];
 		const stored = storedModules(space);
 		const open = stored.filter((m) => !lockedModules.includes(m));
 		const modules = open.filter(
@@ -91,7 +93,8 @@ export async function assertModule(db: Db, spaceId: string, module: Module) {
 }
 
 /// The list to store when a client sends `wanted`. `paused` are the paused
-/// modules to keep; without it (clients that do not know them) all stay on.
+/// modules to keep. Without it (clients that do not know them) those paused now
+/// stay on, but `assignments` goes off with `serials`: the client never saw it.
 export async function nextModules(
 	db: Db,
 	space: Stored,
@@ -99,11 +102,13 @@ export async function nextModules(
 	paused?: string[] | null
 ) {
 	const [view] = await withModules(db, [space]);
-	const { lockedModules, pausedModules } = view!;
+	const { modules, lockedModules, pausedModules } = view!;
+	const dropsSerials =
+		modules.includes('serials') && !wanted.includes('serials');
 	const stored = storedModules(space);
 	const kept = paused
 		? stored.filter((m) => paused.includes(m))
-		: pausedModules;
+		: pausedModules.filter((m) => m !== 'assignments' || !dropsSerials);
 	const next = [...new Set([...wanted, ...kept])];
 	const added = next.filter((m) => !stored.includes(m));
 	if (added.some((m) => !(MODULES as readonly string[]).includes(m))) {
