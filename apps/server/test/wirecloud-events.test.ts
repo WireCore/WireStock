@@ -29,6 +29,7 @@ import prisma from '../src/database.js';
 import { auth } from '../src/lib/auth.js';
 import { env } from '../src/lib/env.js';
 import { s3Client } from '../src/lib/storage.js';
+import { auditWords } from '../src/services/AuditWords.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
 
@@ -856,5 +857,96 @@ describe('membership.snapshot', () => {
 				})
 			).map((s) => s.ownerKey)
 		).toEqual([`o:${c3}`, `u:${olga.id}`]);
+	});
+});
+
+describe('the change log', () => {
+	const recorded = async () =>
+		(await prisma.auditEvent.findMany({ orderBy: { id: 'asc' } })).map(
+			(e) => {
+				const words = auditWords({ ...e, hidden: false }, 'de');
+				return `${e.scope} | ${words.person} | ${words.what.join('; ')}`;
+			}
+		);
+
+	it('records whose access an event changed, once, for its own scope', async () => {
+		const max = await person('max');
+		const eva = await person('eva');
+		const org = await company('c1', {
+			[max.id]: 'member',
+			[eva.id]: 'member',
+		});
+		await team(org, 't1', [max.id]);
+		const space = await prisma.space.create({
+			data: {
+				organizationId: org,
+				name: 'Lager',
+				mode: 'business',
+				modules: [],
+			},
+		});
+		await prisma.spaceGrant.create({
+			data: { spaceId: space.id, userId: max.id, role: 'viewer' },
+		});
+		const about = { company: 'c1', account: 'max' };
+		const promoted = event('membership.role_changed', {
+			...about,
+			role: 'admin',
+		});
+		await deliverOk([promoted]);
+		// Delivered again, and one that changes nothing.
+		await deliverOk([promoted]);
+		await deliverOk([
+			event('membership.role_changed', { ...about, role: 'admin' }),
+		]);
+		const role = `o:${org} | WireCloud | max in der Organisation: Mitglied → Admin`;
+		expect(await recorded()).toEqual([role]);
+		await deliverOk([
+			event('team.member_added', {
+				company: 'c1',
+				account: 'eva',
+				team: 't1',
+				team_name: 'Team t1',
+			}),
+			event('membership.revoked', about),
+		]);
+		expect(await recorded()).toEqual([
+			role,
+			`o:${org} | WireCloud | eva in das Team Team t1 aufgenommen`,
+			`o:${org} | WireCloud | max aus der Organisation entfernt`,
+			`o:${org} | WireCloud | max aus dem Team Team t1 entfernt`,
+			`s:${space.id} | WireCloud | max: Zugriff entzogen`,
+		]);
+	});
+
+	it('records what a snapshot and a deleted team change', async () => {
+		const max = await person('max');
+		const eva = await person('eva');
+		const org = await company('c1', {
+			[max.id]: 'member',
+			[eva.id]: 'member',
+		});
+		await team(org, 't1', [eva.id]);
+		const other = await company('c2', { [max.id]: 'member' });
+		await deliverOk([
+			event('team.deleted', { company: 'c1', team: 't1' }),
+			event('membership.snapshot', {
+				memberships: [
+					{ company: 'c1', account: 'eva', role: 'owner' },
+					{ company: 'c2', account: 'max', role: 'member' },
+				],
+			}),
+		]);
+		const seen = await recorded();
+		expect(seen[0]).toBe(
+			`o:${org} | WireCloud | eva aus dem Team Team t1 entfernt`
+		);
+		expect(seen.slice(1).sort()).toEqual(
+			[
+				`o:${org} | WireCloud | eva in der Organisation: Mitglied → Eigentümer`,
+				`o:${org} | WireCloud | max aus der Organisation entfernt`,
+			].sort()
+		);
+		expect(seen.join()).not.toContain(other);
 	});
 });
