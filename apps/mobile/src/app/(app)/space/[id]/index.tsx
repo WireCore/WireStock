@@ -10,6 +10,7 @@ import {
 } from '@wirecore/wirelayer-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import {
+	ClipboardList,
 	CloudOff,
 	Package,
 	Plus,
@@ -26,6 +27,7 @@ import { StockRow } from '../../../../components/stock/StockRow';
 import { t, useLocale } from '../../../../i18n';
 import { useSession } from '../../../../lib/auth';
 import { saveLastSpace } from '../../../../lib/context';
+import { useOpenCounts } from '../../../../lib/counts';
 import { locationPath } from '../../../../lib/nav';
 import { useOnline } from '../../../../lib/network';
 import { canCreate } from '../../../../lib/products';
@@ -63,6 +65,8 @@ export default function SpaceScreen() {
 		expiringWithinDays: null,
 	});
 	const writable = canCreate(space);
+	const inventory = !!space?.modules.includes('inventory');
+	const openCounts = useOpenCounts(id, inventory).data?.length;
 	const sections = stockSections(
 		stock.data ?? [],
 		todayIso(new Date()),
@@ -167,6 +171,22 @@ export default function SpaceScreen() {
 									/>
 								)}
 							</View>
+						)}
+						{inventory && !!openCounts && (
+							<Button
+								variant="outline"
+								size="lg"
+								block
+								leadingIcon={ClipboardList}
+								onPress={() =>
+									router.push({
+										pathname: '/counts',
+										params: { spaceId: id },
+									})
+								}
+							>
+								{t('count.open', { count: String(openCounts) })}
+							</Button>
 						)}
 						{stock.isPending && online && <Spinner />}
 						{stock.isError && (

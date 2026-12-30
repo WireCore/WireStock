@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { useSession } from '../../lib/auth';
+import { canResendCount, countRefusal } from '../../lib/counts';
 import {
 	discard,
 	flush,
@@ -84,16 +85,24 @@ function reason(e: QueueEntry): string {
 	if (isConflict(e)) return t('merge.needed');
 	if (e.lastError?.code === 'UNIT')
 		return t('product.unitChanged', { unit: e.lastError.message });
+	const refusal = countRefusal(e);
+	if (refusal) return t(refusal);
 	if (e.lastError?.reason === 'NOT_ENOUGH') return t('booking.notEnough');
 	if (e.kept) return t('product.merged', { name: e.kept.name });
 	return e.kept === null ? t('product.gone') : errorText(e.lastError);
 }
 
 /// What helps with a refused entry, next to discarding it: nothing for an edit
-/// of a deleted product or in an old unit.
+/// of a deleted product or in an old unit, and for a count that is refused for
+/// good.
 function NextStep({ entry, spaceId }: { entry: QueueEntry; spaceId: string }) {
 	const { id, kept, edit, label } = entry;
-	if (kept === null || entry.lastError?.code === 'UNIT') return null;
+	if (
+		kept === null ||
+		entry.lastError?.code === 'UNIT' ||
+		!canResendCount(entry)
+	)
+		return null;
 	const [text, onPress] = isConflict(entry)
 		? [
 				t('merge.title'),

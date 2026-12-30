@@ -62,6 +62,8 @@ export const stockKey = (spaceId: string, filter: StockFilter) => [
 
 export const shoppingKey = (spaceId: string) => ['shopping', spaceId];
 
+export const countsKey = (spaceId: string) => ['counts', spaceId];
+
 export const locationsKey = (spaceId: string) => ['locations', spaceId];
 
 /// Keyed by space: the product of another space never shows here.

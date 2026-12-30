@@ -16,14 +16,20 @@ const MAX_SUFFIX = 12;
 /// The amount of a sheet and the unit it is entered in. A chosen unit keeps the
 /// name and factor that were shown, whatever a sync brings meanwhile.
 /// `follows`: the initial amount is one in base units and is converted when the
-/// unit changes, until one is typed.
+/// unit changes, until one is typed. `read`: what counts as a valid amount.
 export function useAmount(
 	units: Unit[],
 	{
 		unitId,
 		initial = 1,
 		follows = false,
-	}: { unitId?: string; initial?: number; follows?: boolean } = {}
+		read = readAmount,
+	}: {
+		unitId?: string;
+		initial?: number | null;
+		follows?: boolean;
+		read?: typeof readAmount;
+	} = {}
 ) {
 	// undefined: nothing chosen yet, the scanned unit may still come.
 	const [chosen, setChosen] = useState<Unit | null>();
@@ -32,7 +38,7 @@ export function useAmount(
 	const choose = (id: string | undefined) => {
 		const next = units.find((u) => u.id === id);
 		setChosen(next ?? null);
-		if (follows && !typed)
+		if (follows && !typed && initial !== null)
 			setValue(next ? inUnit(initial, next.factor) : initial);
 	};
 	// Not under an amount that was typed already.
@@ -49,14 +55,37 @@ export function useAmount(
 			setValue(next);
 		},
 		/// As it is sent, and in base units; null when it is not valid.
-		amount: readAmount(value, unit),
+		amount: read(value, unit),
 	};
+}
+
+/// The choice of the unit, where there is one.
+export function UnitField({
+	entry: { units, unit, choose },
+	baseUnit,
+}: {
+	entry: Pick<ReturnType<typeof useAmount>, 'units' | 'unit' | 'choose'>;
+	baseUnit?: string;
+}) {
+	return units.length > 0 ? (
+		<Field label={t('booking.unit')}>
+			<Segments
+				items={[
+					{ value: '', label: baseUnit ?? '' },
+					...units.map((u) => ({ value: u.id, label: u.name })),
+				]}
+				value={unit?.id ?? ''}
+				onChange={choose}
+				label={t('booking.unit')}
+			/>
+		</Field>
+	) : null;
 }
 
 /// The choice of the unit, where there is one, and the amount with what it is
 /// in base units.
 export function AmountField({
-	entry: { units, unit, choose, value, setValue, amount },
+	entry,
 	baseUnit,
 	helperText,
 	error,
@@ -67,6 +96,7 @@ export function AmountField({
 	error?: string;
 }) {
 	const locale = useLocale();
+	const { unit, value, setValue, amount } = entry;
 	const name = unit?.name ?? baseUnit;
 	const sum =
 		unit &&
@@ -77,22 +107,7 @@ export function AmountField({
 		});
 	return (
 		<>
-			{units.length > 0 && (
-				<Field label={t('booking.unit')}>
-					<Segments
-						items={[
-							{ value: '', label: baseUnit ?? '' },
-							...units.map((u) => ({
-								value: u.id,
-								label: u.name,
-							})),
-						]}
-						value={unit?.id ?? ''}
-						onChange={choose}
-						label={t('booking.unit')}
-					/>
-				</Field>
-			)}
+			<UnitField entry={entry} baseUnit={baseUnit} />
 			<Field
 				label={t('booking.quantity')}
 				helperText={

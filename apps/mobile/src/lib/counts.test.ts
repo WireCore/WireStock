@@ -1,0 +1,751 @@
+import { onlineManager } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { t } from '../i18n';
+import { clearSession, setAccount, setToken } from './auth';
+import { book } from './booking';
+import { confirmServer, setServerUrl } from './config';
+import { countsKey } from './context';
+import {
+	keepSpace,
+	openCopy,
+	readableCopy,
+	writePages,
+	type CopyProduct,
+} from './copy';
+import { syncSpace, type Changes } from './copySync';
+import type { CountLine, CountSession } from './countData';
+import { fetchCounts } from './countData';
+import {
+	canCount,
+	canResendCount,
+	countersOf,
+	countItem,
+	countRefusal,
+	differenceOf,
+	differs,
+	handIn,
+	linesByPlace,
+	presetPlace,
+	progressOf,
+	readCount,
+	rowsToCount,
+	scanToCount,
+	shownCount,
+	type Counted,
+} from './counts';
+import { queryClient } from './queryClient';
+import { flush, mayBeBooked, queueState, retry } from './queue';
+import { stockOf } from './shownStock';
+
+vi.mock('react-native', () => ({ AppState: {} }));
+
+const OWN = 'https://stock.example.com';
+const box = { id: 'u1', name: 'Karton', factor: '12', codes: ['99'] };
+const product = (
+	id: string,
+	name: string,
+	more: Partial<CopyProduct> = {}
+): CopyProduct => ({
+	id,
+	name,
+	category: null,
+	tags: [],
+	baseUnit: 'Stück',
+	manufacturer: null,
+	manufacturerNumber: null,
+	shelfLifeDays: null,
+	openedLifeDays: null,
+	codes: [],
+	units: [],
+	imageUrl: null,
+	labelCode: null,
+	wcpdProductId: null,
+	revision: 1,
+	...more,
+});
+const place = (id: string, labelCode: string | null = null) => ({
+	id,
+	name: id,
+	type: 'shelf' as const,
+	movable: false,
+	imageUrl: null,
+	labelCode,
+	revision: 1,
+	parent: null,
+});
+const row = (
+	id: string,
+	productId: string,
+	quantity: string,
+	more: Partial<Changes['stockItems'][number]> = {}
+): Changes['stockItems'][number] => ({
+	id,
+	expiresOn: null,
+	openedOn: null,
+	quantity,
+	needsReview: false,
+	updatedAt: '2026-12-30T08:00:00.000Z',
+	product: { id: productId },
+	location: { id: 'l1' },
+	...more,
+});
+const page = (more: Partial<Changes> = {}): Changes => ({
+	cursor: 'c1',
+	hasMore: false,
+	reload: false,
+	products: [],
+	locations: [],
+	stockItems: [],
+	settings: [],
+	deletedProductIds: [],
+	deletedLocationIds: [],
+	...more,
+});
+const line = (
+	productId: string,
+	expected: string,
+	counted: string,
+	more: Partial<CountLine> = {}
+): CountLine => ({
+	id: `k1:l1:${productId}`,
+	product: { id: productId, name: productId, baseUnit: 'Stück' },
+	location: { id: 'l1', name: 'l1' },
+	expected,
+	counted,
+	rows: [{ expiresOn: null, openedOn: null, expected, counted: null }],
+	entries: [
+		{
+			id: `e-${productId}`,
+			quantity: counted,
+			unitName: null,
+			unitQuantity: null,
+			countedAt: '2026-12-30T09:00:00.000Z',
+			user: { id: 'b', name: 'Sophie' },
+		},
+	],
+	...more,
+});
+const session = (more: Partial<CountSession> = {}): CountSession => ({
+	id: 'k1',
+	name: 'Halle',
+	status: 'running',
+	revision: 1,
+	locationIds: ['l1', 'l2'],
+	lines: [],
+	...more,
+});
+const cable = { id: 'p1', name: 'Kabel', baseUnit: 'Stück' };
+const shelf = { id: 'l1', name: 'l1' };
+const space = { modules: ['units'], myRole: 'member', readOnlyReason: null };
+
+type Input = {
+	id: string;
+	productId: string;
+	quantity?: string;
+	countedAt: string;
+	sentAt: string;
+};
+/// The server: its open counts, the inputs it got, and how it answers.
+let counts: CountSession[];
+let inputs: Input[];
+let submits: { id: string; revision: number }[];
+/// `lost`: the server does it, but the answer does not arrive.
+let mode: 'up' | 'down' | 'lost' | { code: string; reason?: string };
+let onCounts: (() => void | Promise<void>) | undefined;
+
+const json = (body: unknown) =>
+	new Response(JSON.stringify(body), {
+		headers: { 'content-type': 'application/json' },
+	});
+const down = () => {
+	throw new TypeError('Network failed');
+};
+
+beforeEach(async () => {
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+	vi.setSystemTime(new Date('2026-12-30T10:00:00Z'));
+	setServerUrl(OWN);
+	confirmServer(OWN);
+	onlineManager.setOnline(true);
+	counts = [session()];
+	inputs = [];
+	submits = [];
+	mode = 'down';
+	onCounts = undefined;
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+			const { query, variables } = JSON.parse(init!.body as string) as {
+				query: string;
+				variables: { input: Input; id: string; revision: number };
+			};
+			if (mode === 'down') return down();
+			if (query.includes('AppChanges'))
+				return json({ data: { changes: page() } });
+			if (query.includes('AppCounts')) {
+				const answer = structuredClone(counts);
+				await onCounts?.();
+				return json({ data: { countSessions: answer } });
+			}
+			if (typeof mode === 'object')
+				return json({
+					errors: [{ message: 'x', extensions: { ...mode } }],
+				});
+			if (query.includes('AppBook'))
+				return json({ data: { book: { stockItems: [] } } });
+			if (query.includes('AppSubmitCount')) {
+				const { id, revision } = variables;
+				submits.push({ id, revision });
+				if (mode === 'lost') return down();
+				return json({
+					data: {
+						submitCount: { id, status: 'submitted', revision: 2 },
+					},
+				});
+			}
+			const { input } = variables;
+			inputs.push(input);
+			if (mode === 'lost') return down();
+			return json({
+				data: {
+					// Another expected amount than the phone's.
+					countLine: line(input.productId, '9', input.quantity!, {
+						entries: [
+							{
+								id: input.id,
+								quantity: input.quantity!,
+								unitName: null,
+								unitQuantity: null,
+								countedAt: input.countedAt,
+								user: { id: 'a', name: 'Florian' },
+							},
+						],
+					}),
+				},
+			});
+		})
+	);
+	await setToken('t');
+	setAccount('a');
+	openCopy(null);
+	openCopy('a');
+	keepSpace('s1');
+	writePages('s1', [
+		page({
+			products: [
+				product('p1', 'Kabel', {
+					units: [box],
+					codes: ['11', '99'],
+					labelCode: 'abcdefgh23',
+				}),
+				product('p2', 'Dosen'),
+			],
+			locations: [
+				place('l1', 'abcdefgh24'),
+				place('l2'),
+				place('l3', 'abcdefgh25'),
+			],
+			stockItems: [
+				row('r1', 'p1', '10'),
+				row('r2', 'p2', '5'),
+				row('r3', 'p2', '7', { location: { id: 'l3' } }),
+			],
+		}),
+	]);
+});
+
+afterEach(() => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+	queryClient.clear();
+});
+
+const shown = (count = session()) =>
+	shownCount(count, stockOf('s1'), queueState());
+const short = (count = session()) =>
+	shown(count).lines.map((l) => [l.product.id, l.expected, l.counted]);
+const count = (more: Partial<Counted> = {}) =>
+	countItem(
+		{
+			id: 'c1',
+			spaceId: 's1',
+			countId: 'k1',
+			product: cable,
+			location: shelf,
+			quantity: '8',
+			...more,
+		} as Counted,
+		stockOf('s1'),
+		'de'
+	);
+/// Lets the attempt to send it at once fail.
+const settle = () => vi.advanceTimersByTimeAsync(0);
+const consume = (quantity: string, movementId = `m${quantity}`) =>
+	book(
+		{
+			movementId,
+			spaceId: 's1',
+			type: 'consume',
+			product: cable,
+			location: shelf,
+			quantity,
+		},
+		'de'
+	);
+const later = (minutes: number) =>
+	vi.setSystemTime(Date.now() + minutes * 60_000);
+
+describe('the lines of a count', () => {
+	it('are what is in stock at its places and what was counted', () => {
+		expect(short()).toEqual([
+			['p2', '5', null],
+			['p1', '10', null],
+		]);
+		// Counted: as the server has it, also something that is not in stock.
+		const counted = session({
+			lines: [line('p1', '10', '8'), line('p9', '0', '2')],
+		});
+		expect(short(counted)).toEqual([
+			['p1', '10', '8'],
+			['p9', '0', '2'],
+			['p2', '5', null],
+		]);
+		expect(progressOf(shown(counted))).toEqual({
+			counted: 2,
+			total: 3,
+			differences: 2,
+		});
+	});
+
+	it('expect the stock with the waiting bookings', () => {
+		consume('3');
+		expect(short()).toContainEqual(['p1', '7', null]);
+		consume('7');
+		// Used up: nothing is expected any more.
+		expect(short()).toEqual([['p2', '5', null]]);
+	});
+
+	it('a booking before a count changes what it expects, one after it does not', () => {
+		consume('3');
+		later(1);
+		count({ quantity: '7' });
+		later(1);
+		consume('2');
+		expect(short()).toContainEqual(['p1', '7', '7']);
+		expect(differs(shown().lines[0]!)).toBe(false);
+		// All of them go out in order with their own times.
+		expect(
+			queueState().pending.map(
+				(e) =>
+					(e.variables.input as Record<string, string>).countedAt ??
+					(e.variables.input as Record<string, string>).occurredAt
+			)
+		).toEqual([
+			'2026-12-30T10:00:00.000Z',
+			'2026-12-30T10:01:00.000Z',
+			'2026-12-30T10:02:00.000Z',
+		]);
+		// Counted anew: the stock of now.
+		later(1);
+		count({ id: 'c2', quantity: '7' });
+		expect(short()).toContainEqual(['p1', '5', '7']);
+	});
+
+	it('a waiting count replaces the one of somebody else, which stays visible', () => {
+		const theirs = session({ lines: [line('p1', '10', '9')] });
+		count();
+		const [first] = shown(theirs).lines;
+		expect(first).toMatchObject({ counted: '8', waiting: true });
+		expect(first!.entries.map((e) => [e.user.name, e.quantity])).toEqual([
+			['', '8'],
+			['Sophie', '9'],
+		]);
+		expect(countersOf(shown(theirs))).toEqual({
+			mine: true,
+			others: ['Sophie'],
+		});
+		// Of two waiting ones the later one counts.
+		count({ id: 'c2', quantity: '6' });
+		expect(shown().lines[0]).toMatchObject({ counted: '6' });
+		expect(progressOf(shown())).toMatchObject({ counted: 1, total: 2 });
+	});
+
+	it('another count, account or server does not see a waiting count', async () => {
+		count();
+		expect(progressOf(shown(session({ id: 'k2' }))).counted).toBe(0);
+		setAccount('z');
+		expect(progressOf(shown()).counted).toBe(0);
+		setAccount('a');
+		// An expired session keeps it.
+		await clearSession();
+		await setToken('t2');
+		setAccount('a');
+		expect(queueState().pending).toHaveLength(1);
+		expect(progressOf(shown()).counted).toBe(1);
+	});
+
+	it('a count whose answer got lost is not listed twice', () => {
+		count();
+		// The server had it, and somebody counted again since.
+		const [own] = queueState().pending[0]!.line!.entries;
+		const theirs = line('p1', '10', '9');
+		const [first] = shown(
+			session({
+				lines: [{ ...theirs, entries: [...theirs.entries, own!] }],
+			})
+		).lines;
+		expect(first).toMatchObject({ counted: '9' });
+		expect(first!.entries.map((e) => e.id)).toEqual(['e-p1', 'c1']);
+	});
+
+	it('are listed by place in the given order and by name', () => {
+		const at = (id: string, productId: string, name: string) =>
+			line(productId, '1', '1', {
+				product: { id: productId, name, baseUnit: 'Stück' },
+				location: { id, name: id },
+			});
+		const groups = linesByPlace(
+			[
+				at('l2', 'a', 'Zange'),
+				at('l2', 'b', 'äpfel'),
+				at('l1', 'c', 'X'),
+			],
+			['l1', 'l2']
+		);
+		expect(
+			groups.map((g) => [g.placeId, g.data.map((l) => l.product.name)])
+		).toEqual([
+			['l1', ['X']],
+			['l2', ['äpfel', 'Zange']],
+		]);
+	});
+});
+
+describe('amounts', () => {
+	it('0 is a count, an empty field is none', () => {
+		expect(readCount(0)).toEqual({ quantity: '0', base: 0 });
+		expect(readCount(null)).toBeNull();
+		expect(readCount(0.0001)).toBeNull();
+		expect(readCount(-1)).toBeNull();
+		count({ quantity: '0' });
+		const [first] = shown().lines;
+		expect(first).toMatchObject({ counted: '0', expected: '10' });
+		expect(differenceOf(first!)).toBe(-10);
+		expect(progressOf(shown())).toMatchObject({ counted: 1 });
+	});
+
+	it('a unit goes out as it was shown and counts in base units', () => {
+		count({ quantity: '2', unit: box });
+		const [entry] = queueState().pending;
+		expect(entry!.variables.input).toMatchObject({
+			quantity: '2',
+			unitId: 'u1',
+			unitFactor: '12',
+			expectedSeen: '10',
+		});
+		expect(entry!.label).toBe('Gezählt · Kabel · 2 Karton (24 Stück) · l1');
+		expect(shown().lines[0]).toMatchObject({
+			counted: '24',
+			entries: [
+				{ unitName: 'Karton', unitQuantity: '2', quantity: '24' },
+			],
+		});
+	});
+
+	it('rows are counted one by one, those left out are not 0', () => {
+		writePages('s1', [
+			page({
+				stockItems: [
+					row('r1', 'p1', '10', {
+						updatedAt: '2026-12-30T09:00:00.000Z',
+						expiresOn: '2027-01-05',
+					}),
+					row('r4', 'p1', '2', {
+						expiresOn: '2027-01-02',
+						openedOn: '2026-12-29',
+					}),
+					row('r5', 'p1', '4'),
+				],
+			}),
+		]);
+		const at = { productId: 'p1', locationId: 'l1' };
+		const rows = rowsToCount(stockOf('s1'), at);
+		expect(rows).toEqual([
+			{ expiresOn: '2027-01-02', openedOn: '2026-12-29', counted: null },
+			{ expiresOn: '2027-01-05', openedOn: null, counted: null },
+			{ expiresOn: null, openedOn: null, counted: null },
+		]);
+		count({
+			quantity: undefined,
+			rows: [
+				{
+					expiresOn: '2027-01-02',
+					openedOn: '2026-12-29',
+					quantity: '0',
+				},
+				{ expiresOn: '2027-01-05', openedOn: null, quantity: '12' },
+			],
+		});
+		const input = queueState().pending[0]!.variables.input as object;
+		expect(input).not.toHaveProperty('quantity');
+		expect(input).toHaveProperty('rows.length', 2);
+		const [first] = shown().lines;
+		// The same sum, but not the same rows.
+		expect(first).toMatchObject({ expected: '12', counted: '12' });
+		expect(differenceOf(first!)).toBe(0);
+		expect(differs(first!)).toBe(true);
+		// Counting again starts from all rows that were counted.
+		expect(
+			rowsToCount(stockOf('s1'), at, first, ['2027-02-01|']).map(
+				(r) => r.counted
+			)
+		).toEqual(['0', '12', null, null]);
+	});
+});
+
+describe('sending', () => {
+	it('a lost answer: the same id and time again, sentAt new', async () => {
+		count();
+		await settle();
+		mode = 'lost';
+		later(1);
+		await flush();
+		// It changes no stock, so nothing has to wait for its answer.
+		expect(queueState().pending[0]!.unanswered).toBeDefined();
+		expect(mayBeBooked('s1')).toBe(false);
+		mode = 'up';
+		later(1);
+		await flush();
+		expect(inputs.map((i) => [i.id, i.countedAt, i.sentAt])).toEqual([
+			['c1', '2026-12-30T10:00:00.000Z', expect.any(String)],
+			['c1', '2026-12-30T10:00:00.000Z', expect.any(String)],
+		]);
+		expect(inputs[0]!.sentAt < inputs[1]!.sentAt).toBe(true);
+		expect(queueState()).toEqual({ pending: [], failed: [] });
+	});
+
+	it('a double tap counts once', () => {
+		count();
+		count();
+		expect(queueState().pending).toHaveLength(1);
+	});
+
+	it('the answer takes the place of the waiting count', async () => {
+		mode = 'up';
+		await syncSpace('s1');
+		mode = 'down';
+		count();
+		await settle();
+		mode = 'up';
+		await flush();
+		const [kept] = readableCopy('s1')!.counts!;
+		expect(shown(kept).lines[0]).toMatchObject({
+			expected: '9',
+			counted: '8',
+			entries: [{ id: 'c1' }],
+		});
+		expect(shown(kept).lines[0]).not.toHaveProperty('waiting');
+	});
+
+	it('the counts of a kept space survive a restart', async () => {
+		counts = [session({ lines: [line('p1', '10', '9')] })];
+		expect(readableCopy('s1')!.counts).toBeNull();
+		mode = 'up';
+		await syncSpace('s1');
+		const before = readableCopy('s1')!.counts;
+		expect(before).toHaveLength(1);
+		vi.resetModules();
+		const { openCopy: reopen, readableCopy: read } = await import('./copy');
+		reopen('a');
+		expect(read('s1')!.counts).toEqual(before);
+	});
+
+	it('an older list of counts does not undo an answer', async () => {
+		mode = 'up';
+		await syncSpace('s1');
+		mode = 'down';
+		count();
+		await settle();
+		mode = 'up';
+		// The count arrives while the list is on its way.
+		onCounts = async () => {
+			onCounts = undefined;
+			await flush();
+			counts = [session({ lines: [line('p1', '9', '8')] })];
+		};
+		const list = await fetchCounts('s1');
+		expect(list[0]!.lines).toHaveLength(1);
+	});
+
+	it('without a copy the loaded list gets the answer', async () => {
+		queryClient.setQueryData(countsKey('s2'), [session()]);
+		mode = 'up';
+		count({ spaceId: 's2' });
+		await flush();
+		const [first] = queryClient.getQueryData<CountSession[]>(
+			countsKey('s2')
+		)!;
+		expect(first!.lines).toHaveLength(1);
+	});
+
+	it.each([
+		['COUNT_CLOSED', 'count.refused.closed', false],
+		['COUNT_CANCELLED', 'count.refused.cancelled', false],
+		['COUNT_SUBMITTED', 'count.refused.submitted', true],
+		['COUNT_PLACE', 'count.refused.place', false],
+		['COUNT_MERGED', 'count.refused.merged', false],
+		['PRODUCT_GONE', 'count.refused.gone', false],
+	])('%s waits in „Prüfen“ with its reason', async (reason, text, again) => {
+		count();
+		await settle();
+		mode = { code: 'VALIDATION', reason };
+		await flush();
+		const { pending, failed } = queueState();
+		expect(pending).toEqual([]);
+		expect(failed).toHaveLength(1);
+		expect(countRefusal(failed[0]!)).toBe(text);
+		expect(canResendCount(failed[0]!)).toBe(again);
+		// It does not count here either, and is not sent by itself.
+		expect(progressOf(shown()).counted).toBe(0);
+		mode = 'up';
+		await flush();
+		expect(inputs).toEqual([]);
+		if (!again) return;
+		// Reopened by a manager.
+		retry('c1');
+		await flush();
+		expect(inputs[0]).toMatchObject({
+			id: 'c1',
+			countedAt: '2026-12-30T10:00:00.000Z',
+		});
+	});
+});
+
+describe('handing in', () => {
+	const running = { id: 'k1', revision: 1 };
+
+	it('sends what waits first', async () => {
+		count();
+		await settle();
+		mode = 'up';
+		expect(await handIn('s1', running, true)).toBeNull();
+		expect(inputs).toHaveLength(1);
+		expect(submits).toEqual([running]);
+	});
+
+	it('not offline, and not while a count of it waits or was refused', async () => {
+		count();
+		expect(await handIn('s1', running, false)).toBe('count.handInOffline');
+		expect(await handIn('s1', running, true)).toBe('count.handInWaiting');
+		mode = { code: 'VALIDATION', reason: 'COUNT_PLACE' };
+		expect(await handIn('s1', running, true)).toBe('count.handInReview');
+		mode = 'up';
+		// Of another count it does not matter.
+		expect(await handIn('s1', { id: 'k2', revision: 4 }, true)).toBeNull();
+		expect(submits).toEqual([{ id: 'k2', revision: 4 }]);
+	});
+
+	it('shows the new state at once', async () => {
+		mode = 'up';
+		await syncSpace('s1');
+		await handIn('s1', running, true);
+		expect(readableCopy('s1')!.counts).toMatchObject([
+			{ status: 'submitted', revision: 2 },
+		]);
+	});
+
+	it.each([
+		['lost' as const, 'count.handInNoAnswer'],
+		[{ code: 'CONFLICT' }, 'count.changed'],
+		[{ code: 'VALIDATION', reason: 'COUNT_CANCELLED' }, 'count.cancelled'],
+		[{ code: 'A-FORBIDDEN' }, 'errors.forbidden'],
+	])('%o is said in words', async (answer, text) => {
+		mode = answer;
+		expect(await handIn('s1', running, true)).toBe(text);
+	});
+});
+
+it('only members count, in a writable space and while the count runs', () => {
+	expect(canCount(space, session())).toBe(true);
+	expect(canCount({ ...space, myRole: 'manager' }, session())).toBe(true);
+	expect(canCount({ ...space, myRole: 'viewer' }, session())).toBe(false);
+	expect(canCount({ ...space, readOnlyReason: 'SUSPENDED' }, session())).toBe(
+		false
+	);
+	expect(canCount(space, session({ status: 'submitted' }))).toBe(false);
+	expect(canCount(undefined, session())).toBe(false);
+});
+
+it('presets the place of a scanned product', () => {
+	const at = (id: string, productId: string) =>
+		line(productId, '1', '1', { location: { id, name: id } });
+	const lines = [at('l1', 'p1'), at('l1', 'p2'), at('l2', 'p2')];
+	const two = { ...session(), lines };
+	// The label of a place wins, also over the only place that has it.
+	expect(presetPlace(two, 'p1', 'l2')).toBe('l2');
+	expect(presetPlace(two, 'p1', 'l3')).toBe('l1');
+	expect(presetPlace(two, 'p1', undefined, 'l2')).toBe('l1');
+	expect(presetPlace(two, 'p2', undefined, 'l2')).toBe('l2');
+	expect(presetPlace(two, 'p2')).toBeUndefined();
+	expect(presetPlace(two, 'p9')).toBeUndefined();
+	expect(presetPlace(two, 'p9', undefined, 'l2')).toBe('l2');
+	expect(
+		presetPlace({ ...session({ locationIds: ['l1'] }), lines: [] }, 'p9')
+	).toBe('l1');
+});
+
+describe('a scan at the shelf', () => {
+	const scan = (
+		content: string,
+		source: 'qr' | 'barcode' | 'typed' = 'qr',
+		role = 'member'
+	) =>
+		scanToCount(
+			's1',
+			{ ...space, myRole: role },
+			session(),
+			content,
+			false,
+			source
+		);
+
+	it('finds a product by its code, a pack with its unit, or its label', async () => {
+		expect(await scan('11')).toMatchObject({
+			kind: 'product',
+			product: { id: 'p1' },
+			unit: undefined,
+		});
+		expect(await scan('99')).toMatchObject({
+			kind: 'product',
+			unit: { id: 'u1' },
+		});
+		expect(await scan(`${OWN}/q/p/abcdefgh23`)).toMatchObject({
+			kind: 'product',
+			product: { id: 'p1' },
+		});
+	});
+
+	it('takes the label of a place of the count only', async () => {
+		expect(await scan(`${OWN}/q/l/abcdefgh24`)).toEqual({
+			kind: 'place',
+			place: { id: 'l1', name: 'l1' },
+		});
+		expect(await scan(`${OWN}/q/l/abcdefgh25`)).toEqual({
+			kind: 'notice',
+			notice: { text: t('count.placeElsewhere', { place: 'l3' }) },
+		});
+	});
+
+	it('says what it cannot use', async () => {
+		expect(await scan('77')).toMatchObject({
+			notice: { title: 'net.offline' },
+		});
+		expect(await scan('https://example.com/x')).toMatchObject({
+			notice: { title: 'label.otherTitle' },
+		});
+		// One-dimensional: always a code.
+		expect(await scan('https://example.com/x', 'barcode')).toMatchObject({
+			notice: { title: 'net.offline' },
+		});
+	});
+});

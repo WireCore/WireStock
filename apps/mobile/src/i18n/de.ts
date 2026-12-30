@@ -346,6 +346,99 @@ export const de = {
 	'booking.reviewText': 'Der Server hat diese Änderungen nicht übernommen.',
 	'booking.retry': 'Erneut senden',
 	'booking.discard': 'Verwerfen',
+	'count.title': 'Inventur',
+	'count.open': 'Offene Inventuren: {count}',
+	'count.none': 'Keine offene Inventur',
+	'count.noneText': 'Ein Verwalter startet Inventuren in der Web-App.',
+	'count.error': 'Inventuren konnten nicht geladen werden.',
+	'count.gone': 'Diese Inventur ist nicht mehr offen.',
+	'count.notStarted': 'offen',
+	'count.running': 'läuft',
+	'count.submitted': 'wird geprüft',
+	'count.submittedText':
+		'Diese Inventur ist zur Prüfung abgegeben. Zählen geht erst wieder, wenn ein Verwalter nachzählen lässt.',
+	'count.viewer': 'Du kannst hier zusehen, aber nicht zählen.',
+	'count.readOnly':
+		'Dieser Bereich ist nur lesbar. Hier kannst du nicht zählen.',
+	'count.notBegun': 'Noch nicht begonnen',
+	'count.progress': '{counted} von {total} gezählt',
+	'count.search': 'Artikel suchen',
+	'count.notListed': 'Nicht auf der Liste',
+	'count.notListedText': 'Gefunden, obwohl hier laut Bestand keiner liegt?',
+	'count.noMatch': 'Kein Artikel gefunden',
+	'count.empty': 'An diesen Orten liegt laut Bestand nichts',
+	'count.emptyText': 'Scanne oder suche, was du dort findest.',
+	'count.stateOpen': 'offen',
+	'count.right': 'stimmt',
+	'count.expected': 'Soll {amount}',
+	'count.counted': 'Gezählt',
+	'count.amount': 'Menge',
+	'count.by': '{name}, {time}',
+	'count.before': 'vorher {amount}: {name}',
+	'count.you': 'du',
+	'count.waiting': 'wird noch gesendet',
+	'count.scan': 'Nächsten Artikel scannen',
+	'count.stopScan': 'Scannen beenden',
+	'count.placeHeld': 'Du zählst jetzt in „{place}“.',
+	'count.placeRelease': 'Alle Orte',
+	'count.placeElsewhere': '„{place}“ gehört nicht zu dieser Inventur.',
+	'count.codeOffline':
+		'Dieser Code ist nicht auf dem Gerät. Suche den Artikel in der Liste.',
+	'count.place': 'Gezählt in',
+	'count.already':
+		'Bisher gezählt: {amount} ({name}, {time}). Deine neue Zählung gilt dann statt dieser.',
+	'count.mode': 'Zählweise',
+	'count.asSum': 'Als Summe',
+	'count.byRow': 'Einzeln',
+	'count.zero': '0 heißt: Es ist nichts da.',
+	'count.rowsHelp':
+		'Was leer bleibt, gilt als nicht gezählt. 0 heißt: Es ist nichts da.',
+	'count.noDate': 'ohne MHD',
+	'count.invalid':
+		'Bitte eine Menge mit höchstens 3 Nachkommastellen eingeben. Auch 0 ist möglich.',
+	'count.rowsInvalid':
+		'Bitte mindestens eine Menge eingeben, mit höchstens 3 Nachkommastellen. Auch 0 ist möglich.',
+	'count.save': 'Zählung speichern',
+	'count.finish': 'Zählung abschließen',
+	'count.summary': '{count} Artikel gezählt, {differences}',
+	'count.noDifference': 'keine Differenz',
+	'count.oneDifference': '1 Differenz',
+	'count.differences': '{count} Differenzen',
+	'count.summaryText':
+		'Ein Verwalter prüft und bucht die Differenzen in der Web-App.',
+	'count.nothing': 'Noch nichts gezählt.',
+	'count.difference': 'Soll {expected}, gezählt {counted}',
+	'count.differenceTitle': 'Differenzen',
+	'count.openLines': 'Nicht gezählt: {count}',
+	'count.openText':
+		'Diese Artikel bleiben unverändert. Sie gelten nicht als 0.',
+	'count.unsent': 'Noch nicht gesendete Zählungen: {count}',
+	'count.unsentText': 'Sie werden vor dem Abgeben gesendet.',
+	'count.handIn': 'Zur Prüfung geben',
+	'count.goOn': 'Weiter zählen',
+	'count.handInOffline':
+		'Zur Prüfung geben geht nur mit Netz. Deine Zählungen bleiben auf dem Gerät.',
+	'count.handInWaiting':
+		'Noch nicht alle Zählungen sind beim Server. Versuche es gleich noch einmal.',
+	'count.handInReview':
+		'Der Server hat Zählungen nicht übernommen. Sieh sie dir zuerst unter „Prüfen“ an.',
+	'count.handInNoAnswer':
+		'Der Server hat nicht geantwortet. Du kannst es gefahrlos noch einmal versuchen.',
+	'count.changed':
+		'Die Inventur wurde inzwischen geändert. Sieh sie dir noch einmal an und gib sie dann ab.',
+	'count.cancelled': 'Die Inventur wurde inzwischen abgebrochen.',
+	'count.refused.closed':
+		'Die Inventur war schon abgeschlossen. Deine Menge zählt nicht mehr mit und hat den Bestand nicht geändert.',
+	'count.refused.cancelled':
+		'Die Inventur wurde abgebrochen. Deine Menge wurde nicht übernommen und hat den Bestand nicht geändert.',
+	'count.refused.submitted':
+		'Die Inventur war schon zur Prüfung abgegeben, als du gezählt hast. Deine Menge zählt nicht mit. Lässt ein Verwalter nachzählen, kannst du sie erneut senden.',
+	'count.refused.place':
+		'Dieser Ort gehört nicht zu der Inventur. Deine Menge wurde nicht übernommen.',
+	'count.refused.merged':
+		'Der Artikel wurde nach deiner Zählung mit einem anderen zusammengeführt. Deine Menge meint nur einen von beiden und zählt nicht mit. Zähle ihn neu.',
+	'count.refused.gone':
+		'Der Artikel wurde inzwischen gelöscht. Deine Menge wurde nicht übernommen.',
 	'shopping.title': 'Einkaufsliste',
 	'shopping.name': 'Was fehlt?',
 	'shopping.nameMissing': 'Bitte einen Namen eingeben.',

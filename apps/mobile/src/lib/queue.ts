@@ -16,6 +16,7 @@ import {
 	type CopyProduct,
 } from './copy';
 import { syncSpace } from './copySync';
+import { countLineDocument, storeLine, type CountLine } from './countData';
 import {
 	joinEdits,
 	keptProductDocument,
@@ -52,6 +53,7 @@ const MUTATIONS = {
 	removeShopping: removeShoppingDocument,
 	updateProduct: updateProductDocument,
 	setSetting: setSettingDocument,
+	countLine: countLineDocument,
 };
 export type MutationName = keyof typeof MUTATIONS;
 export type EditName = 'updateProduct' | 'setSetting';
@@ -88,6 +90,9 @@ export type QueueEntry = {
 	/// Of a `removeShopping` that takes a mark back: the line as the mark made
 	/// it, and when the person asked for it.
 	undo?: { revision: number; at: number };
+	/// Of `countLine`: the line as this count makes it, with the stock expected
+	/// at that moment.
+	line?: CountLine;
 	/// A refused edit whose product is gone: the one it was merged into, null
 	/// when it was deleted.
 	kept?: { id: string; name: string } | null;
@@ -174,6 +179,7 @@ export type NewEntry = Pick<
 	| 'names'
 	| 'edit'
 	| 'mark'
+	| 'line'
 >;
 
 /// Queues requests for the signed-in account and server in one write, all or
@@ -548,6 +554,10 @@ export function unsentCount(spaceId?: string): number {
 	).length;
 }
 
+/// The stock count an entry belongs to.
+export const countOf = (e: QueueEntry) =>
+	e.line && (e.variables.input as { countId: string }).countId;
+
 /// An entry whose answer does not come for this long, although others do, must
 /// not keep the copy from syncing for ever.
 const MAX_UNANSWERED_MS = 24 * 3_600_000;
@@ -555,7 +565,7 @@ const MAX_UNANSWERED_MS = 24 * 3_600_000;
 /// Whether the server may have booked a waiting entry of the space already:
 /// stock loaded now could contain it, and the shown stock would count it twice.
 /// Not for edits: they set a value, so twice is the same as once. Marks as almost
-/// empty change no stock.
+/// empty and counts change no stock.
 export const mayBeBooked = (spaceId: string): boolean =>
 	queueState().pending.some(
 		(e) =>
@@ -564,12 +574,13 @@ export const mayBeBooked = (spaceId: string): boolean =>
 			!e.edit &&
 			e.mutation !== 'almostEmpty' &&
 			e.mutation !== 'removeShopping' &&
+			e.mutation !== 'countLine' &&
 			e.unanswered !== undefined &&
 			Math.abs(Date.now() - e.unanswered) < MAX_UNANSWERED_MS
 	);
 
 /// The variables as they go out. The phone's clock at this attempt lets the
-/// server correct `occurredAt`; it is not stored, a retry has another one.
+/// server correct `occurredAt` and `countedAt`; it is not stored, a retry has another one.
 function outgoing({ mutation, variables, edit }: QueueEntry) {
 	if (edit)
 		return {
@@ -578,7 +589,8 @@ function outgoing({ mutation, variables, edit }: QueueEntry) {
 		};
 	const sentAt = new Date().toISOString();
 	const input = variables.input as { receive?: object };
-	if (mutation === 'book') return { input: { ...input, sentAt } };
+	if (mutation === 'book' || mutation === 'countLine')
+		return { input: { ...input, sentAt } };
 	return mutation === 'checkShopping' && input.receive
 		? { input: { ...input, receive: { ...input.receive, sentAt } } }
 		: variables;
@@ -791,6 +803,28 @@ async function send(): Promise<boolean> {
 					>;
 					marked(entry, markAlmostEmpty);
 					changed.add(entry.spaceId);
+					continue;
+				}
+				if (entry.line) {
+					const { countLine } = answer as unknown as ResultOf<
+						typeof countLineDocument
+					>;
+					if (isMine(entry)) {
+						try {
+							storeLine(
+								entry.spaceId,
+								countOf(entry)!,
+								countLine
+							);
+						} catch {
+							// E.g. a full disk: the entry must go all the same.
+						}
+					}
+					// No stock changed, so nothing has to be loaded.
+					save((s) => ({
+						...s,
+						pending: without(s.pending, entry.id),
+					}));
 					continue;
 				}
 				// Booked now or before (a replay): done either way. The rows and

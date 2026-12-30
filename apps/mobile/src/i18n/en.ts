@@ -334,6 +334,98 @@ export const en: Record<keyof typeof de, string> = {
 	'booking.reviewText': 'The server did not accept these changes.',
 	'booking.retry': 'Send again',
 	'booking.discard': 'Discard',
+	'count.title': 'Stock count',
+	'count.open': 'Open stock counts: {count}',
+	'count.none': 'No open stock count',
+	'count.noneText': 'A manager starts stock counts in the web app.',
+	'count.error': 'Stock counts could not be loaded.',
+	'count.gone': 'This stock count is not open any more.',
+	'count.notStarted': 'open',
+	'count.running': 'running',
+	'count.submitted': 'being checked',
+	'count.submittedText':
+		'This stock count was handed in for its check. You can count again once a manager reopens it.',
+	'count.viewer': 'You can follow this count, but not take part.',
+	'count.readOnly': 'This space is read-only. You cannot count here.',
+	'count.notBegun': 'Not started yet',
+	'count.progress': '{counted} of {total} counted',
+	'count.search': 'Search products',
+	'count.notListed': 'Not on the list',
+	'count.notListedText': 'Found one although none should be here?',
+	'count.noMatch': 'No product found',
+	'count.empty': 'Nothing should be at these locations',
+	'count.emptyText': 'Scan or search for what you find there.',
+	'count.stateOpen': 'open',
+	'count.right': 'correct',
+	'count.expected': 'Expected {amount}',
+	'count.counted': 'Counted',
+	'count.amount': 'Amount',
+	'count.by': '{name}, {time}',
+	'count.before': 'before {amount}: {name}',
+	'count.you': 'you',
+	'count.waiting': 'still being sent',
+	'count.scan': 'Scan next product',
+	'count.stopScan': 'Stop scanning',
+	'count.placeHeld': 'You are now counting in “{place}”.',
+	'count.placeRelease': 'All locations',
+	'count.placeElsewhere': '“{place}” is not part of this stock count.',
+	'count.codeOffline':
+		'This code is not on the device. Search for the product in the list.',
+	'count.place': 'Counted in',
+	'count.already':
+		'Counted so far: {amount} ({name}, {time}). Your new count replaces it.',
+	'count.mode': 'Way of counting',
+	'count.asSum': 'As a sum',
+	'count.byRow': 'One by one',
+	'count.zero': '0 means there is nothing.',
+	'count.rowsHelp':
+		'What stays empty is not counted. 0 means there is nothing.',
+	'count.noDate': 'no best-before date',
+	'count.invalid':
+		'Please enter an amount with at most 3 decimals. 0 is possible too.',
+	'count.rowsInvalid':
+		'Please enter at least one amount, with at most 3 decimals. 0 is possible too.',
+	'count.save': 'Save count',
+	'count.finish': 'Finish counting',
+	'count.summary': 'Products counted: {count}, {differences}',
+	'count.noDifference': 'no difference',
+	'count.oneDifference': '1 difference',
+	'count.differences': '{count} differences',
+	'count.summaryText':
+		'A manager checks and books the differences in the web app.',
+	'count.nothing': 'Nothing counted yet.',
+	'count.difference': 'Expected {expected}, counted {counted}',
+	'count.differenceTitle': 'Differences',
+	'count.openLines': 'Not counted: {count}',
+	'count.openText':
+		'These products stay as they are. They do not count as 0.',
+	'count.unsent': 'Counts not sent yet: {count}',
+	'count.unsentText': 'They are sent before the count is handed in.',
+	'count.handIn': 'Hand in for checking',
+	'count.goOn': 'Go on counting',
+	'count.handInOffline':
+		'Handing in needs a network. Your counts stay on the device.',
+	'count.handInWaiting':
+		'Not all counts have reached the server yet. Try again in a moment.',
+	'count.handInReview':
+		'The server did not accept some counts. Look at them under “Check” first.',
+	'count.handInNoAnswer':
+		'The server did not answer. It is safe to try again.',
+	'count.changed':
+		'The stock count was changed meanwhile. Look at it again, then hand it in.',
+	'count.cancelled': 'The stock count was cancelled meanwhile.',
+	'count.refused.closed':
+		'The stock count was closed already. Your amount does not count any more and did not change the stock.',
+	'count.refused.cancelled':
+		'The stock count was cancelled. Your amount was not accepted and did not change the stock.',
+	'count.refused.submitted':
+		'The stock count had been handed in when you counted. Your amount does not count. If a manager reopens it, you can send it again.',
+	'count.refused.place':
+		'This location is not part of the stock count. Your amount was not accepted.',
+	'count.refused.merged':
+		'The product was merged with another one after you counted it. Your amount is about only one of them and does not count. Count it again.',
+	'count.refused.gone':
+		'The product was deleted meanwhile. Your amount was not accepted.',
 	'shopping.title': 'Shopping list',
 	'shopping.name': 'What is missing?',
 	'shopping.nameMissing': 'Please enter a name.',

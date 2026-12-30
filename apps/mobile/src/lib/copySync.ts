@@ -9,9 +9,11 @@ import {
 	keptSpaces,
 	markSpace,
 	removedByHand,
+	writeCounts,
 	writePages,
 } from './copy';
 import { serverReady } from './config';
+import { fetchCounts } from './countData';
 import { queryClient } from './queryClient';
 import { flush, mayBeBooked, refreshConflicts } from './queue';
 import { fillThumbs } from './thumbs';
@@ -166,7 +168,7 @@ async function fetchPage(spaceId: string, since: string | null) {
 
 /// What the server's queries loaded of the space: the copy replaces it.
 function dropQueries(spaceId: string, ...more: string[]) {
-	for (const key of ['stock', 'locations', 'product', ...more])
+	for (const key of ['stock', 'locations', 'product', 'counts', ...more])
 		queryClient.removeQueries({ queryKey: [key, spaceId] });
 }
 
@@ -219,6 +221,9 @@ async function load(spaceId: string): Promise<void> {
 			writePages(spaceId, pages, true);
 		if (!copy.complete) dropQueries(spaceId);
 		refreshConflicts(spaceId);
+		const counts = await fetchCounts(spaceId);
+		if (!valid()) return;
+		writeCounts(spaceId, counts);
 		markSpace(spaceId, { failed: false });
 	} catch (error) {
 		if (!valid()) return;

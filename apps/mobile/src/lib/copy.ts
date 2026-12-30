@@ -9,6 +9,7 @@ import {
 import { useSyncExternalStore } from 'react';
 import type { Row } from './booking';
 import { serverUrl } from './config';
+import type { CountSession } from './countData';
 import type { Changes } from './copySync';
 import type { CopySetting } from './productEdit';
 import { storage } from './storage';
@@ -21,13 +22,14 @@ const DIRECTORY = process.env.EXPO_OS === 'ios' ? Paths.cache.uri : undefined;
 export const THUMBS = new Directory(Paths.cache, 'thumbs');
 
 /// Another version drops the copy and loads it again: raise it with SCHEMA.
-const VERSION = 2;
-// Amounts are TEXT, as the API sends them. `search` and `codes` are folded.
+const VERSION = 3;
+// Amounts are TEXT, as the API sends them. `search` and `codes` are folded;
+// `counts` is JSON.
 const SCHEMA = `
 CREATE TABLE meta (owner TEXT NOT NULL);
 CREATE TABLE space (
 	id TEXT PRIMARY KEY, cursor TEXT, complete INTEGER NOT NULL,
-	syncedAt INTEGER, fullAt INTEGER
+	syncedAt INTEGER, fullAt INTEGER, counts TEXT
 );
 CREATE TABLE product (
 	spaceId TEXT, id TEXT, name TEXT, category TEXT, tags TEXT, baseUnit TEXT,
@@ -121,6 +123,11 @@ const COLUMNS = {
 type Table = keyof typeof COLUMNS;
 
 export type CopyProduct = Changes['products'][number];
+/// A hit of a product search.
+export type FoundProduct = Pick<
+	CopyProduct,
+	'id' | 'name' | 'category' | 'baseUnit' | 'imageUrl'
+>;
 export type CopyLocation = Changes['locations'][number];
 /// What `writeRows` takes: a page of `changes`, or parts of one.
 export type CopyRows = Partial<
@@ -150,6 +157,8 @@ export type SpaceCopy = {
 	syncing: boolean;
 	/// The last sync did not get through.
 	failed: boolean;
+	/// The open stock counts, null until they were loaded once.
+	counts: CountSession[] | null;
 };
 
 let db: SQLiteDatabase | null = null;
@@ -225,6 +234,7 @@ const fresh = (): SpaceCopy => ({
 	fullAt: null,
 	syncing: false,
 	failed: false,
+	counts: null,
 });
 
 function wipe() {
@@ -286,10 +296,16 @@ export function openCopy(accountId: string | null): void {
 						complete: number;
 						syncedAt: number | null;
 						fullAt: number | null;
+						counts: string | null;
 					}>('SELECT * FROM space')
 					.map(({ id, ...s }) => [
 						id,
-						{ ...s, complete: !!s.complete },
+						{
+							...s,
+							complete: !!s.complete,
+							counts: JSON.parse(s.counts ?? 'null') as
+								CountSession[] | null,
+						},
 					])
 			);
 			spaces = new Map(
@@ -564,8 +580,11 @@ export function writePages(
 			spaceId
 		);
 		file.runSync(
-			`INSERT OR REPLACE INTO space (id, cursor, complete, syncedAt, fullAt)
-			VALUES (?, ?, ?, ?, ?)`,
+			`INSERT INTO space (id, cursor, complete, syncedAt, fullAt)
+			VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (id) DO UPDATE SET cursor = excluded.cursor,
+				complete = excluded.complete, syncedAt = excluded.syncedAt,
+				fullAt = excluded.fullAt`,
 			spaceId,
 			next.cursor,
 			Number(complete),
@@ -584,6 +603,19 @@ export function writePages(
 		...next,
 		...(changed && { version: ++counter }),
 	});
+}
+
+/// Stores the open stock counts of a kept space. In memory first: they show also
+/// when the disk is full.
+export function writeCounts(spaceId: string, counts: CountSession[]): void {
+	const copy = spaces.get(spaceId);
+	if (!db || !copy) return;
+	set(spaceId, { ...copy, counts });
+	db.runSync(
+		'UPDATE space SET counts = ? WHERE id = ?',
+		JSON.stringify(counts),
+		spaceId
+	);
 }
 
 let answers = 0;
@@ -728,6 +760,20 @@ export function copySetting(spaceId: string, productId: string): CopySetting {
 		}
 	);
 }
+
+/// The products `search` finds (as in `copyMatches`), by name.
+export const copyProducts = (
+	spaceId: string,
+	search: string,
+	limit: number
+): FoundProduct[] =>
+	all<FoundProduct>(
+		`SELECT id, name, category, baseUnit, imageUrl FROM product p
+		WHERE spaceId = ? AND ${MATCHES} ORDER BY p.search, p.id LIMIT ?`,
+		spaceId,
+		...words(search),
+		limit
+	);
 
 /// What a code stands for in the copy: a product and, for the code of a pack,
 /// its unit. Null: the copy does not know it, the server may.

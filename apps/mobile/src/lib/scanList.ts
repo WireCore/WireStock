@@ -240,6 +240,38 @@ export type ScanOutcome =
 
 const notice = (notice: Notice): ScanOutcome => ({ kind: 'notice', notice });
 
+/// The product of a label as this space has it.
+export async function labelProduct(
+	spaceId: string,
+	id: string,
+	online: boolean
+): Promise<
+	| { kind: 'product'; product: ScanProduct }
+	| { kind: 'notice'; notice: Notice }
+> {
+	const offline = {
+		kind: 'notice' as const,
+		notice: targetNotice({ kind: 'offline' }),
+	};
+	const known = copyProduct(spaceId, id);
+	if (known) return { kind: 'product', product: known };
+	if (!online) return offline;
+	try {
+		const { product } = await gqlWithin(LOOKUP_MS, productDocument, {
+			spaceId,
+			id,
+		});
+		return { kind: 'product', product };
+	} catch (error) {
+		if (!(error instanceof GqlError)) return offline;
+		if (error.code !== 'NOT_FOUND') throw error;
+		return {
+			kind: 'notice',
+			notice: { text: t('scanMode.productElsewhere') },
+		};
+	}
+}
+
 async function scanLabel(
 	spaceId: string,
 	label: Parameters<typeof resolveLabel>[1],
@@ -262,30 +294,18 @@ async function scanLabel(
 		return { kind: 'place', place };
 	}
 	if (target.kind !== 'product') return notice(targetNotice(target));
-	const { id } = target.product;
-	let product: ScanProduct | null = copyProduct(spaceId, id);
-	if (!product) {
-		if (!online) return notice(targetNotice({ kind: 'offline' }));
-		try {
-			({ product } = await gqlWithin(LOOKUP_MS, productDocument, {
-				spaceId,
-				id,
-			}));
-		} catch (error) {
-			if (!(error instanceof GqlError))
-				return notice(targetNotice({ kind: 'offline' }));
-			if (error.code !== 'NOT_FOUND') throw error;
-			return notice({ text: t('scanMode.productElsewhere') });
-		}
-		if (!mine()) return null;
-	}
-	return {
-		kind: 'counted',
-		line: countProduct(spaceId, product, undefined, null),
-	};
+	const found = await labelProduct(spaceId, target.product.id, online);
+	if (!mine()) return null;
+	return found.kind === 'notice'
+		? found
+		: {
+				kind: 'counted',
+				line: countProduct(spaceId, found.product, undefined, null),
+			};
 }
 
-const unitIn = (
+/// The unit a code stands for, where the space has units.
+export const unitIn = (
 	space: { modules: string[] },
 	{ product, unit }: Extract<Resolved, { kind: 'product' }>
 ) => unitsOf(space, product).find((u) => u.id === unit?.id);

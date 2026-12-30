@@ -336,19 +336,27 @@ function booked(listed: Row[], b: StockChange): Row[] {
 		: taken;
 }
 
+/// "3 l", in a unit "2 Karton (24 Stück)"; the quantity is one in the unit.
+export function amountText(
+	quantity: string,
+	unit: Pick<Unit, 'name' | 'factor'> | undefined,
+	baseUnit: string,
+	locale: string
+): string {
+	const base = formatQuantity(
+		inBase(quantity, unit?.factor),
+		baseUnit,
+		locale
+	);
+	return unit
+		? `${formatUnits(Number(quantity), unit.name, locale)} (${base})`
+		: base;
+}
+
 function entryOf(b: Booking, occurredAt: string, locale: string): NewEntry {
-	const { quantity, unit } = b;
-	const base =
-		quantity &&
-		formatQuantity(
-			inBase(quantity, unit?.factor),
-			b.product.baseUnit,
-			locale
-		);
 	const amount =
-		quantity && unit
-			? `${formatUnits(Number(quantity), unit.name, locale)} (${base})`
-			: base;
+		b.quantity &&
+		amountText(b.quantity, b.unit, b.product.baseUnit, locale);
 	return {
 		id: b.movementId,
 		spaceId: b.spaceId,

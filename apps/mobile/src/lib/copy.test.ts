@@ -147,6 +147,8 @@ beforeEach(async () => {
 		'fetch',
 		vi.fn<typeof globalThis.fetch>(async (_url, init) => {
 			const request = JSON.parse(init!.body as string) as Request;
+			if (request.query.includes('AppCounts'))
+				return json({ data: { countSessions: [] } });
 			if (!request.query.includes('AppChanges'))
 				return json({ data: await other(request) });
 			asked.push(request.variables.since);
