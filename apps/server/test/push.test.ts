@@ -32,6 +32,9 @@ import { fakeExpo, type Message, quiet } from './helpers/expo.js';
 import { signUpAndSignIn } from './helpers/session.js';
 import { uuidv7 } from './helpers/uuid.js';
 
+// Many steps wait for what still runs; 5 s are too few on a slow machine.
+vi.setConfig({ testTimeout: 30_000 });
+
 const MINUTE = 60_000;
 const app = buildServer();
 let expo: Awaited<ReturnType<typeof fakeExpo>>;
@@ -441,47 +444,43 @@ describe('who gets a message', () => {
 });
 
 describe('what counts as an event', () => {
-	it(
-		'adding, marking as almost empty and checking off; nothing else and no repetition',
-		{ timeout: 30_000 },
-		async () => {
-			const s = await setup();
-			const expects = async (told: boolean) => {
-				expect((await received()).length > 0).toBe(told);
-				await pass(11 * MINUTE);
-				expo.requests.length = 0;
-			};
-			const item = await s.add(s.member);
-			await expects(true);
-			await s.add(s.member, { id: item.id });
-			await expects(false);
-			await ok(s.member, CHECK, { input: { id: item.id } });
-			await expects(true);
-			await ok(s.member, CHECK, { input: { id: item.id } });
-			await expects(false);
-			await ok(s.member, UNCHECK, { id: item.id });
-			await expects(false);
-			await ok(s.member, REMOVE, { id: item.id });
-			await expects(false);
-			const key = { spaceId: s.spaceId, productId: s.milk };
-			const marked = await ok<{ id: string }>(s.member, MARK, key);
-			await expects(true);
-			await ok(s.member, MARK, key);
-			await expects(false);
-			const input = {
-				id: marked.id,
-				receive: {
-					movementId: uuidv7(),
-					locationId: s.shelf,
-					quantity: '1',
-				},
-			};
-			await ok(s.member, CHECK, { input });
-			await expects(true);
-			await ok(s.member, CHECK, { input });
-			await expects(false);
-		}
-	);
+	it('adding, marking as almost empty and checking off; nothing else and no repetition', async () => {
+		const s = await setup();
+		const expects = async (told: boolean) => {
+			expect((await received()).length > 0).toBe(told);
+			await pass(11 * MINUTE);
+			expo.requests.length = 0;
+		};
+		const item = await s.add(s.member);
+		await expects(true);
+		await s.add(s.member, { id: item.id });
+		await expects(false);
+		await ok(s.member, CHECK, { input: { id: item.id } });
+		await expects(true);
+		await ok(s.member, CHECK, { input: { id: item.id } });
+		await expects(false);
+		await ok(s.member, UNCHECK, { id: item.id });
+		await expects(false);
+		await ok(s.member, REMOVE, { id: item.id });
+		await expects(false);
+		const key = { spaceId: s.spaceId, productId: s.milk };
+		const marked = await ok<{ id: string }>(s.member, MARK, key);
+		await expects(true);
+		await ok(s.member, MARK, key);
+		await expects(false);
+		const input = {
+			id: marked.id,
+			receive: {
+				movementId: uuidv7(),
+				locationId: s.shelf,
+				quantity: '1',
+			},
+		};
+		await ok(s.member, CHECK, { input });
+		await expects(true);
+		await ok(s.member, CHECK, { input });
+		await expects(false);
+	});
 
 	it('only the booking that takes the stock below the minimum, without a shopping message', async () => {
 		const s = await setup();
@@ -583,29 +582,25 @@ describe('what counts as an event', () => {
 });
 
 describe('collecting', () => {
-	it(
-		'sends the first at once and one more after a burst, 10 minutes apart',
-		{ timeout: 30_000 },
-		async () => {
-			const s = await setup();
-			await s.add(s.member);
-			expect(await received()).toEqual(['admin', 'manager', 'viewer']);
-			for (let i = 0; i < 5; i++) await s.add(s.member);
-			await pass(9 * MINUTE);
-			expect(await received()).toEqual([]);
-			await pass(MINUTE);
-			expect(await received()).toEqual(['admin', 'manager', 'viewer']);
-			// The last one opens a new pause.
-			await s.add(s.member);
-			expect(await received()).toEqual([]);
-			await pass(10 * MINUTE);
-			expect(await received()).toEqual(['admin', 'manager', 'viewer']);
-			await pass(10 * MINUTE);
-			expect(await received()).toEqual([]);
-			await s.add(s.member);
-			expect(await received()).toEqual(['admin', 'manager', 'viewer']);
-		}
-	);
+	it('sends the first at once and one more after a burst, 10 minutes apart', async () => {
+		const s = await setup();
+		await s.add(s.member);
+		expect(await received()).toEqual(['admin', 'manager', 'viewer']);
+		for (let i = 0; i < 5; i++) await s.add(s.member);
+		await pass(9 * MINUTE);
+		expect(await received()).toEqual([]);
+		await pass(MINUTE);
+		expect(await received()).toEqual(['admin', 'manager', 'viewer']);
+		// The last one opens a new pause.
+		await s.add(s.member);
+		expect(await received()).toEqual([]);
+		await pass(10 * MINUTE);
+		expect(await received()).toEqual(['admin', 'manager', 'viewer']);
+		await pass(10 * MINUTE);
+		expect(await received()).toEqual([]);
+		await s.add(s.member);
+		expect(await received()).toEqual(['admin', 'manager', 'viewer']);
+	});
 
 	it('the last one about the minimum only while something is below it', async () => {
 		const s = await setup();
