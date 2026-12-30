@@ -137,10 +137,12 @@ export function lotLabel(row: {
 	product: { tracking?: Tracking };
 }): string {
 	if (row.lot) return lotText(row.lot);
-	return isTracked(row.product)
-		? i18n.global.t(`lots.without.${row.product.tracking}`)
-		: '';
+	return isTracked(row.product) ? withoutText(row.product.tracking) : '';
 }
+
+/// "ohne Charge", "ohne Seriennummer".
+export const withoutText = (tracking?: Tracking) =>
+	i18n.global.t(`lots.without.${tracking === 'serial' ? 'serial' : 'batch'}`);
 
 type Part = {
 	lot?: Pick<LotRow, 'id' | 'code' | 'kind'> | null;
@@ -158,12 +160,15 @@ export function byLot(parts: readonly Part[]) {
 }
 
 /// "L26-1207: 4,2 kg, dann L26-1214: 0,8 kg".
-export function partsText(parts: readonly Part[], baseUnit: string): string {
+export function partsText(
+	parts: readonly Part[],
+	{ baseUnit, tracking }: { baseUnit: string; tracking?: Tracking }
+): string {
 	const { t, locale } = i18n.global;
 	return byLot(parts)
 		.map(
 			({ lot, quantity }) =>
-				`${lot?.code ?? t('lots.without.batch')}: ${formatQuantity(quantity, baseUnit, locale.value)}`
+				`${lot?.code ?? withoutText(tracking)}: ${formatQuantity(quantity, baseUnit, locale.value)}`
 		)
 		.join(t('lots.then'));
 }

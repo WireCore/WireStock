@@ -204,6 +204,15 @@ it('names the batch of a booking, several with their amounts', async () => {
 			],
 		},
 		{ ...consume, id: 'm4', parts: [{ lot: null, quantity: '1' }] },
+		{
+			...consume,
+			id: 'm5',
+			product: { ...consume.product, tracking: 'serial' },
+			parts: [
+				{ lot: { ...lot('S1'), kind: 'serial' }, quantity: '1' },
+				{ lot: null, quantity: '2' },
+			],
+		},
 	];
 	const router = createRouter({
 		history: createMemoryHistory(),
@@ -220,7 +229,7 @@ it('names the batch of a booking, several with their amounts', async () => {
 		global: { plugins: [VueQueryPlugin, i18n, router] },
 	});
 	await flushPromises();
-	const [one, two, none] = wrapper
+	const [one, two, none, serial] = wrapper
 		.findAll('tbody tr')
 		.map((r) => r.text().replace(/\s+/g, ' '));
 	expect(one).toContain('Batch L1');
@@ -228,5 +237,6 @@ it('names the batch of a booking, several with their amounts', async () => {
 	expect(two).toContain('Batch L1: 4.2 l');
 	expect(two).toContain('without a batch: 0.8 l');
 	expect(none).not.toContain('batch');
+	expect(serial).toContain('without a serial number: 2 l');
 	expect(wrapper.get('tbody a').attributes('href')).toBe('/s/s/batches/L1');
 });

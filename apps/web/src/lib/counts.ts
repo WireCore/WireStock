@@ -193,6 +193,51 @@ export function rowText(
 		.join(', ');
 }
 
+/// Tells the rows of a line apart as the person can: the unopened ones of a
+/// batch are one pile, booked with its date or before it had one.
+export const keyOf = (r: CountRow) =>
+	r.lot
+		? `${r.lot.id}|${r.openedOn}|${r.openedOn && bestBefore(r)}`
+		: `${r.expiresOn}|${r.openedOn}`;
+
+/// The rows that are one for the person, with their sums.
+export type CountPile = CountRow & { rows: CountRow[] };
+const rounded = (n: number) => Math.round(n * 1000) / 1000;
+const sumOf = (amounts: string[]) =>
+	String(rounded(amounts.reduce((sum, n) => sum + Number(n), 0)));
+
+export function piles(rows: readonly CountRow[]): CountPile[] {
+	const found = new Map<string, CountRow[]>();
+	for (const r of rows)
+		found.set(keyOf(r), [...(found.get(keyOf(r)) ?? []), r]);
+	return [...found.values()].map((same) => {
+		const counted = same.flatMap((r) => r.counted ?? []);
+		return {
+			...same[0]!,
+			expected: sumOf(same.map((r) => r.expected)),
+			counted: counted.length ? sumOf(counted) : null,
+			rows: same,
+		};
+	});
+}
+
+/// The counted amount of a pile on its rows: each gets what it should hold,
+/// the rest goes to the one with the date. In base units.
+export function splitPile({ rows }: CountPile, quantity: number) {
+	let rest = quantity;
+	const parts = rows.map((row) => {
+		const take = Math.min(rest, Math.max(Number(row.expected), 0));
+		rest = rounded(rest - take);
+		return { row, quantity: take };
+	});
+	// A new amount cannot go to a row that holds nothing any more.
+	const held = parts.filter((p) => Number(p.row.expected) !== 0);
+	const open = held.length ? held : parts;
+	const last = open.find((p) => p.row.expiresOn) ?? open[0]!;
+	last.quantity = rounded(last.quantity + rest);
+	return parts.map((p) => ({ ...p, quantity: String(p.quantity) }));
+}
+
 /// A counted line with a difference, in any of its rows.
 export const differs = (line: CountLine) =>
 	line.counted != null &&

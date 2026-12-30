@@ -2272,6 +2272,34 @@ describe('reading', () => {
 		expect(text).not.toContain('ohne MHD');
 	});
 
+	it('a batch booked with and without its date is one entry in the report', async () => {
+		const t = await setup();
+		await t.book('receive', '3', { lotCode: 'A' });
+		await t.book('receive', '5', { lotCode: 'A', expiresOn: JAN });
+		const lotId = await t.lotId('A');
+		const id = await t.start();
+		await t.count(id, {
+			rows: [
+				{ lotId, expiresOn: null, openedOn: null, quantity: '3' },
+				{ lotId, expiresOn: JAN, openedOn: null, quantity: '4' },
+			],
+		});
+		await t.close(id);
+		const pdf = await app.inject({
+			url: `/api/v1/counts/${id}/protocol.pdf`,
+			headers: { authorization: `Bearer ${t.owner.token}` },
+		});
+		const text = mupdf.Document.openDocument(
+			pdf.rawPayload,
+			'application/pdf'
+		)
+			.loadPage(0)
+			.toStructuredText('')
+			.asText();
+		expect(text.match(/Charge A/g)).toHaveLength(1);
+		expect(text).toMatch(/Charge A, MHD 01\.01\.2027\s+8\s+7\s+\u22121/);
+	});
+
 	it('exports get two columns at the end once there are lots', async () => {
 		const t = await setup();
 		const csv = async (kind: string) =>
@@ -2523,6 +2551,50 @@ describe('tracing', () => {
 		await t.book('consume', '3', { lotId, locationId: t.other });
 		await t.book('empty', undefined, { lotId, locationId: t.other });
 		expect(figures(await traceOf(t, 'L1'))).toBe('10 2 12 0');
+		const pdf = await file(t, t.owner, 'pdf', lotId);
+		expect(pdfText(pdf.rawPayload)).toMatch(/Geleert\s+\+1 Stück/);
+	});
+
+	it('reads the figures from one state', async () => {
+		const t = await busy();
+		const real = prisma.$transaction.bind(prisma) as (
+			work: (tx: object) => Promise<unknown>,
+			options: object
+		) => Promise<unknown>;
+		let booked = false;
+		// Somebody books between the bookings and the stock.
+		const spy = vi.spyOn(prisma, '$transaction').mockImplementationOnce(((
+			work: (tx: object) => Promise<unknown>,
+			options: object
+		) =>
+			real(
+				(tx) =>
+					work(
+						new Proxy(tx as typeof prisma, {
+							get: (target, key) =>
+								key === 'stockItem'
+									? {
+											findMany: async (args: object) => {
+												await t.book('receive', '7', {
+													lotCode: 'L1',
+													expiresOn: JAN,
+												});
+												booked = true;
+												return target.stockItem.findMany(
+													args
+												);
+											},
+										}
+									: (Reflect.get(target, key) as unknown),
+						})
+					),
+				options
+			)) as never);
+		const trace = await traceOf(t, 'L1');
+		spy.mockRestore();
+		expect(booked).toBe(true);
+		expect(figures(trace)).toBe('10 0 0 10');
+		expect(figures(await traceOf(t, 'L1'))).toBe('17 0 0 17');
 	});
 
 	it('shows the whole history of batches a merge joined, also by the old id', async () => {
@@ -2572,6 +2644,9 @@ describe('tracing', () => {
 			expect(part.elsewhere).toBe(true);
 			const csv = await file(t, guest, 'csv', lotId);
 			expect(csv.statusCode).toBe(200);
+			expect(csv.body.trim().split('\r\n').at(-1)).toMatch(
+				/^Es gibt weitere Bereiche/
+			);
 			const pdf = await file(t, guest, 'pdf', lotId);
 			expect(pdf.statusCode).toBe(200);
 			const text = pdfText(pdf.rawPayload);
@@ -2653,7 +2728,9 @@ describe('tracing', () => {
 	it('exports the way as CSV, without formulas, and all of it as PDF', async () => {
 		const t = await busy();
 		await t.book('consume', '1.5', { note: '=1+1' });
-		await t.book('adjust', '7', { lotId: await t.lotId('L1') });
+		const long = `${'Lieferung fuer das Sommerfest '.repeat(32)}ENDE`;
+		await t.book('receive', '1', { lotCode: 'L1', note: long });
+		await t.book('adjust', '8', { lotId: await t.lotId('L1') });
 		const lotId = await t.lotId('L1');
 		const csv = await file(t, t.owner, 'csv', lotId);
 		expect(csv.headers['content-type']).toContain('text/csv');
@@ -2666,7 +2743,7 @@ describe('tracing', () => {
 		expect(lines[0]).toBe(
 			'Zeit;Typ;Artikel;Charge;Mindestens haltbar bis;Menge;Einheit;Bereich;Von;Nach;Person;Notiz'
 		);
-		expect(lines).toHaveLength(5);
+		expect(lines).toHaveLength(6);
 		expect(lines[2]).toContain(
 			';Umlagerung;Lachs;L1;01.01.2027;2;Stück;Lager;Regal 1;Regal 2;'
 		);
@@ -2686,7 +2763,9 @@ describe('tracing', () => {
 			'Regal 1 → Regal 2',
 			'Wohin sie ging',
 			'=1+1',
-			'Seite 1 von 1',
+			// The whole note, however long.
+			'ENDE',
+			'Seite 1 von',
 		])
 			expect(text).toContain(part);
 	});

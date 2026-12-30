@@ -199,10 +199,24 @@
 		knownDate.value = '';
 		error.value = '';
 	}
-	/// Its tracking was switched off meanwhile.
-	const notTracked = ref(false);
+	/// Its tracking or the module was switched off meanwhile.
+	const refused = ref<'' | 'NOT_TRACKED' | 'MODULE_OFF'>('');
+	/// Until the space is loaded again.
+	const moduleOff = ref(false);
+	watch(
+		() => props.batches,
+		() => (moduleOff.value = false)
+	);
+	const newLots = computed(() => !!props.batches && !moduleOff.value);
+	/// Never a new code the form does not show any more.
+	const sentCode = computed(() => {
+		if (!byBatch.value) return '';
+		return newLots.value ? lotCode.value.trim() : knownLot.value?.code;
+	});
 	function bookWithout() {
-		picked.value = { ...picked.value!, tracking: 'none' };
+		if (refused.value === 'NOT_TRACKED')
+			picked.value = { ...picked.value!, tracking: 'none' };
+		lotCode.value = '';
 		submit();
 	}
 
@@ -232,7 +246,7 @@
 		// Before the product changes: the date of its batch goes.
 		if (lotBrought.value) setExpiresOn(null);
 		lotCode.value = '';
-		notTracked.value = false;
+		refused.value = '';
 		picked.value = what;
 		unitId.value = codeUnitId ?? '';
 		void presetDefault(what);
@@ -556,7 +570,7 @@
 		quantityError.value = q === null || Number(q) === 0;
 		nameError.value = changeable.value && !productName.value.trim();
 		lotError.value =
-			byBatch.value && !!props.batches && !lotCode.value.trim();
+			byBatch.value && newLots.value && !lotCode.value.trim();
 		if (
 			q === null ||
 			quantityError.value ||
@@ -582,10 +596,7 @@
 					locationId: location.value,
 					quantity: q,
 					...entry.input.value,
-					...(byBatch.value &&
-						lotCode.value.trim() && {
-							lotCode: lotCode.value.trim(),
-						}),
+					...(sentCode.value && { lotCode: sentCode.value }),
 					...(expiresOn.value && { expiresOn: expiresOn.value }),
 					...(note.value && { note: note.value }),
 				},
@@ -610,7 +621,16 @@
 		},
 		onError: (e) => {
 			const { reason, expiresOn: known } = e as GqlError;
-			notTracked.value = reason === 'NOT_TRACKED';
+			refused.value =
+				reason === 'NOT_TRACKED' || reason === 'MODULE_OFF'
+					? reason
+					: '';
+			if (reason === 'MODULE_OFF') {
+				moduleOff.value = true;
+				void queryClient.invalidateQueries({
+					queryKey: ['space', props.spaceId],
+				});
+			}
 			knownDate.value = (reason === 'LOT_DATE' && known) || '';
 			error.value = knownDate.value
 				? t('lots.dateDiffers', {
@@ -704,7 +724,7 @@
 				status="danger"
 				:title="step === 'details' ? t('stock.bookFailed') : undefined"
 				>{{ error }}
-				<template v-if="knownDate || notTracked" #actions>
+				<template v-if="knownDate || refused" #actions>
 					<Button
 						v-if="knownDate"
 						variant="outline"
@@ -920,7 +940,7 @@
 					</Field>
 				</div>
 				<Field
-					v-if="byBatch && batches"
+					v-if="byBatch && newLots"
 					:label="t('lots.code')"
 					:helper-text="t('lots.codeHint')"
 					:error="lotError ? t('lots.codeMissing') : undefined"
@@ -942,11 +962,11 @@
 					}}</Alert
 				>
 				<Field
-					v-if="byBatch && !batches && lots.length"
+					v-if="byBatch && !newLots && lots.length"
 					:label="t('lots.code')"
 				>
 					<NativeSelect
-						v-model="lotCode"
+						:model-value="knownLot?.code ?? ''"
 						data-testid="known-lot"
 						:items="[
 							{ value: '', label: t('lots.without.batch') },
@@ -955,6 +975,7 @@
 								label: l.code,
 							})),
 						]"
+						@update:model-value="(code) => (lotCode = code)"
 					/>
 				</Field>
 				<Field

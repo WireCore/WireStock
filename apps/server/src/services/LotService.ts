@@ -65,21 +65,29 @@ export function listLots(input: {
 /// shortcut: the database reads all bookings of the product for it (45 ms with
 /// 10,000 of them among 50,000), a table of the lots of each booking once there
 /// are hundreds of thousands.
-export async function lotTrace({
-	lot,
-	spaces,
-	elsewhere,
-}: {
+export const lotTrace = (of: TraceOf) =>
+	// One snapshot: the figures and the stock belong together.
+	prisma.$transaction((tx) => traceIn(tx, of), {
+		isolationLevel: 'RepeatableRead',
+		timeout: 30_000,
+	});
+
+type TraceOf = {
 	lot: NonNullable<Awaited<ReturnType<typeof findLot>>>;
 	spaces: { id: string; name: string }[];
 	elsewhere: boolean;
-}) {
+};
+
+async function traceIn(
+	tx: Prisma.TransactionClient,
+	{ lot, spaces, elsewhere }: TraceOf
+) {
 	const spaceIds = spaces.map((s) => s.id);
-	const ids = await prisma.$queryRaw<{ id: string }[]>`
+	const ids = await tx.$queryRaw<{ id: string }[]>`
 		SELECT id FROM Movement
 		WHERE productId = ${lot.productId} AND spaceId IN (${Prisma.join(spaceIds)})
 			AND rowChanges LIKE ${`%${lot.id}%`}`;
-	const movements = await prisma.movement.findMany({
+	const movements = await tx.movement.findMany({
 		where: { id: { in: ids.map((m) => m.id) } },
 		include: movementInclude,
 		orderBy: [{ occurredAt: 'asc' }, { seq: 'asc' }],
@@ -111,7 +119,7 @@ export async function lotTrace({
 		} else corrected = corrected.plus(sum);
 		return { movement, quantity: sum };
 	});
-	const rows = await prisma.stockItem.findMany({
+	const rows = await tx.stockItem.findMany({
 		where: {
 			lotId: lot.id,
 			spaceId: { in: spaceIds },

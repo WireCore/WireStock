@@ -66,6 +66,8 @@
 	const movementId = newMovementId();
 
 	const unit = props.item.product.baseUnit;
+	const partsOf = (parts: Parameters<typeof partsText>[0]) =>
+		partsText(parts, props.item.product);
 
 	// Of a tracked product other batches may lie at the place.
 	const choosable =
@@ -98,6 +100,11 @@
 		props.take === 'oldest' ? 'oldest' : 'one'
 	);
 	const oldest = computed(() => choosable && choice.value === 'oldest');
+	const chosen = ref(
+		props.take === 'lot' && props.item.lot
+			? `lot:${props.item.lot.id}`
+			: `row:${props.item.id}`
+	);
 	/// What can be named: each batch as a whole, rows without one, and the row
 	/// the dialog was opened from.
 	const options = computed(() => {
@@ -107,7 +114,13 @@
 			const { lot } = row;
 			const same = rows.value.filter((r) => lot && r.lot?.id === lot.id);
 			if (row.id === own || !lot) found.set(`row:${row.id}`, [row]);
-			if (lot && (row.id !== own || same.length > 1))
+			// Chosen as a batch it stays one, also when one row of it is left.
+			if (
+				lot &&
+				(row.id !== own ||
+					same.length > 1 ||
+					chosen.value === `lot:${lot.id}`)
+			)
 				found.set(`lot:${lot.id}`, same);
 		}
 		return [...found].map(([value, list]) => {
@@ -135,15 +148,24 @@
 			};
 		});
 	});
-	const chosen = ref(
-		props.take === 'lot' && props.item.lot
-			? `lot:${props.item.lot.id}`
-			: `row:${props.item.id}`
+	/// Undefined when it is gone meanwhile: never another one instead.
+	const picked = computed(() =>
+		options.value.find((o) => o.value === chosen.value)
 	);
-	const picked = computed(
-		() =>
-			options.value.find((o) => o.value === chosen.value) ??
-			options.value[0]
+	const chosenName = ref(lotLabel(props.item) || props.item.product.name);
+	const gone = computed(() => choosable && !oldest.value && !picked.value);
+	function choose(value: string) {
+		if (!value) return;
+		chosen.value = value;
+		chosenName.value =
+			lotLabel(picked.value!.list[0]!) || props.item.product.name;
+	}
+	/// Only the row of the dialog is there, which the description names.
+	const onlyOwn = computed(
+		() => rows.value.length === 1 && rows.value[0]!.id === props.item.id
+	);
+	const choosing = computed(
+		() => choosable && (gone.value || !onlyOwn.value)
 	);
 	const source = computed(() => {
 		if (oldest.value) return {};
@@ -201,11 +223,11 @@
 		}).format(new Date(iso));
 	const description = computed(() => {
 		const { product, openedOn, lot } = props.item;
-		if (rows.value.length > 1) {
+		if (choosing.value) {
 			const lots = new Set(rows.value.map((r) => r.lot?.id));
 			const all = amount(sumOf(rows.value));
 			return `${product.name}, ${
-				lots.has(undefined)
+				lots.has(undefined) || lots.size < 2
 					? all
 					: t('lots.inBatches', { quantity: all }, lots.size)
 			}`;
@@ -233,7 +255,7 @@
 			: ''
 	);
 	const asked = useDebounced(planned);
-	const { data: planData } = useQuery({
+	const { data: planData, isPending: planPending } = useQuery({
 		queryKey: computed(() => [
 			'stock',
 			props.spaceId,
@@ -255,6 +277,15 @@
 		planned.value && planned.value === asked.value
 			? (planData.value?.withdrawalPlan ?? [])
 			: []
+	);
+	/// Not booked before the person could see what it takes.
+	const planLoading = computed(
+		() =>
+			!!planned.value &&
+			(planned.value !== asked.value || planPending.value)
+	);
+	const blocked = computed(
+		() => gone.value || planLoading.value || book.isPending.value
 	);
 	/// The batches with a date that the plan uses up here.
 	const usedUp = computed(() =>
@@ -311,6 +342,7 @@
 
 	// Up to 3 decimals; count may be 0, the other bookings need more than 0.
 	function submit() {
+		if (blocked.value) return;
 		quantityError.value = false;
 		let q: string | null = null;
 		if (props.type !== 'empty') {
@@ -352,7 +384,7 @@
 					title: t(
 						props.type === 'move' ? 'lots.moved' : 'lots.taken'
 					),
-					description: partsText(parts, unit),
+					description: partsOf(parts),
 				});
 			await queryClient.invalidateQueries({ queryKey: ['stock'] });
 			await queryClient.invalidateQueries({ queryKey: ['movements'] });
@@ -449,7 +481,7 @@
 						t('stock.emptyShopping')
 					}}</template>
 				</p>
-				<template v-if="choosable && rows.length > 1">
+				<template v-if="choosing">
 					<RadioGroup
 						v-model="choice"
 						:label="t('lots.code')"
@@ -458,9 +490,7 @@
 						<RadioCard
 							value="oldest"
 							:title="t('lots.oldest')"
-							:description="
-								partsText(plan, unit) || t('lots.oldestHint')
-							"
+							:description="partsOf(plan) || t('lots.oldestHint')"
 							data-testid="take-oldest"
 						/>
 						<RadioCard
@@ -470,13 +500,27 @@
 							data-testid="take-one"
 						/>
 					</RadioGroup>
+					<span
+						class="sr-only"
+						aria-live="polite"
+						data-testid="plan-live"
+						>{{ partsOf(plan) }}</span
+					>
+					<Alert v-if="gone" status="warn" data-testid="lot-gone">{{
+						t('lots.gone', { name: chosenName })
+					}}</Alert>
 					<NativeSelect
 						v-if="!oldest"
-						:model-value="picked?.value"
+						:model-value="picked?.value ?? ''"
 						:aria-label="t('lots.code')"
-						:items="options"
+						:items="[
+							...(gone
+								? [{ value: '', label: t('counts.chooseLot') }]
+								: []),
+							...options,
+						]"
 						data-testid="pick-lot"
-						@update:model-value="(value) => (chosen = value)"
+						@update:model-value="choose"
 					/>
 					<Alert v-if="usedUp.length" status="info">{{
 						usedUp.join(' ')
@@ -496,7 +540,7 @@
 				<Button
 					type="submit"
 					:form="formId"
-					:disabled="book.isPending.value"
+					:disabled="blocked"
 					data-testid="book-submit"
 					>{{ t('stock.book') }}</Button
 				>

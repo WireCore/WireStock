@@ -72,8 +72,12 @@ const text = () => body.get('[role="dialog"]').text().replace(/\s+/g, ' ');
 const t = i18n.global.t;
 
 type Dialog = Awaited<ReturnType<typeof open>>;
+let queryClient: QueryClient;
 /// The details of the product, reached by its code.
 async function open(batches = true) {
+	queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
 	const wrapper = mount(ReceiveDialog, {
 		props: {
 			spaceId: 's1',
@@ -91,17 +95,7 @@ async function open(batches = true) {
 			],
 		},
 		global: {
-			plugins: [
-				[
-					VueQueryPlugin,
-					{
-						queryClient: new QueryClient({
-							defaultOptions: { queries: { retry: false } },
-						}),
-					},
-				],
-				i18n,
-			],
+			plugins: [[VueQueryPlugin, { queryClient }], i18n],
 			stubs: { BarcodeScanner: true },
 		},
 		attachTo: document.body,
@@ -258,4 +252,60 @@ it('an untracked product has no field; stock left without a batch is told', asyn
 	expect(toast).toHaveBeenCalledWith(
 		expect.objectContaining({ title: t('lots.missingTitle') })
 	);
+});
+
+const switchedOff = { code: 'VALIDATION', reason: 'MODULE_OFF' };
+
+it('module switched off meanwhile: books without a batch, all else stays', async () => {
+	const wrapper = await open();
+	const refetched = vi.spyOn(queryClient, 'invalidateQueries');
+	await field('note').setValue('Pallet 3');
+	await code(wrapper, 'L9');
+	api.error = switchedOff;
+	await submit();
+	expect(text()).toContain(t('errors.reasons.MODULE_OFF'));
+	expect(refetched).toHaveBeenCalledWith({ queryKey: ['space', 's1'] });
+	await field('book-without').trigger('click');
+	await flushPromises();
+	expect(api.books).toHaveLength(2);
+	expect(api.books[1]).toMatchObject({ quantity: '5', note: 'Pallet 3' });
+	expect(api.books[1]).not.toHaveProperty('lotCode');
+	expect(wrapper.emitted('done')).toHaveLength(1);
+	expect(toast).not.toHaveBeenCalled();
+});
+
+it('module switched off meanwhile: or takes a known batch', async () => {
+	const wrapper = await open();
+	await code(wrapper, 'L9');
+	api.error = switchedOff;
+	await submit();
+	await field('known-lot').setValue('L1');
+	await flushPromises();
+	await submit();
+	expect(api.books[1]).toMatchObject({
+		lotCode: 'L1',
+		expiresOn: '2026-12-27',
+	});
+	// Switched on again: new ones can be received.
+	await wrapper.setProps({ batches: false });
+	expect(has('known-lot')).toBe(true);
+	await wrapper.setProps({ batches: true });
+	expect(has('known-lot')).toBe(false);
+});
+
+it('a new code that the form no longer shows is never sent', async () => {
+	const wrapper = await open();
+	await code(wrapper, 'L9');
+	await wrapper.setProps({ batches: false });
+	expect((field('known-lot').element as HTMLSelectElement).value).toBe('');
+	await submit();
+	expect(api.books[0]).not.toHaveProperty('lotCode');
+	wrapper.unmount();
+	// A known one stays chosen, as it is written.
+	const other = await open();
+	await code(other, 'l2');
+	await other.setProps({ batches: false });
+	expect((field('known-lot').element as HTMLSelectElement).value).toBe('L2');
+	await submit();
+	expect(api.books[1]).toMatchObject({ lotCode: 'L2' });
 });

@@ -28,7 +28,7 @@
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
 	import { gql } from '../../lib/graphql';
-	import { byLot, lotText } from '../../lib/lots';
+	import { byLot, lotText, withoutText } from '../../lib/lots';
 	import TabularNum from '../TabularNum.vue';
 	import {
 		dateTimeText,
@@ -157,7 +157,7 @@
 		return parts.map(({ lot, quantity }) => ({
 			lot,
 			text: [
-				lot ? lotText(lot) : t('lots.without.batch'),
+				lot ? lotText(lot) : withoutText(m.product?.tracking),
 				...(parts.length > 1
 					? [
 							formatQuantity(

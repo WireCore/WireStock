@@ -18,13 +18,16 @@
 	} from '@wirecore/wirelayer-vue';
 	import {
 		countLineMutation,
+		keyOf,
+		piles,
 		rowText,
+		splitPile,
 		type CountLine,
 		type CountRow,
 	} from '../../lib/counts';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
-	import { isTracked, lotsQuery, lotText } from '../../lib/lots';
+	import { isTracked, lotsQuery, lotText, withoutText } from '../../lib/lots';
 	import { useEntryUnit } from '../../lib/units';
 
 	/// The fields to count one line; leaving them stores it.
@@ -66,15 +69,17 @@
 	/// first: a count sends all of them as counted now, and what was counted
 	/// before may not be there any more.
 	const rows = ref<Record<string, string>>({});
-	const keyOf = (r: CountRow) => `${r.expiresOn}|${r.openedOn}|${r.lot?.id}`;
 	/// Rows for a date or a batch that is not in stock.
 	const added = ref<CountRow[]>([]);
+	const listed = computed(() => piles(props.line.rows));
 	const extra = computed(() =>
-		added.value.filter(
-			(a) => !props.line.rows.some((r) => keyOf(r) === keyOf(a))
+		piles(
+			added.value.filter(
+				(a) => !listed.value.some((r) => keyOf(r) === keyOf(a))
+			)
 		)
 	);
-	const shown = computed(() => [...props.line.rows, ...extra.value]);
+	const shown = computed(() => [...listed.value, ...extra.value]);
 	const textOf = (r: CountRow) => rows.value[keyOf(r)] ?? '';
 	/// What the server has, to tell whether something new was typed.
 	const stored = ref('');
@@ -96,18 +101,16 @@
 	/// Counted before, so the next count needs them too: it replaces this one.
 	const missing = () =>
 		single.value
-			? props.line.rows.filter(
-					(r) => r.counted != null && !textOf(r).trim()
-				)
+			? listed.value.filter((r) => r.counted != null && !textOf(r).trim())
 			: [];
 	const addedEmpty = () => extra.value.filter((r) => !textOf(r).trim());
 	/// Other batches that lie there: named before a count without them is stored.
 	const uncounted = () =>
 		single.value && byLot.value
-			? props.line.rows.filter(
+			? listed.value.filter(
 					(r) =>
 						r.counted == null &&
-						Number(r.expected) !== 0 &&
+						r.rows.some((of) => Number(of.expected) !== 0) &&
 						!textOf(r).trim()
 				)
 			: [];
@@ -146,32 +149,42 @@
 		() => props.line.rows,
 		(after, before) => {
 			const keys = new Set([...after, ...added.value].map(keyOf));
-			for (const row of before)
+			for (const { rows, ...row } of piles(before))
 				if (textOf(row).trim() && !keys.has(keyOf(row)))
-					added.value.push({ ...row, expected: '0', counted: null });
+					added.value.push({
+						...row,
+						expiresOn:
+							rows.find((r) => r.expiresOn)?.expiresOn ?? null,
+						expected: '0',
+						counted: null,
+					});
 		}
 	);
 
-	/// Exactly the rows on the screen, null included: the server takes no other
-	/// one instead.
+	/// Exactly the rows behind the fields, null included: the server takes no
+	/// other one instead.
 	function countedRows() {
-		const rows = shown.value.flatMap((r) => {
-			const quantity = parseQuantity(textOf(r));
-			const { expiresOn, openedOn, lot } = r;
-			return quantity
-				? [
-						{
-							row: r,
-							input: {
-								expiresOn,
-								openedOn,
-								lotId: lot?.id ?? null,
-								quantity,
-							},
-						},
-					]
-				: [];
+		const typedIn = shown.value.flatMap((pile) => {
+			const quantity = parseQuantity(textOf(pile));
+			return quantity ? [{ pile, quantity }] : [];
 		});
+		// What the rows of a pile hold is no whole number of boxes.
+		const split = typedIn.some(({ pile }) => pile.rows.length > 1);
+		const rows = typedIn
+			.flatMap(({ pile, quantity }) =>
+				split
+					? splitPile(pile, entry.toBase(Number(quantity)))
+					: [{ row: pile.rows[0]!, quantity }]
+			)
+			.map(({ row, quantity }) => ({
+				row,
+				input: {
+					expiresOn: row.expiresOn,
+					openedOn: row.openedOn,
+					lotId: row.lot?.id ?? null,
+					quantity,
+				},
+			}));
 		// A row only an earlier count found is taken back by leaving it out.
 		const kept = rows.filter(
 			({ row, input }) =>
@@ -182,7 +195,10 @@
 					Number(input.quantity) === 0
 				)
 		);
-		return (kept.length ? kept : rows).map((r) => r.input);
+		return {
+			rows: (kept.length ? kept : rows).map((r) => r.input),
+			...(!split && entry.input.value),
+		};
 	}
 
 	const error = ref('');
@@ -229,8 +245,16 @@
 				return false;
 			}
 			const content = now.value;
-			if (sent.content !== content)
-				sent = { content, id: newMovementId() };
+			const counted = single.value
+				? countedRows()
+				: {
+						quantity: parseQuantity(sum.value),
+						...entry.input.value,
+					};
+			// The rows of a pile may be others by now.
+			const payload = JSON.stringify([content, counted]);
+			if (sent.content !== payload)
+				sent = { content: payload, id: newMovementId() };
 			try {
 				await gql(countLineMutation, {
 					input: {
@@ -238,12 +262,7 @@
 						countId: props.countId,
 						productId: props.line.product.id,
 						locationId: props.line.location.id,
-						...(single.value
-							? {
-									rows: countedRows(),
-								}
-							: { quantity: parseQuantity(sum.value) }),
-						...entry.input.value,
+						...counted,
 					},
 				});
 			} catch (e) {
@@ -322,18 +341,13 @@
 	const lotId = ref('');
 	const lotOpenedOn = ref<string | null>(null);
 	const lotThere = ref(false);
-	const withoutLot = computed(() =>
-		t(
-			props.line.product.tracking === 'serial'
-				? 'lots.without.serial'
-				: 'lots.without.batch'
-		)
-	);
 	/// The opened packs of the chosen batch that are listed.
 	const openedThere = computed(() =>
 		shown.value.filter((r) => r.lot?.id === lotId.value && r.openedOn)
 	);
 	watch([lotId, lotOpenedOn], () => (lotThere.value = false));
+	// The day was meant for the batch chosen before.
+	watch(lotId, () => (lotOpenedOn.value = null), { flush: 'sync' });
 	/// A new row only where the batch has none, or for a pack found opened (or
 	/// unopened beside opened ones), as the server takes them.
 	function addLot() {
@@ -498,7 +512,14 @@
 							})),
 							...(shown.some((r) => !r.lot && !r.openedOn)
 								? []
-								: [{ value: 'none', label: withoutLot }]),
+								: [
+										{
+											value: 'none',
+											label: withoutText(
+												line.product.tracking
+											),
+										},
+									]),
 						]"
 					/>
 				</Field>

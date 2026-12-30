@@ -220,6 +220,7 @@ export const movementsQuery = graphql(`
 				id
 				name
 				baseUnit
+				tracking
 			}
 			parts {
 				lot {

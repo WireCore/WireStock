@@ -30,6 +30,8 @@
 		countSessionQuery,
 		countSteps,
 		differs,
+		keyOf,
+		piles,
 		rowText,
 		signed,
 		statusBadge,
@@ -196,8 +198,10 @@
 				i > 0
 		);
 	const single = (line: CountLine) =>
-		line.rows.filter(
-			(r) => r.counted != null && (line.rows.length > 1 || r.lot)
+		piles(
+			line.rows.filter(
+				(r) => r.counted != null && (line.rows.length > 1 || r.lot)
+			)
 		);
 
 	const product = {
@@ -422,7 +426,7 @@
 							/></span>
 							<span
 								v-for="r in single(row)"
-								:key="rowText(r, row.product)"
+								:key="keyOf(r)"
 								class="text-[13px] text-muted"
 								>{{ rowText(r, row.product) }}:
 								{{ amount(r.expected, row) }}</span
@@ -442,7 +446,7 @@
 							/></span>
 							<span
 								v-for="r in single(row)"
-								:key="rowText(r, row.product)"
+								:key="keyOf(r)"
 								class="text-[13px] text-muted"
 								>{{ amount(r.counted, row) }}</span
 							>

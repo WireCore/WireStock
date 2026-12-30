@@ -74,7 +74,11 @@ const has = (testId: string) => body.find(`[data-testid="${testId}"]`).exists();
 const text = () => body.get('[role="dialog"]').text().replace(/\s+/g, ' ');
 
 type Dialog = Awaited<ReturnType<typeof open>>;
+let queryClient: QueryClient;
 async function open(extra: Vars = {}) {
+	queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
 	const wrapper = mount(BookingDialog, {
 		props: {
 			spaceId: 's1',
@@ -84,17 +88,7 @@ async function open(extra: Vars = {}) {
 			...extra,
 		},
 		global: {
-			plugins: [
-				[
-					VueQueryPlugin,
-					{
-						queryClient: new QueryClient({
-							defaultOptions: { queries: { retry: false } },
-						}),
-					},
-				],
-				i18n,
-			],
+			plugins: [[VueQueryPlugin, { queryClient }], i18n],
 		},
 		attachTo: document.body,
 	});
@@ -241,6 +235,7 @@ it('from a row that row is taken, another batch can be chosen', async () => {
 	await submit();
 	expect(api.books[2]).toMatchObject({ stockItemId: 'r3' });
 	await set(wrapper, RadioGroup, 'oldest');
+	await pause();
 	await submit();
 	expect(api.books[3]).not.toHaveProperty('stockItemId');
 });
@@ -305,4 +300,127 @@ it('counting and emptying always name the row; untracked stays as it was', async
 	await submit();
 	expect(api.books.at(-1)).toMatchObject({ stockItemId: 'r1' });
 	expect(toast).not.toHaveBeenCalled();
+});
+
+/// The stock as somebody else left it, as after a window focus.
+async function refetch(...stock: StockRow[]) {
+	api.stock = stock;
+	await queryClient.invalidateQueries();
+	await flushPromises();
+}
+const gone = (name: string) => i18n.global.t('lots.gone', { name });
+const van = {
+	id: 'l2',
+	name: 'Van',
+	type: 'room',
+	movable: false,
+	revision: 1,
+};
+/// Neither the button nor the Enter key books.
+async function booksNothing() {
+	const before = api.books.length;
+	expect(field('book-submit').attributes('disabled')).toBeDefined();
+	await submit();
+	await body.get('form').trigger('submit');
+	await flushPromises();
+	expect(api.books).toHaveLength(before);
+}
+
+it.each(['consume', 'move'] as const)(
+	'%s: a chosen row that is gone is never replaced by another batch',
+	async (type) => {
+		api.stock = [second];
+		const wrapper = await open({ type, locations: [van] });
+		await amount(wrapper, 1);
+		if (type === 'move') await field('to-location').setValue('l2');
+		expect(text()).toContain(gone('Batch L1'));
+		expect(text()).not.toContain('Salmon, Batch L1');
+		expect((field('pick-lot').element as HTMLSelectElement).value).toBe('');
+		await booksNothing();
+		await field('pick-lot').setValue('lot:lotL2');
+		expect(text()).not.toContain(gone('Batch L1'));
+		await submit();
+		expect(api.books).toMatchObject([{ type, lotId: 'lotL2' }]);
+	}
+);
+
+it('a batch from the list that is gone asks for a new choice', async () => {
+	api.stock = [second, plain];
+	await open({ take: 'lot' });
+	expect(text()).toContain(gone('Batch L1'));
+	await booksNothing();
+	await field('pick-lot').setValue('row:r3');
+	await submit();
+	expect(api.books).toMatchObject([{ stockItemId: 'r3' }]);
+});
+
+it('nothing left at the place books nothing', async () => {
+	api.stock = [];
+	await open();
+	expect(text()).toContain(gone('Batch L1'));
+	await booksNothing();
+});
+
+it('a refetch keeps the choice, or says that it is gone', async () => {
+	const opened = row('r4', { lot: L1, openedOn: '2026-12-20' });
+	api.stock = [first, opened, second];
+	const wrapper = await open();
+	await field('pick-lot').setValue('lot:lotL1');
+	// Only one row of the batch is left: it is still the batch.
+	await refetch(first, second);
+	expect(text()).not.toContain('no longer');
+	await submit();
+	expect(api.books[0]).toMatchObject({ lotId: 'lotL1' });
+	await field('pick-lot').setValue('lot:lotL2');
+	await refetch(first);
+	expect(text()).toContain(gone('Batch L2'));
+	await booksNothing();
+	// Back again, still what the person chose.
+	await refetch(first, second);
+	expect(text()).not.toContain(gone('Batch L2'));
+	// "Oldest first" is no batch: it stays, and names none that is gone.
+	await set(wrapper, RadioGroup, 'oldest');
+	await refetch(second);
+	await pause();
+	expect(text()).toContain('Salmon, 6 kg');
+	expect(text()).not.toContain('Salmon, Batch L1');
+	await submit();
+	expect(api.books[1]).not.toHaveProperty('stockItemId');
+	expect(api.books[1]).not.toHaveProperty('lotId');
+});
+
+it('booking waits for the plan of the typed amount, which is announced', async () => {
+	let answer!: (parts: unknown) => void;
+	api.plan = () => new Promise((resolve) => (answer = resolve));
+	const wrapper = await open({ take: 'oldest' });
+	await amount(wrapper, 5);
+	// Before the pause is over, and while the server works it out.
+	await booksNothing();
+	await pause();
+	await booksNothing();
+	const live = body.get('[data-testid="plan-live"]');
+	expect(live.attributes('aria-live')).toBe('polite');
+	expect(live.text()).toBe('');
+	answer({ withdrawalPlan: [{ lot: L1, quantity: '4' }] });
+	await flushPromises();
+	expect(live.text()).toBe('L1: 4 kg');
+	expect(field('book-submit').attributes('disabled')).toBeUndefined();
+	// Without a plan the booking still works, the toast tells what was taken.
+	api.plan = () => Promise.reject(new Error('x'));
+	await amount(wrapper, 6);
+	await pause();
+	await submit();
+	expect(api.books).toHaveLength(1);
+});
+
+it('goods without a serial number are named so', async () => {
+	const product = { ...first.product, tracking: 'serial' as const };
+	const drill = { ...plain, product };
+	api.stock = [drill, { ...drill, id: 'r5', openedOn: '2026-12-20' }];
+	api.plan = () =>
+		Promise.resolve({ withdrawalPlan: [{ lot: null, quantity: '1' }] });
+	await open({ take: 'oldest', item: drill });
+	await pause();
+	expect(text()).toContain('without a serial number: 1 kg');
+	expect(text()).not.toContain('without a batch');
 });

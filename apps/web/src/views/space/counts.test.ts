@@ -1001,3 +1001,127 @@ it('the check names the batch, also a single one', async () => {
 		'Batch A, Best before 01/05/2027: 4 pcs'
 	);
 });
+
+/// Booked before the batch had a date, and after: one pile on the shelf.
+const undated = (expected: string, more: object = {}) =>
+	lotRow(A, expected, { expiresOn: null, ...more });
+const part = (expiresOn: string | null, quantity: string) => ({
+	expiresOn,
+	openedOn: null,
+	lotId: 'lotA',
+	quantity,
+});
+
+it.each([
+	['8', '3', '5'],
+	['9.5', '3', '6.5'],
+	['4', '3', '1'],
+	['2', '2', '0'],
+	['0', '0', '0'],
+])(
+	'a batch booked with and without its date is one field: %s',
+	async (typed, without, dated) => {
+		state.session.lines = [salmon([undated('3'), lotRow(A, '5')])];
+		const { wrapper } = await open(CountView);
+		expect(rowFields(wrapper)).toEqual(['']);
+		await type(wrapper, 'count-row', typed);
+		expect(sent()).toEqual([[part(null, without), part(DAY, dated)]]);
+		expect(has(wrapper, 'count-without')).toBe(false);
+	}
+);
+
+it('the pile is named once when left out, opened packs on their own', async () => {
+	const openedOn = '2026-12-01';
+	state.session.lines = [
+		salmon([
+			lotRow(A, '1', { openedOn }),
+			undated('3'),
+			lotRow(A, '5'),
+			lotRow(B, '2'),
+		]),
+	];
+	const { wrapper } = await open(CountView);
+	expect(rowFields(wrapper)).toEqual(['', '', '']);
+	await type(wrapper, 'count-row', '2', 2);
+	expect(tidy(wrapper.get('[role="alert"]').text())).toContain(
+		'Not counted yet: Batch A, Best before 01/05/2027, opened 12/01/2026; Batch A, Best before 01/05/2027. What'
+	);
+	await type(wrapper, 'count-row', '1');
+	await type(wrapper, 'count-row', '8', 1);
+	expect(sent()).toEqual([
+		[
+			{ ...part(DAY, '1'), openedOn },
+			part(null, '3'),
+			part(DAY, '5'),
+			{ ...part(DAY, '2'), lotId: 'lotB' },
+		],
+	]);
+});
+
+it('a pile counted in a unit is split in the base unit', async () => {
+	state.modules.push('units');
+	const pile = salmon([undated('3'), lotRow(A, '5')]);
+	Object.assign(pile.product, {
+		units: [{ id: 'u', name: 'Box', factor: '4' }],
+	});
+	state.session.lines = [pile];
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-unit').setValue('u');
+	await type(wrapper, 'count-row', '2');
+	expect(sent()).toEqual([[part(null, '3'), part(DAY, '5')]]);
+	expect(input('CountLine')[0]).not.toHaveProperty('unitId');
+});
+
+it('a second row of the pile that appears meanwhile keeps what is typed', async () => {
+	state.session.lines = [salmon([undated('3')])];
+	const { wrapper } = await open(CountView);
+	const field = wrapper.get<HTMLInputElement>('[data-testid="count-row"]');
+	await field.setValue('8');
+	state.session.lines = [salmon([undated('3'), lotRow(A, '5')])];
+	await queryClient.invalidateQueries({ queryKey: ['counts'] });
+	await flushPromises();
+	expect(rowFields(wrapper)).toEqual(['8']);
+	await type(wrapper, 'count-row', '8');
+	expect(sent()).toEqual([[part(null, '3'), part(DAY, '5')]]);
+});
+
+it('the last count and the check show the pile as one', async () => {
+	state.session.lines = [
+		salmon(
+			[undated('3', { counted: '3' }), lotRow(A, '5', { counted: '4' })],
+			counted('7', '-1')
+		),
+	];
+	const { wrapper } = await open(CountView);
+	expect(tidy(wrapper.text())).toContain('Last counted: 7 pcs');
+	Object.assign(state.session, { status: 'submitted' });
+	await queryClient.invalidateQueries({ queryKey: ['counts'] });
+	await flushPromises();
+	const text = tidy(wrapper.get('tbody').text());
+	expect(text.match(/Batch A/g)).toHaveLength(1);
+	expect(text).toContain('Batch A, Best before 01/05/2027: 8 pcs');
+	expect(text.match(/7 pcs/g)).toHaveLength(2);
+});
+
+it('an opening day goes when another batch is chosen', async () => {
+	state.modules.push('expiry');
+	state.lots = [A, B];
+	state.session.lines = [salmon([lotRow(A, '4')])];
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-add-lot').trigger('click');
+	await flushPromises();
+	await get(wrapper, 'count-lot').setValue('lotB');
+	wrapper
+		.findComponent(DatePicker as Component)
+		.vm.$emit('update:modelValue', '2026-12-01');
+	await flushPromises();
+	await addLot(wrapper, 'none');
+	await type(wrapper, 'count-row', '4');
+	await type(wrapper, 'count-row', '1', 1);
+	expect(sent()).toEqual([
+		[
+			part(DAY, '4'),
+			{ expiresOn: null, openedOn: null, lotId: null, quantity: '1' },
+		],
+	]);
+});

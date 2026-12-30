@@ -100,8 +100,10 @@
 						t(
 							`history.types.${m.countSessionId ? 'count' : m.type}`
 						),
-						// A count tells the difference, the others an amount.
-						m.type === 'adjust'
+						// A count tells the difference, the others an amount; what
+						// emptying below zero adds was not used either.
+						m.type === 'adjust' ||
+						(q > 0 && ['consume', 'empty'].includes(m.type))
 							? `${signed(q)} ${trace.value!.product.baseUnit}`
 							: amount(Math.abs(q)),
 					].join(', '),

@@ -304,6 +304,7 @@ it('shows corrections, other spaces and that some are not shown', async () => {
 				toLocation: fridge,
 			}),
 			step('receive', '4', { spaceId: 's2', toLocation: fridge }),
+			step('empty', '1', { fromLocation: fridge }),
 		],
 		places: [],
 		uses: [],
@@ -315,12 +316,14 @@ it('shows corrections, other spaces and that some are not shown', async () => {
 	expect(wrapper.get('[data-testid="elsewhere"]').text()).toContain(
 		'that you cannot see'
 	);
-	const [count, receipt] = wrapper
+	const [count, receipt, emptied] = wrapper
 		.get('[data-testid="way"]')
 		.findAll('li')
 		.map((l) => tidy(l.text()));
 	expect(count).toContain('Stock count, \u22121.5 kg');
 	expect(receipt).toContain('Catering / Fridge');
+	// Below zero before: a correction, not something used.
+	expect(emptied).toContain(', +1 kg');
 	expect(wrapper.text()).toContain(i18n.global.t('lots.placesNone'));
 	expect(wrapper.text()).toContain(i18n.global.t('lots.usesNone'));
 });

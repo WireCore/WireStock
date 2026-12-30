@@ -171,6 +171,21 @@ export async function protocolPdf(
 				: []),
 		].join(', ');
 	};
+	/// The counted rows; those of a batch that read the same (booked with and
+	/// without its date) are one pile on the shelf.
+	const merged = (rows: ShownLine['rows']) => {
+		const piles = new Map<string, ShownLine['rows'][number]>();
+		for (const r of rows.filter((r) => r.counted)) {
+			const key = `${r.lotId}|${rowName(r)}`;
+			const same = piles.get(key);
+			piles.set(key, {
+				...r,
+				expected: r.expected.plus(same?.expected ?? 0),
+				counted: r.counted!.plus(same?.counted ?? 0),
+			});
+		}
+		return [...piles.values()];
+	};
 	for (const line of lines) {
 		const { baseUnit } = line.product;
 		const cells: Cell[][] = [
@@ -193,7 +208,7 @@ export async function protocolPdf(
 		];
 		const small = { style: { size: 8 }, color: GREY };
 		// Row by row where somebody counted so.
-		for (const r of line.rows.filter((r) => r.counted))
+		for (const r of merged(line.rows))
 			cells.push(
 				[
 					`   ${rowName(r)}`,

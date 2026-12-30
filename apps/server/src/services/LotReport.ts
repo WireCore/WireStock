@@ -79,6 +79,9 @@ const TEXTS = {
 	},
 };
 
+/// Notes have up to 1,000 characters; a page has room for 60 lines.
+const LINES = 50;
+
 type Options = { locale: ExportLocale; timezone: string };
 
 /// What both files say about a booking.
@@ -148,6 +151,7 @@ export async function traceCsv(
 			person(m.userId),
 			m.note,
 		]),
+		...(trace.elsewhere ? [[t.elsewhere]] : []),
 	].reduce((text, cells) => text + csvLine(cells, locale), BOM);
 }
 
@@ -184,37 +188,40 @@ export async function tracePdf(
 	});
 	report.text(t.title, { size: 18, bold: true });
 	report.gap(3);
-	report.facts([
-		[t.product, product.name],
-		[t.lot[lot.kind], lot.code],
-		...(lot.expiresOn
-			? [
-					[
-						t.until,
-						new Intl.DateTimeFormat(locale, {
-							dateStyle: 'medium',
-							timeZone: 'UTC',
-						}).format(lot.expiresOn),
-					] as [string, string],
-				]
-			: []),
+	report.facts(
 		[
-			several ? t.spaces : t.space,
-			trace.spaces.map((s) => s.name).join(', '),
+			[t.product, product.name],
+			[t.lot[lot.kind], lot.code],
+			...(lot.expiresOn
+				? [
+						[
+							t.until,
+							new Intl.DateTimeFormat(locale, {
+								dateStyle: 'medium',
+								timeZone: 'UTC',
+							}).format(lot.expiresOn),
+						] as [string, string],
+					]
+				: []),
+			[
+				several ? t.spaces : t.space,
+				trace.spaces.map((s) => s.name).join(', '),
+			],
+			[t.received, amount(trace.received)],
+			...(trace.corrected.isZero()
+				? []
+				: [
+						[t.corrected, amount(trace.corrected, true)] as [
+							string,
+							string,
+						],
+					]),
+			[t.used, amount(trace.used)],
+			[t.inStock, amount(trace.inStock)],
+			[t.asOf, time.format(new Date())],
 		],
-		[t.received, amount(trace.received)],
-		...(trace.corrected.isZero()
-			? []
-			: [
-					[t.corrected, amount(trace.corrected, true)] as [
-						string,
-						string,
-					],
-				]),
-		[t.used, amount(trace.used)],
-		[t.inStock, amount(trace.inStock)],
-		[t.asOf, time.format(new Date())],
-	]);
+		LINES
+	);
 	if (trace.elsewhere) {
 		report.gap(2);
 		report.text(t.elsewhere, { size: 9, bold: true });
@@ -237,7 +244,11 @@ export async function tracePdf(
 				time.format(m.occurredAt),
 				// eslint-disable-next-line security/detect-object-injection -- closed union
 				TYPES[locale][m.type],
-				amount(quantity, m.type === 'adjust'),
+				// Also a pack emptied from below zero: a correction.
+				amount(
+					quantity,
+					['adjust', 'consume', 'empty'].includes(m.type)
+				),
 				[
 					placeOf(m.spaceId, m.fromLocationId, m.toLocationId),
 					person(m.userId),
@@ -245,7 +256,7 @@ export async function tracePdf(
 				]
 					.filter(Boolean)
 					.join(', '),
-			].map((text) => ({ text })),
+			].map((text) => ({ text, lines: LINES })),
 		]);
 
 	const two = [{ width: mm(140) }, { width: mm(40), end: true }];
@@ -254,7 +265,10 @@ export async function tracePdf(
 	for (const { location, quantity } of trace.places)
 		await place([
 			[
-				{ text: placeOf(location.spaceId, location.id) },
+				{
+					text: placeOf(location.spaceId, location.id),
+					lines: LINES,
+				},
 				{ text: amount(quantity) },
 			],
 		]);
@@ -264,7 +278,10 @@ export async function tracePdf(
 		const use = report.table([t.use, t.quantity], two, t.uses);
 		for (const { note, quantity } of trace.uses)
 			await use([
-				[{ text: note ?? t.noNote }, { text: amount(quantity) }],
+				[
+					{ text: note ?? t.noNote, lines: LINES },
+					{ text: amount(quantity) },
+				],
 			]);
 	}
 	return report.end();

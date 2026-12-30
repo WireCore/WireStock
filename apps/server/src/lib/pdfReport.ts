@@ -19,7 +19,13 @@ const BODY: TextStyle = { size: 9 };
 const FULL = [{ width: PAGE[0] - 2 * MARGIN }];
 export const GREY = '#555555';
 
-export type Cell = { text: string; style?: TextStyle; color?: string };
+/// `lines`: how many it may take before it is cut, at most a page.
+export type Cell = {
+	text: string;
+	style?: TextStyle;
+	color?: string;
+	lines?: number;
+};
 /// `end`: numbers, on the right.
 export type Column = { width: number; end?: boolean };
 
@@ -55,7 +61,7 @@ export function newReport(options: {
 					doc,
 					cell.text,
 					columns.at(i)!.width - mm(3),
-					4,
+					cell.lines ?? 4,
 					style
 				),
 			};
@@ -100,10 +106,13 @@ export function newReport(options: {
 		/// One text over the whole width.
 		text: (text: string, style: TextStyle) =>
 			row([{ text, style }], FULL).draw(),
-		facts: (facts: [string, string][]) => {
+		facts: (facts: [string, string][], lines?: number) => {
 			for (const [label, text] of facts) {
 				row(
-					[{ text: label, color: GREY }, { text }],
+					[
+						{ text: label, color: GREY },
+						{ text, lines },
+					],
 					[{ width: mm(40) }, { width: mm(140) }]
 				).draw();
 				y += mm(0.8);
