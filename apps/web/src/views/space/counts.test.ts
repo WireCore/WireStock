@@ -1,9 +1,10 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
-import { computed } from 'vue';
+import { computed, type Component } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { DatePicker } from '@wirecore/wirelayer-vue';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import NewCountDialog from '../../components/counts/NewCountDialog.vue';
@@ -19,6 +20,7 @@ type State = {
 	/// Answers the next mutation with this error.
 	error: object | null;
 	confirmed: boolean;
+	modules: string[];
 	/// Answers mutations only then.
 	wait: Promise<void> | null;
 };
@@ -28,6 +30,7 @@ const state = vi.hoisted((): State => ({
 	sessions: [],
 	error: null,
 	confirmed: true,
+	modules: [],
 	wait: null,
 }));
 const confirm = vi.hoisted(() => vi.fn());
@@ -125,7 +128,7 @@ async function open(component: typeof CountView, role = 'manager') {
 					id: 's1',
 					role: computed(() => role),
 					manager: computed(() => role === 'manager'),
-					modules: computed(() => ['inventory', 'units']),
+					modules: computed(() => state.modules),
 					locations: computed(() => [
 						{ id: 'l1', name: 'Shelf', path: [] },
 						{ id: 'l2', name: 'Cellar', path: [] },
@@ -159,6 +162,7 @@ beforeEach(() => {
 	state.calls.length = 0;
 	state.error = null;
 	state.confirmed = true;
+	state.modules = ['inventory', 'units'];
 	state.wait = null;
 	confirm.mockReset();
 	confirm.mockImplementation(() => Promise.resolve(state.confirmed));
@@ -267,6 +271,133 @@ it('counts in a unit, with the factor on the screen', async () => {
 	expect(input('CountLine')).toMatchObject([
 		{ quantity: '3', unitId: 'b', unitFactor: '100' },
 	]);
+});
+
+it('another unit alone stores nothing, it needs an amount', async () => {
+	const unit = { id: 'b', name: 'Box', factor: '12' };
+	const nuts = line('1', 'Nuts', counted('24', '14'));
+	nuts.product.units = [unit];
+	state.session.lines = [nuts];
+	const { wrapper } = await open(CountView);
+	const amount = get(wrapper, 'count-quantity');
+	const unitField = get(wrapper, 'count-unit');
+	const shown = () => (amount.element as HTMLInputElement).value;
+	expect(shown()).toBe('24');
+	await unitField.setValue('b');
+	await unitField.trigger('focusout');
+	await flushPromises();
+	// Not 24 boxes.
+	expect(input('CountLine')).toEqual([]);
+	expect(shown()).toBe('');
+	expect(tidy(wrapper.text())).toContain('Last counted: 24 pcs');
+	// Nor when it is handed in.
+	await get(wrapper, 'count-submit').trigger('click');
+	await flushPromises();
+	expect(input('CountLine')).toEqual([]);
+	await type(wrapper, 'count-quantity', '3');
+	expect(input('CountLine')).toMatchObject([{ quantity: '3', unitId: 'b' }]);
+	// Stored just now, and the unit changed again.
+	await unitField.setValue('');
+	await unitField.trigger('focusout');
+	await flushPromises();
+	expect(input('CountLine')).toHaveLength(1);
+	// Typed first: the amount is meant in the unit chosen after it.
+	await amount.setValue('5');
+	await unitField.setValue('b');
+	await unitField.trigger('focusout');
+	await flushPromises();
+	expect(input('CountLine')[1]).toMatchObject({ quantity: '5', unitId: 'b' });
+});
+
+it('a unit changed after a count row by row stores nothing either', async () => {
+	const milk = line('1', 'Milk', { rows: [row('4'), row('6', null, DAY)] });
+	milk.product.units = [{ id: 'b', name: 'Box', factor: '12' }];
+	state.session.lines = [milk];
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-single').trigger('click');
+	await flushPromises();
+	await type(wrapper, 'count-row', '4');
+	const unitField = get(wrapper, 'count-unit');
+	await unitField.setValue('b');
+	await unitField.trigger('focusout');
+	await flushPromises();
+	expect(input('CountLine')).toHaveLength(1);
+	expect(rowFields(wrapper)).toEqual(['', '']);
+});
+
+const DAY = '2027-01-05';
+// As the WireLayer field reports it (jsdom typing does not reach Ark).
+async function pickDate(w: Page, date: string) {
+	w.findComponent(DatePicker as Component).vm.$emit(
+		'update:modelValue',
+		date
+	);
+	await get(w, 'count-add-date').trigger('click');
+	await flushPromises();
+}
+
+it('counts a date that is not in stock', async () => {
+	state.modules.push('expiry');
+	state.session.lines = [line('1', 'Milk', { rows: [row('10', null, DAY)] })];
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-single').trigger('click');
+	await flushPromises();
+	await pickDate(wrapper, DAY);
+	expect(rowFields(wrapper)).toEqual(['']);
+	expect(wrapper.text()).toContain(i18n.global.t('counts.dateThere'));
+	await pickDate(wrapper, '2027-02-01');
+	expect(wrapper.text()).not.toContain(i18n.global.t('counts.dateThere'));
+	expect(rowFields(wrapper)).toEqual(['', '']);
+
+	// Left empty it is named, not dropped, also when nothing else was typed.
+	await get(wrapper, 'count-submit').trigger('click');
+	await flushPromises();
+	expect(get(wrapper, 'count-unstored').text()).toContain('Milk');
+	await type(wrapper, 'count-row', '9');
+	expect(state.calls).toEqual([]);
+	expect(tidy(wrapper.text())).toContain(
+		'has no quantity yet (0 means there is nothing): Best before 02/01/2027'
+	);
+	await type(wrapper, 'count-row', '1', 1);
+	expect(input('CountLine').map((i) => i.rows)).toEqual([
+		[
+			{ expiresOn: DAY, openedOn: null, quantity: '9' },
+			{ expiresOn: '2027-02-01', openedOn: null, quantity: '1' },
+		],
+	]);
+});
+
+it('a date chosen but not added is asked for when the line is left', async () => {
+	state.modules.push('expiry');
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-single').trigger('click');
+	await flushPromises();
+	wrapper
+		.findComponent(DatePicker as Component)
+		.vm.$emit('update:modelValue', DAY);
+	await type(wrapper, 'count-row', '4');
+	expect(input('CountLine')).toEqual([]);
+	expect(rowFields(wrapper)).toEqual(['4', '']);
+	expect(wrapper.get('[role="alert"]').text()).toContain('no quantity yet');
+});
+
+it('an added date can be taken away again', async () => {
+	state.modules.push('expiry');
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-single').trigger('click');
+	await flushPromises();
+	await pickDate(wrapper, DAY);
+	await get(wrapper, 'count-remove-date').trigger('click');
+	await type(wrapper, 'count-row', '4');
+	expect(input('CountLine')).toMatchObject([
+		{ rows: [{ expiresOn: null, quantity: '4' }] },
+	]);
+});
+
+it('without best-before dates no other date is offered', async () => {
+	const { wrapper } = await open(CountView);
+	expect(has(wrapper, 'count-single')).toBe(false);
+	expect(wrapper.findComponent(DatePicker as Component).exists()).toBe(false);
 });
 
 it('counts each date for itself', async () => {

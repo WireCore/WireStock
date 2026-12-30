@@ -29,6 +29,10 @@ test('count a location while the stock goes on, and close it', async ({
 		const { data } = (await res.json()) as { data: Record<string, T> };
 		return Object.values(data)[0]!;
 	};
+	await api(
+		'mutation ($id: ID!, $input: UpdateSpaceInput!) { updateSpace(id: $id, input: $input) { id } }',
+		{ id, input: { modules: ['expiry', 'units', 'inventory'] } }
+	);
 	const place = (name: string, parentId?: string) =>
 		api<{ id: string }>(
 			'mutation ($input: CreateLocationInput!) { createLocation(input: $input) { id } }',
@@ -79,16 +83,43 @@ test('count a location while the stock goes on, and close it', async ({
 		expect(await height(page, control)).toBeGreaterThanOrEqual(44);
 	expect((await amount.boundingBox())!.height).toBeGreaterThanOrEqual(40);
 	await amount.fill('9');
-	await amount.press('Tab');
+	await amount.blur();
 	await expect(row('Dübel')).toContainText('Soll 10');
 	await expect(page.getByTestId('count-progress')).toHaveText(
 		'1 von 2 gezählt'
 	);
 
+	// A date that is not in stock, typed and taken away again.
+	const tape = row('Kreppband');
+	await tape.getByTestId('count-single').click();
+	const otherDate = tape.getByTestId('count-other-date');
+	await otherDate.getByRole('spinbutton').first().click();
+	await page.keyboard.type('01022031');
+	await tape.getByTestId('count-add-date').click();
+	await expect(tape.getByTestId('count-row')).toHaveCount(2);
+	await expect(tape).toContainText('01.02.2031');
+	expect(await wide(page)).toBe(390);
+	for (const control of ['count-remove-date', 'count-add-date'])
+		expect(await height(page, control)).toBeGreaterThanOrEqual(44);
+	// Chosen in the calendar, which does not leave the line.
+	await otherDate.getByRole('button', { name: 'Kalender öffnen' }).click();
+	await page
+		.locator('[data-scope="date-picker"][data-part="table-cell-trigger"]')
+		.filter({ hasText: /^15$/ })
+		.first()
+		.click();
+	await expect(tape.getByTestId('count-row')).toHaveCount(2);
+	await tape.getByTestId('count-add-date').click();
+	await expect(tape.getByTestId('count-row')).toHaveCount(3);
+	await tape.getByTestId('count-remove-date').first().click();
+	await tape.getByTestId('count-remove-date').click();
+	await tape.getByTestId('count-single').click();
+	await expect(tape.getByTestId('count-quantity')).toBeVisible();
+
 	// Counted again: not submitted with an invalid amount, then without leaving
 	// the field first.
 	await amount.fill('8x');
-	await amount.press('Tab');
+	await amount.blur();
 	await expect(row('Dübel').getByTestId('count-retry')).toBeVisible();
 	await page.getByTestId('count-submit').click();
 	await expect(page.getByTestId('count-unstored')).toContainText('Dübel');
@@ -98,10 +129,14 @@ test('count a location while the stock goes on, and close it', async ({
 	await expect(page.getByRole('alertdialog')).toContainText(
 		'1 Artikel ist nicht gezählt'
 	);
-	await page
+	const submit = page
 		.getByRole('alertdialog')
-		.getByRole('button', { name: 'Zur Prüfung geben' })
-		.click();
+		.getByRole('button', { name: 'Zur Prüfung geben' });
+	// It grows while it opens.
+	await expect
+		.poll(async () => (await submit.boundingBox())!.height)
+		.toBeGreaterThanOrEqual(44);
+	await submit.click();
 	await expect(page.getByTestId('count-differences')).toContainText(
 		'1 Differenz'
 	);

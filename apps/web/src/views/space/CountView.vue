@@ -383,6 +383,7 @@
 							:count-id="id"
 							:line="row"
 							:units="units"
+							:expiry="space.modules.value.includes('expiry')"
 							@saved="
 								unstored = '';
 								reload();
