@@ -450,7 +450,11 @@
 					}}</template>
 				</p>
 				<template v-if="choosable && rows.length > 1">
-					<RadioGroup v-model="choice" :label="t('lots.code')">
+					<RadioGroup
+						v-model="choice"
+						:label="t('lots.code')"
+						:columns="1"
+					>
 						<RadioCard
 							value="oldest"
 							:title="t('lots.oldest')"

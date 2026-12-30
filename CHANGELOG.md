@@ -13,10 +13,22 @@ All notable changes to WireStock. The format follows
   a module the plan loses is inactive and comes back with the plan.
 - API: `Space.lockedModules` and `Space.pausedModules`; `updateSpace` takes
   `pausedModules`.
-- API: batches and serial numbers in the stock (no pages yet). `Product.tracking`
-  says what a receipt asks for; `BookingInput` takes `lotCode`, `lotCodes` and
-  `lotId`, stock rows, bookings, counts and `changes` carry the lot, and
-  `withdrawalPlan` shows what a withdrawal would take from which batch.
+- Batches (module "Chargen"): a product can be tracked by batch. Receiving asks
+  for the batch and its best-before date; using and moving take the oldest first
+  and show from which batches, or take a batch you choose. The stock list, the
+  timeline and the history show the batch, and counting asks per batch.
+- The page "Chargen" lists what is in stock by best-before date or by product. The
+  page of a batch shows what came in, what was used and is left, its way, where it
+  is now and what it went into, with export as CSV and PDF.
+- "Bestand prüfen" also marks goods booked without a batch and goods that a late
+  booking may have doubled; the stock list says what to do.
+- API: `lots` and `lotTrace`, `stock` takes `productId` and `lotKind` and finds
+  batches by `search`; `GET /api/v1/spaces/:id/lots/:lotId/trace.csv` and
+  `trace.pdf`.
+- API: batches and serial numbers in the stock (serial numbers have no pages yet).
+  `Product.tracking` says what a receipt asks for; `BookingInput` takes `lotCode`,
+  `lotCodes` and `lotId`, stock rows, bookings, counts and `changes` carry the
+  lot, and `withdrawalPlan` shows what a withdrawal would take from which batch.
   `lookupCode` finds serial numbers. A receipt without its number (older apps) is
   accepted and marked for review. `apiRevision` is 4.
 - Exports of stock and bookings get the columns batch and serial number once there

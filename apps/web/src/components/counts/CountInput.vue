@@ -436,10 +436,12 @@
 			<div
 				v-for="row in shown"
 				:key="keyOf(row)"
-				class="flex items-center gap-1 sm:max-w-80"
+				class="flex items-center gap-1"
+				:class="byLot ? 'sm:max-w-104' : 'sm:max-w-80'"
 			>
 				<label
 					class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]"
+					:class="byLot && 'max-sm:flex-col max-sm:items-start'"
 				>
 					<span class="flex min-w-0 flex-col text-muted"
 						>{{ textFor(row) }}
@@ -494,7 +496,9 @@
 								value: l.id,
 								label: lotText(l),
 							})),
-							{ value: 'none', label: withoutLot },
+							...(shown.some((r) => !r.lot && !r.openedOn)
+								? []
+								: [{ value: 'none', label: withoutLot }]),
 						]"
 					/>
 				</Field>
