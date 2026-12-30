@@ -4,7 +4,7 @@
 		<RecipesProvider :recipes="recipes">
 			<RouterView />
 			<Toaster />
-			<ConfirmDialog />
+			<ConfirmDialog :classes="{ content: 'ws-touch' }" />
 		</RecipesProvider>
 	</LocaleProvider>
 </template>

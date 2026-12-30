@@ -112,7 +112,7 @@
 		"CONFLICT": "Das wurde zwischenzeitlich geändert. Neu laden und erneut versuchen.",
 		"RATE_LIMIT": "Zu viele Versuche. Bitte warte kurz und versuche es erneut.",
 		"reasons": {
-			"HAS_STOCK": "Dieses Produkt hat noch Bestand und kann nicht gelöscht werden. Buche es zuerst aus.",
+			"HAS_STOCK": "Dieser Artikel hat noch Bestand und kann nicht gelöscht werden. Buche ihn zuerst aus.",
 			"HEIC": "HEIC/HEIF-Fotos werden nicht unterstützt. Bitte ein JPEG-, PNG- oder WebP-Bild verwenden.",
 			"TYPE": "Dieser Dateityp wird nicht unterstützt. Bitte ein JPEG-, PNG- oder WebP-Bild verwenden.",
 			"SIZE": "Das Bild ist zu groß. Das Limit ist 10 MB.",
@@ -146,7 +146,7 @@
 		"WC-EC": "Hier gibt es schon ein Konto mit dieser E-Mail-Adresse, das nicht mit WireCloud verknüpft ist.",
 		"limits": {
 			"spaces": "Dein WireCloud-Tarif erlaubt höchstens {max} Bereiche.",
-			"products": "Dein WireCloud-Tarif erlaubt höchstens {max} Produkte.",
+			"products": "Dein WireCloud-Tarif erlaubt höchstens {max} Artikel.",
 			"members": "Dein WireCloud-Tarif erlaubt höchstens {max} Mitglieder.",
 			"storage_mb": "Dein WireCloud-Tarif erlaubt höchstens {max} MB Speicher."
 		},
@@ -497,12 +497,12 @@
 	"export": {
 		"stock": "Bestand (CSV)",
 		"movements": "Bewegungen (CSV)",
-		"products": "Produkte (CSV)"
+		"products": "Artikel (CSV)"
 	},
 	"catalog": {
 		"title": "Katalog",
-		"search": "Produkte suchen",
-		"none": "Noch keine Produkte",
+		"search": "Artikel suchen",
+		"none": "Noch keine Artikel",
 		"uploading": "Lädt hoch…",
 		"category": "Kategorie",
 		"baseUnit": "Einheit",
@@ -515,15 +515,15 @@
 		"delete": "Löschen",
 		"open": "Katalog",
 		"conflict": "Das Formular zeigt jetzt die aktuellen Werte. Bitte prüfen und erneut speichern.",
-		"emptyText": "Produkte entstehen von selbst, wenn du etwas einlagerst.",
+		"emptyText": "Artikel entstehen von selbst, wenn du etwas einlagerst.",
 		"edit": "{name} bearbeiten",
-		"imagePlaceholder": "Produktbild",
+		"imagePlaceholder": "Artikelbild",
 		"imageUpload": "Bild hochladen",
 		"imageHint": "JPEG, PNG oder WebP, höchstens 10 MB",
 		"days": "Tage",
 		"shelfLifeHint": "Daraus schlägt WireStock beim Einlagern das Datum vor.",
 		"scan": "Scannen",
-		"conflictTitle": "Jemand anderes hat dieses Produkt geändert",
+		"conflictTitle": "Jemand anderes hat diesen Artikel geändert",
 		"deleteTitle": "{name} löschen?",
 		"deleteText": "Das lässt sich nicht rückgängig machen. Artikel mit Bestand können nicht gelöscht werden.",
 		"units": "Einheiten",

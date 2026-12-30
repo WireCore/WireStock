@@ -1,7 +1,11 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { defineComponent, h } from 'vue';
 import { afterEach, expect, it } from 'vitest';
-import { registerLocale, useTranslations } from '@wirecore/wirelayer-vue';
+import {
+	confirm,
+	registerLocale,
+	useTranslations,
+} from '@wirecore/wirelayer-vue';
 import { de } from '@wirecore/wirelayer-vue/locales/de';
 import { i18n } from './i18n';
 import App from './App.vue';
@@ -27,4 +31,17 @@ it("WireLayer's own texts follow the app language", async () => {
 	i18n.global.locale.value = 'de';
 	await flushPromises();
 	expect(wrapper.get('p').text()).toBe('Schließen');
+});
+
+it('the confirm dialog has buttons of touch size on phones', async () => {
+	const wrapper = mount(App, {
+		global: { plugins: [i18n], stubs: { RouterView: Page } },
+		attachTo: document.body,
+	});
+	void confirm({ title: 'Delete?' });
+	await flushPromises();
+	expect(document.querySelector('[role="alertdialog"]')!.className).toContain(
+		'ws-touch'
+	);
+	wrapper.unmount();
 });
