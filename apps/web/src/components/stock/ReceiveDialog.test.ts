@@ -1,9 +1,4 @@
-import {
-	DOMWrapper,
-	enableAutoUnmount,
-	flushPromises,
-	mount,
-} from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -188,7 +183,6 @@ beforeEach(() => {
 	products = undefined;
 	lookupGate = Promise.resolve();
 });
-enableAutoUnmount(afterEach);
 afterEach(() => {
 	vi.useRealTimers();
 	document.body.innerHTML = '';

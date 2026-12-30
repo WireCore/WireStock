@@ -1,3 +1,5 @@
+import { enableAutoUnmount } from '@vue/test-utils';
+import { afterEach } from 'vitest';
 import { i18n } from './i18n';
 
 // Tests read the English source texts.
@@ -12,3 +14,7 @@ globalThis.ResizeObserver ??= class {
 	unobserve() {}
 	disconnect() {}
 };
+
+// An open dialog that is only wiped from the page keeps its focus trap, which
+// throws as soon as a later test focuses something.
+enableAutoUnmount(afterEach);
