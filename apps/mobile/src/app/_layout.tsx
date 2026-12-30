@@ -121,9 +121,11 @@ function Root() {
 			// Null: not a server message, or it waits for the sign-in.
 			if (!current || !target) return;
 			tapHandled(tap.notification.request.identifier);
-			if (target === '/') router.dismissTo('/');
-			// The stock below it, so Back does not leave the space.
-			else router.navigate(target, { withAnchor: true });
+			if (target === '/') return router.dismissTo('/');
+			// The stock below it, so Back does not leave the space. Not by
+			// `withAnchor`: it opens the stock page without the id.
+			router.dismissTo(target.slice(0, target.lastIndexOf('/')));
+			router.navigate(target);
 		});
 		return () => {
 			current = false;
