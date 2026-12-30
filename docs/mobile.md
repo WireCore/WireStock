@@ -362,13 +362,79 @@ false)`: at the start, when the app comes to the foreground, when the network
   account's `expiryDays` of that day.
 - Only spaces with the expiry module where the account is member or manager
   count.
-- The app asks once after sign-in (with an explanation); the setting
-  "Erinnerungen auf diesem Gerät" switches them on or off. Sign-out cancels
+- The app asks once after sign-in (with an explanation); "Bald ablaufende
+  Artikel" under Einstellungen > Benachrichtigungen switches them on or off. Sign-out cancels
   them. They are planned from the offline copy, for spaces without one from
   the server, again when the app starts or comes to the foreground and after
   bookings and syncs.
 - A reminder also shows while the app is open (notification handler in the
   root layout).
+
+## Messages from the server
+
+Off until somebody sets it up: the server needs `EXPO_PUSH=on` (see
+[self-hosting.md](self-hosting.md)), the app a build with an Expo project. Until
+then Einstellungen > Benachrichtigungen says that this server does not send
+notifications, and the app asks Expo for nothing. Expo Go never receives them.
+
+- Two switches, "Einkaufsliste geändert" and "Mindestbestand unterschritten". They
+  belong to the account and apply to all its devices. Only switching one on asks
+  for the permission; the device registers then, and again at every start, after
+  signing in with the same account and when the token changes. The start never asks.
+- Signing out ends the session on the server and the push token with it. When the
+  server cannot be reached, the app signs out all the same and invalidates the
+  token on the phone, as far as Google or Apple can be reached.
+- A message carries only its kind and the id of a space. A tap opens the shopping
+  list or "Unter Mindestbestand" of that space, after the server confirmed that the
+  person may see it; offline only a space the phone knows. A tap while signed out
+  waits for the sign-in. A message for another account or server, an unknown space
+  or lost access lead to the start page; anything else in a message is ignored.
+- Android has two channels, "Mindesthaltbarkeit" (`expiry`) for the reminders and
+  "Nachrichten vom Server" for these messages, named in the language of the app. The
+  server names no channel, so the second one has the id that `expo-notifications`
+  falls back to (`SERVER_CHANNEL` in `src/lib/reminders.ts`; also `defaultChannel`
+  in `app.json`). It makes no sound, as on iPhones.
+
+### What has to be created
+
+No key and no `google-services.json` belongs in this repository. A fork needs its
+own of everything.
+
+1. **Expo project**: `npx eas-cli init` (see "Steps (once)") writes
+   `extra.eas.projectId` into `app.json`. The id is not secret, but it ties a build to
+   that project.
+2. **Firebase project** (Android) with an Android app `net.wirecore.wirestock`:
+    - Its `google-services.json` goes to the Expo project: on expo.dev under Project
+      settings > Environment variables, as the secret file variable
+      `GOOGLE_SERVICES_JSON`, for each environment that is built. The build finds
+      it through `android.googleServicesFile`; for that add an `app.config.js` next to
+      `app.json`:
+
+    ```js
+    module.exports = ({ config }) => ({
+    	...config,
+    	android: {
+    		...config.android,
+    		googleServicesFile: process.env.GOOGLE_SERVICES_JSON,
+    	},
+    });
+    ```
+
+    - The FCM V1 key (Firebase > Project settings > Service accounts > Generate new
+      private key) is a real secret: upload it with `npx eas-cli credentials` (Android >
+      production > Google Service Account > Push Notifications (FCM V1)), then delete
+      the local file.
+
+3. **Apple key** (iPhone): a paid Apple Developer account; `npx eas-cli credentials`
+   (iOS > Push Notifications) creates the APNs key and stores it at Expo.
+4. Build again; the files are part of the build, not of an update.
+
+Without the project id the app shows no switches. With it but without
+`google-services.json`, switching on fails with a notice and everything else works.
+
+In development the page has two "test" buttons: ten seconds later a local message
+with the same data as the server's appears for the last opened space. The
+notification permission must be there, so switch the best-before reminder on first.
 
 ## Hand check on a phone or emulator
 
@@ -441,7 +507,7 @@ Seen on the way:
 - Pressing Back at the root of the app leaves Expo Go and shows the old
   Chrome tab of the connect ("Verbunden. Kehre zur App zurück."); closing it
   returns to Expo Go. Harmless, an Expo Go and custom-tab effect.
-- The `planned:` line in the reminder settings is a development-only debug
+- The `planned:` line under Benachrichtigungen is a development-only debug
   line (English, `__DEV__`); it does not show in a release build.
 
 ## Store builds (EAS)

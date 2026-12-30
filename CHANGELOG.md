@@ -91,11 +91,17 @@ All notable changes to WireStock. The format follows
   someone else adds to or checks off the shopping list, and when a product falls
   below its minimum stock, for people who may book there. At most one message per
   person, space and kind every 10 minutes, without product, amount, space or
-  person. The app does not register for them yet. See `docs/self-hosting.md`.
+  person. See `docs/self-hosting.md`.
 - App: offline copy. The app keeps the spaces you open completely on the device,
   with products, places, stock and small pictures: search, scan and look things
   up without a network. "Offline-Kopie" in the settings shows the state and the
   storage used, and adds or removes spaces. Signing out deletes the copy.
+- App: "Benachrichtigungen" in the settings, with the best-before reminder of the
+  device and the messages of the server (shopping list changed, below minimum
+  stock). The app asks for the permission only when one is switched on. A tap opens
+  the shopping list or the new page "Unter Mindestbestand" of the space. Needs a
+  server that sends messages and an app build with an Expo project, see
+  `docs/mobile.md`.
 - App: quantities in any unit of a product (module "Einheiten mit Umrechnung"),
   with the amount in the base unit on the button. The code of a pack starts with
   its unit, and a receipt with the default location of the product.
