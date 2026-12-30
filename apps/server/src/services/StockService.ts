@@ -85,7 +85,7 @@ export type BookingInput = {
 
 type Booker = { user: { id: string } | null };
 
-const hashOf = (userId: string, payload: unknown) =>
+export const hashOf = (userId: string, payload: unknown) =>
 	createHash('sha256')
 		.update(JSON.stringify([userId, payload]))
 		.digest('hex');
@@ -382,6 +382,16 @@ function checked(input: BookingInput) {
 	else if (input.type !== 'empty') need(q?.gt(0), 'quantity');
 	const note = input.note?.trim() || null;
 	if (note && note.length > 1000) invalid('Invalid note');
+	const { unitId, unitFactor } = input;
+	if (unitId != null && (!unitId || input.type === 'empty')) {
+		invalid('Invalid unitId');
+	}
+	if (
+		unitFactor != null &&
+		(unitId == null || !new Decimal(unitFactor).gt(0))
+	) {
+		invalid('Invalid unitFactor');
+	}
 	return { q: q ?? new Decimal(0), note };
 }
 
@@ -411,30 +421,197 @@ async function inBase(
 	};
 }
 
+type Link = {
+	id: string;
+	onBooked: (tx: Tx, movement: Movement) => Promise<void>;
+};
+
+/// The booking itself, in a transaction that holds the space lock. A caller
+/// that books several (`sync` false) runs `syncMinStock` once at the end.
+export async function bookIn(
+	tx: Tx,
+	userId: string,
+	input: BookingInput,
+	payloadHash: string,
+	link?: Link,
+	sync = true
+): Promise<Movement> {
+	const { q: entered, note } = checked(input);
+	const { unitId, unitFactor } = input;
+	const { spaceId } = input;
+	const at = await liveLocation(tx, spaceId, input.locationId!);
+	const to = input.toLocationId
+		? await liveLocation(tx, spaceId, input.toLocationId)
+		: null;
+	const product = await productOf(tx, input);
+	const { q, ...unit } =
+		unitId == null
+			? { q: entered }
+			: await inBase(tx, product.id, { unitId, unitFactor }, entered);
+	const { row: picked, joined } = input.stockItemId
+		? await rowById(tx, spaceId, input.stockItemId)
+		: { row: null, joined: null };
+	if (
+		picked &&
+		(picked.productId !== product.id || picked.locationId !== at.id)
+	) {
+		invalid('Invalid stockItemId');
+	}
+	if (
+		picked &&
+		input.type !== 'open' &&
+		input.expiresOn &&
+		input.expiresOn.getTime() !== picked.expiresOn?.getTime()
+	) {
+		invalid('Invalid expiresOn');
+	}
+	let expiresOn = picked ? picked.expiresOn : (input.expiresOn ?? null);
+	let delta = q;
+	let first: StockItem | undefined;
+	switch (input.type) {
+		case 'receive':
+		case 'migration':
+		case 'adjust': {
+			first =
+				picked ??
+				(await rowFor(tx, spaceId, product.id, at.id, expiresOn));
+			// A late count of a joined row says nothing about the rest.
+			if (input.type === 'adjust') {
+				delta = joined
+					? new Decimal(0).minus(atMostLeft(first, joined.minus(q)))
+					: q.minus(first.quantity);
+			}
+			await change(tx, first, delta, input.type === 'adjust' && !joined);
+			break;
+		}
+		case 'empty': {
+			const rows = picked
+				? [picked]
+				: await rowsFrom(tx, spaceId, product.id, at.id, expiresOn);
+			// Without a row or date every row of the product here.
+			first = rows[0];
+			delta = new Decimal(0);
+			for (const row of rows) {
+				const gone = joined ? atMostLeft(row, joined) : row.quantity;
+				delta = delta.minus(gone);
+				await change(tx, row, gone.neg(), !joined);
+			}
+			break;
+		}
+		case 'open': {
+			first = picked!;
+			if (first.openedOn) invalid('Already opened');
+			if (q.gt(first.quantity)) {
+				invalid('More than the row holds', 'NOT_ENOUGH');
+			}
+			const opened = await opening(
+				tx,
+				input,
+				first,
+				product.openedLifeDays
+			);
+			({ expiresOn } = opened);
+			await change(tx, first, q.neg());
+			const target = await rowFor(
+				tx,
+				spaceId,
+				product.id,
+				at.id,
+				expiresOn,
+				opened.openedOn
+			);
+			await change(tx, target, q);
+			break;
+		}
+		case 'consume':
+		case 'move': {
+			const rows = picked
+				? [picked]
+				: await rowsFrom(tx, spaceId, product.id, at.id, expiresOn);
+			// Packs of the named row may have been opened meanwhile
+			// (an offline phone): the missing part comes from there.
+			if (picked && !picked.openedOn && q.gt(picked.quantity)) {
+				rows.push(
+					...fefo(
+						await tx.stockItem.findMany({
+							where: {
+								productId: product.id,
+								locationId: at.id,
+								openedOn: { not: null },
+							},
+							orderBy: { openedOn: 'asc' },
+						})
+					)
+				);
+			}
+			const parts = split(rows, q, picked ?? undefined);
+			first = picked ?? parts[0]?.row;
+			for (const { row, take } of parts) {
+				await change(tx, row, take.neg());
+				if (to) {
+					const target = await rowFor(
+						tx,
+						spaceId,
+						product.id,
+						to.id,
+						row.expiresOn,
+						row.openedOn
+					);
+					await change(tx, target, take);
+				}
+			}
+			if (input.type === 'consume') delta = q.neg();
+			break;
+		}
+	}
+	if (joined) {
+		await setJoined(
+			tx,
+			input.stockItemId!,
+			input.type === 'adjust'
+				? q
+				: input.type === 'empty'
+					? new Decimal(0)
+					: joined.minus(q)
+		);
+	}
+	const into = ['receive', 'adjust', 'migration'].includes(input.type);
+	const movement = await tx.movement.create({
+		data: {
+			id: input.movementId,
+			spaceId,
+			type: input.type,
+			productId: product.id,
+			stockItemId: first?.id ?? null,
+			quantity: delta,
+			fromLocationId: into ? null : at.id,
+			toLocationId: into ? at.id : (to?.id ?? null),
+			expiresOn,
+			note,
+			...unit,
+			userId,
+			occurredAt: input.occurredAt ?? new Date(),
+			payloadHash,
+		},
+	});
+	await link?.onBooked(tx, movement);
+	// Opening leaves the stock as it is, and so the shopping list.
+	if (input.type !== 'open' && sync) {
+		// A row counted as empty after a negative one is no new stock.
+		const added = into && q.gt(0) && delta.gt(0);
+		await syncMinStock(tx, userId, spaceId, [product.id], added);
+	}
+	return movement;
+}
+
 /// One entry for every booking type; idempotent on `movementId`, one
 /// transaction with the stock update. `link` runs in that transaction once the
 /// movement is stored (a shopping item checked off by the receipt); it is part
 /// of the payload, so a replay for another item is refused.
-export async function book(
-	ctx: Booker,
-	input: BookingInput,
-	link?: {
-		id: string;
-		onBooked: (tx: Tx, movement: Movement) => Promise<void>;
-	}
-) {
+export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 	const userId = ctx.user?.id ?? invalid('No user');
 	const { q: entered, note } = checked(input);
 	const { unitId, unitFactor } = input;
-	if (unitId != null && (!unitId || input.type === 'empty')) {
-		invalid('Invalid unitId');
-	}
-	if (
-		unitFactor != null &&
-		(unitId == null || !new Decimal(unitFactor).gt(0))
-	) {
-		invalid('Invalid unitFactor');
-	}
 	const hashFor = (productId: string | null) =>
 		hashOf(userId, {
 			spaceId: input.spaceId,
@@ -468,208 +645,8 @@ export async function book(
 		input.movementId,
 		payloadHash,
 		resultOf,
-		async (tx) => {
-			const { spaceId } = input;
-			const at = await liveLocation(tx, spaceId, input.locationId!);
-			const to = input.toLocationId
-				? await liveLocation(tx, spaceId, input.toLocationId)
-				: null;
-			const product = await productOf(tx, input);
-			const { q, ...unit } =
-				unitId == null
-					? { q: entered }
-					: await inBase(
-							tx,
-							product.id,
-							{ unitId, unitFactor },
-							entered
-						);
-			const { row: picked, joined } = input.stockItemId
-				? await rowById(tx, spaceId, input.stockItemId)
-				: { row: null, joined: null };
-			if (
-				picked &&
-				(picked.productId !== product.id || picked.locationId !== at.id)
-			) {
-				invalid('Invalid stockItemId');
-			}
-			if (
-				picked &&
-				input.type !== 'open' &&
-				input.expiresOn &&
-				input.expiresOn.getTime() !== picked.expiresOn?.getTime()
-			) {
-				invalid('Invalid expiresOn');
-			}
-			let expiresOn = picked
-				? picked.expiresOn
-				: (input.expiresOn ?? null);
-			let delta = q;
-			let first: StockItem | undefined;
-			switch (input.type) {
-				case 'receive':
-				case 'migration':
-				case 'adjust': {
-					first =
-						picked ??
-						(await rowFor(
-							tx,
-							spaceId,
-							product.id,
-							at.id,
-							expiresOn
-						));
-					// A late count of a joined row says nothing about the rest.
-					if (input.type === 'adjust') {
-						delta = joined
-							? new Decimal(0).minus(
-									atMostLeft(first, joined.minus(q))
-								)
-							: q.minus(first.quantity);
-					}
-					await change(
-						tx,
-						first,
-						delta,
-						input.type === 'adjust' && !joined
-					);
-					break;
-				}
-				case 'empty': {
-					const rows = picked
-						? [picked]
-						: await rowsFrom(
-								tx,
-								spaceId,
-								product.id,
-								at.id,
-								expiresOn
-							);
-					// Without a row or date every row of the product here.
-					first = rows[0];
-					delta = new Decimal(0);
-					for (const row of rows) {
-						const gone = joined
-							? atMostLeft(row, joined)
-							: row.quantity;
-						delta = delta.minus(gone);
-						await change(tx, row, gone.neg(), !joined);
-					}
-					break;
-				}
-				case 'open': {
-					first = picked!;
-					if (first.openedOn) invalid('Already opened');
-					if (q.gt(first.quantity)) {
-						invalid('More than the row holds', 'NOT_ENOUGH');
-					}
-					const opened = await opening(
-						tx,
-						input,
-						first,
-						product.openedLifeDays
-					);
-					({ expiresOn } = opened);
-					await change(tx, first, q.neg());
-					const target = await rowFor(
-						tx,
-						spaceId,
-						product.id,
-						at.id,
-						expiresOn,
-						opened.openedOn
-					);
-					await change(tx, target, q);
-					break;
-				}
-				case 'consume':
-				case 'move': {
-					const rows = picked
-						? [picked]
-						: await rowsFrom(
-								tx,
-								spaceId,
-								product.id,
-								at.id,
-								expiresOn
-							);
-					// Packs of the named row may have been opened meanwhile
-					// (an offline phone): the missing part comes from there.
-					if (picked && !picked.openedOn && q.gt(picked.quantity)) {
-						rows.push(
-							...fefo(
-								await tx.stockItem.findMany({
-									where: {
-										productId: product.id,
-										locationId: at.id,
-										openedOn: { not: null },
-									},
-									orderBy: { openedOn: 'asc' },
-								})
-							)
-						);
-					}
-					const parts = split(rows, q, picked ?? undefined);
-					first = picked ?? parts[0]?.row;
-					for (const { row, take } of parts) {
-						await change(tx, row, take.neg());
-						if (to) {
-							const target = await rowFor(
-								tx,
-								spaceId,
-								product.id,
-								to.id,
-								row.expiresOn,
-								row.openedOn
-							);
-							await change(tx, target, take);
-						}
-					}
-					if (input.type === 'consume') delta = q.neg();
-					break;
-				}
-			}
-			if (joined) {
-				await setJoined(
-					tx,
-					input.stockItemId!,
-					input.type === 'adjust'
-						? q
-						: input.type === 'empty'
-							? new Decimal(0)
-							: joined.minus(q)
-				);
-			}
-			const into = ['receive', 'adjust', 'migration'].includes(
-				input.type
-			);
-			const movement = await tx.movement.create({
-				data: {
-					id: input.movementId,
-					spaceId,
-					type: input.type,
-					productId: product.id,
-					stockItemId: first?.id ?? null,
-					quantity: delta,
-					fromLocationId: into ? null : at.id,
-					toLocationId: into ? at.id : (to?.id ?? null),
-					expiresOn,
-					note,
-					...unit,
-					userId,
-					occurredAt: input.occurredAt ?? new Date(),
-					payloadHash,
-				},
-			});
-			await link?.onBooked(tx, movement);
-			// Opening leaves the stock as it is, and so the shopping list.
-			if (input.type !== 'open') {
-				// A row counted as empty after a negative one is no new stock.
-				const added = into && q.gt(0) && delta.gt(0);
-				await syncMinStock(tx, userId, spaceId, [product.id], added);
-			}
-			return resultOf(tx, movement);
-		},
+		async (tx) =>
+			resultOf(tx, await bookIn(tx, userId, input, payloadHash, link)),
 		// A retry through a shopping line names the kept product after a merge,
 		// the stored booking the one it was merged from.
 		input.productId

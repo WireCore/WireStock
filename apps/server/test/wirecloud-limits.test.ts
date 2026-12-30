@@ -241,6 +241,39 @@ describe('plan limits', () => {
 		expect(await prisma.product.count()).toBe(1);
 	});
 
+	it('products: an import reports the lines above the limit and leaves them out', async () => {
+		const olga = await person('olga', true);
+		await org('acme', { [olga.id]: 'owner' });
+		await limit('o:acme', { products: 2 });
+		const space = await orgSpace('acme');
+		await gql(olga, CREATE_PRODUCT, { s: space.id, n: 'A' });
+		const rows = ['B', 'C', 'A', 'b'].map((name, line) => ({
+			line,
+			name,
+			category: 'x',
+		}));
+		const seen = await gql(
+			olga,
+			`query ($s: ID!, $rows: [ImportRowInput!]!) { importPreview(spaceId: $s, rows: $rows) { productsLeft rows { reason } } }`,
+			{ s: space.id, rows }
+		);
+		expect(seen.data?.importPreview).toEqual({
+			productsLeft: 1,
+			rows: [null, 'LIMIT', null, null].map((reason) => ({ reason })),
+		});
+		const done = await gql(
+			olga,
+			`mutation ($i: ImportRowsInput!) { importRows(input: $i) { outcome } }`,
+			{ i: { importId: randomUUID(), spaceId: space.id, rows } }
+		);
+		expect(done.data?.importRows).toEqual(
+			['created', 'failed', 'added', 'skipped'].map((outcome) => ({
+				outcome,
+			}))
+		);
+		expect(await prisma.product.count()).toBe(2);
+	});
+
 	it('members: distinct people and teams granted on the owner spaces', async () => {
 		const olga = await person('olga', true);
 		await person('max', false);

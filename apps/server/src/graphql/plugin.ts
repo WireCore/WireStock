@@ -16,6 +16,8 @@ export function registerGraphql(app: FastifyInstance): void {
 		graphiql: !production,
 		queryDepth: 10,
 		subscription: true,
+		// `importPreview` takes a whole file (at most 10 MB) in one request.
+		additionalRouteOptions: { bodyLimit: 16 * 1024 * 1024 },
 		// Unexpected errors (DB, bugs) are logged, never shown to the client.
 		errorFormatter: (result, context) => {
 			const known = new Set<unknown>(Object.values(ErrorCodes));

@@ -212,6 +212,17 @@ describe('a personal space of a person without private access', () => {
 			({ s, p }) => ({ s, p }),
 		],
 		[
+			'importRows',
+			`mutation ($i: ImportRowsInput!) { importRows(input: $i) { line } }`,
+			({ s }) => ({
+				i: {
+					importId: uuidv7(),
+					spaceId: s,
+					rows: [{ line: 1, name: 'Milk' }],
+				},
+			}),
+		],
+		[
 			'createLocation',
 			`mutation ($i: CreateLocationInput!) { createLocation(input: $i) { id } }`,
 			({ s }) => ({

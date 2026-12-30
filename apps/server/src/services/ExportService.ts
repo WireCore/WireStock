@@ -131,6 +131,10 @@ export function cell(value: Cell, sep: string): string {
 		: text;
 }
 
+/// In the units column (`Karton=12;Pack=6`) a `;`, `=` or backslash of a name
+/// follows a backslash; `parseUnits` of the import reads it.
+const escapeUnit = (name: string) => name.replace(/[\\;=]/g, '\\$&');
+
 /// `<space>-<kind>-<date>.csv` with letters and digits only.
 export function exportFilename(space: string, kind: string, day: string) {
 	const clean =
@@ -249,7 +253,10 @@ export async function exportCsv(args: {
 						p.manufacturerNumber,
 						p.shelfLifeDays,
 						p.units
-							.map((u) => `${u.name}=${f.num(u.factor).text}`)
+							.map(
+								(u) =>
+									`${escapeUnit(u.name)}=${f.num(u.factor).text}`
+							)
 							.join(';'),
 						f.num(p.settings[0]?.minQuantity ?? null),
 						path(p.settings[0]?.defaultLocationId ?? null),

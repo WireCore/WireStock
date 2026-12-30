@@ -1,5 +1,6 @@
 import { env } from './env.js';
 import { runDigest } from '../services/ReminderService.js';
+import { purgeImportLines } from '../services/ImportService.js';
 import { purgeRemoved } from '../services/ShoppingService.js';
 
 const HOUR = 3_600_000;
@@ -16,6 +17,10 @@ export function startReminders(): () => void {
 		void purgeRemoved(new Date()).catch(() =>
 			// eslint-disable-next-line no-console -- no request logger at hand here
 			console.error('shopping clean-up failed')
+		);
+		void purgeImportLines(new Date()).catch(() =>
+			// eslint-disable-next-line no-console -- no request logger at hand here
+			console.error('import clean-up failed')
 		);
 	};
 	const first = setTimeout(run, 30_000).unref();

@@ -153,7 +153,7 @@ type Columns = Partial<
 	> & { tags: string[] }
 >;
 
-const MAX_TAGS = 100;
+export const MAX_TAGS = 100;
 
 /// Each tag once. The limit keeps them within the column of the search text.
 function tagsOf(tags: string[]) {
@@ -483,6 +483,35 @@ export async function updateProducts(
 		},
 		{ isolationLevel: 'ReadCommitted', timeout: 30_000 }
 	);
+}
+
+/// Fills the empty ones of these fields and adds the codes (the import). The
+/// caller holds the catalog lock.
+export async function completeProduct(
+	tx: Prisma.TransactionClient,
+	ownerKey: OwnerKey,
+	id: string,
+	input: Pick<ProductInput, 'category' | 'manufacturer' | 'tags'>,
+	codes: string[]
+) {
+	// Locks the row: an edit does not need the catalog lock.
+	await tx.product.updateMany({
+		where: { id },
+		data: { revision: { increment: 1 } },
+	});
+	const now = await tx.product.findUniqueOrThrow({ where: { id } });
+	const data = columns({
+		category: now.category ? undefined : input.category,
+		manufacturer: now.manufacturer ? undefined : input.manufacturer,
+		tags: (now.tags as string[]).length ? undefined : input.tags,
+	});
+	await tx.product.updateMany({
+		where: { id },
+		data: { ...data, searchText: searchTextOf({ ...now, ...data }) },
+	});
+	await tx.productCode.createMany({
+		data: codes.map((code) => ({ productId: id, code, ownerKey })),
+	});
 }
 
 /// Links the product to one of the WCPD: adds its code, and manufacturer and

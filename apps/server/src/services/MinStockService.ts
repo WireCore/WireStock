@@ -346,15 +346,44 @@ export async function setSetting(
 			});
 			if (!location) invalid('Invalid defaultLocationId');
 		}
-		if (current.revision) {
-			await tx.productSpaceSetting.updateMany({ where: key, data });
-		} else {
-			await tx.productSpaceSetting.createMany({
-				data: [{ ...key, ...data }],
-			});
-		}
+		await writeSetting(tx, key, data);
 		await syncMinStock(tx, userId, key.spaceId, [key.productId]);
 		return getSetting(key, tx);
+	});
+}
+
+/// Writes the row whose new `revision` is one above the stored one.
+async function writeSetting(
+	tx: Tx,
+	key: InSpace,
+	data: Partial<
+		Omit<Awaited<ReturnType<typeof getSetting>>, keyof InSpace>
+	> & {
+		revision: number;
+	}
+) {
+	if (data.revision > 1) {
+		await tx.productSpaceSetting.updateMany({ where: key, data });
+	} else {
+		await tx.productSpaceSetting.createMany({
+			data: [{ ...key, ...data }],
+		});
+	}
+}
+
+/// Sets what is still empty (the import). The caller holds the booking locks
+/// and runs `syncMinStock` afterwards.
+export async function completeSetting(
+	tx: Tx,
+	key: InSpace,
+	input: { minQuantity?: Prisma.Decimal; defaultLocationId?: string }
+) {
+	const current = await getSetting(key, tx);
+	await writeSetting(tx, key, {
+		minQuantity: current.minQuantity ?? input.minQuantity ?? null,
+		defaultLocationId:
+			current.defaultLocationId ?? input.defaultLocationId ?? null,
+		revision: current.revision + 1,
 	});
 }
 

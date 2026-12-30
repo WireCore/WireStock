@@ -1,4 +1,5 @@
 import type { IResolvers } from 'mercurius';
+import { importResolvers } from './resolvers/import.resolver.js';
 import { locationResolvers } from './resolvers/location.resolver.js';
 import { lookupResolvers } from './resolvers/lookup.resolver.js';
 import { meResolvers } from './resolvers/me.resolver.js';
@@ -29,6 +30,7 @@ export const resolvers = {
 		...stockResolvers.Query,
 		...shoppingResolvers.Query,
 		...settingsResolvers.Query,
+		...importResolvers.Query,
 	},
 	Mutation: {
 		...(meResolvers as { Mutation?: object }).Mutation,
@@ -38,5 +40,6 @@ export const resolvers = {
 		...stockResolvers.Mutation,
 		...shoppingResolvers.Mutation,
 		...settingsResolvers.Mutation,
+		...importResolvers.Mutation,
 	},
 } as unknown as IResolvers;

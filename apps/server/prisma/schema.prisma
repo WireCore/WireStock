@@ -265,6 +265,7 @@ model Space {
   shoppingItems   ShoppingItem[]
   productSettings ProductSpaceSetting[]
   shoppingSnoozes ShoppingSnooze[]
+  importLines     ImportLine[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -584,6 +585,25 @@ model ShoppingSnooze {
   product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
   @@id([spaceId, productId])
+}
+
+/// A line of a CSV import that was carried out, so a repeated batch changes
+/// nothing and gets the same answer. Kept 90 days.
+model ImportLine {
+  /// From the client, one per import.
+  importId    String   @db.VarChar(36)
+  line        Int
+  spaceId     String
+  space       Space    @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  /// sha256 of person, space and line as sent.
+  payloadHash String   @db.VarChar(64)
+  /// The answer the line got.
+  result      Json
+  createdAt   DateTime @default(now())
+
+  @@id([importId, line])
+  @@index([createdAt])
+  @@index([spaceId])
 }
 
 /// Reminder settings; no row means the defaults. The language is `User.locale`.

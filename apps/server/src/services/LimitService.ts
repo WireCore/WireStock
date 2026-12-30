@@ -13,6 +13,35 @@ export type Growth =
 	| { key: 'storage_mb'; bytes: number }
 	| { key: 'members'; userId?: string; teamId?: string };
 
+/// The plan's limit of `ownerKey`; null (no plan limits, row or key): unlimited.
+async function limitOf(
+	db: Prisma.TransactionClient,
+	ownerKey: OwnerKey,
+	key: Growth['key']
+) {
+	if (env.AUTH_MODE !== 'wirecloud' || !env.WIRECLOUD_PLAN_LIMITS)
+		return null;
+	const row = await db.planLimit.findUnique({ where: { ownerKey } });
+	// eslint-disable-next-line security/detect-object-injection -- closed union
+	const max = (row?.limits as Record<string, unknown> | null)?.[key];
+	return typeof max === 'number' && Number.isFinite(max) && max >= 0
+		? max
+		: null;
+}
+
+/// How many products the plan still allows; null: no limit.
+export async function productsLeft(
+	db: Prisma.TransactionClient,
+	ownerKey: OwnerKey
+) {
+	const max = await limitOf(db, ownerKey, 'products');
+	if (max === null) return null;
+	const count = await db.product.count({
+		where: { ...ownerWhere(ownerKey), deletedAt: null },
+	});
+	return Math.max(0, Math.floor(max) - count);
+}
+
 /// Refuses a create that would take `ownerKey` above its WireCloud plan limit
 /// (`WC-LIM`, 409). Missing row or key, the flag off and local mode mean
 /// unlimited. The caller holds `lockCatalog`, so the count cannot race.
@@ -21,10 +50,8 @@ export async function assertWithinLimit(
 	ownerKey: OwnerKey,
 	growth: Growth
 ): Promise<void> {
-	if (env.AUTH_MODE !== 'wirecloud' || !env.WIRECLOUD_PLAN_LIMITS) return;
-	const row = await tx.planLimit.findUnique({ where: { ownerKey } });
-	const max = (row?.limits as Record<string, unknown> | null)?.[growth.key];
-	if (typeof max !== 'number' || !Number.isFinite(max) || max < 0) return;
+	const max = await limitOf(tx, ownerKey, growth.key);
+	if (max === null) return;
 	const owner = ownerWhere(ownerKey);
 	let over = false;
 	if (growth.key === 'spaces') {
