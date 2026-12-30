@@ -111,6 +111,8 @@ extend type Mutation {
 	"""
 	Member. With receive it books a receipt of the item's product (a name-only
 	item finds or creates the product) and checks the item in one transaction.
+	There is no lotMissing here: a tracked product received without its number
+	shows as a row in bookedStockItems with needsReview and without a lot.
 	Without it, below the minimum, no minStock line comes until the stock has
 	reached the minimum once; unchecking ends that. An automatic line that went
 	by itself can still be checked off for 90 days.

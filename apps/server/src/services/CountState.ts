@@ -104,6 +104,8 @@ type Only = { productId: string; locationId: string };
 
 type State = RowKey & {
 	serial: boolean;
+	/// The lot's date, for a row that has none of its own.
+	lotDate?: string | null;
 	now: Decimal;
 	/// At the moment asked for.
 	expected: Decimal;
@@ -123,7 +125,7 @@ async function stockSince(
 	const stock = grouped(
 		await tx.stockItem.findMany({
 			where: { spaceId, locationId: { in: locationIds }, ...only },
-			include: { lot: { select: { kind: true } } },
+			include: { lot: { select: { kind: true, expiresOn: true } } },
 			orderBy: { id: 'asc' },
 		}),
 		placeKey
@@ -176,6 +178,7 @@ async function stockSince(
 				rows.set(rowKey(row), {
 					...row,
 					serial: r.lot?.kind === 'serial',
+					lotDate: dayText(r.lot?.expiresOn ?? null),
 					now: r.quantity,
 					expected: r.quantity,
 					later: false,
@@ -197,11 +200,13 @@ async function stockSince(
 }
 
 /// Opened amounts first, then by best-before date, as bookings take them.
-const fefo = <R extends RowKey>(rows: R[]) =>
+const until = (r: RowKey & { lotDate?: string | null }) =>
+	r.expiresOn ?? r.lotDate ?? null;
+const fefo = <R extends RowKey & { lotDate?: string | null }>(rows: R[]) =>
 	[...rows].sort(
 		(a, b) =>
 			Number(!a.openedOn) - Number(!b.openedOn) ||
-			(a.expiresOn ?? '9').localeCompare(b.expiresOn ?? '9')
+			(until(a) ?? '9').localeCompare(until(b) ?? '9')
 	);
 
 const newRow = (key: RowKey, serial = false): State => ({
@@ -349,9 +354,11 @@ function result(states: State[], entry: CountEntry) {
 			// To the earliest date of the unopened: never a promise too long.
 			// Nobody said which lot it is, so to the row without one.
 			const order = fefo(open);
-			const { expiresOn, openedOn } =
-				order.find((r) => !r.openedOn) ?? order[0]!;
-			const key = { expiresOn, openedOn };
+			const first = order.find((r) => !r.openedOn) ?? order[0]!;
+			const key = {
+				expiresOn: until(first),
+				openedOn: first.openedOn,
+			};
 			let row = rows.find((r) => rowKey(r) === rowKey(key));
 			if (!row) {
 				row = { ...newRow(key), counted: null, correction: ZERO };
@@ -362,6 +369,24 @@ function result(states: State[], entry: CountEntry) {
 		} else if (!takeFrom(open, rest.neg()).isZero()) skipped = 'NEGATIVE';
 	}
 	return { rows, skipped, expected, counted: entry.quantity };
+}
+
+/// Whether the row held anything at `at` or does now.
+export async function rowInStock(
+	tx: Tx,
+	spaceId: string,
+	place: Only,
+	at: Date,
+	key: RowKey
+) {
+	const state = await stockSince(tx, spaceId, [place.locationId], at, place);
+	return state
+		.rowsAt(place, at)
+		.some(
+			(r) =>
+				rowKey(r) === rowKey(key) &&
+				!(r.now.isZero() && r.expected.isZero())
+		);
 }
 
 type Session = {
@@ -512,7 +537,8 @@ export async function closedLines(
 /// somebody counted. `namedId` is the product the booking names, `productId`
 /// the one it was merged into since: a count of that one says something about
 /// the other only if it was made after the merge. `named`: the count named this
-/// row, it did not count several as a sum.
+/// row, it did not count several as a sum. `byDate`: it counted all rows with
+/// these dates as one.
 ///
 /// shortcut: after two merges in a row (A into B, then B into C) A only knows
 /// C and the time of its own merge, so counts of B, or of C between the two, are
@@ -524,7 +550,9 @@ export async function alreadyCounted(
 	productId: string,
 	at: Date,
 	changes: RowChange[]
-): Promise<{ change: RowChange; sessionId: string; named: boolean }[]> {
+): Promise<
+	{ change: RowChange; sessionId: string; named: boolean; byDate: boolean }[]
+> {
 	const named =
 		namedId === productId
 			? null
@@ -585,6 +613,7 @@ export async function alreadyCounted(
 			named: !!(count.rows as CountedRow[] | null)?.some(
 				(r) => !r.allLots && rowKey(r) === rowKey(change)
 			),
+			byDate: !!count.rows,
 		}));
 }
 

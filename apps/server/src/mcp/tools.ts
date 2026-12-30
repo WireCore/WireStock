@@ -97,18 +97,17 @@ export function toolsFor(user: User) {
 				...args,
 				includeSublocations: true,
 			});
-			const lots = await loaders.lots.loadMany(
-				items.map((i) => i.lotId ?? '')
-			);
-			return items.map((item, i) => ({
+			return items.map((item) => ({
 				productId: item.productId,
 				product: item.product.name,
 				location: pathOf(places, item.locationId).join(' / '),
 				quantity: Number(item.quantity),
 				unit: item.product.baseUnit,
-				expiresOn: item.expiresOn?.toISOString().slice(0, 10) ?? null,
+				expiresOn:
+					StockService.expiryOf(item)?.toISOString().slice(0, 10) ??
+					null,
 				opened: item.openedOn !== null,
-				...lotOf(lots.at(i)),
+				...lotOf(item.lot),
 			}));
 		});
 
@@ -318,10 +317,8 @@ export function toolsFor(user: User) {
 }
 
 /// The batch or serial number, only on rows that have one.
-const lotOf = (lot: Lot | Error | null | undefined) =>
-	lot && !(lot instanceof Error)
-		? { [lot.kind === 'batch' ? 'batch' : 'serialNumber']: lot.code }
-		: {};
+const lotOf = (lot: Lot | null) =>
+	lot ? { [lot.kind === 'batch' ? 'batch' : 'serialNumber']: lot.code } : {};
 
 type Total = {
 	spaceId: string;

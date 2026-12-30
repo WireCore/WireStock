@@ -3,7 +3,7 @@ import { roleOf, roleSelect } from '../graphql/policies/space.policy.js';
 import { env } from '../lib/env.js';
 import { sendTemplatedMail, toLocale, type Locale } from '../lib/mails.js';
 import { withModules } from './modules.js';
-import { dayIn } from './StockService.js';
+import { dayIn, expiring, expiryOf } from './StockService.js';
 
 const SEND_FROM_HOUR = 7;
 
@@ -117,14 +117,15 @@ async function digestFor(
 				where: {
 					spaceId: space.id,
 					quantity: { gt: 0 },
-					expiresOn: { lte: dayIn(space.timezone, now, days) },
+					...expiring({ lte: dayIn(space.timezone, now, days) }),
 				},
-				include: { product: true },
-				orderBy: [{ expiresOn: 'asc' }, { id: 'asc' }],
+				include: { product: true, lot: true },
+				orderBy: { id: 'asc' },
 			}),
 			prisma.location.findMany({ where: { spaceId: space.id } }),
 		]);
 		if (!items.length) continue;
+		items.sort((a, b) => +expiryOf(a)! - +expiryOf(b)!);
 		const byId = new Map(locations.map((l) => [l.id, l]));
 		const pathOf = (id: string) => {
 			const names: string[] = [];
@@ -139,7 +140,7 @@ async function digestFor(
 				product: i.product.name,
 				quantity: `${Number(i.quantity).toLocaleString(locale)} ${i.product.baseUnit}`,
 				location: pathOf(i.locationId),
-				expiresOn: formatDay(i.expiresOn!, locale),
+				expiresOn: formatDay(expiryOf(i)!, locale),
 			})),
 		});
 	}

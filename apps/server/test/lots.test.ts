@@ -437,6 +437,179 @@ describe('batches', () => {
 		expect(await t.stock()).toEqual(['L1 2']);
 	});
 
+	it('several codes are for serial numbers only', async () => {
+		const t = await setup('batch', ['batches', 'serials', 'shopping']);
+		const plain = await t.product('Salz', { tracking: 'none' });
+		const lotCodes = ['A', 'B'];
+		expect(await t.refused('receive', '5', { lotCodes })).toMatchObject({
+			reason: 'NOT_TRACKED',
+		});
+		expect(
+			await t.refused('receive', '2', { lotCodes, productId: plain })
+		).toMatchObject({ reason: 'NOT_TRACKED' });
+		// Also with codes it knows.
+		await t.book('receive', '1', { lotCode: 'A' });
+		expect(
+			await t.refused('receive', '1', { lotCodes: ['A'] })
+		).toMatchObject({ reason: 'NOT_TRACKED' });
+		const { id } = await prisma.shoppingItem.create({
+			data: {
+				id: randomUUID(),
+				spaceId: t.spaceId,
+				productId: t.salmon,
+				quantity: 2,
+				createdById: t.owner.userId,
+				name: '',
+			},
+		});
+		const res = await gql(
+			t.owner,
+			`mutation ($input: CheckShoppingItemInput!) {
+				checkShoppingItem(input: $input) { id } }`,
+			{
+				input: {
+					id,
+					receive: {
+						movementId: uuidv7(),
+						locationId: t.shelf,
+						quantity: '5',
+						lotCodes,
+					},
+				},
+			}
+		);
+		expect(reasonOf(res)).toBe('NOT_TRACKED');
+		expect(await t.stock()).toEqual(['A 1']);
+		expect(await prisma.lot.count()).toBe(1);
+	});
+
+	it('a count by hand of a batch in several rows needs the row', async () => {
+		const t = await setup();
+		await t.book('receive', '5', { lotCode: 'A' });
+		const lotId = await t.lotId('A');
+		// One row is the batch, also after the batch got a date elsewhere.
+		await t.book('receive', '1', {
+			lotCode: 'A',
+			expiresOn: JAN,
+			locationId: t.other,
+		});
+		await t.book('adjust', '6', { lotId });
+		expect(await t.stock()).toEqual(['A 6']);
+		expect(
+			await t.refused('adjust', '6', { lotId, expiresOn: FEB })
+		).toMatchObject({ reason: 'LOT_DATE' });
+		const { stockItems } = await t.book('receive', '3', { lotCode: 'A' });
+		expect(await t.stock()).toEqual(['A 3', 'A 6']);
+		expect(await t.refused('adjust', '8', { lotId })).toMatchObject({
+			reason: 'LOT_ROWS',
+		});
+		const dated = stockItems.find((r) => r.expiresOn)!;
+		await t.book('adjust', '2', { lotId, stockItemId: dated.id });
+		expect(await t.stock()).toEqual(['A 2', 'A 6']);
+	});
+
+	it('undated rows go by the date their batch got later', async () => {
+		const t = await setup();
+		const undated = await t.book('receive', '5', { lotCode: 'A' });
+		await t.book('receive', '5', { lotCode: 'B', expiresOn: FEB });
+		await t.book('receive', '1', {
+			lotCode: 'A',
+			expiresOn: JAN,
+			locationId: t.other,
+		});
+		expect(
+			partsText((await t.plan('6')).data!.withdrawalPlan as Part[])
+		).toEqual(['A 5', 'B 1']);
+		// Not kept longer than the batch once it is opened.
+		await prisma.product.updateMany({ data: { openedLifeDays: 3650 } });
+		const { stockItems } = await t.book('open', '1', {
+			stockItemId: undated.stockItems[0]!.id,
+		});
+		expect(stockItems.find((r) => r.openedOn)).toMatchObject({
+			expiresOn: JAN,
+		});
+		// A surplus nobody named gets no longer date than that.
+		const id = await t.start();
+		await t.count(id, { quantity: '12' });
+		await t.close(id);
+		expect(
+			await prisma.stockItem.findFirst({ where: { lotId: null } })
+		).toMatchObject({ expiresOn: new Date(JAN) });
+		// Named by the date, too.
+		await t.book('consume', '7', { expiresOn: JAN });
+		expect(await t.stock()).toEqual(['B 5']);
+	});
+
+	it('undated rows of a batch show up when its date comes near', async () => {
+		const t = await setup();
+		const soon = at(2 * 24 * 60).slice(0, 10);
+		await t.book('receive', '5', { lotCode: 'A' });
+		await t.book('receive', '1', { lotCode: 'B', expiresOn: JAN });
+		await prisma.lot.updateMany({
+			where: { code: 'A' },
+			data: { expiresOn: new Date(soon) },
+		});
+		await prisma.lot.updateMany({
+			where: { code: 'B' },
+			data: { expiresOn: new Date('2099-01-01') },
+		});
+		await prisma.stockItem.updateMany({
+			where: { lot: { code: 'B' } },
+			data: { expiresOn: new Date('2099-01-01') },
+		});
+		expect(
+			await ok<Item[]>(
+				t.owner,
+				`query ($spaceId: ID!) {
+					stock(spaceId: $spaceId, expiringWithinDays: 3, sort: EXPIRES_ON) ${ITEM} }`,
+				t
+			)
+		).toMatchObject([{ quantity: '5', lot: { code: 'A' } }]);
+		const user = await prisma.user.findUniqueOrThrow({
+			where: { id: t.owner.userId },
+		});
+		expect(
+			(await toolsFor(user).list_expiring({ withinDays: 3 })).items
+		).toMatchObject([{ quantity: 5, expiresOn: soon }]);
+	});
+
+	it('stock without its batch stays marked wherever it goes', async () => {
+		const t = await setup();
+		const marks = async () =>
+			(
+				await prisma.stockItem.findMany({
+					orderBy: { quantity: 'asc' },
+				})
+			).map((r) => [
+				r.locationId === t.shelf ? 'shelf' : 'other',
+				r.quantity.toNumber(),
+				r.needsReview,
+			]);
+		const { stockItems } = await t.book('receive', '3');
+		await t.book('move', '1', { toLocationId: t.other });
+		expect(await marks()).toEqual([
+			['other', 1, true],
+			['shelf', 2, true],
+		]);
+		await ok(t.owner, MOVE, {
+			input: {
+				spaceId: t.spaceId,
+				toLocationId: t.other,
+				items: [
+					{ movementId: uuidv7(), stockItemId: stockItems[0]!.id },
+				],
+			},
+		});
+		expect(await marks()).toEqual([
+			['shelf', 0, false],
+			['other', 3, true],
+		]);
+		await t.book('consume', '3', { locationId: t.other });
+		expect(
+			await prisma.stockItem.count({ where: { needsReview: true } })
+		).toBe(0);
+	});
+
 	it('refuses lots of others and codes where there are none', async () => {
 		const t = await setup();
 		await t.book('receive', '1', { lotCode: 'L1' });
@@ -790,6 +963,159 @@ describe('stock counts', () => {
 					})
 				)
 			).toBe('VALIDATION');
+	});
+
+	it('take a named batch by its own date', async () => {
+		const t = await setup();
+		await t.book('receive', '5', { lotCode: 'A', expiresOn: JAN });
+		const lotId = await t.lotId('A');
+		let id = await t.start();
+		await t.count(id, { rows: [{ lotId, quantity: '5' }] });
+		expect(
+			(
+				await gql(t.owner, COUNT, {
+					input: t.countInput(id, {
+						rows: [{ lotId, expiresOn: FEB, quantity: '5' }],
+					}),
+				})
+			).errors![0]!.extensions
+		).toMatchObject({ reason: 'LOT_DATE', expiresOn: JAN });
+		// The same row twice.
+		expect(
+			reasonOf(
+				await gql(t.owner, COUNT, {
+					input: t.countInput(id, {
+						rows: [
+							{ lotId, quantity: '5' },
+							{ lotId, expiresOn: JAN, quantity: '5' },
+						],
+					}),
+				})
+			)
+		).toBe('VALIDATION');
+		await t.close(id);
+		expect(await t.stock()).toEqual(['A 5']);
+		// Rows with another date than the batch are there: counted as they are.
+		await prisma.stockItem.updateMany({ data: { expiresOn: null } });
+		await t.book('receive', '2', { lotCode: 'A' });
+		id = await t.start();
+		await t.count(id, {
+			rows: [
+				{ lotId, quantity: '4' },
+				{ lotId, expiresOn: JAN, quantity: '3' },
+			],
+		});
+		await t.close(id);
+		expect(await t.stock()).toEqual(['A 3', 'A 4']);
+		// An empty undated row is not where the batch lies now.
+		await prisma.stockItem.updateMany({
+			where: { expiresOn: null },
+			data: { quantity: 0 },
+		});
+		await prisma.movement.deleteMany();
+		id = await t.start();
+		await t.count(id, { rows: [{ lotId, quantity: '3' }] });
+		await t.close(id);
+		expect(await t.stock()).toEqual(['A 3']);
+	});
+
+	it('a batch without a date cannot get one by a count', async () => {
+		const t = await setup();
+		await t.book('receive', '5', { lotCode: 'A' });
+		const id = await t.start();
+		expect(
+			reasonOf(
+				await gql(t.owner, COUNT, {
+					input: t.countInput(id, {
+						rows: [
+							{
+								lotId: await t.lotId('A'),
+								expiresOn: JAN,
+								quantity: '5',
+							},
+						],
+					}),
+				})
+			)
+		).toBe('LOT_DATE');
+	});
+
+	it('a named device that was withdrawn before stays out', async () => {
+		const t = await setup('serial');
+		await t.book('receive', '1', { occurredAt: at(-59) });
+		await t.book('receive', '1', { lotCode: 'S1', occurredAt: at(-59) });
+		const lotId = await t.lotId('S1');
+		const id = await t.start();
+		await t.count(id, { quantity: '1', countedAt: at(-30) });
+		await t.close(id);
+		expect(await t.stock()).toEqual(['S1 1']);
+		await t.book('consume', '1', { lotId, occurredAt: at(-40) });
+		expect(await t.stock()).toEqual(['- 1']);
+		await t.book('receive', '1', { lotCode: 'S1' });
+		expect(await t.stock()).toEqual(['- 1', 'S1 1']);
+	});
+
+	it('another device the count took comes back for it, but not twice', async () => {
+		const t = await setup('serial');
+		await t.book('receive', '2', {
+			lotCodes: ['S1', 'S2'],
+			occurredAt: at(-59),
+		});
+		const id = await t.start();
+		await t.count(id, { quantity: '1', countedAt: at(-30) });
+		await t.close(id);
+		const [left] = await t.stock();
+		const [out, taken] = left === 'S1 1' ? ['S1', 'S2'] : ['S2', 'S1'];
+		await t.book('receive', '1', { lotCode: taken, locationId: t.other });
+		await t.book('consume', '1', {
+			lotId: await t.lotId(out),
+			occurredAt: at(-40),
+		});
+		expect(await t.stock()).toEqual(['- 1']);
+		expect(await t.stock(t.other)).toEqual([`${taken} 1`]);
+	});
+
+	it.each([
+		['a sum', { quantity: '7' }],
+		['an older app', { rows: [{ expiresOn: JAN, quantity: '7' }] }],
+	])('a batch withdrawn before stays out (%s)', async (_, counted) => {
+		const t = await setup();
+		for (const lotCode of ['L1', 'L2'])
+			await t.book('receive', '5', {
+				lotCode,
+				expiresOn: JAN,
+				occurredAt: at(-59),
+			});
+		const id = await t.start();
+		await t.count(id, { ...counted, countedAt: at(-30) });
+		await t.close(id);
+		const short = (await t.stock()).find((r) => r.endsWith(' 2'))!;
+		const full = short === 'L1 2' ? 'L2' : 'L1';
+		await t.book('consume', '3', {
+			lotId: await t.lotId(full),
+			occurredAt: at(-40),
+		});
+		expect(await t.stock()).toEqual(
+			[`${full} 2`, short.replace(' 2', ' 5')].sort()
+		);
+	});
+
+	it('a batch the count had taken itself is not taken twice', async () => {
+		const t = await setup();
+		await t.book('receive', '5', {
+			lotCode: 'L1',
+			expiresOn: JAN,
+			occurredAt: at(-59),
+		});
+		await t.book('receive', '2', { occurredAt: at(-59) });
+		const id = await t.start();
+		await t.count(id, { quantity: '1', countedAt: at(-30) });
+		await t.close(id);
+		await t.book('consume', '3', {
+			lotId: await t.lotId('L1'),
+			occurredAt: at(-40),
+		});
+		expect(await t.stock()).toEqual(['- 1']);
 	});
 
 	it('a late receipt of a batch takes the place of the nameless surplus', async () => {
@@ -1176,8 +1502,11 @@ describe('for any order of bookings', () => {
 			const held = new Map(places.map((p) => [p, 0]));
 			const add = (place: string, n: number) =>
 				held.set(place, held.get(place)! + n);
+			const day = (d: Date | null) =>
+				d?.toISOString().slice(0, 10) ?? null;
 			let refusals = 0;
-			for (let i = 0; i < 120; i++) {
+			let lateBookings = 0;
+			for (let i = 0; i < 160; i++) {
 				const here = pick(places);
 				const there = places.find((p) => p !== here)!;
 				const n = 1 + random(3);
@@ -1194,13 +1523,87 @@ describe('for any order of bookings', () => {
 					'open',
 					'adjust',
 					'count',
+					'countRows',
+					'countLate',
 				]);
-				if (type === 'count') {
+				if (type.startsWith('count')) {
 					const id = await t.start([here]);
-					const quantity = String(Math.max(held.get(here)! + 1, 0));
-					await t.count(id, { locationId: here, quantity });
+					const rows =
+						type === 'countRows'
+							? await prisma.stockItem.findMany({
+									where: {
+										locationId: here,
+										quantity: { not: 0 },
+									},
+									include: { lot: true },
+									orderBy: [
+										{ lot: { code: 'asc' } },
+										{ openedOn: 'asc' },
+									],
+								})
+							: [];
+					const counted = rows.map((r) => ({
+						lotId: r.lotId,
+						openedOn: day(r.openedOn),
+						quantity: String(
+							random(
+								r.lot?.kind === 'serial'
+									? 2
+									: Math.max(r.quantity.toNumber(), 0) + 2
+							)
+						),
+					}));
+					const quantity = String(
+						Math.max(held.get(here)! + 1 - random(4), 0)
+					);
+					await t.count(id, {
+						locationId: here,
+						...(rows.length ? { rows: counted } : { quantity }),
+					});
 					await t.close(id);
-					held.set(here, Number(quantity));
+					held.set(
+						here,
+						rows.length
+							? counted.reduce(
+									(a, r) => a + Number(r.quantity),
+									0
+								)
+							: Number(quantity)
+					);
+					if (type !== 'countLate') continue;
+					// Made before the count, arrives after it: what is there
+					// was counted, only the lots get known.
+					const lotCode = pick(codes);
+					const inStock = await prisma.lot.findMany({
+						where: {
+							stockItems: {
+								some: { locationId: here, quantity: { gt: 0 } },
+							},
+						},
+						orderBy: { code: 'asc' },
+					});
+					const gone = inStock.length ? pick(inStock) : null;
+					const late = random(2) ? 'receive' : 'consume';
+					const input = t.booking(late, '1', {
+						locationId: here,
+						occurredAt: at(-1),
+						...(late === 'receive'
+							? { lotCode }
+							: { lotId: gone?.id }),
+					});
+					const res = await gql(t.owner, BOOK, { input });
+					if (res.errors) {
+						expect(reasonOf(res)).toMatch(
+							/^SERIAL_(NOT_)?IN_STOCK$/
+						);
+					} else {
+						await ok(t.owner, BOOK, { input });
+						lateBookings++;
+						if (late === 'consume' && gone?.kind === 'serial')
+							expect(await t.stock(here)).not.toContain(
+								`${gone.code} 1`
+							);
+					}
 				} else {
 					const rows = await prisma.stockItem.findMany({
 						where: {
@@ -1274,8 +1677,7 @@ describe('for any order of bookings', () => {
 			const rows = await prisma.stockItem.findMany({
 				include: { lot: true },
 			});
-			const day = (d: Date | null) =>
-				d?.toISOString().slice(0, 10) ?? null;
+			expect(lateBookings).toBeGreaterThan(0);
 			const keys = rows.map((r) =>
 				keyOf({
 					...r,

@@ -101,6 +101,32 @@ describe('best-before digest', () => {
 		expect(mails[0]!.html).not.toContain('Rice');
 	});
 
+	it('an undated row of a batch goes by the date of the batch', async () => {
+		const id = await user('ada@example.com');
+		const s = await space(id);
+		await stock(s.id, 'Milk', null);
+		await stock(s.id, 'Rice', '2026-12-18');
+		const row = await prisma.stockItem.findFirstOrThrow({
+			where: { product: { name: 'Milk' } },
+		});
+		const lot = await prisma.lot.create({
+			data: {
+				productId: row.productId,
+				kind: 'batch',
+				code: 'A',
+				expiresOn: new Date('2026-12-17'),
+			},
+		});
+		await prisma.stockItem.updateMany({
+			where: { id: row.id },
+			data: { lotId: lot.id },
+		});
+		await runDigest(NOON);
+		const { html } = mails[0]!;
+		expect(html).toContain('17.12.2026');
+		expect(html.indexOf('Milk')).toBeLessThan(html.indexOf('Rice'));
+	});
+
 	it('no digest twice on the same day', async () => {
 		const id = await user('ada@example.com');
 		await stock((await space(id)).id, 'Milk', '2026-12-18');

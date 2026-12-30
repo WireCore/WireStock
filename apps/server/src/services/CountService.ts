@@ -15,6 +15,7 @@ import {
 	type Line,
 	OPEN_COUNT,
 	openLines,
+	rowInStock,
 	rowKey,
 	type StoredRow,
 } from './CountState.js';
@@ -29,6 +30,7 @@ import {
 	hashOf,
 	lotOf,
 	ofProductOrMerged,
+	otherLotDate,
 	serverTime,
 } from './StockService.js';
 
@@ -520,17 +522,37 @@ export async function countLine(
 			})) ?? invalid('Product is gone', 'PRODUCT_GONE');
 		await assertNotMergedSince(tx, product, at);
 		const { base, ...sums } = await amounts(tx, product.id, input);
+		const place = { productId: product.id, locationId: input.locationId };
 		const counted: CountedRow[] = [];
 		for (const [i, key] of (keys ?? []).entries()) {
 			const lotId = 'lotId' in key && key.lotId;
 			const lot = lotId ? await lotOf(tx, product.id, lotId) : null;
 			assertDevices(product, base.at(i)!, lot);
+			let { expiresOn } = key;
+			// The date belongs to the lot, but rows with another one are counted
+			// as they are.
+			if (
+				lot &&
+				!key.openedOn &&
+				expiresOn !== dayText(lot.expiresOn) &&
+				!(await rowInStock(tx, spaceId, place, at, {
+					...key,
+					lotId: lot.id,
+				}))
+			) {
+				if (expiresOn) otherLotDate(lot);
+				expiresOn = dayText(lot.expiresOn);
+			}
 			counted.push({
 				...key,
+				expiresOn,
 				...(lot && { lotId: lot.id }),
 				...(lot?.kind === 'serial' && { serial: true }),
 				quantity: base.at(i)!.toString(),
 			});
+		}
+		if (new Set(counted.map(rowKey)).size < counted.length) {
+			invalid('Invalid rows');
 		}
 		if (!keys) assertDevices(product, sums.quantity);
 		await tx.countEntry.create({

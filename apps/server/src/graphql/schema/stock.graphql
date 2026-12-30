@@ -194,7 +194,10 @@ refused with LOT_DATE and the known date in expiresOn.
 Serial numbers: quantity is whole (WHOLE_NUMBER, in base units) and one per
 device (SERIAL_COUNT). Refused with codes: SERIAL_IN_STOCK (somewhere in the
 catalog), SERIAL_NOT_IN_STOCK (not here). NOT_TRACKED: a code for a product that
-is not tracked, or tracked otherwise.
+is not tracked, or tracked otherwise; lotCodes without tracking serial.
+adjust with lotId and without stockItemId sets the one row that has stock of the
+lot here; with several it is refused (LOT_ROWS). Rows booked before their lot had
+a date stay without expiresOn; they are taken and reported by the lot's date.
 Known limit: empty and adjust change the named row only, so what was opened from
 it in the meantime stays in stock until it is counted too.
 """

@@ -181,13 +181,25 @@ async function once<T>(
 const withLot = { lot: true } satisfies Prisma.StockItemInclude;
 type Row = Prisma.StockItemGetPayload<{ include: typeof withLot }>;
 
+/// The best-before date of a row. One booked before its lot had a date stays
+/// without: clients count it by that key. It is as good as the lot.
+export const expiryOf = (row: {
+	expiresOn: Date | null;
+	lot?: Pick<Lot, 'expiresOn'> | null;
+}) => row.expiresOn ?? row.lot?.expiresOn ?? null;
+
+/// Rows by `expiryOf`.
+export const expiring = (expiresOn: Date | Prisma.DateTimeFilter) => ({
+	OR: [{ expiresOn }, { expiresOn: null, lot: { expiresOn } }],
+});
+
 /// Opened amounts first, then by best-before date; ties keep their order.
 const fefo = (rows: Row[]) =>
 	[...rows].sort(
 		(a, b) =>
 			Number(!a.openedOn) - Number(!b.openedOn) ||
-			(a.expiresOn?.getTime() ?? Infinity) -
-				(b.expiresOn?.getTime() ?? Infinity)
+			(expiryOf(a)?.getTime() ?? Infinity) -
+				(expiryOf(b)?.getTime() ?? Infinity)
 	);
 
 type StockKey = Pick<
@@ -285,7 +297,7 @@ async function rowsFrom(tx: Tx, source: Source): Promise<Row[]> {
 			where: {
 				productId,
 				locationId,
-				...(expiresOn && { expiresOn }),
+				...(expiresOn && expiring(expiresOn)),
 				...(lot && { lotId: lot.id }),
 			},
 			include: withLot,
@@ -373,9 +385,9 @@ const changeOf = (
 	delta: delta.toString(),
 });
 
-/// Adds `delta`; a negative result marks the row for review. A count
-/// (`counted`) sets the quantity and clears the mark. `changes` is what the
-/// movement keeps of it.
+/// Adds `delta`; a negative result marks the row for review, an empty row has
+/// nothing to review. A count (`counted`) sets the quantity and clears the
+/// mark. `changes` is what the movement keeps of it.
 const change = (
 	tx: Tx,
 	row: StockItem,
@@ -390,10 +402,34 @@ const change = (
 		where: { id: row.id },
 		data: {
 			quantity,
-			needsReview: !counted && (row.needsReview || quantity.isNeg()),
+			needsReview:
+				!counted &&
+				!quantity.isZero() &&
+				(row.needsReview || quantity.isNeg()),
 		},
 	});
 };
+
+/// Takes from `row` and adds to the `target` row. Goods whose lot nobody named
+/// keep the mark for review.
+async function shift(
+	tx: Tx,
+	row: Row,
+	target: StockKey,
+	take: Decimal,
+	changes: RowChange[],
+	{ tracking }: { tracking: string }
+) {
+	await change(tx, row, take.neg(), changes);
+	const to = await rowFor(tx, target);
+	const unnamed = row.needsReview && !row.lotId && tracking !== 'none';
+	await change(
+		tx,
+		{ ...to, needsReview: to.needsReview || unnamed },
+		take,
+		changes
+	);
+}
 
 const keyOf = (r: RowKey & { productId: string; locationId: string }) =>
 	`${r.productId}:${r.locationId}:${rowKey(r)}`;
@@ -539,6 +575,8 @@ async function lotsOf(
 	product: { id: string; tracking: string },
 	{ spaceId, type, lotId, lotCode: one, lotCodes }: BookingInput
 ): Promise<Lot[]> {
+	if (lotCodes && product.tracking !== 'serial')
+		invalid('The product has no serial numbers', 'NOT_TRACKED');
 	const lots: Lot[] = [];
 	if (lotId) lots.push(await lotInSpace(tx, spaceId, product.id, lotId));
 	for (const text of lotCodes ?? (one == null ? [] : [one])) {
@@ -561,6 +599,11 @@ async function lotsOf(
 	return lots;
 }
 
+export const otherLotDate = (lot: Lot) =>
+	invalid('The lot has another best-before date', 'LOT_DATE', {
+		expiresOn: dayText(lot.expiresOn),
+	});
+
 /// The best-before date belongs to the lot: the first receipt that has one sets
 /// it, another one is refused.
 async function lotDate(
@@ -569,16 +612,32 @@ async function lotDate(
 	{ type, expiresOn }: Pick<BookingInput, 'type' | 'expiresOn'>
 ) {
 	if (!expiresOn) return lot.expiresOn;
-	if (lot.expiresOn) {
-		if (lot.expiresOn.getTime() !== expiresOn.getTime()) {
-			invalid('The lot has another best-before date', 'LOT_DATE', {
-				expiresOn: dayText(lot.expiresOn),
-			});
-		}
-	} else if (type === 'receive') {
+	if (!lot.expiresOn && type === 'receive') {
 		await tx.lot.update({ where: { id: lot.id }, data: { expiresOn } });
+	} else if (lot.expiresOn?.getTime() !== expiresOn.getTime()) {
+		otherLotDate(lot);
 	}
 	return expiresOn;
+}
+
+/// The row a count by hand of a lot sets: the one that has its stock, else the
+/// one of its date. With several the count does not say which.
+async function rowOfLot(tx: Tx, source: Source & { lot: Lot }): Promise<Row> {
+	const { productId, locationId, lot, expiresOn = null } = source;
+	const date = await lotDate(tx, lot, { type: 'adjust', expiresOn });
+	const [row, ...more] = await tx.stockItem.findMany({
+		where: {
+			productId,
+			locationId,
+			lotId: lot.id,
+			quantity: { not: 0 },
+		},
+		include: withLot,
+	});
+	if (more.length) {
+		invalid('The lot lies in several rows here: name one', 'LOT_ROWS');
+	}
+	return row ?? rowFor(tx, { ...source, expiresOn: date, lotId: lot.id });
 }
 
 /// A device is one thing: refuses (with the serial numbers) when a booking
@@ -630,14 +689,18 @@ export function assertDevices(
 		invalid('One serial number for each device', 'SERIAL_COUNT');
 }
 
-/// The row a late booking is taken back from. A count as a sum put what it
-/// found on the row without a lot; now the lot is known, so that one goes.
-async function takenBackFrom(
+/// What takes a late booking back that a count had seen, as if it had arrived
+/// in time. A count that did not name the lot put what it found on the row
+/// without one; now the lot is known, so that one goes.
+async function takenBack(
 	tx: Tx,
 	productId: string,
-	{ change: seen, named }: { change: RowChange; named: boolean }
-): Promise<RowChange> {
-	if (named || !seen.lotId || new Decimal(seen.delta).lte(0)) return seen;
+	late: Awaited<ReturnType<typeof alreadyCounted>>[number]
+): Promise<RowChange[]> {
+	const { change: seen, named } = late;
+	const back = { ...seen, delta: new Decimal(seen.delta).neg().toString() };
+	if (named || !seen.lotId) return [back];
+	if (new Decimal(seen.delta).isNeg()) return givenBack(tx, productId, late);
 	const loose = await tx.stockItem.count({
 		where: {
 			productId,
@@ -648,7 +711,90 @@ async function takenBackFrom(
 			quantity: { gte: seen.delta },
 		},
 	});
-	return loose ? { ...seen, lotId: null } : seen;
+	return [loose ? { ...back, lotId: null } : back];
+}
+
+/// A withdrawal that arrives after the count: what the count missed was this
+/// lot, so the rows it took from instead get that back, the one without a lot
+/// first. What it did not miss is a surplus nobody named.
+async function givenBack(
+	tx: Tx,
+	productId: string,
+	{
+		change: seen,
+		sessionId,
+		byDate,
+	}: Awaited<ReturnType<typeof alreadyCounted>>[number]
+): Promise<RowChange[]> {
+	const { locationId, expiresOn, openedOn } = seen;
+	const net = new Map<string, { row: RowChange; delta: Decimal }>();
+	for (const { rowChanges } of await tx.movement.findMany({
+		where: {
+			productId,
+			toLocationId: locationId,
+			countSessionId: sessionId,
+		},
+		orderBy: { seq: 'asc' },
+	})) {
+		for (const row of rowChanges as RowChange[]) {
+			const known = net.get(rowKey(row))?.delta ?? 0;
+			net.set(rowKey(row), {
+				row,
+				delta: new Decimal(row.delta).plus(known),
+			});
+		}
+	}
+	const stock = await tx.stockItem.findMany({
+		where: { productId, OR: [{ locationId }, { lot: { kind: 'serial' } }] },
+		include: withLot,
+		orderBy: { id: 'asc' },
+	});
+	let rest = new Decimal(seen.delta).neg();
+	const back: RowChange[] = [];
+	const give = (row: RowKey, most: Decimal) => {
+		const delta = Decimal.min(rest, most);
+		if (delta.lte(0)) return;
+		rest = rest.minus(delta);
+		const same = back.find((b) => rowKey(b) === rowKey(row));
+		if (same) same.delta = delta.plus(same.delta).toString();
+		else {
+			const { expiresOn, openedOn, lotId } = row;
+			back.push({
+				locationId,
+				expiresOn,
+				openedOn,
+				lotId,
+				delta: delta.toString(),
+			});
+		}
+	};
+	const here = stock.filter((r) => r.locationId === locationId);
+	const own = here.find((r) => rowKey(changeOf(r, rest)) === rowKey(seen));
+	// The count had taken this one itself.
+	if (own) give(seen, own.quantity.neg());
+	const taken = [...net.values()].sort(
+		(a, b) => Number(!!a.row.lotId) - Number(!!b.row.lotId)
+	);
+	for (const { row, delta } of taken) {
+		if (
+			byDate &&
+			(row.expiresOn !== expiresOn || row.openedOn !== openedOn)
+		)
+			continue;
+		const devices = stock.filter(
+			(r) => r.lotId === row.lotId && r.lot?.kind === 'serial'
+		);
+		// A device is out now, or came back somewhere since.
+		if (
+			devices.length &&
+			(row.lotId === seen.lotId ||
+				devices.some((r) => !r.quantity.isZero()))
+		)
+			continue;
+		give(row, delta.neg());
+	}
+	give({ expiresOn, openedOn, lotId: null }, rest);
+	return back;
 }
 
 /// The day an amount is opened on and the best-before date it gets: the
@@ -657,7 +803,7 @@ async function takenBackFrom(
 async function opening(
 	tx: Tx,
 	{ spaceId, openedOn, expiresOn }: BookingInput,
-	row: StockItem,
+	row: Row,
 	openedLifeDays: number | null
 ) {
 	const { timezone } = await tx.space.findUniqueOrThrow({
@@ -672,8 +818,9 @@ async function opening(
 		until = new Date(day);
 		until.setUTCDate(until.getUTCDate() + openedLifeDays);
 	}
-	const keeps = !until || (row.expiresOn && row.expiresOn < until);
-	return { openedOn: day, expiresOn: keeps ? row.expiresOn : until! };
+	const own = expiryOf(row);
+	const keeps = !until || (own && own < until);
+	return { openedOn: day, expiresOn: keeps ? own : until! };
 }
 
 async function liveLocation(tx: Tx, spaceId: string, id: string) {
@@ -949,12 +1096,13 @@ export async function bookIn(
 		case 'adjust': {
 			first =
 				picked ??
-				(await rowFor(tx, {
-					...source,
-					expiresOn: lot ? await lotDate(tx, lot, input) : expiresOn,
-					openedOn: input.openedOn,
-					lotId: lot?.id,
-				}));
+				(lot
+					? await rowOfLot(tx, { ...source, lot })
+					: await rowFor(tx, {
+							...source,
+							expiresOn,
+							openedOn: input.openedOn,
+						}));
 			({ expiresOn } = first);
 			assertDevices(product, q, first.lot);
 			// A late count of a joined row says nothing about the rest.
@@ -999,9 +1147,14 @@ export async function bookIn(
 				product.openedLifeDays
 			);
 			({ expiresOn } = opened);
-			await change(tx, first, q.neg(), changes);
-			const target = await rowFor(tx, { ...first, ...opened });
-			await change(tx, target, q, changes);
+			await shift(
+				tx,
+				first,
+				{ ...first, ...opened },
+				q,
+				changes,
+				product
+			);
 			break;
 		}
 		case 'consume':
@@ -1011,14 +1164,10 @@ export async function bookIn(
 				const { row: found, take } = part;
 				const row = found.id ? found : await rowFor(tx, found);
 				first ??= row;
-				await change(tx, row, take.neg(), changes);
 				if (to) {
-					const target = await rowFor(tx, {
-						...row,
-						locationId: to.id,
-					});
-					await change(tx, target, take, changes);
-				}
+					const target = { ...row, locationId: to.id };
+					await shift(tx, row, target, take, changes, product);
+				} else await change(tx, row, take.neg(), changes);
 			}
 			if (input.type === 'consume') delta = q.neg();
 			break;
@@ -1065,17 +1214,12 @@ export async function bookIn(
 			input.occurredAt,
 			changes
 		)) {
-			const seen = await takenBackFrom(tx, product.id, late);
 			await correctRows(tx, {
 				userId,
 				session: { id: late.sessionId, spaceId },
-				corrections: [
-					{
-						...seen,
-						productId: product.id,
-						delta: new Decimal(seen.delta).neg().toString(),
-					},
-				],
+				corrections: (await takenBack(tx, product.id, late)).map(
+					(c) => ({ ...c, productId: product.id })
+				),
 				occurredAt: input.occurredAt,
 			});
 		}
@@ -1282,9 +1426,11 @@ export async function moveStock(
 				);
 				if (quantity.lte(0) || row.locationId === to.id) continue;
 				const changes: RowChange[] = [];
-				await change(tx, row, quantity.neg(), changes);
-				const target = await rowFor(tx, { ...row, locationId: to.id });
-				await change(tx, target, quantity, changes);
+				const product = await tx.product.findUniqueOrThrow({
+					where: { id: row.productId },
+				});
+				const target = { ...row, locationId: to.id };
+				await shift(tx, row, target, quantity, changes, product);
 				if (joined)
 					await setJoined(tx, stockItemId, joined.minus(quantity));
 				await tx.movement.create({
@@ -1403,25 +1549,27 @@ export async function listStock(
 		invalid('Invalid expiringWithinDays');
 	}
 	const byDate = { expiresOn: { sort: 'asc', nulls: 'last' } } as const;
+	const until = (r: Parameters<typeof expiryOf>[0]) =>
+		expiryOf(r)?.getTime() ?? Number.MAX_VALUE;
 	const byName = { product: { name: 'asc' } } as const;
 	const openedFirst = { openedOn: { sort: 'asc', nulls: 'last' } } as const;
-	return prisma.stockItem.findMany({
+	const items = await prisma.stockItem.findMany({
 		where: {
 			spaceId,
 			NOT: { quantity: 0 },
 			...(locationIds && { locationId: { in: locationIds } }),
 			...(days != null && {
-				expiresOn: { lte: await dayInSpace(spaceId, days) },
+				...expiring({ lte: await dayInSpace(spaceId, days) }),
 			}),
 			productId: args.productId,
 			product: productSearch(args.search),
 		},
-		include: stockInclude,
-		orderBy:
-			args.sort === 'EXPIRES_ON'
-				? [byDate, byName, openedFirst, { id: 'asc' }]
-				: [byName, byDate, openedFirst, { id: 'asc' }],
+		include: { ...stockInclude, lot: true },
+		orderBy: [byName, byDate, openedFirst, { id: 'asc' }],
 	});
+	return args.sort === 'EXPIRES_ON'
+		? items.sort((a, b) => until(a) - until(b))
+		: items;
 }
 
 /// The quantity per product across the space's locations.

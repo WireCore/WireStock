@@ -88,7 +88,10 @@ export type AuditFilter = {
  * Serial numbers: quantity is whole (WHOLE_NUMBER, in base units) and one per
  * device (SERIAL_COUNT). Refused with codes: SERIAL_IN_STOCK (somewhere in the
  * catalog), SERIAL_NOT_IN_STOCK (not here). NOT_TRACKED: a code for a product that
- * is not tracked, or tracked otherwise.
+ * is not tracked, or tracked otherwise; lotCodes without tracking serial.
+ * adjust with lotId and without stockItemId sets the one row that has stock of the
+ * lot here; with several it is refused (LOT_ROWS). Rows booked before their lot had
+ * a date stay without expiresOn; they are taken and reported by the lot's date.
  * Known limit: empty and adjust change the named row only, so what was opened from
  * it in the meantime stays in stock until it is counted too.
  */
@@ -168,6 +171,9 @@ export type CountRowInput = {
    * null: the row without a lot. Left out in all rows (a client that knows no lots):
    * all rows with these dates together; what is there beyond the known lots goes to
    * the row without one. A device is counted as 0 or 1 (SERIAL_COUNT).
+   * Any lot of the product, also one this space never had: a device may turn up
+   * here. An unopened row of a lot has the lot's date: expiresOn may be left out,
+   * another one is refused (LOT_DATE), unless there is a row with exactly it.
    */
   lotId?: string | number | null | undefined;
   openedOn?: string | null | undefined;
