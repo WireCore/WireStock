@@ -21,6 +21,7 @@ import {
 	mayBeBooked,
 	queueState,
 	useQueue,
+	withEdits,
 	type QueueEntry,
 	type QueueState,
 } from './queue';
@@ -69,18 +70,38 @@ function namesOf(spaceId: string, input: Input): QueueEntry['names'] | null {
 		: null;
 }
 
-/// The rows with the bookings that still wait. Refused ones („Prüfen“) do not
-/// count.
+/// The rows with the bookings and new product names that still wait. Refused
+/// ones („Prüfen“) do not count.
 export function withWaiting(
 	rows: Row[],
 	spaceId: string,
-	{ pending }: QueueState
+	queue: QueueState
 ): Row[] {
-	return pending
+	const booked = queue.pending
 		.filter((e) => e.spaceId === spaceId && isMine(e))
 		.map(changeOf)
 		.filter((c) => c !== null)
 		.reduce(applyBooking, rows);
+	const edits = queue.pending.filter((e) => e.mutation === 'updateProduct');
+	if (!edits.length) return booked;
+	const edited = new Set(edits.map((e) => e.edit?.product.id));
+	return booked.map((r) =>
+		edited.has(r.product.id)
+			? {
+					...r,
+					product: {
+						...r.product,
+						name: withEdits(
+							{ name: r.product.name },
+							'updateProduct',
+							spaceId,
+							r.product.id,
+							queue
+						).name,
+					},
+				}
+			: r
+	);
 }
 
 /// The ids of a place and everything below it.

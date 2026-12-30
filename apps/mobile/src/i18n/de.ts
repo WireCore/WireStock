@@ -37,7 +37,7 @@ export const de = {
 	'settings.remindersDeniedTitle': 'Benachrichtigungen sind ausgeschaltet',
 	'settings.remindersDenied': 'Erlaube sie in den Systemeinstellungen.',
 	'settings.unsentText':
-		'Die Buchungen bleiben auf diesem Gerät. Sie werden erst gesendet, wenn du dich mit diesem Konto wieder an diesem Server anmeldest.',
+		'Die Änderungen bleiben auf diesem Gerät. Sie werden erst gesendet, wenn du dich mit diesem Konto wieder an diesem Server anmeldest.',
 	'settings.unsentCancel': 'Abbrechen',
 	'settings.unsentContinue': 'Trotzdem abmelden',
 	'copy.title': 'Offline-Kopie',
@@ -56,7 +56,7 @@ export const de = {
 	'copy.thumbs': 'Vorschaubilder',
 	'copy.sync': 'Jetzt abgleichen',
 	'copy.removeText':
-		'Die Buchungen bleiben auf diesem Gerät und werden trotzdem gesendet. Ohne Netz siehst du den Bereich danach nicht mehr.',
+		'Die Änderungen bleiben auf diesem Gerät und werden trotzdem gesendet. Ohne Netz siehst du den Bereich danach nicht mehr.',
 	'copy.removeContinue': 'Trotzdem entfernen',
 	'update.title': 'Bitte aktualisiere die App',
 	'update.text':
@@ -158,6 +158,39 @@ export const de = {
 	'product.stock': 'Bestand in diesem Bereich',
 	'product.noStock': 'Kein Bestand',
 	'product.error': 'Artikel konnte nicht geladen werden.',
+	'product.edit': 'Bearbeiten',
+	'product.editTitle': 'Artikel bearbeiten',
+	'product.edited': 'Bearbeitet',
+	'product.editOffline':
+		'Änderungen werden abgeglichen, sobald du wieder Netz hast.',
+	'product.noEdit': 'In diesem Bereich darfst du keine Artikel bearbeiten.',
+	'product.category': 'Kategorie',
+	'product.shelfLife': 'Haltbarkeit',
+	'product.openedLife': 'Nach dem Öffnen haltbar',
+	'product.minStock': 'Mindestbestand',
+	'product.minStockIn': 'Mindestbestand in {space}',
+	'product.daysUnit': 'Tage',
+	'product.day': '1 Tag',
+	'product.days': '{count} Tage',
+	'product.noValue': 'Keine Angabe',
+	'product.daysInvalid': 'Bitte ganze Tage von 0 bis {max} eingeben.',
+	'product.minInvalid':
+		'Bitte eine Menge über 0 mit höchstens 3 Nachkommastellen eingeben oder das Feld leeren.',
+	'product.gone': 'Der Artikel wurde inzwischen gelöscht.',
+	'product.merged':
+		'Der Artikel wurde inzwischen mit „{name}“ zusammengeführt.',
+	'product.openKept': '„{name}“ öffnen',
+	'merge.title': 'Abgleichen',
+	'merge.needed':
+		'Auf dem Server inzwischen anders geändert. Wähle, was gelten soll.',
+	'merge.text':
+		'„{name}“ wurde inzwischen auch auf dem Server geändert. Wähle, was gelten soll.',
+	'merge.textBy':
+		'{person} hat „{name}“ inzwischen auch geändert. Wähle, was gelten soll.',
+	'merge.mine': 'Deine Änderung',
+	'merge.server': 'Auf dem Server',
+	'merge.rest': 'Alle anderen Felder wurden automatisch zusammengeführt.',
+	'merge.none': 'Hier gibt es nichts mehr abzugleichen.',
 	'booking.receive': 'Zugang',
 	'booking.consume': 'Verbrauch',
 	'booking.move': 'Umlagern',
@@ -181,7 +214,7 @@ export const de = {
 	'booking.pending': 'Noch nicht gesendet: {count}',
 	'booking.pendingText': 'Wird gesendet, sobald der Server erreichbar ist.',
 	'booking.review': 'Prüfen',
-	'booking.reviewText': 'Der Server hat diese Buchungen abgelehnt.',
+	'booking.reviewText': 'Der Server hat diese Änderungen nicht übernommen.',
 	'booking.retry': 'Erneut senden',
 	'booking.discard': 'Verwerfen',
 	'shopping.title': 'Einkaufsliste',

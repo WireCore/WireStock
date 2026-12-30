@@ -1,4 +1,5 @@
 import { Alert, Button, Card, Text } from '@wirecore/wirelayer-native';
+import { router } from 'expo-router';
 import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { useSession } from '../../lib/auth';
@@ -6,16 +7,19 @@ import { serverUrl } from '../../lib/config';
 import {
 	discard,
 	flush,
+	isConflict,
 	retry,
 	useQueue,
 	type QueueEntry,
 } from '../../lib/queue';
+import { FIELD_LABELS, valueText } from '../../lib/productEdit';
 import { errorText } from '../../lib/resolveCode';
 
 /// Bookings of this space that wait to be sent, and those the server refused
-/// („Prüfen“): send again with the same id, or discard.
+/// („Prüfen“): send again with the same id, or discard. An edit in conflict
+/// leads to the page that merges it, one of a merged product to the kept one.
 export function QueueStatus({ spaceId }: { spaceId: string }) {
-	useLocale();
+	const locale = useLocale();
 	const account = useSession()?.account;
 	const queue = useQueue();
 	const mine = (list: QueueEntry[]) =>
@@ -50,20 +54,22 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 								<Text className="font-sans-semibold">
 									{e.label}
 								</Text>
+								{e.edit?.fields.map((f) => (
+									<Text key={f.field} className="text-sm">
+										{t(FIELD_LABELS[f.field])}:{' '}
+										{valueText(
+											f.field,
+											f.mine,
+											e.edit!.product.baseUnit,
+											locale
+										)}
+									</Text>
+								))}
 								<Text className="text-sm text-danger">
-									{errorText(e.lastError)}
+									{reason(e)}
 								</Text>
-								<View className="flex-row gap-2">
-									<Button
-										className="h-11"
-										onPress={() => {
-											retry(e.id);
-											void flush();
-										}}
-										accessibilityLabel={`${t('booking.retry')}: ${e.label}`}
-									>
-										{t('booking.retry')}
-									</Button>
+								<View className="flex-row flex-wrap gap-2">
+									<NextStep entry={e} spaceId={spaceId} />
 									<Button
 										className="h-11"
 										variant="outline"
@@ -79,5 +85,48 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 				</Card>
 			)}
 		</>
+	);
+}
+
+function reason(e: QueueEntry): string {
+	if (isConflict(e)) return t('merge.needed');
+	if (e.kept) return t('product.merged', { name: e.kept.name });
+	return e.kept === null ? t('product.gone') : errorText(e.lastError);
+}
+
+/// What helps with a refused entry, next to discarding it: nothing for an edit
+/// of a deleted product.
+function NextStep({ entry, spaceId }: { entry: QueueEntry; spaceId: string }) {
+	const { id, kept, edit, label } = entry;
+	if (kept === null) return null;
+	const [text, onPress] = isConflict(entry)
+		? [
+				t('merge.title'),
+				() =>
+					router.push({
+						pathname: '/merge-edit',
+						params: { spaceId, productId: edit!.product.id },
+					}),
+			]
+		: kept
+			? [
+					t('product.openKept', { name: kept.name }),
+					() => router.push(`/space/${spaceId}/product/${kept.id}`),
+				]
+			: [
+					t('booking.retry'),
+					() => {
+						retry(id);
+						void flush();
+					},
+				];
+	return (
+		<Button
+			className="h-11"
+			onPress={onPress}
+			accessibilityLabel={`${text}: ${label}`}
+		>
+			{text}
+		</Button>
 	);
 }

@@ -10,6 +10,7 @@ import { useSyncExternalStore } from 'react';
 import type { Row } from './booking';
 import { serverUrl } from './config';
 import type { Changes } from './copySync';
+import type { CopySetting } from './productEdit';
 import { storage } from './storage';
 
 const FILE = 'wirestock-copy.db';
@@ -388,24 +389,26 @@ const IDS = 'IN (SELECT value FROM json_each(?))';
 
 /// The rows that are not older than the stored ones: an answer that was on its
 /// way for longer must not undo a newer one.
-function current<T extends { id: string }>(
+function current<T extends object>(
 	file: SQLiteDatabase,
-	table: 'product' | 'stock',
+	table: 'product' | 'stock' | 'setting',
 	column: 'revision' | 'updatedAt',
 	spaceId: string,
-	rows: T[]
+	rows: T[],
+	idOf: (row: T) => string
 ): T[] {
+	const id = table === 'setting' ? 'productId' : 'id';
 	const known = new Map(
 		file
 			.getAllSync<{ id: string; v: string | number }>(
-				`SELECT id, ${column} AS v FROM ${table} WHERE spaceId = ? AND id ${IDS}`,
+				`SELECT ${id} AS id, ${column} AS v FROM ${table} WHERE spaceId = ? AND ${id} ${IDS}`,
 				spaceId,
-				JSON.stringify(rows.map((r) => r.id))
+				JSON.stringify(rows.map(idOf))
 			)
 			.map((r) => [r.id, r.v])
 	);
 	return rows.filter((r) => {
-		const stored = known.get(r.id);
+		const stored = known.get(idOf(r));
 		// eslint-disable-next-line security/detect-object-injection -- closed union
 		const next = (r as Record<string, unknown>)[column] as string | number;
 		return stored === undefined || stored <= next;
@@ -442,7 +445,8 @@ function write(file: SQLiteDatabase, spaceId: string, rows: CopyRows) {
 		'product',
 		'revision',
 		spaceId,
-		rows.products ?? []
+		rows.products ?? [],
+		(p) => p.id
 	);
 	put(
 		file,
@@ -496,18 +500,35 @@ function write(file: SQLiteDatabase, spaceId: string, rows: CopyRows) {
 		spaceId,
 		(rows.locations ?? []).map((l) => ({ ...l, parentId: l.parent?.id }))
 	);
-	put(file, 'setting', spaceId, rows.settings ?? []);
+	put(
+		file,
+		'setting',
+		spaceId,
+		current(
+			file,
+			'setting',
+			'revision',
+			spaceId,
+			rows.settings ?? [],
+			(s) => s.productId
+		)
+	);
 	put(
 		file,
 		'stock',
 		spaceId,
-		current(file, 'stock', 'updatedAt', spaceId, rows.stockItems ?? []).map(
-			(s) => ({
-				...s,
-				productId: s.product.id,
-				locationId: s.location.id,
-			})
-		)
+		current(
+			file,
+			'stock',
+			'updatedAt',
+			spaceId,
+			rows.stockItems ?? [],
+			(s) => s.id
+		).map((s) => ({
+			...s,
+			productId: s.product.id,
+			locationId: s.location.id,
+		}))
 	);
 }
 
@@ -683,6 +704,27 @@ export function copyProduct(spaceId: string, id: string): CopyProduct | null {
 			codes: codes.filter((c) => c.unitId === u.id).map((c) => c.code),
 		})),
 	};
+}
+
+/// What the space keeps of a product; revision 0 while nothing was set.
+export function copySetting(spaceId: string, productId: string): CopySetting {
+	const [row] = all<CopySetting>(
+		`SELECT productId, minQuantity, reorderQuantity, reorderUnitId,
+			defaultLocationId, revision
+		FROM setting WHERE spaceId = ? AND productId = ?`,
+		spaceId,
+		productId
+	);
+	return (
+		row ?? {
+			productId,
+			minQuantity: null,
+			reorderQuantity: null,
+			reorderUnitId: null,
+			defaultLocationId: null,
+			revision: 0,
+		}
+	);
 }
 
 /// What a code stands for in the copy: a product and, for the code of a pack,

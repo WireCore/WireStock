@@ -8,7 +8,7 @@ import {
 } from '@wirecore/wirelayer-native';
 import { newMovementId } from '@wirestock/client';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ChevronLeft, Plus, ShoppingCart } from 'lucide-react-native';
+import { ChevronLeft, Pencil, Plus, ShoppingCart } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,7 +20,7 @@ import { t, useLocale } from '../../../../../i18n';
 import type { BookingKind, Row } from '../../../../../lib/booking';
 import { isNew, useStock } from '../../../../../lib/shownStock';
 import { addItem } from '../../../../../lib/shopping';
-import { canCreate, useProduct } from '../../../../../lib/products';
+import { canCreate, canEdit, useProduct } from '../../../../../lib/products';
 import {
 	useExpiryDays,
 	useLocations,
@@ -61,7 +61,10 @@ export default function ProductScreen() {
 	const [sheet, setSheet] = useState<{ kind: BookingKind; row?: Row }>();
 	return (
 		<View className="flex-1">
-			<View className="px-4 pb-1" style={{ paddingTop: top + 8 }}>
+			<View
+				className="flex-row justify-between px-4 pb-1"
+				style={{ paddingTop: top + 8 }}
+			>
 				<IconButton
 					icon={ChevronLeft}
 					label={t('product.back')}
@@ -70,6 +73,21 @@ export default function ProductScreen() {
 					className="-ml-3"
 					onPress={() => router.back()}
 				/>
+				{product.data && canEdit(space) && (
+					<IconButton
+						icon={Pencil}
+						label={`${t('product.edit')}: ${product.data.name}`}
+						variant="text"
+						size="lg"
+						className="-mr-3"
+						onPress={() =>
+							router.push({
+								pathname: '/edit-product',
+								params: { spaceId: id, productId },
+							})
+						}
+					/>
+				)}
 			</View>
 			<ScrollView contentContainerClassName="gap-5 pb-4 pt-2">
 				<View className="gap-5 px-4">

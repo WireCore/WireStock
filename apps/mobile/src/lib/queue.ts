@@ -1,11 +1,33 @@
 import type { ResultOf } from '@graphql-typed-document-node/core';
+import { newMovementId } from '@wirestock/client';
 import { useSyncExternalStore } from 'react';
 import { gql, GqlError } from './api';
 import { getAccount } from './auth';
 import type { Booking, Row } from './booking';
 import { serverReady, serverUrl } from './config';
-import { readableCopy, writeRows } from './copy';
+import {
+	copyProduct,
+	keptSpaces,
+	readableCopy,
+	writeRows,
+	type CopyProduct,
+} from './copy';
 import { syncSpace } from './copySync';
+import {
+	joinEdits,
+	keptProductDocument,
+	sameValue,
+	setSettingDocument,
+	settleEdits,
+	updateProductDocument,
+	valueOf,
+	valuesOf,
+	type CopySetting,
+	type Field,
+	type ProductEdit,
+	type ServerValues,
+} from './productEdit';
+import { productKey, settingKey } from './products';
 import { queryClient } from './queryClient';
 import {
 	addShoppingDocument,
@@ -19,8 +41,11 @@ const MUTATIONS = {
 	book: bookDocument,
 	addShopping: addShoppingDocument,
 	checkShopping: checkShoppingDocument,
+	updateProduct: updateProductDocument,
+	setSetting: setSettingDocument,
 };
 export type MutationName = keyof typeof MUTATIONS;
+export type EditName = 'updateProduct' | 'setSetting';
 
 export type QueueEntry = {
 	/// The movement id (or the client id of the shopping change): the server
@@ -36,6 +61,11 @@ export type QueueEntry = {
 	/// For the shown stock (`shownStock.ts`): what a booking is about. Missing
 	/// in entries of an app before 0.3 and where it changes no known stock.
 	names?: Pick<Booking, 'product' | 'location' | 'toLocation'>;
+	/// Of `updateProduct` and `setSetting`; the input is made from it.
+	edit?: ProductEdit;
+	/// A refused edit whose product is gone: the one it was merged into, null
+	/// when it was deleted.
+	kept?: { id: string; name: string } | null;
 	createdAt: number;
 	attempts: number;
 	/// When it was first sent without a clear answer: the server may have
@@ -103,7 +133,7 @@ const without = (list: QueueEntry[], id: string) =>
 export function enqueue(
 	entry: Pick<
 		QueueEntry,
-		'id' | 'spaceId' | 'mutation' | 'variables' | 'label' | 'names'
+		'id' | 'spaceId' | 'mutation' | 'variables' | 'label' | 'names' | 'edit'
 	>
 ): boolean {
 	const accountId = getAccount();
@@ -127,6 +157,177 @@ export function enqueue(
 	return true;
 }
 
+/// Whether an entry edits this product, or its setting in this space. The
+/// product itself is the same in all spaces of its owner.
+const edits = (
+	e: QueueEntry,
+	mutation: MutationName,
+	spaceId: string,
+	productId: string
+) =>
+	e.edit?.product.id === productId &&
+	e.mutation === mutation &&
+	(mutation === 'updateProduct' || e.spaceId === spaceId);
+
+/// Queues an edit. While one of the same product waits it joins that one, but
+/// not one that is on its way: its answer tells about the older values.
+export function enqueueEdit(entry: {
+	spaceId: string;
+	mutation: EditName;
+	label: string;
+	edit: ProductEdit;
+}): void {
+	const { spaceId, mutation, edit } = entry;
+	const variables = { spaceId, id: edit.product.id };
+	const waiting = queueState()
+		.pending.filter(
+			(e) => isMine(e) && edits(e, mutation, spaceId, edit.product.id)
+		)
+		.at(-1);
+	if (!waiting?.edit || waiting.id === sending) {
+		enqueue({
+			...entry,
+			id: newMovementId(),
+			variables,
+			// The values before may be those of the edit on its way.
+			edit: {
+				...edit,
+				revision: waiting?.edit?.revision ?? edit.revision,
+			},
+		});
+		return;
+	}
+	const fields = joinEdits(
+		waiting.edit.fields,
+		edit.fields,
+		waiting.unanswered !== undefined
+	);
+	const joined = {
+		...waiting,
+		...entry,
+		variables,
+		edit: { ...edit, revision: waiting.edit.revision, fields },
+	};
+	save((s) => ({
+		...s,
+		pending: s.pending.flatMap((e) =>
+			e.id !== waiting.id ? [e] : fields.length ? [joined] : []
+		),
+	}));
+}
+
+/// A product or its setting as it is shown: with the edits that still wait.
+/// Those in „Prüfen“ do not count.
+export const withEdits = <T extends object>(
+	row: T,
+	mutation: EditName,
+	spaceId: string,
+	productId: string,
+	{ pending }: QueueState
+): T =>
+	pending.reduce(
+		(shown, e) =>
+			isMine(e) && edits(e, mutation, spaceId, productId)
+				? { ...shown, ...valuesOf(e.edit!.fields) }
+				: shown,
+		row
+	);
+
+/// An edit in „Prüfen“ whose fields need a decision: `before` is what the
+/// server has, `mine` the own value.
+export const isConflict = (e: QueueEntry): boolean =>
+	!!e.edit && e.lastError?.code === 'CONFLICT';
+
+/// The conflicts about a product and its setting in the space.
+export const conflictsOf = (
+	spaceId: string,
+	productId: string,
+	{ failed }: QueueState
+) =>
+	failed.flatMap((e) =>
+		e.edit &&
+		isConflict(e) &&
+		isMine(e) &&
+		(edits(e, 'updateProduct', spaceId, productId) ||
+			edits(e, 'setSetting', spaceId, productId))
+			? [{ id: e.id, edit: e.edit }]
+			: []
+	);
+
+/// Ends a conflict: the fields in `mine` go out with the own value, for the
+/// others the server's stays.
+export function decide(id: string, mine: Field[]): void {
+	save(({ pending, failed }) => ({
+		pending: [
+			...pending,
+			...failed
+				.filter((e) => e.id === id && e.edit)
+				.map((e) => ({
+					...e,
+					serverErrors: 0,
+					edit: {
+						...e.edit!,
+						fields: e.edit!.fields.filter((f) =>
+							mine.includes(f.field)
+						),
+					},
+				}))
+				.filter((e) => e.edit.fields.length),
+		],
+		failed: without(failed, id),
+	}));
+}
+
+/// The queue after the server told what it has of the product of `entry`: the
+/// waiting edits go on from there, a conflict goes to „Prüfen“, one per target.
+function settled(
+	{ pending, failed }: QueueState,
+	entry: QueueEntry,
+	server: ServerValues
+): QueueState {
+	const same = (e: QueueEntry) =>
+		e.accountId === entry.accountId &&
+		e.serverUrl === entry.serverUrl &&
+		edits(e, entry.mutation, entry.spaceId, entry.edit!.product.id);
+	const waiting = pending.filter(same);
+	const { left, conflicts } = settleEdits(
+		waiting.map((e) => e.edit!.fields),
+		server
+	);
+	const next = new Map(waiting.map((e, i) => [e.id, left.at(i)!]));
+	const { revision } = server;
+	const rest = pending.flatMap((e) => {
+		const fields = next.get(e.id);
+		if (!fields) return [e];
+		return fields.length
+			? [
+					{
+						...e,
+						unanswered: undefined,
+						edit: { ...e.edit!, revision, fields },
+					},
+				]
+			: [];
+	});
+	if (!conflicts.length) return { pending: rest, failed };
+	const open = failed.find((e) => isConflict(e) && same(e));
+	const older = (open?.edit?.fields ?? [])
+		.filter((f) => !conflicts.some((c) => c.field === f.field))
+		.map((f) => ({ ...f, before: valueOf(server, f.field) }))
+		.filter((f) => !sameValue(f.field, f.before, f.mine));
+	const conflict: QueueEntry = {
+		...entry,
+		id: open?.id ?? newMovementId(),
+		unanswered: undefined,
+		lastError: { code: 'CONFLICT', message: '' },
+		edit: { ...entry.edit!, revision, fields: [...older, ...conflicts] },
+	};
+	return {
+		pending: rest,
+		failed: [...failed.filter((e) => e !== open), conflict],
+	};
+}
+
 /// Sends a refused entry again, with the same id, after the others.
 export function retry(id: string): void {
 	save(({ pending, failed }) => ({
@@ -135,7 +336,7 @@ export function retry(id: string): void {
 			// Five server errors again before it comes back here.
 			...failed
 				.filter((e) => e.id === id)
-				.map((e) => ({ ...e, serverErrors: 0 })),
+				.map((e) => ({ ...e, serverErrors: 0, kept: undefined })),
 		],
 		failed: without(failed, id),
 	}));
@@ -167,18 +368,25 @@ const MAX_UNANSWERED_MS = 24 * 3_600_000;
 
 /// Whether the server may have booked a waiting entry of the space already:
 /// stock loaded now could contain it, and the shown stock would count it twice.
+/// Not for edits: they set a value, so twice is the same as once.
 export const mayBeBooked = (spaceId: string): boolean =>
 	queueState().pending.some(
 		(e) =>
 			isMine(e) &&
 			e.spaceId === spaceId &&
+			!e.edit &&
 			e.unanswered !== undefined &&
 			Math.abs(Date.now() - e.unanswered) < MAX_UNANSWERED_MS
 	);
 
 /// The variables as they go out. The phone's clock at this attempt lets the
 /// server correct `occurredAt`; it is not stored, a retry has another one.
-function outgoing({ mutation, variables }: QueueEntry) {
+function outgoing({ mutation, variables, edit }: QueueEntry) {
+	if (edit)
+		return {
+			...variables,
+			input: { ...valuesOf(edit.fields), revision: edit.revision },
+		};
 	const sentAt = new Date().toISOString();
 	const input = variables.input as { receive?: object };
 	if (mutation === 'book') return { input: { ...input, sentAt } };
@@ -221,6 +429,38 @@ function storeRows(spaceId: string, rows: Row[]) {
 	}
 }
 
+/// Puts a product or a setting of an answer where the screens read it; a
+/// product in every space that has it.
+function storeEdited({ spaceId, mutation, edit }: QueueEntry, row: object) {
+	const id = edit!.product.id;
+	if (mutation === 'updateProduct') {
+		for (const kept of keptSpaces().keys())
+			if (kept === spaceId || copyProduct(kept, id))
+				writeRows(kept, { products: [row as CopyProduct] });
+	} else writeRows(spaceId, { settings: [row as CopySetting] });
+	if (readableCopy(spaceId)) return;
+	const key = mutation === 'updateProduct' ? productKey : settingKey;
+	queryClient.setQueryData(key(spaceId, id), row);
+}
+
+/// Where the product of a refused edit went: null when it was deleted,
+/// undefined when nobody knows (no answer, no access) or it is still there.
+async function keptProduct(
+	{ edit, variables }: QueueEntry,
+	signal: AbortSignal
+) {
+	try {
+		const { product } = (
+			await gql(keptProductDocument, variables as never, signal)
+		).productChanges;
+		return product?.id === edit!.product.id ? undefined : product;
+	} catch {
+		return undefined;
+	}
+}
+
+/// The id of the entry that is on its way.
+let sending: string | undefined;
 let running: Promise<void> | undefined;
 let again = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -264,6 +504,31 @@ async function send(): Promise<boolean> {
 			change({ unanswered: entry.unanswered ?? Date.now() });
 			const abort = new AbortController();
 			const timeout = setTimeout(() => abort.abort(), TIMEOUT_MS);
+			sending = entry.id;
+			/// What the server has of the product now. The copy and the queue
+			/// change in one step, so the shown values never jump.
+			const answered = (row: ServerValues, done: boolean) => {
+				if (isMine(entry)) {
+					try {
+						storeEdited(entry, row);
+					} catch {
+						// E.g. a full disk: the queue must go on all the same.
+					}
+				}
+				save(({ pending, failed }) =>
+					settled(
+						{
+							pending: done
+								? without(pending, entry.id)
+								: pending,
+							failed,
+						},
+						entry,
+						row
+					)
+				);
+				changed.add(entry.spaceId);
+			};
 			try {
 				const answer = await gql(
 					// shortcut: the variables were typed when queued; the union of
@@ -272,6 +537,15 @@ async function send(): Promise<boolean> {
 					outgoing(entry) as never,
 					abort.signal
 				);
+				if (entry.edit) {
+					const { updateProduct, setProductSetting } =
+						answer as Partial<
+							ResultOf<typeof updateProductDocument> &
+								ResultOf<typeof setSettingDocument>
+						>;
+					answered((updateProduct ?? setProductSetting)!, true);
+					continue;
+				}
 				// Booked now or before (a replay): done either way. The rows and
 				// the entry change in one step, so the shown amount never jumps.
 				if (isMine(entry)) {
@@ -287,7 +561,17 @@ async function send(): Promise<boolean> {
 				}));
 				changed.add(entry.spaceId);
 			} catch (error) {
-				const code = error instanceof GqlError ? error.code : 'NETWORK';
+				let code = error instanceof GqlError ? error.code : 'NETWORK';
+				if (entry.edit && code === 'CONFLICT') {
+					const row = (error as GqlError).current as
+						ServerValues | undefined;
+					if (row && row.revision !== entry.edit.revision) {
+						answered(row, false);
+						continue;
+					}
+					// Nothing to compare with: not for ever.
+					code = 'INTERNAL';
+				}
 				const serverErrors =
 					(entry.serverErrors ?? 0) + (code === 'INTERNAL' ? 1 : 0);
 				const failed: QueueEntry = {
@@ -307,6 +591,12 @@ async function send(): Promise<boolean> {
 					},
 				};
 				if (REJECTED.has(code) || serverErrors >= MAX_SERVER_ERRORS) {
+					// VALIDATION: it went between the check and the edit.
+					if (
+						entry.edit &&
+						(code === 'NOT_FOUND' || code === 'VALIDATION')
+					)
+						failed.kept = await keptProduct(entry, abort.signal);
 					save((s) => ({
 						pending: without(s.pending, entry.id),
 						failed: [...s.failed, failed],
@@ -324,6 +614,7 @@ async function send(): Promise<boolean> {
 				return false;
 			} finally {
 				clearTimeout(timeout);
+				sending = undefined;
 			}
 		}
 	} finally {
