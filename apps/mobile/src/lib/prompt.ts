@@ -1,7 +1,11 @@
 import { useSyncExternalStore } from 'react';
 
 /// A question shown as a bottom drawer instead of an OS alert.
-export type Prompt = { kind: 'reminders' } | { kind: 'unsent'; count: number };
+export type Prompt =
+	| { kind: 'reminders' }
+	| { kind: 'unsent'; count: number }
+	/// Removing the offline copy of a space with waiting bookings.
+	| { kind: 'removeCopy'; count: number };
 
 /// true: go ahead, false: the other button, null: closed without an answer.
 export type Answer = boolean | null;

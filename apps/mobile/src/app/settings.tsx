@@ -11,7 +11,7 @@ import {
 import { onlineManager } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import * as Notifications from 'expo-notifications';
-import { LogOut } from 'lucide-react-native';
+import { CloudDownload, LogOut } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -178,6 +178,21 @@ export default function Settings() {
 								planned: {planned || '-'}
 							</Text>
 						)}
+					</View>
+				</Card>
+			)}
+			{signedIn && (
+				<Card title={t('copy.title')} headingLevel={2}>
+					<View className="gap-3">
+						<Text variant="muted">{t('copy.settingsText')}</Text>
+						<Button
+							variant="outline"
+							leadingIcon={CloudDownload}
+							className="min-h-11 self-start"
+							onPress={() => router.push('/offline-copy')}
+						>
+							{t('copy.open')}
+						</Button>
 					</View>
 				</Card>
 			)}

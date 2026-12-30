@@ -7,7 +7,8 @@ import { t, useLocale } from '../../i18n';
 import { answer, usePrompt } from '../../lib/prompt';
 
 /// The open question of lib/prompt as a bottom drawer: the reminder
-/// permission or the sign-out with unsent bookings. Closing it answers null.
+/// permission, the sign-out with unsent bookings or the removal of an offline
+/// copy with some. Closing it answers null.
 export function PromptDrawer() {
 	useLocale();
 	const prompt = usePrompt();
@@ -16,7 +17,14 @@ export function PromptDrawer() {
 	const reminders = prompt.kind === 'reminders';
 	const [yes, no] = reminders
 		? [t('reminders.allow'), t('reminders.later')]
-		: [t('settings.unsentContinue'), t('settings.unsentCancel')];
+		: [
+				t(
+					prompt.kind === 'removeCopy'
+						? 'copy.removeContinue'
+						: 'settings.unsentContinue'
+				),
+				t('settings.unsentCancel'),
+			];
 	return (
 		<Sheet
 			open
@@ -49,7 +57,7 @@ export function PromptDrawer() {
 						</>
 					) : (
 						<>
-							{/* Staying is the default; signing out is second. */}
+							{/* Staying is the default; signing out or removing is second. */}
 							<Button
 								size="lg"
 								block
@@ -86,7 +94,11 @@ export function PromptDrawer() {
 				</View>
 			) : (
 				<Text className="px-3 py-2 text-base leading-6">
-					{t('settings.unsentText')}
+					{t(
+						prompt.kind === 'removeCopy'
+							? 'copy.removeText'
+							: 'settings.unsentText'
+					)}
 				</Text>
 			)}
 		</Sheet>
