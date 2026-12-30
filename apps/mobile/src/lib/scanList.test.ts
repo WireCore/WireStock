@@ -144,6 +144,35 @@ it('a pack code opens a new line once its own was changed to another unit', asyn
 	]);
 });
 
+it('keeps what a late scan counted while the sheet of the line was open', async () => {
+	await scan('99');
+	const [line] = scanList('s1').lines;
+	await scan('99');
+	await scan('99');
+	// The sheet opened with 1, and 5 was entered.
+	changeLine(
+		's1',
+		line!.id,
+		{ unit: line!.unit, quantity: 5, expiresOn: null },
+		1
+	);
+	expect(lines()).toEqual([['Milch', 'Karton', 7]]);
+	// Nothing came meanwhile.
+	changeLine('s1', line!.id, { unit: line!.unit, quantity: 4 }, 7);
+	expect(lines()).toEqual([['Milch', 'Karton', 4]]);
+	// Another unit was chosen: what was scanned stays in its own.
+	await scan('99');
+	changeLine('s1', line!.id, { unit: undefined, quantity: 6 }, 4);
+	expect(lines()).toEqual([
+		['Milch', 'Karton', 1],
+		['Milch', null, 6],
+	]);
+	await scan('99');
+	expect(lines()[0]).toEqual(['Milch', 'Karton', 2]);
+	const ids = scanList('s1').lines.map((l) => l.id);
+	expect(new Set(ids).size).toBe(2);
+});
+
 it('an unknown code waits for a name and counts meanwhile, also twice at once', async () => {
 	setScanPlace('s1', shelf);
 	await Promise.all([scan('77'), scan('77'), scan('77')]);

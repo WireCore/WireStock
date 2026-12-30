@@ -1,5 +1,5 @@
 import { Alert, Button } from '@wirecore/wirelayer-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useRef, useState } from 'react';
 import { KeyboardAvoidingView, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -57,6 +57,7 @@ export default function ScanScreen() {
 	const waiting = useScanList(spaceId).lines.length;
 	const [busy, setBusy] = useState(false);
 	const { bottom } = useSafeAreaInsets();
+	const navigation = useNavigation();
 	const [message, setMessage] = useState<Notice & { done?: true }>();
 	const [sheet, setSheet] = useState<Open>();
 	/// The container that waits for its target.
@@ -74,7 +75,8 @@ export default function ScanScreen() {
 		return false;
 	}
 
-	/// Whether it was a hit.
+	/// Whether it was a hit. An answer that comes after the person left the
+	/// screen opens nothing.
 	async function lookup(raw: string, source: Source): Promise<boolean> {
 		if (!raw.trim() || working.current) return false;
 		working.current = true;
@@ -106,6 +108,7 @@ export default function ScanScreen() {
 						true
 					),
 			]);
+			if (!navigation.isFocused()) return false;
 			if (target.kind === 'offline' || target.kind === 'unknown')
 				return refuse(targetNotice(target));
 			if (moving)
@@ -121,10 +124,8 @@ export default function ScanScreen() {
 				: openProduct(target);
 		}
 		if (moving) return refuse({ text: t('label.targetMissing') });
-		return openCode(
-			await resolveCode(spaceId, reading.code, online),
-			reading.code
-		);
+		const found = await resolveCode(spaceId, reading.code, online);
+		return navigation.isFocused() && openCode(found, reading.code);
 	}
 
 	function openPlace(place: LabelledPlace, label: Label) {

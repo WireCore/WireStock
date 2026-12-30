@@ -138,27 +138,36 @@ export const removeLine = (spaceId: string, id: string) => {
 	save(spaceId, { ...list, lines: list.lines.filter((l) => l.id !== id) });
 };
 
+/// `seen`: the amount the change was made from. What a late scan counted on top
+/// of it stays, in another unit as a line of its own.
 export function changeLine(
 	spaceId: string,
 	id: string,
-	next: Partial<Pick<ScanLine, 'quantity' | 'unit' | 'expiresOn'>>
+	next: Partial<Pick<ScanLine, 'quantity' | 'unit' | 'expiresOn'>>,
+	seen?: number
 ) {
 	const list = scanList(spaceId);
 	save(spaceId, {
 		...list,
-		lines: list.lines.map((l) =>
-			l.id === id
-				? {
-						...l,
-						...next,
-						// In another unit the code is one of a new line.
-						...('unit' in next &&
-							next.unit?.id !== l.unit?.id && { code: null }),
-						// Applied in the sheet, which shows the unit: looked at.
-						...('unit' in next && { changedFrom: undefined }),
-					}
-				: l
-		),
+		lines: list.lines.flatMap((l) => {
+			if (l.id !== id) return [l];
+			const late = Math.max(0, l.quantity - (seen ?? l.quantity));
+			const otherUnit = 'unit' in next && next.unit?.id !== l.unit?.id;
+			const changed = {
+				...l,
+				...next,
+				// In another unit the code is one of a new line.
+				...(otherUnit && { code: null }),
+				// Applied in the sheet, which shows the unit: looked at.
+				...('unit' in next && { changedFrom: undefined }),
+			};
+			if (!late) return [changed];
+			if (otherUnit)
+				return [{ ...l, id: newMovementId(), quantity: late }, changed];
+			const quantity =
+				Math.round((changed.quantity + late) * 1000) / 1000;
+			return [{ ...changed, quantity }];
+		}),
 	});
 }
 

@@ -185,6 +185,8 @@ function EditLine({
 	});
 	const [expiresOn, setExpiresOn] = useState(line.expiresOn);
 	const [touched, setTouched] = useState(false);
+	// The answer to a scan may still count while the sheet is open.
+	const [seen] = useState(line.quantity);
 	return (
 		<Sheet
 			open
@@ -208,11 +210,16 @@ function EditLine({
 							onPress={() => {
 								setTouched(true);
 								if (!entry.amount) return;
-								changeLine(spaceId, line.id, {
-									quantity: Number(entry.amount.quantity),
-									unit: entry.unit,
-									expiresOn,
-								});
+								changeLine(
+									spaceId,
+									line.id,
+									{
+										quantity: Number(entry.amount.quantity),
+										unit: entry.unit,
+										expiresOn,
+									},
+									seen
+								);
 								onClose();
 							}}
 						>
