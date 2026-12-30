@@ -98,7 +98,8 @@ All notable changes to WireStock. The format follows
   storage used, and adds or removes spaces. Signing out deletes the copy.
 - App: "Benachrichtigungen" in the settings, with the best-before reminder of the
   device and the messages of the server (shopping list changed, below minimum
-  stock). The app asks for the permission only when one is switched on. A tap opens
+  stock). Each device is switched on by itself, which asks for the permission; the
+  two kinds apply to the account. A tap opens
   the shopping list or the new page "Unter Mindestbestand" of the space. Needs a
   server that sends messages and an app build with an Expo project, see
   `docs/mobile.md`.
@@ -125,7 +126,7 @@ All notable changes to WireStock. The format follows
   allowed for in a stock count.
 - API: `changes(movements: false)` leaves the history out, and `reload` tells that
   the visible catalog differs from the last call.
-- API: `registerPushToken`, `myPushPreferences`, `updatePushPreferences` and
+- API: `registerPushToken`, `unregisterPushToken`, `myPushPreferences`, `updatePushPreferences` and
   `push` in `GET /api/v1/instance`.
 - API: `auditLog` and `GET /api/v1/spaces/:id/changes.csv`.
 - API: `sentAt` when booking and counting, so that a wrong clock of a device does

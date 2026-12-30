@@ -377,27 +377,44 @@ Off until somebody sets it up: the server needs `EXPO_PUSH=on` (see
 then Einstellungen > Benachrichtigungen says that this server does not send
 notifications, and the app asks Expo for nothing. Expo Go never receives them.
 
-- Two switches, "Einkaufsliste geändert" and "Mindestbestand unterschritten". They
-  belong to the account and apply to all its devices. Only switching one on asks
-  for the permission; the device registers then, and again at every start, after
-  signing in with the same account and when the token changes. The start never asks.
+- "Nachrichten auf diesem Gerät" belongs to the device. Switching it on asks for the
+  permission and registers the device; it shows on only when that worked. Switching
+  it off removes the token of this session on the server (`unregisterPushToken`);
+  other devices stay as they are.
+- "Einkaufsliste geändert" and "Mindestbestand unterschritten" belong to the account
+  and apply to all its devices, also while this device is switched off.
+- The device registers again at every start, after signing in with the same account
+  and when the token changes. What failed is tried again when the network is back or
+  the app comes to the foreground. None of this asks for the permission.
+- A device remembers one account and server. On a shared phone the switch is off
+  again for the first person once a second one has switched it on.
 - Signing out ends the session on the server and the push token with it. When the
   server cannot be reached, the app signs out all the same and invalidates the
-  token on the phone, as far as Google or Apple can be reached.
+  token on the phone; if that fails too, it tries again later, until somebody
+  registers the phone again.
+- Changing the server signs out at the old one first. If the old one cannot be
+  reached, it keeps the token until the session ends (7 days without use). Expo
+  may give the phone the same token again, so after switching messages on at the
+  new server, neutral messages of the old one can still arrive.
+- While the app is open, it shows a server message only when the signed-in account
+  has them switched on here. When another account switches them on, all messages
+  except the reminders leave the tray.
 - A message carries only its kind and the id of a space. A tap opens the shopping
   list or "Unter Mindestbestand" of that space, after the server confirmed that the
-  person may see it; offline only a space the phone knows. A tap while signed out
-  waits for the sign-in. A message for another account or server, an unknown space
+  person may see it; offline only a space the phone knows. A tap counts once. While
+  signed out it waits for the sign-in. A message for another account or server, an unknown space
   or lost access lead to the start page; anything else in a message is ignored.
 - Android has two channels, "Mindesthaltbarkeit" (`expiry`) for the reminders and
   "Nachrichten vom Server" for these messages, named in the language of the app. The
   server names no channel, so the second one has the id that `expo-notifications`
   falls back to (`SERVER_CHANNEL` in `src/lib/reminders.ts`; also `defaultChannel`
-  in `app.json`). It makes no sound, as on iPhones.
+  in `app.json`; a test compares it with the library). It makes no sound, as on
+  iPhones.
 
 ### What has to be created
 
-No key and no `google-services.json` belongs in this repository. A fork needs its
+No key and no `google-services.json` belongs in this repository (`.gitignore` has
+it). A fork needs its
 own of everything.
 
 1. **Expo project**: `npx eas-cli init` (see "Steps (once)") writes

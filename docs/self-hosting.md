@@ -144,7 +144,7 @@ To switch it on:
    ("enhanced push security"), also set `EXPO_ACCESS_TOKEN` to
    one of its account; Expo then refuses every server without one.
 3. Let the server reach `https://exp.host` (port 443) and restart it. Phones
-   register when somebody switches a message on in the app ("Benachrichtigungen"
+   register when somebody switches "Nachrichten auf diesem Gerät" on in the app ("Benachrichtigungen"
    in the settings).
 
 The tokens of expired sessions are deleted at the start and every hour;
