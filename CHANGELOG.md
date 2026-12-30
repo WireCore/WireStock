@@ -65,12 +65,21 @@ All notable changes to WireStock. The format follows
   shared catalog show in every space of its owner; a manager sees only products
   they may see, and no names from spaces they cannot open. Changes are recorded
   from this version on and kept; the names of deleted accounts are removed.
+- Stock in the chat: a chat client such as Claude can be connected as a
+  connector (`<PUBLIC_URL>/mcp`) and answers questions about stock, places,
+  best-before dates, minimum stock and the shopping list, read only and with
+  exactly what the person may see. The person allows each client on a page that
+  names it and its host, and sees and revokes it in the settings, next to the
+  last queries (tool, client and time). Needs a public `https` address; `MCP=off`
+  switches it off. See `docs/chat.md`.
 - API: `auditLog` and `GET /api/v1/spaces/:id/changes.csv`.
 - API: `sentAt` when booking and counting, so that a wrong clock of a device does
   no harm.
 - API: `countSessions`, `countSession`, `startCount`, `countLine`, `submitCount`,
   `reopenCount`, `closeCount`, `cancelCount`, `Movement.countSessionId` and
   `GET /api/v1/counts/:id/protocol.pdf`.
+- API: `GET /api/v1/chat-clients`, `DELETE /api/v1/chat-clients/:id`,
+  `GET /api/v1/chat-clients/name`, and `mcpUrl` in `GET /api/v1/instance`.
 - API: `labels`, `labelTarget` and `POST /api/v1/spaces/:id/labels.pdf`.
 - API: `importPreview` and `importRows`.
 - API: `mergePreview`, `mergeProducts`, `linkProductToWcpd`, `updateProducts`,

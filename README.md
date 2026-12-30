@@ -191,6 +191,7 @@ the setup, the variables, a reverse proxy, backups and updates are in
 | ------------------------------------------------ | ------------------------------------------------------- |
 | [docs/self-hosting.md](docs/self-hosting.md)     | Running your own instance with Docker Compose           |
 | [docs/wirecloud.md](docs/wirecloud.md)           | WireCloud mode: registration, variables, events, limits |
+| [docs/chat.md](docs/chat.md)                     | Stock in the chat: connecting Claude, what it sees      |
 | [docs/mobile.md](docs/mobile.md)                 | The mobile app: connecting, offline queue, store builds |
 | [docs/security-notes.md](docs/security-notes.md) | Reverse proxy, request protection, dependency audit     |
 | [CHANGELOG.md](CHANGELOG.md)                     | What changed in each release                            |

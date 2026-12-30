@@ -67,6 +67,7 @@ Compose passes these from `.env` (see `.env.example`):
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY`                                    | Required. The key WireStock uses; `garage-init` imports it into Garage.                                                                     |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional. Without `SMTP_HOST` no mails go out: no e-mail verification, invitations show a link to copy. Port 465 uses TLS, others STARTTLS. |
 | `WCPD_URL`                                                          | Optional product database: barcode lookups, name search and pictures.                                                                       |
+| `MCP`                                                               | `off` removes the read access for chat clients such as Claude. See [chat.md](chat.md).                                                      |
 | `REMINDERS`                                                         | `off` switches the best-before digest off (not in `docker-compose.prod.yml`; add it to `environment` if needed).                            |
 
 With SMTP, the server checks every hour (first 30 s after the start) and mails
@@ -125,6 +126,9 @@ WireCore hosts and needs an instance registered in WireCloud. The
 is set. Never set it on a real instance.
 
 ## Reverse proxy
+
+Pass every path to WireStock, `/.well-known/` and `/mcp` included: chat clients
+([chat.md](chat.md)) need them.
 
 ### Caddy
 

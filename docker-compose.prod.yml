@@ -32,6 +32,8 @@ services:
             SMTP_PASSWORD: ${SMTP_PASSWORD:-}
             SMTP_FROM: ${SMTP_FROM:-}
             WCPD_URL: ${WCPD_URL:-}
+            # Read access for chat clients (docs/chat.md); `off` switches it off.
+            MCP: ${MCP:-}
             # Sign-in through WireCloud (docs/wirecloud.md); local by default.
             # AUTH_MODE: ${AUTH_MODE:-local}
             # WIRECLOUD_ISSUER: ${WIRECLOUD_ISSUER}

@@ -28,6 +28,16 @@ limit:
   10/min (per user for the code, per address for the exchange); the public invitation lookup 20/min per
   address. Over the limit: 429 `RATE_LIMIT`. Several instances need a
   shared store (Redis) for `@fastify/rate-limit`.
+- Chat clients ([chat.md](chat.md)): WireStock is an OAuth authorization server
+  for `/mcp` only. Authorization code with PKCE, public clients that identify
+  themselves with a metadata document (no dynamic registration), redirects only
+  to the client's own host, loopback or an app's own scheme, and a question to
+  the person every time. Tokens are random, stored as SHA-256 hashes, bound to
+  `<PUBLIC_URL>/mcp` and looked up on every call: 15 minutes for access, 30 days
+  for a refresh token that changes with each use; using an old one ends the
+  client's access. They open nothing but `/mcp`. The server fetches metadata
+  documents only over HTTPS from public addresses and only for signed-in people
+  or for a client one of them was asked about. Limits: 120 calls/min per user and client, 64 KiB per call.
 - Production (`NODE_ENV=production`): no GraphiQL, no introspection for
   anonymous requests, security headers (helmet) with a CSP that allows
   `'wasm-unsafe-eval'` for the barcode scanner.
