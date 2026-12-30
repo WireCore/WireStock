@@ -9,6 +9,7 @@ import type {
 	ProductWithCodes,
 } from '../../services/ProductService.js';
 import { assertRateLimit } from '../../lib/rateLimits.js';
+import { fileLocale } from '../../routes/export.route.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import { assertFileAttachable } from '../policies/file.policy.js';
@@ -17,6 +18,7 @@ import {
 	assertProductRole,
 	visibleProductFilter,
 } from '../policies/product.policy.js';
+import { canReadSpace } from '../policies/space.policy.js';
 
 type InSpace = { spaceId: string; id: string };
 
@@ -27,6 +29,12 @@ async function managed(ctx: Context, spaceId: string, productId: string) {
 	ctx.loaders.unitsByProduct.clear(product.id);
 	return product;
 }
+
+const mergedBy = (ctx: Context, user: { id: string }) => ({
+	userId: user.id,
+	locale: fileLocale(user),
+	mayRead: (spaceId: string) => canReadSpace(ctx, spaceId),
+});
 
 type OfProduct = { spaceId: string; productId: string };
 type MergeArgs = { spaceId: string; keepId: string; dropId: string };
@@ -83,10 +91,15 @@ export const productResolvers = {
 			{ spaceId, keepId, dropId }: MergeArgs,
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'manager');
 			return withHttpErrors(
-				MergeService.mergePreview(ownerKey, keepId, dropId)
+				MergeService.mergePreview(
+					mergedBy(ctx, user),
+					ownerKey,
+					keepId,
+					dropId
+				)
 			);
 		},
 		productByCode: async (
@@ -197,7 +210,12 @@ export const productResolvers = {
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'manager');
 			ctx.loaders.unitsByProduct.clear(keepId);
 			return withHttpErrors(
-				MergeService.mergeProducts(user.id, ownerKey, keepId, dropId)
+				MergeService.mergeProducts(
+					mergedBy(ctx, user),
+					ownerKey,
+					keepId,
+					dropId
+				)
 			);
 		},
 		linkProductToWcpd: async (

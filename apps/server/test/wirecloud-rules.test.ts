@@ -262,6 +262,60 @@ describe('a personal space of a person without private access', () => {
 		}
 	);
 
+	it('a running stock count stays as it is', async () => {
+		const { olga, spaceId, productId } = await suspendedSpace();
+		const id = randomUUID();
+		const { places } = await prisma.countSession.create({
+			data: {
+				id,
+				space: { connect: { id: spaceId } },
+				startedById: olga.id,
+				startedAt: new Date(),
+				wholeSpace: true,
+				places: {
+					create: {
+						root: true,
+						location: {
+							create: { spaceId, name: 'Shelf', type: 'shelf' },
+						},
+					},
+				},
+			},
+			include: { places: true },
+		});
+		const input = {
+			id: uuidv7(),
+			countId: id,
+			productId,
+			locationId: places[0]!.locationId,
+			quantity: '1',
+		};
+		for (const [query, vars] of [
+			[
+				'mutation ($input: CountLineInput!) { countLine(input: $input) { id } }',
+				{ input },
+			],
+			...['submit', 'reopen', 'close', 'cancel'].map(
+				(step) =>
+					[
+						`mutation ($id: ID!) { ${step}Count(id: $id, revision: 1) { id } }`,
+						{ id },
+					] as const
+			),
+		] as const)
+			expect([
+				query,
+				failure(await gql(olga, query, vars)),
+			]).toMatchObject([
+				query,
+				{ code: 'WC-SUS', reason: 'PRIVATE_ACCESS' },
+			]);
+		expect(await prisma.countSession.findFirst()).toMatchObject({
+			status: 'running',
+			revision: 1,
+		});
+	});
+
 	it('file upload answers 409 WC-SUS', async () => {
 		const { olga, spaceId } = await suspendedSpace();
 		const boundary = 'x';

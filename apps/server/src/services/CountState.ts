@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import {
 	type CountEntry,
 	type CountSkip,
@@ -84,6 +83,9 @@ function grouped<T>(items: T[], keyOf: (item: T) => string) {
 	return groups;
 }
 
+/// Narrows the reading to one line.
+type Only = { productId: string; locationId: string };
+
 type State = RowKey & {
 	now: Decimal;
 	/// At the moment asked for.
@@ -98,11 +100,12 @@ async function stockSince(
 	tx: Tx,
 	spaceId: string,
 	locationIds: string[],
-	since: Date | undefined
+	since: Date | undefined,
+	only?: Only
 ) {
 	const stock = grouped(
 		await tx.stockItem.findMany({
-			where: { spaceId, locationId: { in: locationIds } },
+			where: { spaceId, locationId: { in: locationIds }, ...only },
 		}),
 		placeKey
 	);
@@ -110,7 +113,7 @@ async function stockSince(
 		? await tx.movement.findMany({
 				where: {
 					spaceId,
-					productId: { not: null },
+					productId: only?.productId ?? { not: null },
 					occurredAt: { gt: since },
 					createdAt: { gt: since },
 				},
@@ -173,7 +176,7 @@ async function stockSince(
 }
 
 /// Opened amounts first, then by best-before date, as bookings take them.
-const fefo = (rows: LineRow[]) =>
+const fefo = <R extends RowKey>(rows: R[]) =>
 	[...rows].sort(
 		(a, b) =>
 			Number(!a.openedOn) - Number(!b.openedOn) ||
@@ -191,6 +194,19 @@ const newRow = (key: RowKey): State => ({
 
 const total = (values: Decimal[]) => values.reduce((a, b) => a.plus(b), ZERO);
 
+/// Takes `amount` from what the corrections leave in the rows, in the order of
+/// bookings; the answer is what they do not have.
+function takeFrom(rows: (LineRow & State)[], amount: Decimal) {
+	let rest = amount;
+	for (const row of fefo(rows)) {
+		const left = Decimal.max(row.now.plus(row.correction), 0);
+		const take = Decimal.min(left, rest);
+		row.correction = row.correction.minus(take);
+		rest = rest.minus(take);
+	}
+	return rest;
+}
+
 /// What a count means for the rows. A row counted by hand after it already has
 /// the right amount and stays; no row becomes negative through a correction.
 function result(states: State[], entry: CountEntry) {
@@ -206,6 +222,8 @@ function result(states: State[], entry: CountEntry) {
 			(r) =>
 				!r.now.isZero() ||
 				!r.expected.isZero() ||
+				// Counted by hand and used up since: that count still holds.
+				r.later ||
 				counted.has(rowKey(r))
 		)
 		.map((r) => ({
@@ -216,17 +234,22 @@ function result(states: State[], entry: CountEntry) {
 	let skipped: CountSkip | null = null;
 
 	if (counts) {
+		let short = ZERO;
 		for (const row of rows) {
 			if (!row.counted) continue;
 			const wanted = row.counted.minus(row.expected);
 			if (wanted.isZero()) continue;
 			if (row.later) {
-				skipped ??= 'COUNTED_LATER';
+				skipped = 'COUNTED_LATER';
 				continue;
 			}
 			row.correction = Decimal.max(wanted, Decimal.max(row.now, 0).neg());
-			if (!row.correction.eq(wanted)) skipped = 'NEGATIVE';
+			short = short.plus(row.correction).minus(wanted);
 		}
+		// Bookings took from a row what the shelf no longer had there: it came
+		// from the other ones.
+		const others = rows.filter((r) => r.counted && !r.later);
+		if (!takeFrom(others, short).isZero()) skipped = 'NEGATIVE';
 		const named = rows.filter((r) => r.counted);
 		return {
 			rows,
@@ -268,20 +291,12 @@ function result(states: State[], entry: CountEntry) {
 			raise = raise.minus(row.correction);
 			rest = rest.minus(row.correction);
 		}
-		const order = fefo(open) as typeof open;
 		if (rest.gt(0)) {
 			// To the earliest date of the unopened: never a promise too long.
+			const order = fefo(open);
 			const row = order.find((r) => !r.openedOn) ?? order[0]!;
 			row.correction = row.correction.plus(rest);
-			rest = ZERO;
-		}
-		for (const row of order) {
-			const take = Decimal.min(Decimal.max(row.now, 0), rest.neg());
-			if (take.lte(0)) continue;
-			row.correction = row.correction.minus(take);
-			rest = rest.plus(take);
-		}
-		if (!rest.isZero()) skipped = 'NEGATIVE';
+		} else if (!takeFrom(open, rest.neg()).isZero()) skipped = 'NEGATIVE';
 	}
 	return { rows, skipped, expected, counted: entry.quantity };
 }
@@ -294,10 +309,14 @@ type Session = {
 
 /// The lines of an open session: what is in stock at its places, and what was
 /// counted there.
-export async function openLines(tx: Tx, session: Session): Promise<Line[]> {
+export async function openLines(
+	tx: Tx,
+	session: Session,
+	only?: Only
+): Promise<Line[]> {
 	const entries = grouped(
 		await tx.countEntry.findMany({
-			where: { sessionId: session.id },
+			where: { sessionId: session.id, ...only },
 			orderBy: latestFirst,
 		}),
 		placeKey
@@ -309,7 +328,8 @@ export async function openLines(tx: Tx, session: Session): Promise<Line[]> {
 		tx,
 		session.spaceId,
 		session.places.map((p) => p.locationId),
-		since
+		since,
+		only
 	);
 	const lines = new Map(
 		[
@@ -358,15 +378,21 @@ export type StoredRow = RowKey & {
 	correction: string;
 };
 
-export async function closedLines(tx: Tx, sessionId: string): Promise<Line[]> {
+export async function closedLines(
+	tx: Tx,
+	sessionId: string,
+	only?: Only
+): Promise<Line[]> {
 	const entries = grouped(
 		await tx.countEntry.findMany({
-			where: { sessionId },
+			where: { sessionId, ...only },
 			orderBy: latestFirst,
 		}),
 		placeKey
 	);
-	const lines = await tx.countLine.findMany({ where: { sessionId } });
+	const lines = await tx.countLine.findMany({
+		where: { sessionId, ...only },
+	});
 	return lines.map((line) => ({
 		...line,
 		rows: (line.rows as StoredRow[]).map((r) => ({
@@ -381,22 +407,38 @@ export async function closedLines(tx: Tx, sessionId: string): Promise<Line[]> {
 
 /// The changes of a late booking that a closed count had already seen: it was
 /// made before the count, so its goods were on the shelf (or gone from it) when
-/// somebody counted. `productId` is the one the booking names, not the one it
-/// was merged into: a count of the other product says nothing about it.
+/// somebody counted. `namedId` is the product the booking names, `productId`
+/// the one it was merged into since: a count of that one says something about
+/// the other only if it was made after the merge.
+///
+/// shortcut: after two merges in a row (A into B, then B into C) A only knows
+/// C and the time of its own merge, so counts of B, or of C between the two, are
+/// judged wrongly for late bookings of A; keep every step of the chain once
+/// that happens.
 export async function alreadyCounted(
 	tx: Tx,
+	namedId: string,
 	productId: string,
 	at: Date,
 	changes: RowChange[]
 ): Promise<{ change: RowChange; sessionId: string }[]> {
+	const named =
+		namedId === productId
+			? null
+			: await tx.product.findUnique({ where: { id: namedId } });
 	const seen = new Set<string>();
 	// Per session and place only the count that was valid, the latest first.
 	const counts = (
 		await tx.countEntry.findMany({
 			where: {
-				productId,
 				locationId: { in: changes.map((c) => c.locationId) },
 				countedAt: { gte: at },
+				OR: [
+					{ productId: namedId },
+					...(named?.deletedAt
+						? [{ productId, countedAt: { gte: named.deletedAt } }]
+						: []),
+				],
 				session: { status: 'closed' },
 			},
 			orderBy: latestFirst,
@@ -429,82 +471,4 @@ export async function alreadyCounted(
 				(count.rows || !net(count.id).isZero())
 		)
 		.map(({ change, count }) => ({ change, sessionId: count.sessionId }));
-}
-
-/// Before a merge: what the open counts of both products mean together. Call
-/// the answer once the stock and movements have moved. Counts of the dropped
-/// product go to the kept one. Where both have something at a place and one was
-/// counted, one more count joins them: the stock both had at the later of the
-/// two moments, corrected by what each count found.
-export async function mergeCounts(tx: Tx, keepId: string, dropId: string) {
-	const either = { productId: { in: [keepId, dropId] } };
-	const sessions = await tx.countSession.findMany({
-		where: { status: { in: [...OPEN_COUNT] }, entries: { some: either } },
-		include: { places: true },
-	});
-	const joined: Prisma.CountEntryCreateManyInput[] = [];
-	for (const session of sessions) {
-		const lines = await openLines(tx, session);
-		for (const a of lines.filter((l) => l.productId === keepId)) {
-			const b = lines.find(
-				(l) => l.productId === dropId && l.locationId === a.locationId
-			);
-			const latest = [a.entries[0], b?.entries[0]]
-				.filter((e) => e !== undefined)
-				.sort(
-					(x, y) => y.countedAt.getTime() - x.countedAt.getTime()
-				)[0];
-			if (!b || !latest) continue;
-			const state = await stockSince(
-				tx,
-				session.spaceId,
-				[a.locationId],
-				latest.countedAt
-			);
-			const sums = new Map<string, RowKey & { quantity: Decimal }>();
-			const add = (row: RowKey, amount: Decimal) => {
-				const { expiresOn, openedOn } = row;
-				const { quantity } = sums.get(rowKey(row)) ?? {
-					quantity: ZERO,
-				};
-				sums.set(rowKey(row), {
-					expiresOn,
-					openedOn,
-					quantity: quantity.plus(amount),
-				});
-			};
-			for (const line of [a, b]) {
-				for (const row of state.rowsAt(line, latest.countedAt))
-					if (!row.now.isZero() || !row.expected.isZero())
-						add(row, row.expected);
-				for (const row of line.rows) add(row, row.correction);
-			}
-			const rows = [...sums.values()];
-			joined.push({
-				id: randomUUID(),
-				sessionId: session.id,
-				productId: keepId,
-				locationId: a.locationId,
-				quantity: total(rows.map((r) => r.quantity)),
-				rows: rows.map((r) => ({
-					...r,
-					quantity: r.quantity.toString(),
-				})),
-				userId: latest.userId,
-				countedAt: latest.countedAt,
-				payloadHash: '',
-			});
-		}
-	}
-	return async () => {
-		await tx.countEntry.updateMany({
-			where: {
-				productId: dropId,
-				sessionId: { in: sessions.map((s) => s.id) },
-			},
-			data: { productId: keepId },
-		});
-		// Their `seq` makes them win over the counts of the same moment.
-		if (joined.length) await tx.countEntry.createMany({ data: joined });
-	};
 }

@@ -20,7 +20,7 @@ type CountSession {
 	"From its locations, in the caller's language."
 	name: String!
 	status: CountStatus!
-	"Pass it to submitCount, reopenCount, closeCount and cancelCount. Goes up with every change of status and with late counts of a submitted session, not with other counts."
+	"Pass it to submitCount, reopenCount, closeCount and cancelCount. Goes up with every change of status, and in a submitted session with late counts, late bookings and counts by hand that change the result; not with other counts."
 	revision: Int!
 	wholeSpace: Boolean!
 	"The chosen locations."
@@ -113,6 +113,8 @@ input CountLineInput {
 	unitFactor: Decimal
 	"When it was counted on the device; default now. Never before the start of the session or in the future. A client that queues counts must send it."
 	countedAt: DateTime
+	"The device's clock when it sends the request, new with every retry. With it the server corrects countedAt where that clock is wrong."
+	sentAt: DateTime
 	"The expected amount on the screen of the person; kept to look at, not used."
 	expectedSeen: Decimal
 }
@@ -125,7 +127,7 @@ extend type Query {
 }
 
 extend type Mutation {
-	"Manager. VALIDATION with reason COUNT_OVERLAP and count { id name } when an open session has one of the locations."
+	"Manager. 1 to 500 locations. VALIDATION with reason COUNT_OVERLAP and count { id name } when an open session has one of the locations."
 	startCount(id: ID!, spaceId: ID!, locationIds: [ID!]!): CountSession!
 	"""
 	Member. Reasons: COUNT_CLOSED, COUNT_CANCELLED, COUNT_SUBMITTED (counts made

@@ -15,7 +15,11 @@ import {
 } from './CountState.js';
 import { assertWithinLimit } from './LimitService.js';
 import * as LocationService from './LocationService.js';
-import { syncMinStock, underBookingLocks } from './MinStockService.js';
+import {
+	BOOKING_TX,
+	syncMinStock,
+	underBookingLocks,
+} from './MinStockService.js';
 import {
 	createProduct,
 	findOrCreateByName,
@@ -88,6 +92,8 @@ export type BookingInput = {
 	openedOn?: Date | null;
 	note?: string | null;
 	occurredAt?: Date | null;
+	/// The clock of the device when it sent the booking.
+	sentAt?: Date | null;
 };
 
 type Booker = { user: { id: string } | null };
@@ -96,6 +102,15 @@ export const hashOf = (userId: string, payload: unknown) =>
 	createHash('sha256')
 		.update(JSON.stringify([userId, payload]))
 		.digest('hex');
+
+/// `at`, a time of a device, on the server's clock: as long ago as it was for
+/// the device when it sent the request (`sentAt`). Call it before waiting for
+/// a lock, and keep it out of payload hashes, a retry has another `sentAt`.
+export function serverTime(at?: Date | null, sentAt?: Date | null) {
+	if (!at || !sentAt) return at;
+	const ago = Math.max(sentAt.getTime() - at.getTime(), 0);
+	return new Date(Math.max(Date.now() - ago, 0));
+}
 
 const idTaken = () => invalid('Movement id already used for another booking');
 
@@ -128,23 +143,20 @@ async function once<T>(
 ): Promise<T> {
 	LocationService.assertMovementId(movementId);
 	return idUnique(
-		prisma.$transaction(
-			async (tx) => {
-				await lockSpace(tx, spaceId);
-				const done = await tx.movement.findUnique({
-					where: { id: movementId },
-				});
-				if (!done) return work(tx);
-				if (
-					done.payloadHash !== payloadHash &&
-					!(await sameAs?.(tx))?.includes(done.payloadHash)
-				) {
-					idTaken();
-				}
-				return replay(tx, done);
-			},
-			{ isolationLevel: 'ReadCommitted' }
-		)
+		prisma.$transaction(async (tx) => {
+			await lockSpace(tx, spaceId);
+			const done = await tx.movement.findUnique({
+				where: { id: movementId },
+			});
+			if (!done) return work(tx);
+			if (
+				done.payloadHash !== payloadHash &&
+				!(await sameAs?.(tx))?.includes(done.payloadHash)
+			) {
+				idTaken();
+			}
+			return replay(tx, done);
+		}, BOOKING_TX)
 	);
 }
 
@@ -489,6 +501,30 @@ async function inBase(
 	};
 }
 
+/// A late booking, or a count by hand, changes what closing a submitted count
+/// would book: whoever has checked it has to look again (`revision`).
+async function outdateChecks(
+	tx: Tx,
+	{ spaceId, productId, occurredAt }: Movement,
+	changes: RowChange[]
+) {
+	const byHand = changes.some((c) => c.set);
+	await tx.countSession.updateMany({
+		where: {
+			spaceId,
+			status: 'submitted',
+			entries: {
+				some: {
+					productId: productId!,
+					locationId: { in: changes.map((c) => c.locationId) },
+					...(!byHand && { countedAt: { gte: occurredAt } }),
+				},
+			},
+		},
+		data: { revision: { increment: 1 } },
+	});
+}
+
 type Link = {
 	id: string;
 	onBooked: (tx: Tx, movement: Movement) => Promise<void>;
@@ -682,6 +718,7 @@ export async function bookIn(
 		for (const { change: seen, sessionId } of await alreadyCounted(
 			tx,
 			input.productId ?? product.id,
+			product.id,
 			input.occurredAt,
 			changes
 		)) {
@@ -697,6 +734,7 @@ export async function bookIn(
 			});
 		}
 	}
+	await outdateChecks(tx, movement, changes);
 	await link?.onBooked(tx, movement);
 	// Opening leaves the stock as it is, and so the shopping list.
 	if (input.type !== 'open' && sync) {
@@ -744,13 +782,17 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 			occurredAt: input.occurredAt?.toISOString() ?? null,
 		});
 	const payloadHash = hashFor(input.productId ?? null);
+	const booking = {
+		...input,
+		occurredAt: serverTime(input.occurredAt, input.sentAt),
+	};
 	return once(
 		input.spaceId,
 		input.movementId,
 		payloadHash,
 		resultOf,
 		async (tx) =>
-			resultOf(tx, await bookIn(tx, userId, input, payloadHash, link)),
+			resultOf(tx, await bookIn(tx, userId, booking, payloadHash, link)),
 		// A retry through a shopping line names the kept product after a merge,
 		// the stored booking the one it was merged from.
 		input.productId

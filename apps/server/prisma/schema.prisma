@@ -638,8 +638,9 @@ model CountSession {
   status        CountStatus  @default(running)
   /// Started for every place the space had.
   wholeSpace    Boolean
-  /// Goes up with every change of `status`, and with counts that arrive after
-  /// `submitted`; not with other counts, so a phone offline can still submit.
+  /// Goes up with every change of `status`, and with what changes the result
+  /// after `submitted`; not with other counts, so a phone offline can still
+  /// submit.
   revision      Int          @default(1)
   startedById   String       @db.VarChar(64)
   startedAt     DateTime     @default(now())

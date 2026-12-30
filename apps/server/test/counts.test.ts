@@ -4,6 +4,7 @@ import * as mupdf from 'mupdf';
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
 import { buildServer } from '../src/server.js';
+import { underBookingLocks } from '../src/services/MinStockService.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
 import { uuidv7 } from './helpers/uuid.js';
@@ -60,6 +61,9 @@ const BOOK = `mutation ($input: BookingInput!) { book(input: $input) { movement 
 const MOVEMENTS = `query ($spaceId: ID!) { movements(spaceId: $spaceId) { type quantity countSessionId } }`;
 const MERGE = `mutation ($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
 	mergeProducts(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) { id } }`;
+
+const PREVIEW = `query ($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
+	mergePreview(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) { keep { stock } } }`;
 
 type Row = {
 	expiresOn: string | null;
@@ -425,6 +429,103 @@ describe('the right stock after closing', () => {
 		}
 	});
 
+	it('for every kind of booking, with the count or bookings late', async () => {
+		const t = await setup();
+		let seed = 11;
+		const random = (n: number) =>
+			(seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+		for (let round = 0; round < 24; round++) {
+			// By hand means "now", so only the count itself comes late there.
+			const byHand = round % 2 === 0;
+			const productId = await t.product(`P${round}`);
+			const { stockItems } = await t.book('receive', '50', {
+				productId,
+				occurredAt: at(-59),
+			});
+			const row = { productId, stockItemId: stockItems[0]!.id };
+			const { id } = await t.start();
+			let here = 50 - random(5);
+			let there = 0;
+			const arriving: (() => Promise<unknown>)[] = [];
+			let countIndex = 0;
+			const countAt = random(7);
+			for (let i = 0; i < 8; i++) {
+				const occurredAt = at(-50 + i * 5);
+				if (i === countAt) {
+					const counted = String(here);
+					countIndex = arriving.length;
+					arriving.push(() =>
+						t.count(id, counted, {
+							productId,
+							countedAt: occurredAt,
+						})
+					);
+					continue;
+				}
+				const n = 1 + random(4);
+				let quantity: string | undefined = String(n);
+				let type = ['receive', 'consume', 'move', 'open'][random(4)]!;
+				let input: object = { productId };
+				if (byHand && random(4) === 0) {
+					// Opened packs would be a second row.
+					type = random(2) ? 'adjust' : 'empty';
+					if (type === 'empty') {
+						quantity = undefined;
+						here = 0;
+					} else {
+						here = 30 + n;
+						quantity = String(here);
+						input = row;
+					}
+				} else if (type === 'receive') here += n;
+				else if (byHand && here < n) continue;
+				else if (type === 'open') {
+					if (byHand) continue;
+					input = row;
+				} else {
+					here -= n;
+					if (type === 'move') {
+						there += n;
+						input = { productId, toLocationId: t.other };
+					}
+				}
+				const [book, amount, more] = [type, quantity, input];
+				arriving.push(() =>
+					t.book(book, amount, { ...more, occurredAt })
+				);
+			}
+			if (byHand) {
+				const [count] = arriving.splice(countIndex, 1);
+				arriving.splice(random(arriving.length + 1), 0, count!);
+			} else
+				for (let i = arriving.length - 1; i > 0; i--) {
+					const j = random(i + 1);
+					[arriving[i], arriving[j]] = [arriving[j]!, arriving[i]!];
+				}
+			let left = random(3);
+			let counted = false;
+			let closed = false;
+			for (const arrive of arriving) {
+				await arrive();
+				counted ||=
+					(await prisma.countEntry.count({
+						where: { sessionId: id },
+					})) > 0;
+				if (counted && !closed && left-- === 0) {
+					await t.close(id);
+					closed = true;
+				}
+			}
+			if (!closed) await t.close(id);
+			const sum = (all: number[]) => all.reduce((a, b) => a + b, 0);
+			expect([
+				round,
+				sum(await t.stock(productId)),
+				sum(await t.stock(productId, t.other)),
+			]).toEqual([round, here, there]);
+		}
+	}, 60_000);
+
 	it('leaves a row alone that was counted by hand after the count', async () => {
 		const t = await setup();
 		const {
@@ -460,6 +561,33 @@ describe('the right stock after closing', () => {
 		await t.close(id);
 		expect(await t.stock()).toEqual([3, 4]);
 	});
+
+	it.each([
+		['empty', [['receive', '3'], ['empty']]],
+		[
+			'adjust',
+			[
+				['adjust', '5'],
+				['consume', '5'],
+			],
+		],
+	] as [string, [string, string?][]][])(
+		'keeps a count by hand (%s) also when the row is at 0 again',
+		async (_, bookings) => {
+			const t = await setup();
+			const { id } = await t.start();
+			await t.count(id, '5');
+			for (const [type, quantity] of bookings)
+				await t.book(type, quantity);
+			await t.close(id);
+			expect(await t.stock()).toEqual([]);
+			expect((await t.get(id)).lines[0]).toMatchObject({
+				difference: '5',
+				correction: '0',
+				skipped: 'COUNTED_LATER',
+			});
+		}
+	);
 
 	it('never makes a row negative, and says what is left', async () => {
 		const t = await setup();
@@ -549,6 +677,50 @@ describe('rows of a line', () => {
 				])
 			)
 		).toEqual({ '2027-02-01': 3, '2027-03-01': 1, '': 2 });
+	});
+
+	it('take what is missing in one from the other counted ones', async () => {
+		const t = await setup();
+		await t.book('receive', '5', jan);
+		await t.book('receive', '5', feb);
+		await t.book('receive', '9');
+		const { id } = await t.start();
+		const rows = [
+			{ ...jan, quantity: '0' },
+			{ ...feb, quantity: '5' },
+		];
+		await t.count(id, undefined, { rows });
+		// Books them off January, the shelf had February only.
+		await t.book('consume', '3');
+		expect((await t.get(id)).lines[0]).toMatchObject({
+			difference: '-5',
+			correction: '-5',
+			skipped: null,
+		});
+		await t.close(id);
+		// Undated ones were not counted.
+		expect((await t.stock()).sort()).toEqual([2, 9]);
+	});
+
+	it('say what no counted row can give', async () => {
+		const t = await setup();
+		await t.book('receive', '5', jan);
+		await t.book('receive', '5', feb);
+		const { id } = await t.start();
+		await t.count(id, undefined, {
+			rows: [
+				{ ...jan, quantity: '0' },
+				{ ...feb, quantity: '2' },
+			],
+		});
+		await t.book('consume', '6');
+		expect((await t.get(id)).lines[0]).toMatchObject({
+			difference: '-8',
+			correction: '-4',
+			skipped: 'NEGATIVE',
+		});
+		await t.close(id);
+		expect(await t.stock()).toEqual([]);
 	});
 
 	it('as a sum: less comes off like a booking, more goes to the earliest date', async () => {
@@ -702,6 +874,19 @@ describe('counting', () => {
 			['-1', {}, 'VALIDATION'],
 			[undefined, { rows: [] }, 'VALIDATION'],
 			[undefined, { rows: [...rows, ...rows] }, 'VALIDATION'],
+			[
+				undefined,
+				{
+					rows: [
+						{ quantity: '999999999999999' },
+						{
+							expiresOn: '2027-01-01',
+							quantity: '999999999999999',
+						},
+					],
+				},
+				'VALIDATION',
+			],
 			['1', { id: 'x' }, 'VALIDATION'],
 			['1', { unitFactor: '2' }, 'VALIDATION'],
 			['1', { locationId: t.other }, 'VALIDATION COUNT_PLACE'],
@@ -735,6 +920,128 @@ describe('counting', () => {
 		});
 		expect(errorOf(closed)).toBe('VALIDATION COUNT_CLOSED');
 	});
+});
+
+describe('a phone whose clock is wrong', () => {
+	/// Its clock shows `off` minutes too many.
+	const phone = (off: number) => (minutes: number) => ({
+		time: at(minutes + off),
+		sentAt: at(off),
+	});
+
+	it.each([-5, 5, -100_000])(
+		'by %s minutes books and counts at the right time',
+		async (off) => {
+			const t = await setup();
+			await t.book('receive', '10', { occurredAt: at(-50) });
+			const { id } = await t.start();
+			await t.count(id, '8', { countedAt: at(-3) });
+			const clock = phone(off);
+			const sent = (minutes: number) => {
+				const { time, sentAt } = clock(minutes);
+				return { occurredAt: time, sentAt };
+			};
+			// After the count, then before it.
+			await t.book('consume', '3', sent(-1));
+			await t.book('consume', '1', sent(-6));
+			expect((await t.get(id)).lines[0]).toMatchObject({
+				expected: '9',
+				difference: '-1',
+			});
+			await t.close(id);
+			expect(await t.stock()).toEqual([5]);
+			await t.book('consume', '1', sent(-1));
+			expect(await t.stock()).toEqual([4]);
+
+			const next = await t.start();
+			const { time: countedAt, sentAt } = clock(-10);
+			await t.count(next.id, '9', { countedAt, sentAt });
+			const { countedAt: stored } =
+				await prisma.countEntry.findFirstOrThrow({
+					where: { sessionId: next.id },
+				});
+			expect(
+				Math.abs(stored.getTime() - Date.parse(at(-10)))
+			).toBeLessThan(20_000);
+		}
+	);
+
+	it('a retry with a new sentAt does nothing', async () => {
+		const t = await setup();
+		await t.book('receive', '10', { occurredAt: at(-50) });
+		const { id } = await t.start();
+		const booking = t.booking('consume', '1', { occurredAt: at(-9) });
+		const counted = t.countInput(id, '9', { countedAt: at(-8) });
+		for (const sentAt of [at(-5), at(-4), undefined]) {
+			await ok(t.owner, BOOK, { input: { ...booking, sentAt } });
+			await ok(t.owner, COUNT, { input: { ...counted, sentAt } });
+		}
+		expect(await t.stock()).toEqual([9]);
+		expect((await t.get(id)).lines[0]!.entries).toHaveLength(1);
+		// Without a time of its own there is nothing to shift.
+		await t.book('consume', '1', { sentAt: at(-500) });
+		expect(await t.stock()).toEqual([8]);
+	});
+});
+
+describe('a check that is no longer up to date', () => {
+	it('is refused after late bookings and counts by hand', async () => {
+		const t = await setup();
+		await t.book('receive', '10', { occurredAt: at(-50) });
+		const nails = await t.product('Nägel');
+		const { id } = await t.start();
+		await t.count(id, '8', { countedAt: at(-30) });
+		const { revision } = await t.run('submit', id);
+		const now = async () => (await t.get(id)).revision;
+		// The difference stays.
+		await t.book('consume', '1');
+		await t.book('receive', '1', { occurredAt: at(-20) });
+		await t.book('receive', '1', {
+			occurredAt: at(-40),
+			productId: nails,
+		});
+		expect(await now()).toBe(revision);
+		await t.book('consume', '2', { occurredAt: at(-40) });
+		expect(await now()).toBe(revision + 1);
+		const stale = await gql(t.owner, step('close'), { id, revision });
+		expect(errorOf(stale)).toBe('CONFLICT');
+		await t.book('adjust', '7');
+		expect(await now()).toBe(revision + 2);
+		await t.run('close', id);
+		expect(await t.stock()).toEqual([7]);
+	});
+});
+
+describe('at the same time', () => {
+	it('a booking and the closing both count', async () => {
+		const t = await setup();
+		for (let i = 0; i < 5; i++) {
+			const productId = await t.product(`P${i}`);
+			await t.book('receive', '10', { productId });
+			const { id } = await t.start();
+			await t.count(id, '7', { productId });
+			const { revision } = await t.run('submit', id);
+			await Promise.all([
+				t.book('consume', '1', { productId }),
+				ok(t.owner, step('close'), { id, revision }),
+				t.book('receive', '3', { productId }),
+			]);
+			expect(await t.stock(productId)).toEqual([9]);
+		}
+	});
+
+	it('a booking waits for a long closing', async () => {
+		const t = await setup();
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		const holder = underBookingLocks(t.spaceId, () => held);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		const booked = t.book('receive', '1');
+		setTimeout(release, 6000);
+		await booked;
+		await holder;
+		expect(await t.stock()).toEqual([1]);
+	}, 15_000);
 });
 
 describe('sessions', () => {
@@ -903,7 +1210,11 @@ describe('sessions', () => {
 
 	it('refuse places that are none', async () => {
 		const t = await setup();
-		for (const locationIds of [[], [randomUUID()]]) {
+		for (const locationIds of [
+			[],
+			[randomUUID()],
+			Array.from({ length: 501 }, () => t.shelf),
+		]) {
 			const res = await gql(t.owner, START, {
 				id: randomUUID(),
 				spaceId: t.spaceId,
@@ -959,70 +1270,82 @@ describe('sessions', () => {
 	});
 });
 
-describe('merge during a count', () => {
+describe('a merge and a count', () => {
 	async function pair() {
 		const t = await setup();
 		const drop = await t.product('Schrauben alt');
 		await t.book('receive', '10', { occurredAt: at(-50) });
-		const merge = () =>
-			ok(t.owner, MERGE, {
-				spaceId: t.spaceId,
-				keepId: t.screws,
-				dropId: drop,
-			});
-		return { ...t, drop, merge, ofDrop: { productId: drop } };
+		const both = { spaceId: t.spaceId, keepId: t.screws, dropId: drop };
+		const merge = () => ok(t.owner, MERGE, both);
+		return { ...t, drop, both, merge, ofDrop: { productId: drop } };
 	}
 
-	it('joins two counted lines', async () => {
-		const t = await pair();
-		await t.book('receive', '6', { ...t.ofDrop, occurredAt: at(-50) });
-		const { id } = await t.start();
-		await t.count(id, '8', { countedAt: at(-30) });
-		await t.count(id, '7', { ...t.ofDrop, countedAt: at(-20) });
-		await t.book('consume', '1', { occurredAt: at(-25) });
-		await t.merge();
-		const { lines } = await t.get(id);
-		expect(lines).toMatchObject([
-			{ expected: '15', counted: '14', difference: '-1' },
-		]);
-		expect(lines[0]!.entries.map((e) => e.quantity)).toEqual([
-			'14',
-			'7',
-			'8',
-		]);
-		await t.book('consume', '2');
-		await t.close(id);
-		// 8 - 1 of the one, 7 of the other, 2 used.
-		expect(await t.stock()).toEqual([12]);
-	});
+	it.each(['kept', 'dropped'])(
+		'is refused once the %s one is counted, until the count ends',
+		async (which) => {
+			const t = await pair();
+			const { id } = await t.start();
+			await t.count(id, '7', which === 'kept' ? {} : t.ofDrop);
+			const refused = async () => {
+				const res = await gql(t.owner, MERGE, t.both);
+				// The dialog hears it before anybody confirms.
+				const preview = await gql(t.owner, PREVIEW, t.both);
+				expect(preview.errors![0]!.extensions).toEqual(
+					res.errors![0]!.extensions
+				);
+				return [errorOf(res), res.errors?.[0]?.extensions.count];
+			};
+			const wanted = ['VALIDATION IN_COUNT', { id, name: 'Regal 1' }];
+			expect(await refused()).toEqual(wanted);
+			await t.run('submit', id);
+			expect(await refused()).toEqual(wanted);
+			await t.run('close', id);
+			await t.merge();
+			expect(await t.stock()).toEqual([which === 'kept' ? 7 : 17]);
+			// A retry after the merge, whatever is counted by then.
+			const next = await t.start();
+			await t.count(next.id, '6');
+			await t.merge();
+		}
+	);
 
-	it.each([
-		['kept', 13],
-		['dropped', 14],
-	])('with only the %s one counted', async (which, expected) => {
+	it('names a count of another space only to who may read it', async () => {
 		const t = await pair();
-		await t.book('receive', '6', t.ofDrop);
-		const { id } = await t.start();
-		await (which === 'kept'
-			? t.count(id, '7')
-			: t.count(id, '4', t.ofDrop));
-		await t.merge();
-		await t.close(id);
-		expect(await t.stock()).toEqual([expected]);
-	});
-
-	it('moves the line where the kept one has nothing', async () => {
-		const t = await pair();
-		const { id } = await t.start([t.other]);
-		const at2 = { ...t.ofDrop, locationId: t.other };
-		await t.count(id, '3', at2);
-		await t.merge();
-		expect((await t.get(id)).lines).toMatchObject([
-			{ product: { id: t.screws }, counted: '3', entries: [{}] },
-		]);
-		// Found, without any stock or booking: the merge still saw the space.
-		await t.close(id);
-		expect(await t.stock(t.screws, t.other)).toEqual([3]);
+		const manager = await t.guest('manager');
+		const cellar = await prisma.space.create({
+			data: {
+				ownerUserId: t.owner.userId,
+				name: 'Keller',
+				mode: 'business',
+				modules: ['inventory'],
+				locations: { create: { name: 'Fach', type: 'shelf' } },
+			},
+			include: { locations: true },
+		});
+		const id = randomUUID();
+		const locationId = cellar.locations[0]!.id;
+		await ok(t.owner, START, {
+			id,
+			spaceId: cellar.id,
+			locationIds: [locationId],
+		});
+		await t.count(id, '1', { ...t.ofDrop, locationId });
+		const hidden = await gql(manager, MERGE, t.both);
+		expect(errorOf(hidden)).toBe('VALIDATION IN_COUNT');
+		expect(JSON.stringify(hidden)).not.toMatch(/Keller|Fach/);
+		expect(hidden.errors![0]!.extensions.count).toBeUndefined();
+		const open = await gql(t.owner, MERGE, t.both);
+		expect(open.errors![0]!.extensions.count).toEqual({
+			id,
+			name: 'Keller komplett',
+		});
+		// The one the caller may read is named, also beside another.
+		const own = await t.start();
+		await t.count(own.id, '7');
+		const both = await gql(manager, MERGE, t.both);
+		expect(both.errors![0]!.extensions.count).toMatchObject({
+			id: own.id,
+		});
 	});
 
 	it('refuses a count of one of them that arrives later', async () => {
@@ -1041,6 +1364,19 @@ describe('merge during a count', () => {
 		}
 		// One made after the merge counts both, also by the dropped product's id.
 		await t.count(id, '16', t.ofDrop);
+	});
+
+	it('before a count: late bookings of both were seen by it', async () => {
+		const t = await pair();
+		await t.book('receive', '6', { ...t.ofDrop, occurredAt: at(-50) });
+		await t.merge();
+		const { id } = await t.start();
+		await t.count(id, '14');
+		await t.close(id);
+		expect(await t.stock()).toEqual([14]);
+		await t.book('consume', '2', { ...t.ofDrop, occurredAt: at(-40) });
+		await t.book('consume', '1', { occurredAt: at(-40) });
+		expect(await t.stock()).toEqual([14]);
 	});
 
 	it('leaves closed counts as they were, also for late bookings', async () => {
@@ -1201,6 +1537,24 @@ describe('protocol', () => {
 			expect(all).toContain(text);
 		expect(all).not.toContain('Vorläufig');
 		expect(textOf(await load('?locale=en'), 0)).toContain('Page 1 of');
+	});
+
+	it('says why less was booked than the difference', async () => {
+		const t = await setup();
+		await t.book('receive', '10');
+		const { id } = await t.start();
+		await t.count(id, '2');
+		await t.book('consume', '5');
+		await t.close(id);
+		const res = await app.inject({
+			url: `/api/v1/counts/${id}/protocol.pdf`,
+			headers: { authorization: `Bearer ${t.owner.token}` },
+		});
+		const doc = mupdf.Document.openDocument(
+			res.rawPayload,
+			'application/pdf'
+		);
+		expect(textOf(doc, 0)).toContain('mehr ist nicht mehr da');
 	});
 });
 

@@ -168,7 +168,9 @@ extend type Mutation {
 	"""
 	Manager. Moves codes, units, stock, bookings, shopping lines and settings of
 	dropId to keepId in all spaces and deletes dropId; cannot be undone. Both need
-	the same base unit (reason BASE_UNIT). Of the fields only an empty picture and
+	the same base unit (reason BASE_UNIT), and neither may have been counted in an
+	open stock count (reason IN_COUNT, with count { id name } where the caller may
+	read its space). Of the fields only an empty picture and
 	empty openedLifeDays are filled. Stock rows of the same location, best-before
 	date and opening day become one; a unit of the same name and factor too, with
 	another factor it gets a number: "Karton (2)". Later requests that name dropId

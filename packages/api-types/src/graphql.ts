@@ -68,13 +68,15 @@ export type BookingInput = {
   /** Client-generated UUID (v7); a retry with the same id books once. */
   movementId: string | number;
   note?: string | null | undefined;
-  /** When it happened on the device; default now. */
+  /** When the person confirmed it, by the device's clock; default now. */
   occurredAt?: string | null | undefined;
   /** Only for open: not in the future, default today (both in the space's time zone). A client that queues bookings must send it. */
   openedOn?: string | null | undefined;
   productId?: string | number | null | undefined;
   productName?: string | null | undefined;
   quantity?: string | null | undefined;
+  /** The device's clock when it sends the request, new with every retry. With it the server corrects occurredAt where that clock is wrong. */
+  sentAt?: string | null | undefined;
   spaceId: string | number;
   stockItemId?: string | number | null | undefined;
   toLocationId?: string | number | null | undefined;
@@ -115,6 +117,8 @@ export type CountLineInput = {
   productId: string | number;
   quantity?: string | null | undefined;
   rows?: Array<CountRowInput> | null | undefined;
+  /** The device's clock when it sends the request, new with every retry. With it the server corrects countedAt where that clock is wrong. */
+  sentAt?: string | null | undefined;
   unitFactor?: string | null | undefined;
   /** The unit of quantity or of all rows; unitFactor is the factor the person saw, as in BookingInput. */
   unitId?: string | number | null | undefined;

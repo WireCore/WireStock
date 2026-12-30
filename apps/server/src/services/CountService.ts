@@ -21,7 +21,12 @@ import type { ExportLocale } from './ExportService.js';
 import { subtreeIds } from './LocationService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
 import { idOrMerged, toBase, withCodes } from './ProductService.js';
-import { correctRow, hashOf, ofProductOrMerged } from './StockService.js';
+import {
+	correctRow,
+	hashOf,
+	ofProductOrMerged,
+	serverTime,
+} from './StockService.js';
 
 type Tx = Prisma.TransactionClient;
 const { Decimal } = Prisma;
@@ -29,6 +34,8 @@ const { Decimal } = Prisma;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /// Rows of one line that can be counted one by one.
 const MAX_ROWS = 200;
+/// Places that can be chosen for a count.
+const MAX_PLACES = 500;
 
 function invalid(
 	message: string,
@@ -89,11 +96,43 @@ function nameOf(session: Session, places: Places, locale: ExportLocale) {
 	return together ? `${parent} / ${list}` : list;
 }
 
+/// Refuses (`IN_COUNT`) while an open count of any space has a count of one of
+/// the products. Names it if it is in a space that `mayRead` allows.
+export async function assertNotInCount(
+	tx: Tx,
+	productIds: string[],
+	mayRead: (spaceId: string) => Promise<boolean>,
+	locale: ExportLocale
+) {
+	const sessions = await tx.countSession.findMany({
+		where: {
+			status: { in: [...OPEN_COUNT] },
+			entries: { some: { productId: { in: productIds } } },
+		},
+		include: withPlaces,
+		orderBy: { startedAt: 'asc' },
+	});
+	if (!sessions.length) return;
+	for (const s of sessions) {
+		if (!(await mayRead(s.spaceId))) continue;
+		const name = nameOf(s, await placesOf(tx, s.spaceId), locale);
+		invalid('Product is being counted', 'IN_COUNT', {
+			count: { id: s.id, name },
+		});
+	}
+	invalid('Product is being counted', 'IN_COUNT');
+}
+
 /// The lines by place and product, with both.
-async function shownLines(tx: Tx, session: Session, places: Places) {
+async function shownLines(
+	tx: Tx,
+	session: Session,
+	places: Places,
+	only?: { productId: string; locationId: string }
+) {
 	const lines = await (session.status === 'closed'
-		? closedLines(tx, session.id)
-		: openLines(tx, session));
+		? closedLines(tx, session.id, only)
+		: openLines(tx, session, only));
 	const ids = [...new Set(lines.map((l) => l.productId))];
 	const products = new Map<
 		string,
@@ -206,6 +245,7 @@ export async function startCount(
 ) {
 	const { id, spaceId } = input;
 	if (!UUID.test(id)) invalid('Invalid id');
+	if (input.locationIds.length > MAX_PLACES) invalid('Invalid locationIds');
 	const wanted = [...new Set(input.locationIds)];
 	return underBookingLocks(spaceId, async (tx) => {
 		const live = await tx.location.findMany({
@@ -298,6 +338,8 @@ export type CountInput = {
 	unitId?: string | null;
 	unitFactor?: string | null;
 	countedAt?: Date | null;
+	/// The clock of the device when it sent the count.
+	sentAt?: Date | null;
 	expectedSeen?: string | null;
 };
 
@@ -312,8 +354,10 @@ async function amounts(tx: Tx, productId: string, input: CountInput) {
 	const entered = input.rows
 		? input.rows.map((r) => notNegative(r.quantity))
 		: [notNegative(input.quantity!)];
-	const sum = (values: Prisma.Decimal[]) =>
-		values.reduce((a, b) => a.plus(b), new Decimal(0));
+	const sum = (values: Prisma.Decimal[]) => {
+		const all = values.reduce((a, b) => a.plus(b), new Decimal(0));
+		return all.lt('1e15') ? all : invalid('Invalid quantity');
+	};
 	if (unitId == null) return { base: entered, quantity: sum(entered) };
 	const unit = await tx.productUnit.findFirst({
 		where: ofProductOrMerged(productId, unitId),
@@ -365,6 +409,7 @@ export async function countLine(
 	input: CountInput
 ): Promise<ShownLine> {
 	const keys = checkedCount(input);
+	const countedAt = serverTime(input.countedAt, input.sentAt);
 	// Without the times: a phone may send a queued count with other ones.
 	const payloadHash = hashOf(userId, [
 		input.countId,
@@ -388,14 +433,11 @@ export async function countLine(
 		});
 		const answer = async (productId: string) => {
 			const places = await placesOf(tx, spaceId);
-			const lines = await shownLines(tx, session, places);
-			return (
-				lines.find(
-					(l) =>
-						l.productId === productId &&
-						l.locationId === input.locationId
-				) ?? invalid('The count was cancelled', 'COUNT_CANCELLED')
-			);
+			const [line] = await shownLines(tx, session, places, {
+				productId,
+				locationId: input.locationId,
+			});
+			return line!;
 		};
 		const done = await tx.countEntry.findUnique({
 			where: { id: input.id },
@@ -409,7 +451,7 @@ export async function countLine(
 		const now = new Date();
 		const at = new Date(
 			Math.max(
-				Math.min(input.countedAt?.getTime() ?? Infinity, +now),
+				Math.min(countedAt?.getTime() ?? Infinity, +now),
 				+session.startedAt
 			)
 		);

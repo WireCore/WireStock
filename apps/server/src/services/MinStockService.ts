@@ -28,6 +28,14 @@ function invalid(message: string): never {
 /// On the list: neither checked off nor gone by itself.
 export const OPEN = { checkedAt: null, removedAt: null };
 
+/// Of every transaction that waits for the locks of a booking: closing a big
+/// stock count holds them for seconds. READ COMMITTED, so reads after a lock
+/// see what the previous holder committed.
+export const BOOKING_TX = {
+	isolationLevel: 'ReadCommitted',
+	timeout: 30_000,
+} as const;
+
 /// Runs `work` under the locks of a booking, in its order: the space, then the
 /// catalog. Whatever may create an automatic shopping entry needs both: the
 /// catalog against parallel bookings, the space because its new child row
@@ -38,20 +46,17 @@ export function underBookingLocks<T>(
 	spaces: string | { ids: string[]; ownerKey: OwnerKey },
 	work: (tx: Tx) => Promise<T>
 ): Promise<T> {
-	return prisma.$transaction(
-		async (tx) => {
-			const ids = typeof spaces === 'string' ? [spaces] : spaces.ids;
-			for (const id of [...new Set(ids)].sort()) await lockSpace(tx, id);
-			await lockCatalog(
-				tx,
-				typeof spaces === 'string'
-					? await ownerOfSpace(spaces, tx)
-					: spaces.ownerKey
-			);
-			return work(tx);
-		},
-		{ isolationLevel: 'ReadCommitted', timeout: 30_000 }
-	);
+	return prisma.$transaction(async (tx) => {
+		const ids = typeof spaces === 'string' ? [spaces] : spaces.ids;
+		for (const id of [...new Set(ids)].sort()) await lockSpace(tx, id);
+		await lockCatalog(
+			tx,
+			typeof spaces === 'string'
+				? await ownerOfSpace(spaces, tx)
+				: spaces.ownerKey
+		);
+		return work(tx);
+	}, BOOKING_TX);
 }
 
 /// The settings of live products with the stock and what is missing to the

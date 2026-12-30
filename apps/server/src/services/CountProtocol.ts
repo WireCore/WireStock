@@ -34,6 +34,10 @@ const TEXTS = {
 		until: 'MHD',
 		opened: 'geöffnet',
 		booked: 'gebucht',
+		skipped: {
+			NEGATIVE: 'mehr ist nicht mehr da',
+			COUNTED_LATER: 'danach von Hand gezählt',
+		},
 		page: (n: number, all: number) => `Seite ${n} von ${all}`,
 	},
 	en: {
@@ -55,6 +59,10 @@ const TEXTS = {
 		until: 'best before',
 		opened: 'opened',
 		booked: 'booked',
+		skipped: {
+			NEGATIVE: 'there is no more left',
+			COUNTED_LATER: 'counted by hand afterwards',
+		},
 		page: (n: number, all: number) => `Page ${n} of ${all}`,
 	},
 };
@@ -269,9 +277,13 @@ export async function protocolPdf(
 			);
 		if (line.skipped)
 			cells.push(
-				['', '', '', t.booked, amount(line.correction!, true)].map(
-					(text) => ({ text, ...small })
-				)
+				[
+					`   ${t.skipped[line.skipped]}`,
+					'',
+					'',
+					t.booked,
+					amount(line.correction!, true),
+				].map((text) => ({ text, ...small }))
 			);
 		for (const [i, c] of cells.entries()) {
 			let next = row(c, COLUMNS);

@@ -1,7 +1,8 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
-import { mergeCounts } from './CountState.js';
+import { assertNotInCount } from './CountService.js';
+import type { ExportLocale } from './ExportService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
 import {
 	findProduct,
@@ -19,6 +20,13 @@ function invalid(message: string, reason?: string): never {
 		message,
 	});
 }
+
+/// `mayRead`: for which spaces a refusal may name what is in the way.
+type Caller = {
+	userId: string;
+	locale: ExportLocale;
+	mayRead: (spaceId: string) => Promise<boolean>;
+};
 
 /// Both products of a merge: live, of this catalog, with the same base unit.
 async function pairOf(
@@ -47,11 +55,13 @@ async function pairOf(
 
 /// What a merge would bring together, over all spaces of the catalog.
 export async function mergePreview(
+	{ mayRead, locale }: Caller,
 	ownerKey: OwnerKey,
 	keepId: string,
 	dropId: string
 ) {
 	const { keep, drop } = await pairOf(prisma, ownerKey, keepId, dropId);
+	await assertNotInCount(prisma, [keepId, dropId], mayRead, locale);
 	const usage = async (product: typeof keep) => {
 		const where = { productId: product.id };
 		const { _sum } = await prisma.stockItem.aggregate({
@@ -90,7 +100,6 @@ async function spacesOf(db: Tx, ownerKey: OwnerKey, productId: string) {
 				{ shoppingItems: some },
 				{ productSettings: some },
 				{ shoppingSnoozes: some },
-				{ countSessions: { some: { entries: some } } },
 			],
 		},
 		select: { id: true },
@@ -100,9 +109,9 @@ async function spacesOf(db: Tx, ownerKey: OwnerKey, productId: string) {
 
 /// Moves everything of `dropId` to `keepId` and deletes `dropId`, which from
 /// then on stands for the kept one (`idOrMerged`). Not reversible. A retry gives
-/// the kept product.
+/// the kept product. Refused while one of them is being counted.
 export async function mergeProducts(
-	userId: string,
+	caller: Caller,
 	ownerKey: OwnerKey,
 	keepId: string,
 	dropId: string
@@ -116,9 +125,9 @@ export async function mergeProducts(
 				// that did before we had it is not locked: again, with that one.
 				const now = await spacesOf(tx, ownerKey, dropId);
 				if (now.some((id) => !ids.includes(id))) return now;
-				await merge(tx, ownerKey, keepId, dropId);
+				await merge(tx, ownerKey, keepId, dropId, caller);
 				for (const id of now) {
-					await syncMinStock(tx, userId, id, [keepId]);
+					await syncMinStock(tx, caller.userId, id, [keepId]);
 				}
 				return null;
 			}
@@ -136,7 +145,8 @@ async function merge(
 	tx: Tx,
 	ownerKey: OwnerKey,
 	keepId: string,
-	dropId: string
+	dropId: string,
+	{ mayRead, locale }: Caller
 ) {
 	const done = await tx.product.count({
 		where: { id: dropId, mergedIntoId: keepId, ...ownerWhere(ownerKey) },
@@ -148,6 +158,7 @@ async function merge(
 		data: { revision: { increment: 1 } },
 	});
 	const { keep, drop } = await pairOf(tx, ownerKey, keepId, dropId);
+	await assertNotInCount(tx, [keepId, dropId], mayRead, locale);
 	const ofDrop = { productId: dropId };
 	const toKeep = { productId: keepId };
 	await moveUnits(tx, keep, dropId);
@@ -169,9 +180,7 @@ async function merge(
 	});
 	await tx.shoppingSnooze.deleteMany({ where: ofDrop });
 
-	const joinCounts = await mergeCounts(tx, keepId, dropId);
 	await moveStockRows(tx, keepId, dropId);
-	await joinCounts();
 	await tx.movement.updateMany({
 		where: ofDrop,
 		data: { ...toKeep, mergedAt: new Date() },

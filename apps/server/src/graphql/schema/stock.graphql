@@ -165,8 +165,10 @@ input BookingInput {
 	"Only for open: not in the future, default today (both in the space's time zone). A client that queues bookings must send it."
 	openedOn: Date
 	note: String
-	"When it happened on the device; default now."
+	"When the person confirmed it, by the device's clock; default now."
 	occurredAt: DateTime
+	"The device's clock when it sends the request, new with every retry. With it the server corrects occurredAt where that clock is wrong."
+	sentAt: DateTime
 }
 
 input MoveStockItemInput {
