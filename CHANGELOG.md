@@ -81,6 +81,16 @@ All notable changes to WireStock. The format follows
   with products, places, stock and small pictures: search, scan and look things
   up without a network. "Offline-Kopie" in the settings shows the state and the
   storage used, and adds or removes spaces. Signing out deletes the copy.
+- App: quantities in any unit of a product (module "Einheiten mit Umrechnung"),
+  with the amount in the base unit on the button. The code of a pack starts with
+  its unit, and a receipt with the default location of the product.
+- App: "Geöffnet" marks an amount as opened, with the day and the days it keeps.
+  Opened amounts have a row of their own, also offline.
+- App: "Fast leer" on the product page puts a product on the shopping list and
+  can be taken back for a few seconds. It replaces the button "Einkaufsliste"
+  there.
+- App: managers can create a location where one is picked ("Neuer Ort", online
+  only).
 - App: managers can edit a product (name, category, shelf life, days after
   opening, minimum stock in the space), also without a network. When someone else
   changed the product meanwhile, both changes are merged field by field; only for
