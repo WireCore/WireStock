@@ -12,7 +12,7 @@ export const EXPORT_KINDS: readonly string[] = [
 	'movements',
 ];
 
-const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
+export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
 	en: {
 		receive: 'Receipt',
 		consume: 'Consumption',
@@ -147,14 +147,19 @@ export function csvLine(cells: Cell[], locale: ExportLocale) {
 /// follows a backslash; `parseUnits` of the import reads it.
 const escapeUnit = (name: string) => name.replace(/[\\;=]/g, '\\$&');
 
-/// `<space>-<kind>-<date>.csv` with letters and digits only.
-export function exportFilename(space: string, kind: string, day: string) {
+/// `<name>-<kind>-<date>.csv` with letters and digits only.
+export function exportFilename(
+	name: string,
+	kind: string,
+	day: string,
+	type: 'csv' | 'pdf' = 'csv'
+) {
 	const clean =
-		space
+		name
 			.replace(/[^\p{L}\p{N}]+/gu, '-')
 			.replace(/^-|-$/g, '')
 			.slice(0, 80) || 'space';
-	return `${clean}-${kind}-${day}.csv`;
+	return `${clean}-${kind}-${day}.${type}`;
 }
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -205,6 +210,23 @@ async function* pages<T extends { id: string }>(
 	}
 }
 
+/// Tells a location's name with those above it: "Kitchen / Fridge".
+export async function locationPaths(spaceIds: string[]) {
+	const locations = await prisma.location.findMany({
+		where: { spaceId: { in: spaceIds } },
+		select: { id: true, name: true, parentId: true },
+	});
+	const byId = new Map(locations.map((l) => [l.id, l]));
+	return (id: string | null) => {
+		const names: string[] = [];
+		for (let l = id ? byId.get(id) : undefined; l;) {
+			names.push(l.name);
+			l = l.parentId ? byId.get(l.parentId) : undefined;
+		}
+		return names.reverse().join(' / ');
+	};
+}
+
 export async function exportCsv(args: {
 	spaceId: string;
 	kind: ExportKind;
@@ -219,19 +241,7 @@ export async function exportCsv(args: {
 	const f = formats(locale, space.timezone);
 	const line = (cells: Cell[]) => csvLine(cells, locale);
 
-	const locations = await prisma.location.findMany({
-		where: { spaceId },
-		select: { id: true, name: true, parentId: true },
-	});
-	const byId = new Map(locations.map((l) => [l.id, l]));
-	const path = (id: string | null) => {
-		const names: string[] = [];
-		for (let l = id ? byId.get(id) : undefined; l;) {
-			names.push(l.name);
-			l = l.parentId ? byId.get(l.parentId) : undefined;
-		}
-		return names.reverse().join(' / ');
-	};
+	const path = await locationPaths([spaceId]);
 
 	const withLots =
 		kind !== 'products' &&

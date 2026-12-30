@@ -1,0 +1,271 @@
+import prisma from '../database.js';
+import type { Prisma } from '../generated/prisma/client.js';
+import { mm } from '../lib/pdf.js';
+import { newReport } from '../lib/pdfReport.js';
+import {
+	BOM,
+	csvLine,
+	type ExportLocale,
+	formats,
+	locationPaths,
+	TYPES,
+} from './ExportService.js';
+import type { LotTrace } from './LotService.js';
+
+const TEXTS = {
+	de: {
+		title: 'Rückverfolgung',
+		lot: { batch: 'Charge', serial: 'Seriennummer' },
+		time: 'Zeit',
+		type: 'Typ',
+		product: 'Artikel',
+		until: 'Mindestens haltbar bis',
+		quantity: 'Menge',
+		unit: 'Einheit',
+		space: 'Bereich',
+		spaces: 'Bereiche',
+		from: 'Von',
+		to: 'Nach',
+		person: 'Person',
+		note: 'Notiz',
+		received: 'Eingegangen',
+		corrected: 'Korrekturen',
+		used: 'Verbraucht',
+		inStock: 'Noch vorhanden',
+		asOf: 'Stand',
+		way: 'Weg',
+		details: 'Ort, Person und Notiz',
+		now: 'Jetziger Ort',
+		place: 'Ort',
+		uses: 'Wohin sie ging',
+		use: 'Verwendung',
+		noNote: 'ohne Angabe',
+		nowhere: 'Nichts mehr auf Lager.',
+		elsewhere:
+			'Es gibt weitere Bereiche mit dieser Nummer, die hier nicht enthalten sind.',
+		page: (n: number, all: number) => `Seite ${n} von ${all}`,
+	},
+	en: {
+		title: 'Tracing',
+		lot: { batch: 'Batch', serial: 'Serial number' },
+		time: 'Time',
+		type: 'Type',
+		product: 'Product',
+		until: 'Best before',
+		quantity: 'Quantity',
+		unit: 'Unit',
+		space: 'Space',
+		spaces: 'Spaces',
+		from: 'From',
+		to: 'To',
+		person: 'Person',
+		note: 'Note',
+		received: 'Received',
+		corrected: 'Corrections',
+		used: 'Used',
+		inStock: 'Still there',
+		asOf: 'As of',
+		way: 'History',
+		details: 'Location, person and note',
+		now: 'Where it is now',
+		place: 'Location',
+		uses: 'Where it went',
+		use: 'Use',
+		noNote: 'not specified',
+		nowhere: 'Nothing left in stock.',
+		elsewhere:
+			'There are other spaces with this number that are not included here.',
+		page: (n: number, all: number) => `Page ${n} of ${all}`,
+	},
+};
+
+type Options = { locale: ExportLocale; timezone: string };
+
+/// What both files say about a booking.
+async function facts(trace: LotTrace) {
+	const path = await locationPaths(trace.spaces.map((s) => s.id));
+	const people = new Map(
+		(
+			await prisma.user.findMany({
+				where: {
+					id: {
+						in: [
+							...new Set(
+								trace.steps.map((s) => s.movement.userId)
+							),
+						],
+					},
+				},
+				select: { id: true, name: true },
+			})
+		).map((u) => [u.id, u.name])
+	);
+	const spaces = new Map(trace.spaces.map((s) => [s.id, s.name]));
+	return {
+		path,
+		person: (id: string) => people.get(id) ?? '',
+		space: (id: string) => spaces.get(id) ?? '',
+	};
+}
+
+/// One line per booking.
+export async function traceCsv(
+	trace: LotTrace,
+	{ locale, timezone }: Options
+): Promise<string> {
+	// eslint-disable-next-line security/detect-object-injection -- closed union
+	const t = TEXTS[locale];
+	const { lot, product } = trace;
+	const f = formats(locale, timezone);
+	const { path, person, space } = await facts(trace);
+	return [
+		[
+			t.time,
+			t.type,
+			t.product,
+			t.lot[lot.kind],
+			t.until,
+			t.quantity,
+			t.unit,
+			t.space,
+			t.from,
+			t.to,
+			t.person,
+			t.note,
+		],
+		...trace.steps.map(({ movement: m, quantity }) => [
+			f.time(m.occurredAt),
+			// eslint-disable-next-line security/detect-object-injection -- closed union
+			TYPES[locale][m.type],
+			product.name,
+			lot.code,
+			f.date(lot.expiresOn),
+			f.num(quantity),
+			product.baseUnit,
+			space(m.spaceId),
+			path(m.fromLocationId),
+			path(m.toLocationId),
+			person(m.userId),
+			m.note,
+		]),
+	].reduce((text, cells) => text + csvLine(cells, locale), BOM);
+}
+
+export async function tracePdf(
+	trace: LotTrace,
+	{ locale, timezone }: Options
+): Promise<Buffer> {
+	// eslint-disable-next-line security/detect-object-injection -- closed union
+	const t = TEXTS[locale];
+	const { lot, product } = trace;
+	const { path, person, space } = await facts(trace);
+	const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
+	const amount = (q: Prisma.Decimal, sign = false) =>
+		`${sign && q.gt(0) ? '+' : ''}${number.format(q.toNumber()).replace('-', '\u2212')} ${product.baseUnit}`;
+	const time = new Intl.DateTimeFormat(locale, {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+		timeZone: timezone,
+	});
+	const name = `${t.lot[lot.kind]} ${lot.code}`;
+	const several = trace.spaces.length > 1;
+	const placeOf = (spaceId: string, ...ids: (string | null)[]) => {
+		const way = ids
+			.filter((id) => id !== null)
+			.map(path)
+			.join(' → ');
+		return several ? `${space(spaceId)}: ${way}` : way;
+	};
+
+	const report = newReport({
+		title: `${t.title}: ${product.name}, ${name}`,
+		lang: locale,
+		page: t.page,
+	});
+	report.text(t.title, { size: 18, bold: true });
+	report.gap(3);
+	report.facts([
+		[t.product, product.name],
+		[t.lot[lot.kind], lot.code],
+		...(lot.expiresOn
+			? [
+					[
+						t.until,
+						new Intl.DateTimeFormat(locale, {
+							dateStyle: 'medium',
+							timeZone: 'UTC',
+						}).format(lot.expiresOn),
+					] as [string, string],
+				]
+			: []),
+		[
+			several ? t.spaces : t.space,
+			trace.spaces.map((s) => s.name).join(', '),
+		],
+		[t.received, amount(trace.received)],
+		...(trace.corrected.isZero()
+			? []
+			: [
+					[t.corrected, amount(trace.corrected, true)] as [
+						string,
+						string,
+					],
+				]),
+		[t.used, amount(trace.used)],
+		[t.inStock, amount(trace.inStock)],
+		[t.asOf, time.format(new Date())],
+	]);
+	if (trace.elsewhere) {
+		report.gap(2);
+		report.text(t.elsewhere, { size: 9, bold: true });
+	}
+
+	report.gap(6);
+	const step = report.table(
+		[t.time, t.type, t.quantity, t.details],
+		[
+			{ width: mm(38) },
+			{ width: mm(34) },
+			{ width: mm(28), end: true },
+			{ width: mm(80) },
+		],
+		t.way
+	);
+	for (const { movement: m, quantity } of trace.steps)
+		await step([
+			[
+				time.format(m.occurredAt),
+				// eslint-disable-next-line security/detect-object-injection -- closed union
+				TYPES[locale][m.type],
+				amount(quantity, m.type === 'adjust'),
+				[
+					placeOf(m.spaceId, m.fromLocationId, m.toLocationId),
+					person(m.userId),
+					m.note,
+				]
+					.filter(Boolean)
+					.join(', '),
+			].map((text) => ({ text })),
+		]);
+
+	const two = [{ width: mm(140) }, { width: mm(40), end: true }];
+	report.gap(6);
+	const place = report.table([t.place, t.quantity], two, t.now);
+	for (const { location, quantity } of trace.places)
+		await place([
+			[
+				{ text: placeOf(location.spaceId, location.id) },
+				{ text: amount(quantity) },
+			],
+		]);
+	if (!trace.places.length) report.text(t.nowhere, { size: 9 });
+	if (trace.uses.length) {
+		report.gap(6);
+		const use = report.table([t.use, t.quantity], two, t.uses);
+		for (const { note, quantity } of trace.uses)
+			await use([
+				[{ text: note ?? t.noNote }, { text: amount(quantity) }],
+			]);
+	}
+	return report.end();
+}

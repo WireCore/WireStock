@@ -15,6 +15,7 @@ import { registerFileRoutes } from './routes/files.route.js';
 import { registerInstanceRoutes } from './routes/instance.route.js';
 import { registerInviteRoutes } from './routes/invites.route.js';
 import { registerLabelRoutes } from './routes/labels.route.js';
+import { registerLotRoutes } from './routes/lots.route.js';
 import { registerMcpRoutes } from './routes/mcp.route.js';
 import { registerMobileRoutes } from './routes/mobile.route.js';
 import { registerSessionRoutes } from './routes/sessions.route.js';
@@ -89,6 +90,7 @@ export function buildServer(
 	registerAuditRoutes(app);
 	registerLabelRoutes(app);
 	registerCountRoutes(app);
+	registerLotRoutes(app);
 	if (env.MCP) registerMcpRoutes(app);
 	registerMobileRoutes(app);
 	registerSessionRoutes(app);

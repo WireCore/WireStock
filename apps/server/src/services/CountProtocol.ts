@@ -1,15 +1,7 @@
-import { buffer } from 'node:stream/consumers';
 import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
-import {
-	directionOf,
-	drawText,
-	mm,
-	newPdf,
-	textWidth,
-	type TextStyle,
-	wrapText,
-} from '../lib/pdf.js';
+import { mm } from '../lib/pdf.js';
+import { type Cell, GREY, newReport } from '../lib/pdfReport.js';
 import { differs } from './CountState.js';
 import type { ShownCount, ShownLine } from './CountService.js';
 import type { ExportLocale } from './ExportService.js';
@@ -71,15 +63,13 @@ const TEXTS = {
 	},
 };
 
-const PAGE: [number, number] = [mm(210), mm(297)];
-const MARGIN = mm(15);
-const BOTTOM = PAGE[1] - mm(20);
-const LEADING = 1.35;
-const BODY: TextStyle = { size: 9 };
-/// Widths of the columns; the last three are numbers, on the right.
-const COLUMNS = [62, 50, 24, 24, 20].map(mm);
-
-type Cell = { text: string; style?: TextStyle; color?: string };
+const COLUMNS = [
+	{ width: mm(62) },
+	{ width: mm(50) },
+	{ width: mm(24), end: true },
+	{ width: mm(24), end: true },
+	{ width: mm(20), end: true },
+];
 
 export async function protocolPdf(
 	session: ShownCount,
@@ -131,85 +121,13 @@ export async function protocolPdf(
 		).map((l) => [l.id, { ...l, name: `${t.lot[l.kind]} ${l.code}` }])
 	);
 
-	const doc = newPdf({
-		size: PAGE,
+	const report = newReport({
 		title: `${t.title}: ${session.name}`,
 		lang: locale,
-		bufferPages: true,
+		page: t.page,
 	});
-	let y = MARGIN;
-	const page = () => {
-		doc.addPage();
-		y = MARGIN;
-	};
-
-	/// Cells side by side, each wrapped in its column.
-	const row = (cells: Cell[], widths: number[]) => {
-		const blocks = cells.map((cell, i) => {
-			const style = {
-				...(cell.style ?? BODY),
-				direction: directionOf(cell.text),
-			};
-			return {
-				...cell,
-				style,
-				lines: wrapText(
-					doc,
-					cell.text,
-					widths.at(i)! - mm(3),
-					4,
-					style
-				),
-			};
-		});
-		const height = Math.max(
-			...blocks.map((b) => b.lines.length * b.style.size * LEADING)
-		);
-		const fits = y + height + mm(3) <= BOTTOM;
-		return {
-			fits,
-			height,
-			draw: () => {
-				let x = MARGIN;
-				for (const [i, b] of blocks.entries()) {
-					const width = widths.at(i)!;
-					doc.fillColor(b.color ?? 'black');
-					for (const [n, text] of b.lines.entries())
-						drawText(
-							doc,
-							text,
-							i < 2
-								? x
-								: x + width - textWidth(doc, text, b.style),
-							y + b.style.size + n * b.style.size * LEADING,
-							b.style
-						);
-					x += width;
-				}
-				y += height;
-			},
-		};
-	};
-	const rule = (color: string) => {
-		y += mm(1.2);
-		doc.moveTo(MARGIN, y)
-			.lineTo(PAGE[0] - MARGIN, y)
-			.lineWidth(0.5)
-			.stroke(color);
-		y += mm(1.2);
-	};
-	const head = () => {
-		row(
-			t.head.map((text) => ({ text, style: { size: 9, bold: true } })),
-			COLUMNS
-		).draw();
-		rule('#555555');
-	};
-
-	page();
-	const full = [PAGE[0] - 2 * MARGIN];
-	row([{ text: t.title, style: { size: 18, bold: true } }], full).draw();
-	y += mm(3);
+	report.text(t.title, { size: 18, bold: true });
+	report.gap(3);
 	const facts: [string, string][] = [
 		[t.space, session.space.name],
 		[t.places, session.name],
@@ -234,19 +152,13 @@ export async function protocolPdf(
 		t.result,
 		t.sum(session.countedLines, session.totalLines, session.differences),
 	]);
-	for (const [label, text] of facts) {
-		row(
-			[{ text: label, color: '#555555' }, { text }],
-			[mm(40), mm(140)]
-		).draw();
-		y += mm(0.8);
-	}
+	report.facts(facts);
 	if (session.status === 'running' || session.status === 'submitted') {
-		y += mm(2);
-		row([{ text: t.open, style: { size: 9, bold: true } }], full).draw();
+		report.gap(2);
+		report.text(t.open, { size: 9, bold: true });
 	}
-	y += mm(5);
-	head();
+	report.gap(5);
+	const add = report.table(t.head, COLUMNS);
 
 	const rowName = (r: ShownLine['rows'][number]) => {
 		const lot = lots.get(r.lotId ?? '');
@@ -272,14 +184,14 @@ export async function protocolPdf(
 				},
 				line.counted
 					? { text: `${amount(line.counted)} ${baseUnit}` }
-					: { text: t.uncounted, color: '#555555' },
+					: { text: t.uncounted, color: GREY },
 				{
 					text: line.difference ? amount(line.difference, true) : '',
 					style: { size: 9, bold: differs(line) },
 				},
 			],
 		];
-		const small = { style: { size: 8 }, color: '#555555' };
+		const small = { style: { size: 8 }, color: GREY };
 		// Row by row where somebody counted so.
 		for (const r of line.rows.filter((r) => r.counted))
 			cells.push(
@@ -301,33 +213,7 @@ export async function protocolPdf(
 					amount(line.correction!, true),
 				].map((text) => ({ text, ...small }))
 			);
-		for (const [i, c] of cells.entries()) {
-			let next = row(c, COLUMNS);
-			if (!next.fits) {
-				// Other requests get their turn between the pages.
-				await new Promise(setImmediate);
-				page();
-				head();
-				next = row(c, COLUMNS);
-			}
-			next.draw();
-			if (i === cells.length - 1) rule('#dddddd');
-		}
+		await add(cells);
 	}
-
-	const { count } = doc.bufferedPageRange();
-	for (let i = 0; i < count; i++) {
-		doc.switchToPage(i);
-		doc.fillColor('#555555');
-		const text = t.page(i + 1, count);
-		drawText(
-			doc,
-			text,
-			PAGE[0] - MARGIN - textWidth(doc, text, { size: 8 }),
-			PAGE[1] - mm(10),
-			{ size: 8 }
-		);
-	}
-	doc.end();
-	return buffer(doc);
+	return report.end();
 }

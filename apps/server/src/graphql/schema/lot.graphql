@@ -1,0 +1,60 @@
+"""
+What became of a batch or a device, in the spaces the caller may read. The
+figures add up: received + corrected - used = inStock.
+"""
+type LotTrace {
+	lot: Lot!
+	product: Product!
+	"The spaces all of this is about."
+	spaces: [LotSpace!]!
+	"It is or was in other spaces too, which the caller may not read."
+	elsewhere: Boolean!
+	received: Decimal!
+	"Stock counts and corrections by hand; may be negative."
+	corrected: Decimal!
+	"Consumed or emptied."
+	used: Decimal!
+	inStock: Decimal!
+	"Oldest first."
+	steps: [LotStep!]!
+	"Where it lies now."
+	places: [LotPlace!]!
+	"What it was used for, the largest amount first."
+	uses: [LotUse!]!
+}
+
+type LotSpace {
+	id: ID!
+	name: String!
+}
+
+type LotStep {
+	movement: Movement!
+	"Of this lot alone: what the stock changed by; for move and open the amount."
+	quantity: Decimal!
+}
+
+type LotPlace {
+	location: Location!
+	quantity: Decimal!
+}
+
+type LotUse {
+	"The note of the withdrawals; null: they had none."
+	note: String
+	quantity: Decimal!
+}
+
+extend type Query {
+	"""
+	Viewer. The lots of a product that are or were in a space the caller may read,
+	newest first; search looks into the code.
+	"""
+	lots(spaceId: ID!, productId: ID!, search: String, take: Int = 50): [Lot!]!
+	"""
+	Viewer of the space. The lot is NOT_FOUND unless it is or was in a space the
+	caller may read. Also with the module off. Files: GET
+	/api/v1/spaces/:id/lots/:lotId/trace.csv and trace.pdf.
+	"""
+	lotTrace(spaceId: ID!, lotId: ID!): LotTrace!
+}

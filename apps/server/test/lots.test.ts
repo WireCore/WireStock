@@ -2381,6 +2381,343 @@ describe('reading', () => {
 	});
 });
 
+describe('tracing', () => {
+	type Trace = {
+		lot: Lot;
+		product: { id: string };
+		spaces: { name: string }[];
+		elsewhere: boolean;
+		received: string;
+		corrected: string;
+		used: string;
+		inStock: string;
+		steps: {
+			quantity: string;
+			movement: { type: string; note: string | null };
+		}[];
+		places: { location: { name: string }; quantity: string }[];
+		uses: { note: string | null; quantity: string }[];
+	};
+	const TRACE = `query ($spaceId: ID!, $lotId: ID!) { lotTrace(spaceId: $spaceId, lotId: $lotId) {
+		${LOT} product { id } spaces { name } elsewhere received corrected used inStock
+		steps { quantity movement { type note user { name } } }
+		places { location { name path { name } } quantity } uses { note quantity } } }`;
+	const LOTS = `query ($spaceId: ID!, $productId: ID!, $search: String) {
+		lots(spaceId: $spaceId, productId: $productId, search: $search) { code } }`;
+	type T = Awaited<ReturnType<typeof setup>>;
+	const traceOf = async (t: T, code: string, auth: Auth = t.owner) =>
+		ok<Trace>(auth, TRACE, {
+			spaceId: t.spaceId,
+			lotId: await t.lotId(code),
+		});
+	const figures = (r: Trace) =>
+		[r.received, r.corrected, r.used, r.inStock].join(' ');
+	const stepsOf = (r: Trace) =>
+		r.steps.map((s) => `${s.movement.type} ${s.quantity}`);
+	const file = async (
+		t: T,
+		auth: Auth,
+		type: string,
+		lotId: string,
+		locale = 'de'
+	) =>
+		app.inject({
+			url: `/api/v1/spaces/${t.spaceId}/lots/${lotId}/trace.${type}?locale=${locale}`,
+			headers: { authorization: `Bearer ${auth.token}` },
+		});
+	const pdfText = (raw: Buffer) => {
+		const doc = mupdf.Document.openDocument(raw, 'application/pdf');
+		return Array.from({ length: doc.countPages() }, (_, i) =>
+			doc.loadPage(i).toStructuredText('').asText()
+		).join('\n');
+	};
+
+	/// 10 of L1 with everything that can happen to them, beside 5 of L2.
+	async function busy() {
+		const t = await setup();
+		await t.book('receive', '10', {
+			lotCode: 'L1',
+			expiresOn: JAN,
+			occurredAt: at(-90),
+		});
+		await t.book('receive', '5', {
+			lotCode: 'L2',
+			expiresOn: FEB,
+			occurredAt: at(-89),
+		});
+		await t.book('move', '2', {
+			lotId: await t.lotId('L1'),
+			toLocationId: t.other,
+			occurredAt: at(-80),
+		});
+		return t;
+	}
+
+	it('tells what came in, went out and is there, also of later parts of a booking', async () => {
+		const t = await busy();
+		const book = (type: string, quantity?: string, input: object = {}) =>
+			t.book(type, quantity, input);
+		await book('consume', '2', { note: 'Buffet', occurredAt: at(-70) });
+		// Takes the last 6 of L1 and 2 of L2.
+		await book('consume', '8', { note: 'Feier', occurredAt: at(-60) });
+		await book('consume', '1', { occurredAt: at(-50) });
+		// Books the difference: 1 is missing.
+		const { stockItems } = await book('adjust', '1', {
+			lotId: await t.lotId('L2'),
+			occurredAt: at(-40),
+		});
+		await book('open', '1', {
+			stockItemId: stockItems.find((r) => r.quantity === '1')!.id,
+			occurredAt: at(-30),
+		});
+		const l1 = await traceOf(t, 'L1');
+		expect(figures(l1)).toBe('10 0 8 2');
+		expect(stepsOf(l1)).toEqual([
+			'receive 10',
+			'move 2',
+			'consume -2',
+			'consume -6',
+		]);
+		expect(l1.places).toMatchObject([
+			{ location: { name: 'Regal 2' }, quantity: '2' },
+		]);
+		expect(l1.uses).toEqual([
+			{ note: 'Feier', quantity: '6' },
+			{ note: 'Buffet', quantity: '2' },
+		]);
+		expect(l1).toMatchObject({
+			product: { id: t.salmon },
+			spaces: [{ name: 'Lager' }],
+			elsewhere: false,
+		});
+		// The first lot of the second withdrawal is L1.
+		const l2 = await traceOf(t, 'L2');
+		expect(figures(l2)).toBe('5 -1 3 1');
+		expect(stepsOf(l2)).toEqual([
+			'receive 5',
+			'consume -2',
+			'consume -1',
+			'adjust -1',
+			'open 1',
+		]);
+		expect(l2.uses).toEqual([
+			{ note: 'Feier', quantity: '2' },
+			{ note: null, quantity: '1' },
+		]);
+	});
+
+	it('counts and emptying add up too', async () => {
+		const t = await busy();
+		const lotId = await t.lotId('L1');
+		const id = await t.start();
+		await t.count(id, {
+			rows: [{ lotId, expiresOn: JAN, openedOn: null, quantity: '9' }],
+		});
+		await t.close(id);
+		expect(figures(await traceOf(t, 'L1'))).toBe('10 1 0 11');
+		await t.book('empty', undefined, { lotId, note: 'Verdorben' });
+		const trace = await traceOf(t, 'L1');
+		expect(figures(trace)).toBe('10 1 9 2');
+		expect(trace.uses).toEqual([{ note: 'Verdorben', quantity: '9' }]);
+		// Below zero, then emptied: nothing was used by that.
+		await t.book('consume', '3', { lotId, locationId: t.other });
+		await t.book('empty', undefined, { lotId, locationId: t.other });
+		expect(figures(await traceOf(t, 'L1'))).toBe('10 2 12 0');
+	});
+
+	it('shows the whole history of batches a merge joined, also by the old id', async () => {
+		const t = await busy();
+		const drop = await t.product('Wildlachs');
+		await t.book('receive', '3', { productId: drop, lotCode: 'l1' });
+		await t.book('consume', '1', { productId: drop, note: 'Probe' });
+		const old = await t.lotId('l1', drop);
+		await ok(t.owner, MERGE, {
+			spaceId: t.spaceId,
+			keepId: t.salmon,
+			dropId: drop,
+		});
+		const trace = await ok<Trace>(t.owner, TRACE, {
+			spaceId: t.spaceId,
+			lotId: old,
+		});
+		expect(trace.lot.id).toBe(await t.lotId('L1'));
+		expect(figures(trace)).toBe('13 0 1 12');
+		expect(trace.steps).toHaveLength(4);
+	});
+
+	it('covers the spaces the person may read and says that there are others', async () => {
+		const t = await busy();
+		const van = await t.space('Transporter');
+		const box = await t.place(van, 'Kiste');
+		await t.book('receive', '4', {
+			spaceId: van,
+			locationId: box,
+			lotCode: 'L1',
+			note: 'geheim',
+		});
+		const all = await traceOf(t, 'L1');
+		expect(figures(all)).toBe('14 0 0 14');
+		expect(all.spaces).toEqual([
+			{ name: 'Lager' },
+			{ name: 'Transporter' },
+		]);
+		expect(all.elsewhere).toBe(false);
+
+		const lotId = await t.lotId('L1');
+		for (const role of ['viewer', 'member', 'manager'] as const) {
+			const guest = await t.guest(role);
+			const part = await traceOf(t, 'L1', guest);
+			expect(figures(part), role).toBe('10 0 0 10');
+			expect(part.spaces).toEqual([{ name: 'Lager' }]);
+			expect(part.elsewhere).toBe(true);
+			const csv = await file(t, guest, 'csv', lotId);
+			expect(csv.statusCode).toBe(200);
+			const pdf = await file(t, guest, 'pdf', lotId);
+			expect(pdf.statusCode).toBe(200);
+			const text = pdfText(pdf.rawPayload);
+			expect(text).toContain('weitere Bereiche');
+			for (const content of [csv.body, text]) {
+				expect(content).not.toContain('Transporter');
+				expect(content).not.toContain('geheim');
+			}
+		}
+		const viewer = await signUpAndSignIn(app, { email: 'v2@example.com' });
+		await prisma.spaceGrant.create({
+			data: { spaceId: van, userId: viewer.userId, role: 'viewer' },
+		});
+		// Through a space they cannot read, and a batch that is only there.
+		const ids = { spaceId: t.spaceId, lotId };
+		const only = { spaceId: van, lotId: await t.lotId('L2') };
+		const stranger = await t.guest();
+		for (const [auth, args] of [
+			[stranger, ids],
+			[viewer, ids],
+			[viewer, only],
+			[t.owner, { ...ids, lotId: randomUUID() }],
+		] as const) {
+			expect(reasonOf(await gql(auth, TRACE, args))).toBe('NOT_FOUND');
+			for (const type of ['csv', 'pdf'])
+				expect(
+					(
+						await file(
+							{ ...t, spaceId: args.spaceId },
+							auth,
+							type,
+							args.lotId
+						)
+					).statusCode
+				).toBe(404);
+		}
+		expect(
+			reasonOf(await gql({ token: 'none', userId: '' }, TRACE, ids))
+		).toBe('A-AUTH');
+	});
+
+	it('lists the known batches of a product to viewers, those of their spaces', async () => {
+		const t = await busy();
+		const van = await t.space('Transporter');
+		await t.book('receive', '4', {
+			spaceId: van,
+			locationId: await t.place(van, 'Kiste'),
+			lotCode: 'V9',
+		});
+		const args = { spaceId: t.spaceId, productId: t.salmon };
+		const codes = async (auth: Auth, more: object = {}) =>
+			(await ok<Lot[]>(auth, LOTS, { ...args, ...more }))
+				.map((l) => l.code)
+				.sort();
+		expect(await codes(t.owner)).toEqual(['L1', 'L2', 'V9']);
+		expect(await codes(t.owner, { search: 'l2' })).toEqual(['L2']);
+		for (const role of ['viewer', 'member', 'manager'] as const)
+			expect(await codes(await t.guest(role))).toEqual(['L1', 'L2']);
+		expect(reasonOf(await gql(await t.guest(), LOTS, args))).toBe(
+			'NOT_FOUND'
+		);
+	});
+
+	it('goes on with the module off', async () => {
+		const t = await busy();
+		await prisma.space.updateMany({ data: { modules: [] } });
+		expect(figures(await traceOf(t, 'L1'))).toBe('10 0 0 10');
+		const lotId = await t.lotId('L1');
+		for (const type of ['csv', 'pdf'])
+			expect((await file(t, t.owner, type, lotId)).statusCode).toBe(200);
+		expect(
+			await ok<Lot[]>(t.owner, LOTS, {
+				spaceId: t.spaceId,
+				productId: t.salmon,
+			})
+		).toHaveLength(2);
+	});
+
+	it('exports the way as CSV, without formulas, and all of it as PDF', async () => {
+		const t = await busy();
+		await t.book('consume', '1.5', { note: '=1+1' });
+		await t.book('adjust', '7', { lotId: await t.lotId('L1') });
+		const lotId = await t.lotId('L1');
+		const csv = await file(t, t.owner, 'csv', lotId);
+		expect(csv.headers['content-type']).toContain('text/csv');
+		expect(csv.headers['content-disposition']).toMatch(
+			/filename="Lachs-L1-trace-\d{4}-\d\d-\d\d\.csv"/
+		);
+		// The byte order mark; trim takes it off too.
+		expect(csv.body[0]).toBe('\ufeff');
+		const lines = csv.body.trim().split('\r\n');
+		expect(lines[0]).toBe(
+			'Zeit;Typ;Artikel;Charge;Mindestens haltbar bis;Menge;Einheit;Bereich;Von;Nach;Person;Notiz'
+		);
+		expect(lines).toHaveLength(5);
+		expect(lines[2]).toContain(
+			';Umlagerung;Lachs;L1;01.01.2027;2;Stück;Lager;Regal 1;Regal 2;'
+		);
+		expect(lines[3]).toMatch(/;Verbrauch;.*;-1,5;.*;'=1\+1$/);
+		const en = await file(t, t.owner, 'csv', lotId, 'en');
+		expect(en.body).toContain(',Consumption,Lachs,L1,2027-01-01,-1.5,');
+
+		const pdf = await file(t, t.owner, 'pdf', lotId);
+		expect(pdf.headers['content-type']).toBe('application/pdf');
+		expect(pdf.headers['content-disposition']).toContain('.pdf"');
+		const text = pdfText(pdf.rawPayload);
+		for (const part of [
+			'Rückverfolgung',
+			'Charge',
+			'10 Stück',
+			'+0,5 Stück',
+			'Regal 1 → Regal 2',
+			'Wohin sie ging',
+			'=1+1',
+			'Seite 1 von 1',
+		])
+			expect(text).toContain(part);
+	});
+
+	it('the stock can be searched by batch and limited to batches', async () => {
+		const t = await busy();
+		await t.book('receive', '1', {
+			productId: await t.product('Salz', { tracking: 'none' }),
+		});
+		const list = (args: string) =>
+			ok<Item[]>(
+				t.owner,
+				`query ($spaceId: ID!) { stock(spaceId: $spaceId, ${args}) ${ITEM} }`,
+				{ spaceId: t.spaceId }
+			);
+		const codes = (rows: Item[]) => rows.map((r) => r.lot?.code).sort();
+		expect(codes(await list('search: "l2"'))).toEqual(['L2']);
+		expect(codes(await list('search: "lachs"'))).toEqual([
+			'L1',
+			'L1',
+			'L2',
+		]);
+		expect(codes(await list('search: "L", expiringWithinDays: 0'))).toEqual(
+			[]
+		);
+		expect(await list('lotKind: batch')).toHaveLength(3);
+		expect(await list('lotKind: serial')).toHaveLength(0);
+		expect(await list(`productId: "${t.salmon}"`)).toHaveLength(3);
+	});
+});
+
 describe('for any order of bookings', () => {
 	it.each(['batch', 'serial'])(
 		'%s: every row is the sum of its movements, nothing gets lost',
@@ -2694,6 +3031,23 @@ describe('for any order of bookings', () => {
 			expect(rows.map((r) => r.quantity.toNumber())).toEqual(
 				keys.map((k) => sums.get(k) ?? 0)
 			);
+			// The figures of tracing add up for every lot.
+			for (const { id: lotId } of await prisma.lot.findMany()) {
+				const trace = await ok<Record<string, string>>(
+					t.owner,
+					`query ($spaceId: ID!, $lotId: ID!) { lotTrace(spaceId: $spaceId, lotId: $lotId) {
+						received corrected used inStock } }`,
+					{ spaceId: t.spaceId, lotId }
+				);
+				const [received, corrected, used, inStock] =
+					Object.values(trace).map(Number);
+				expect(received! + corrected! - used!).toBe(inStock);
+				expect(inStock).toBe(
+					rows
+						.filter((r) => r.lotId === lotId)
+						.reduce((sum, r) => sum + r.quantity.toNumber(), 0)
+				);
+			}
 			for (const place of places)
 				expect(
 					rows

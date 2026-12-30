@@ -257,6 +257,10 @@ extend type Query {
 		spaceId: ID!
 		locationId: ID
 		includeSublocations: Boolean = true
+		productId: ID
+		"Only rows of batches, or of devices."
+		lotKind: LotKind
+		"The product, as in products, or the code of a lot."
 		search: String
 		"Best-before date within this many days (expired ones included)."
 		expiringWithinDays: Int

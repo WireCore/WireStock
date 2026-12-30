@@ -31,17 +31,24 @@ export function fileLocale(
 export const sendCsv = (
 	reply: FastifyReply,
 	filename: string,
-	stream: Readable
+	content: Readable | string
+) => sendFile(reply, filename, 'text/csv; charset=utf-8', content);
+
+export const sendFile = (
+	reply: FastifyReply,
+	filename: string,
+	type: string,
+	content: Readable | string | Buffer
 ) =>
 	reply
-		.header('Content-Type', 'text/csv; charset=utf-8')
+		.header('Content-Type', type)
 		.header(
 			'Content-Disposition',
 			`attachment; filename="${filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename)}`
 		)
 		.header('Cache-Control', 'private, no-store')
 		.header('X-Content-Type-Options', 'nosniff')
-		.send(stream);
+		.send(content);
 
 export function registerExportRoutes(app: FastifyInstance): void {
 	app.get<{

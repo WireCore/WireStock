@@ -1747,14 +1747,17 @@ async function dayInSpace(spaceId: string, days: number) {
 }
 
 /// Stock items other than zero, optionally under a location (with its
-/// sub-locations), by search or by best-before date.
+/// sub-locations), by search (the product or the code of the lot) or by
+/// best-before date.
 export async function listStock(
 	spaceId: string,
 	args: {
 		locationId?: string | null;
 		includeSublocations: boolean;
 		search?: string | null;
-		productId?: string;
+		productId?: string | null;
+		/// Only rows of batches, or of devices.
+		lotKind?: LotKind | null;
 		expiringWithinDays?: number | null;
 		sort: 'NAME' | 'EXPIRES_ON';
 	}
@@ -1772,6 +1775,7 @@ export async function listStock(
 	if (days != null && (!Number.isInteger(days) || days < 0)) {
 		invalid('Invalid expiringWithinDays');
 	}
+	const search = args.search?.trim();
 	const byDate = { expiresOn: { sort: 'asc', nulls: 'last' } } as const;
 	const until = (r: Parameters<typeof expiryOf>[0]) =>
 		expiryOf(r)?.getTime() ?? Number.MAX_VALUE;
@@ -1785,8 +1789,16 @@ export async function listStock(
 			...(days != null && {
 				...expiring({ lte: await dayInSpace(spaceId, days) }),
 			}),
-			productId: args.productId,
-			product: productSearch(args.search),
+			...(args.productId && { productId: args.productId }),
+			...(args.lotKind && { lot: { kind: args.lotKind } }),
+			...(search && {
+				AND: {
+					OR: [
+						{ product: productSearch(search) },
+						{ lot: { code: { contains: search } } },
+					],
+				},
+			}),
 		},
 		include: { ...stockInclude, lot: true },
 		orderBy: [byName, byDate, openedFirst, { id: 'asc' }],

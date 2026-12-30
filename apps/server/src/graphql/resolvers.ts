@@ -5,6 +5,7 @@ import { importResolvers } from './resolvers/import.resolver.js';
 import { labelResolvers } from './resolvers/label.resolver.js';
 import { locationResolvers } from './resolvers/location.resolver.js';
 import { lookupResolvers } from './resolvers/lookup.resolver.js';
+import { lotResolvers } from './resolvers/lot.resolver.js';
 import { meResolvers } from './resolvers/me.resolver.js';
 import { productResolvers } from './resolvers/product.resolver.js';
 import { pushResolvers } from './resolvers/push.resolver.js';
@@ -33,6 +34,7 @@ export const resolvers = {
 		...locationResolvers.Query,
 		...productResolvers.Query,
 		...lookupResolvers.Query,
+		...lotResolvers.Query,
 		...stockResolvers.Query,
 		...shoppingResolvers.Query,
 		...settingsResolvers.Query,
