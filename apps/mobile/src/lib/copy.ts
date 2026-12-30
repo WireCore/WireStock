@@ -1,6 +1,5 @@
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, Paths } from 'expo-file-system';
 import {
-	defaultDatabaseDirectory,
 	deleteDatabaseSync,
 	openDatabaseSync,
 	type SQLiteBindValue,
@@ -239,9 +238,10 @@ const fresh = (): SpaceCopy => ({
 
 function wipe() {
 	if (THUMBS.exists) THUMBS.delete();
-	// Deleting a missing database throws.
-	const directory = DIRECTORY ?? `file://${defaultDatabaseDirectory}`;
-	if (new File(directory, FILE).exists) deleteDatabaseSync(FILE, DIRECTORY);
+	// Deleting a missing database throws, and on Android expo-file-system says
+	// that nothing is there (/data/data/...): opening makes sure there is one.
+	openDatabaseSync(FILE, {}, DIRECTORY).closeSync();
+	deleteDatabaseSync(FILE, DIRECTORY);
 }
 
 /// Whether the file is of this version and owner, and not damaged.

@@ -96,7 +96,10 @@ vi.mock('expo-file-system', () => {
 			return this.uri.split('/').at(-1)!;
 		}
 		get exists() {
-			return files.has(this.uri);
+			// As on Android: the databases lie where it may not look.
+			return (
+				!this.uri.startsWith('file:///SQLite/') && files.has(this.uri)
+			);
 		}
 		get size() {
 			return files.get(this.uri) ?? 0;
