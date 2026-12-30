@@ -24,7 +24,7 @@ const TIMEOUT_MS = 120_000;
 /// The space is gone or no longer the person's. Everything else (no network,
 /// rate limit, 5xx, suspended) leaves the copy alone.
 const LOST = new Set(['NOT_FOUND', 'A-FORBIDDEN']);
-const isLost = (error: unknown) =>
+export const isLost = (error: unknown) =>
 	error instanceof GqlError && LOST.has(error.code);
 
 export const productFragment = graphql(`

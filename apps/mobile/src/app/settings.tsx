@@ -5,14 +5,12 @@ import {
 	Card,
 	Field,
 	Input,
-	Switch,
 	Text,
 } from '@wirecore/wirelayer-native';
 import { onlineManager } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import * as Notifications from 'expo-notifications';
-import { CloudDownload, LogOut } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { Bell, CloudDownload, LogOut } from 'lucide-react-native';
+import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QueueStatus } from '../components/booking/QueueStatus';
@@ -22,14 +20,6 @@ import { serverUrl, setServerUrl, validateServerUrl } from '../lib/config';
 import { useMe } from '../lib/me';
 import { ask } from '../lib/prompt';
 import { flush, isMine, unsentCount, useQueue } from '../lib/queue';
-import {
-	cancelReminders,
-	reminderGranted,
-	remindersEnabled,
-	requestReminderPermission,
-	setRemindersEnabled,
-} from '../lib/reminders';
-import { syncReminders } from '../lib/remindersSync';
 import { scannedCount } from '../lib/scanList';
 import { useAllSpaces } from '../lib/spaces';
 
@@ -68,51 +58,6 @@ export default function Settings() {
 	const [error, setError] = useState<string>();
 	const [saved, setSaved] = useState(false);
 	const [busy, setBusy] = useState(false);
-	const [reminders, setReminders] = useState(false);
-	const [denied, setDenied] = useState(false);
-	const [planned, setPlanned] = useState<string>();
-
-	// On means switched on and allowed by the system.
-	useEffect(() => {
-		void reminderGranted().then((ok) =>
-			setReminders(ok && remindersEnabled())
-		);
-	}, []);
-
-	// Dev only: what is scheduled on this device.
-	useEffect(() => {
-		if (!__DEV__) return;
-		void Notifications.getAllScheduledNotificationsAsync().then((all) =>
-			setPlanned(
-				all
-					.map((n) => n.identifier)
-					.filter((id) => id.startsWith('wirestock-expiry-'))
-					.sort()
-					.join(' ')
-			)
-		);
-	}, [reminders]);
-
-	async function onReminders(on: boolean) {
-		setDenied(false);
-		if (on && !(await reminderGranted())) {
-			if (!(await requestReminderPermission())) {
-				setDenied(true);
-				return;
-			}
-		}
-		setRemindersEnabled(on);
-		setReminders(on);
-		await (on ? syncReminders() : cancelReminders());
-		if (__DEV__)
-			setPlanned(
-				(await Notifications.getAllScheduledNotificationsAsync())
-					.map((n) => n.identifier)
-					.filter((id) => id.startsWith('wirestock-expiry-'))
-					.sort()
-					.join(' ')
-			);
-	}
 
 	async function save() {
 		const next = validateServerUrl(url, __DEV__);
@@ -177,28 +122,17 @@ export default function Settings() {
 				</View>
 			</Card>
 			{signedIn && (
-				<Card title={t('settings.remindersTitle')} headingLevel={2}>
+				<Card title={t('notifications.title')} headingLevel={2}>
 					<View className="gap-3">
-						{denied && (
-							<Alert
-								status="warn"
-								title={t('settings.remindersDeniedTitle')}
-							>
-								{t('settings.remindersDenied')}
-							</Alert>
-						)}
-						<Switch
-							checked={reminders}
-							onCheckedChange={(on) => void onReminders(on)}
-							description={t('settings.remindersText')}
+						<Text variant="muted">{t('notifications.text')}</Text>
+						<Button
+							variant="outline"
+							leadingIcon={Bell}
+							className="min-h-11 self-start"
+							onPress={() => router.push('/notifications')}
 						>
-							{t('settings.reminders')}
-						</Switch>
-						{__DEV__ && (
-							<Text variant="muted">
-								planned: {planned || '-'}
-							</Text>
-						)}
+							{t('notifications.open')}
+						</Button>
 					</View>
 				</Card>
 			)}

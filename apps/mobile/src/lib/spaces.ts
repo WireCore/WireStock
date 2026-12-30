@@ -80,6 +80,21 @@ export const stockDocument = graphql(`
 	}
 `);
 
+export const lowStockDocument = graphql(`
+	query AppLowStock($spaceId: ID!) {
+		lowStock(spaceId: $spaceId) {
+			onHand
+			minQuantity
+			product {
+				id
+				name
+				baseUnit
+				imageUrl
+			}
+		}
+	}
+`);
+
 export const stockRowFragment = graphql(`
 	fragment StockRow on StockItem {
 		id
@@ -245,9 +260,11 @@ export function useAllSpaces(signedIn: boolean) {
 	};
 }
 
+export const spaceKey = (id: string) => ['space', id];
+
 export const useSpace = (id: string) =>
 	useQuery({
-		queryKey: ['space', id],
+		queryKey: spaceKey(id),
 		queryFn: async () => (await gql(spaceDocument, { id })).space,
 	});
 
@@ -279,6 +296,13 @@ export const stockQuery = (spaceId: string, filter: StockFilter) => ({
 			})
 		).stock,
 });
+
+export const useLowStock = (spaceId: string) =>
+	useQuery({
+		queryKey: ['lowStock', spaceId],
+		queryFn: async () =>
+			(await gql(lowStockDocument, { spaceId })).lowStock,
+	});
 
 export const expiryDaysQuery = {
 	queryKey: ['settings', 'expiry'],

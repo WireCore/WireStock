@@ -1,10 +1,11 @@
+import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { serverUrl } from './config';
 import { openCopy } from './copy';
 import { clearCache } from './queryClient';
 import { cancelReminders } from './reminders';
-import { ACCOUNT_KEY, SCAN_KEY, storage } from './storage';
+import { ACCOUNT_KEY, PUSH_KEY, SCAN_KEY, storage } from './storage';
 
 const TOKEN_KEY = 'wirestock.token';
 /// How long sign-out waits for the server before signing out locally.
@@ -99,6 +100,14 @@ export async function signOut(): Promise<void> {
 			clearTimeout(timer);
 		}
 	}
+	// The push token went with the session. When the server was not reached, this
+	// stops its messages; not waited for. The first call keeps Expo's library from
+	// registering the phone again at the next start.
+	if (storage.getItemSync(PUSH_KEY))
+		void Promise.allSettled([
+			Notifications.setAutoServerRegistrationEnabledAsync(false),
+			Notifications.unregisterForNotificationsAsync(),
+		]);
 	if (scanned) storage.removeItemSync(scanned);
 	await clearSession();
 }

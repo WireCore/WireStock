@@ -20,6 +20,28 @@ export function serverTooOld(apiRevision: unknown): boolean {
 	return revision < MIN_API_REVISION;
 }
 
+/// What the chosen server says about itself.
+export function instanceQuery() {
+	const server = serverUrl();
+	return {
+		queryKey: ['instance', server],
+		queryFn: async () => {
+			const res = await fetch(`${server}/api/v1/instance`, {
+				credentials: 'omit',
+			});
+			// A proxy's error page says nothing about the server's age.
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			return (await res.json()) as {
+				apiVersion?: number;
+				apiRevision?: number;
+				/// It sends messages to the app; missing on older servers.
+				push?: boolean;
+			};
+		},
+		enabled: Boolean(server),
+	};
+}
+
 let confirmed: string | undefined;
 
 /// Remembers that this server answered in this run of the app and is not too

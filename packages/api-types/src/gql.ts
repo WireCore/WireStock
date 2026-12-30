@@ -33,10 +33,14 @@ type Documents = {
     "\n\tquery AppProductChanges($spaceId: ID!, $id: ID!) {\n\t\tproductChanges(spaceId: $spaceId, productId: $id) {\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tcategory\n\t\t\t\tshelfLifeDays\n\t\t\t\topenedLifeDays\n\t\t\t}\n\t\t\tfields {\n\t\t\t\tfield\n\t\t\t\tperson\n\t\t\t\tat\n\t\t\t}\n\t\t}\n\t\tproductSetting(spaceId: $spaceId, productId: $id) {\n\t\t\tminQuantity\n\t\t}\n\t}\n": typeof types.AppProductChangesDocument,
     "\n\tquery AppLookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\t...CopyProduct\n\t\t\t}\n\t\t\tunit {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tfactor\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppLookupCodeDocument,
     "\n\tmutation AppCreateProduct($spaceId: ID!, $input: CreateProductInput!) {\n\t\tcreateProduct(spaceId: $spaceId, input: $input) {\n\t\t\t...CopyProduct\n\t\t}\n\t}\n": typeof types.AppCreateProductDocument,
+    "\n\tquery AppPushPreferences {\n\t\tmyPushPreferences {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n": typeof types.AppPushPreferencesDocument,
+    "\n\tmutation AppUpdatePush($input: UpdatePushPreferencesInput!) {\n\t\tupdatePushPreferences(input: $input) {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n": typeof types.AppUpdatePushDocument,
+    "\n\tmutation AppRegisterPush($token: String!) {\n\t\tregisterPushToken(token: $token)\n\t}\n": typeof types.AppRegisterPushDocument,
     "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppSpacesDocument,
     "\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\ttimezone\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppSpaceDocument,
     "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppLocationsDocument,
     "\n\tquery AppStock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t) {\n\t\t\t...StockRow\n\t\t}\n\t}\n": typeof types.AppStockDocument,
+    "\n\tquery AppLowStock($spaceId: ID!) {\n\t\tlowStock(spaceId: $spaceId) {\n\t\t\tonHand\n\t\t\tminQuantity\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\timageUrl\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppLowStockDocument,
     "\n\tfragment StockRow on StockItem {\n\t\tid\n\t\texpiresOn\n\t\topenedOn\n\t\tquantity\n\t\tneedsReview\n\t\tupdatedAt\n\t\tproduct {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\timageUrl\n\t\t}\n\t\tlocation {\n\t\t\tid\n\t\t\tname\n\t\t}\n\t}\n": typeof types.StockRowFragmentDoc,
     "\n\tmutation AppBook($input: BookingInput!) {\n\t\tbook(input: $input) {\n\t\t\tstockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppBookDocument,
     "\n\tquery AppShopping($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId, includeChecked: true) {\n\t\t\tid\n\t\t\tname\n\t\t\tquantity\n\t\t\tnote\n\t\t\tunit\n\t\t\tcheckedAt\n\t\t\trevision\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t\tunits {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tfactor\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppShoppingDocument,
@@ -137,10 +141,14 @@ const documents: Documents = {
     "\n\tquery AppProductChanges($spaceId: ID!, $id: ID!) {\n\t\tproductChanges(spaceId: $spaceId, productId: $id) {\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tcategory\n\t\t\t\tshelfLifeDays\n\t\t\t\topenedLifeDays\n\t\t\t}\n\t\t\tfields {\n\t\t\t\tfield\n\t\t\t\tperson\n\t\t\t\tat\n\t\t\t}\n\t\t}\n\t\tproductSetting(spaceId: $spaceId, productId: $id) {\n\t\t\tminQuantity\n\t\t}\n\t}\n": types.AppProductChangesDocument,
     "\n\tquery AppLookupCode($spaceId: ID!, $code: String!) {\n\t\tlookupCode(spaceId: $spaceId, code: $code) {\n\t\t\texistsInCatalog\n\t\t\tproduct {\n\t\t\t\t...CopyProduct\n\t\t\t}\n\t\t\tunit {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tfactor\n\t\t\t}\n\t\t\tsuggestion {\n\t\t\t\tname\n\t\t\t\tmanufacturer\n\t\t\t\tgtin\n\t\t\t\twcpdProductId\n\t\t\t}\n\t\t}\n\t}\n": types.AppLookupCodeDocument,
     "\n\tmutation AppCreateProduct($spaceId: ID!, $input: CreateProductInput!) {\n\t\tcreateProduct(spaceId: $spaceId, input: $input) {\n\t\t\t...CopyProduct\n\t\t}\n\t}\n": types.AppCreateProductDocument,
+    "\n\tquery AppPushPreferences {\n\t\tmyPushPreferences {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n": types.AppPushPreferencesDocument,
+    "\n\tmutation AppUpdatePush($input: UpdatePushPreferencesInput!) {\n\t\tupdatePushPreferences(input: $input) {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n": types.AppUpdatePushDocument,
+    "\n\tmutation AppRegisterPush($token: String!) {\n\t\tregisterPushToken(token: $token)\n\t}\n": types.AppRegisterPushDocument,
     "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.AppSpacesDocument,
     "\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\ttimezone\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.AppSpaceDocument,
     "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": types.AppLocationsDocument,
     "\n\tquery AppStock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t) {\n\t\t\t...StockRow\n\t\t}\n\t}\n": types.AppStockDocument,
+    "\n\tquery AppLowStock($spaceId: ID!) {\n\t\tlowStock(spaceId: $spaceId) {\n\t\t\tonHand\n\t\t\tminQuantity\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\timageUrl\n\t\t\t}\n\t\t}\n\t}\n": types.AppLowStockDocument,
     "\n\tfragment StockRow on StockItem {\n\t\tid\n\t\texpiresOn\n\t\topenedOn\n\t\tquantity\n\t\tneedsReview\n\t\tupdatedAt\n\t\tproduct {\n\t\t\tid\n\t\t\tname\n\t\t\tbaseUnit\n\t\t\timageUrl\n\t\t}\n\t\tlocation {\n\t\t\tid\n\t\t\tname\n\t\t}\n\t}\n": types.StockRowFragmentDoc,
     "\n\tmutation AppBook($input: BookingInput!) {\n\t\tbook(input: $input) {\n\t\t\tstockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n": types.AppBookDocument,
     "\n\tquery AppShopping($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId, includeChecked: true) {\n\t\t\tid\n\t\t\tname\n\t\t\tquantity\n\t\t\tnote\n\t\t\tunit\n\t\t\tcheckedAt\n\t\t\trevision\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t\tunits {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tfactor\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": types.AppShoppingDocument,
@@ -315,6 +323,18 @@ export function graphql(source: "\n\tmutation AppCreateProduct($spaceId: ID!, $i
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
+export function graphql(source: "\n\tquery AppPushPreferences {\n\t\tmyPushPreferences {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppPushPreferences {\n\t\tmyPushPreferences {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation AppUpdatePush($input: UpdatePushPreferencesInput!) {\n\t\tupdatePushPreferences(input: $input) {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation AppUpdatePush($input: UpdatePushPreferencesInput!) {\n\t\tupdatePushPreferences(input: $input) {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation AppRegisterPush($token: String!) {\n\t\tregisterPushToken(token: $token)\n\t}\n"): (typeof documents)["\n\tmutation AppRegisterPush($token: String!) {\n\t\tregisterPushToken(token: $token)\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
 export function graphql(source: "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
@@ -328,6 +348,10 @@ export function graphql(source: "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlo
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n\tquery AppStock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t) {\n\t\t\t...StockRow\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppStock(\n\t\t$spaceId: ID!\n\t\t$locationId: ID\n\t\t$search: String\n\t\t$expiringWithinDays: Int\n\t) {\n\t\tstock(\n\t\t\tspaceId: $spaceId\n\t\t\tlocationId: $locationId\n\t\t\tsearch: $search\n\t\t\texpiringWithinDays: $expiringWithinDays\n\t\t) {\n\t\t\t...StockRow\n\t\t}\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tquery AppLowStock($spaceId: ID!) {\n\t\tlowStock(spaceId: $spaceId) {\n\t\t\tonHand\n\t\t\tminQuantity\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\timageUrl\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppLowStock($spaceId: ID!) {\n\t\tlowStock(spaceId: $spaceId) {\n\t\t\tonHand\n\t\t\tminQuantity\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\timageUrl\n\t\t\t}\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

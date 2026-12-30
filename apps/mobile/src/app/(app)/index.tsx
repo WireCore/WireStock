@@ -21,6 +21,7 @@ import { groupSpaces, loadLastSpace } from '../../lib/context';
 import { useMe } from '../../lib/me';
 import { spaceFlags } from '../../lib/nav';
 import { useOnline } from '../../lib/network';
+import { openedByTap } from '../../lib/push';
 import { useSpaces } from '../../lib/spaces';
 
 /// Per launch: the remembered space opens once, going back shows the list.
@@ -42,6 +43,7 @@ export default function Home() {
 		const last = account && loadLastSpace(account);
 		if (
 			reopened ||
+			openedByTap() ||
 			opened.current ||
 			!last ||
 			!spaces.data?.some((s) => s.id === last)

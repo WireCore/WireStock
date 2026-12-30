@@ -1,4 +1,5 @@
 import * as Notifications from 'expo-notifications';
+import { t } from '../i18n';
 import { storage } from './storage';
 
 const HOUR = 8;
@@ -10,6 +11,10 @@ const ROLES = ['member', 'manager'];
 /// Marks our notifications; foreign ones are never touched.
 const PREFIX = 'wirestock-expiry-';
 const CHANNEL = 'expiry';
+/// The server names no channel, so Android takes this one of expo-notifications;
+/// made here first, it gets our name instead of "Miscellaneous".
+export const SERVER_CHANNEL =
+	'expo_notifications_fallback_notification_channel';
 const ENABLED_KEY = 'wirestock.reminders';
 const ASKED_KEY = 'wirestock.reminders.asked';
 
@@ -117,13 +122,27 @@ export async function reminderGranted(): Promise<boolean> {
 	return status === Notifications.PermissionStatus.GRANTED;
 }
 
+/// The Android channels, named in the language of the app. Server messages make no
+/// sound, as on iOS, where the server asks for none.
+export async function setChannels(): Promise<void> {
+	const importance = Notifications.AndroidImportance.DEFAULT;
+	await Promise.all([
+		Notifications.setNotificationChannelAsync(CHANNEL, {
+			name: t('reminders.channel'),
+			importance,
+		}),
+		Notifications.setNotificationChannelAsync(SERVER_CHANNEL, {
+			name: t('push.channel'),
+			importance,
+			sound: null,
+		}),
+	]).catch(() => undefined); // shortcut: Expo Go may refuse channels; drop when dev builds are the only target
+}
+
 /// Android 13+ needs the runtime permission and a channel first.
 export async function requestReminderPermission(): Promise<boolean> {
 	storage.setItemSync(ASKED_KEY, '1');
-	await Notifications.setNotificationChannelAsync(CHANNEL, {
-		name: 'Best-before dates',
-		importance: Notifications.AndroidImportance.DEFAULT,
-	}).catch(() => undefined); // shortcut: Expo Go may refuse channels; drop when dev builds are the only target
+	await setChannels();
 	const { status } = await Notifications.requestPermissionsAsync();
 	return status === Notifications.PermissionStatus.GRANTED;
 }

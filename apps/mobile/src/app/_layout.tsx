@@ -26,10 +26,12 @@ import { PromptDrawer } from '../components/ui/PromptDrawer';
 import { pickLocale, setLocale, t, useLocale } from '../i18n';
 import { setAccount, useSession, loadSession } from '../lib/auth';
 import { openCopy } from '../lib/copy';
-import { serverTooNew, serverTooOld, serverUrl } from '../lib/config';
+import { instanceQuery, serverTooNew, serverTooOld } from '../lib/config';
 import { useMe } from '../lib/me';
 import { useOnline, useSync } from '../lib/network';
+import { openedByTap, tapTarget, usePush } from '../lib/push';
 import { persistFor, queryClient } from '../lib/queryClient';
+import { setChannels } from '../lib/reminders';
 import { useReminders } from '../lib/remindersSync';
 import { finishBookings } from '../lib/scanList';
 
@@ -89,21 +91,8 @@ function Root() {
 		}
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [session?.account]);
-	const server = serverUrl();
 	const instance = useQuery({
-		queryKey: ['instance', server],
-		queryFn: async () => {
-			const res = await fetch(`${server}/api/v1/instance`, {
-				credentials: 'omit',
-			});
-			// A proxy's error page says nothing about the server's age.
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			return (await res.json()) as {
-				apiVersion?: number;
-				apiRevision?: number;
-			};
-		},
-		enabled: Boolean(server),
+		...instanceQuery(),
 		// Until it is new enough: bookings wait for that.
 		refetchInterval: ({ state }) =>
 			state.data && !serverTooOld(state.data.apiRevision)
@@ -116,6 +105,25 @@ function Root() {
 		!!instance.data && !serverTooOld(instance.data.apiRevision)
 	);
 
+	usePush(session?.account ?? null, !!instance.data?.push);
+	const tap = Notifications.useLastNotificationResponse();
+	useEffect(() => {
+		if (!tap) return;
+		openedByTap();
+		let current = true;
+		void tapTarget(tap.notification.request.content.data).then((target) => {
+			// Null: not a server message, or it waits for the sign-in.
+			if (!current || !target) return;
+			Notifications.clearLastNotificationResponse();
+			if (target === '/') router.dismissTo('/');
+			// The stock below it, so Back does not leave the space.
+			else router.navigate(target, { withAnchor: true });
+		});
+		return () => {
+			current = false;
+		};
+	}, [tap, session?.token, session?.account]);
+
 	// Signed out the device language again, not the last account's.
 	const accountLocale = session?.token ? me?.locale : null;
 	useEffect(
@@ -123,6 +131,7 @@ function Root() {
 			setLocale(pickLocale(accountLocale, getLocales()[0]?.languageTag)),
 		[accountLocale]
 	);
+	useEffect(() => void setChannels(), [locale]);
 	useEffect(() => {
 		if (me && me.id !== session?.account) setAccount(me.id);
 	}, [me, session?.account]);
@@ -160,6 +169,10 @@ function Root() {
 					<Stack.Screen
 						name="settings"
 						options={{ title: t('settings.title') }}
+					/>
+					<Stack.Screen
+						name="notifications"
+						options={{ title: t('notifications.title') }}
 					/>
 					<Stack.Screen
 						name="offline-copy"

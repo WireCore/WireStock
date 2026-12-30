@@ -146,13 +146,22 @@ vi.mock('expo-file-system', () => {
 /// Test hook: the files on the fake device.
 (globalThis as { deviceFiles?: Map<string, number> }).deviceFiles = files;
 
-// In-memory stand-in for expo-notifications (local scheduling only).
+// A build of its own with an Expo project; tests change it with vi.spyOn.
+vi.mock('expo', () => ({ isRunningInExpoGo: () => false }));
+vi.mock('expo-constants', () => ({
+	default: { expoConfig: { extra: { eas: { projectId: 'p1' } } } },
+}));
+
+// In-memory stand-in for expo-notifications.
 const scheduled = new Map<string, unknown>();
 let permission = 'undetermined';
 
 vi.mock('expo-notifications', () => ({
 	PermissionStatus: { GRANTED: 'granted' },
-	SchedulableTriggerInputTypes: { DATE: 'date' },
+	SchedulableTriggerInputTypes: {
+		DATE: 'date',
+		TIME_INTERVAL: 'timeInterval',
+	},
 	AndroidImportance: { DEFAULT: 3 },
 	setNotificationChannelAsync: async () => null,
 	getPermissionsAsync: async () => ({ status: permission }),
@@ -171,6 +180,12 @@ vi.mock('expo-notifications', () => ({
 	cancelScheduledNotificationAsync: async (id: string) => {
 		scheduled.delete(id);
 	},
+	getExpoPushTokenAsync: async () => ({ data: 'ExponentPushToken[x]' }),
+	setAutoServerRegistrationEnabledAsync: async () => undefined,
+	unregisterForNotificationsAsync: async () => undefined,
+	getPresentedNotificationsAsync: async () => [],
+	dismissNotificationAsync: async () => undefined,
+	getLastNotificationResponse: () => null,
 }));
 
 /// Test hook: the permission the fake system reports.
