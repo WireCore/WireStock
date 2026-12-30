@@ -174,10 +174,10 @@ export type CountRowInput = {
    * Any lot of the product, also one this space never had: a device may turn up
    * here.
    * Where the lot lies already, send both expiresOn and openedOn exactly as the row
-   * has them (null too, also of a row that is empty by now): no other row is ever
-   * taken instead. Beside the rows there, a new one is made for an openedOn none of
-   * them has, and for an unopened amount with the lot's date where only opened ones
-   * lie. Anything else is refused (LOT_ROWS): show the rows and let the person choose.
+   * has them (null too; a row that is empty by now only with quantity 0): no other
+   * row is ever taken instead. Beside the rows there, a new one is made for an
+   * openedOn none of them has, and for an unopened amount with the lot's date where
+   * only opened ones lie. Anything else is refused (LOT_ROWS): show the rows and let the person choose.
    * Where the lot does not lie, both can be left out: unopened, with the lot's date.
    * A new row has the lot's date; only an opened one may have an earlier one of its
    * own. Another date is refused (LOT_DATE).

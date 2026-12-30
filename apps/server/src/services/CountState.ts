@@ -1,6 +1,7 @@
 import {
 	type CountEntry,
 	type CountSkip,
+	type CountStatus,
 	Prisma,
 } from '../generated/prisma/client.js';
 
@@ -397,6 +398,17 @@ export const namesRow = (
 		r.allLots ? datesKey(r) === datesKey(row) : rowKey(r) === rowKey(row)
 	);
 
+/// The rows of the same lot this count adds goods to, if it did not name `row`
+/// itself: those goods may be the ones that lie in `row`.
+export function addsBeside(line: Line, row: RowKey): LineRow[] | null {
+	const named = line.rows.filter((r) => r.counted);
+	if (named.some((r) => rowKey(r) === rowKey(row))) return null;
+	const added = named.filter(
+		(r) => r.lotId === row.lotId && r.correction.gt(0)
+	);
+	return added.length ? added : null;
+}
+
 type Session = {
 	id: string;
 	spaceId: string;
@@ -540,6 +552,42 @@ export async function closedLines(
 	}));
 }
 
+/// The valid counts of the product, per session and place, made at `at` or later.
+export async function countsSince(
+	tx: Tx,
+	namedId: string,
+	productId: string,
+	at: Date,
+	changes: RowChange[],
+	status: CountStatus[]
+): Promise<CountEntry[]> {
+	const named =
+		namedId === productId
+			? null
+			: await tx.product.findUnique({ where: { id: namedId } });
+	const seen = new Set<string>();
+	// Per session and place only the count that was valid, the latest first.
+	return (
+		await tx.countEntry.findMany({
+			where: {
+				locationId: { in: changes.map((c) => c.locationId) },
+				countedAt: { gte: at },
+				OR: [
+					{ productId: namedId },
+					...(named?.deletedAt
+						? [{ productId, countedAt: { gte: named.deletedAt } }]
+						: []),
+				],
+				session: { status: { in: status } },
+			},
+			orderBy: latestFirst,
+		})
+	).filter((c) => {
+		const key = `${c.sessionId}:${c.locationId}`;
+		return !seen.has(key) && seen.add(key);
+	});
+}
+
 /// The changes of a late booking that a closed count had already seen: it was
 /// made before the count, so its goods were on the shelf (or gone from it) when
 /// somebody counted. `namedId` is the product the booking names, `productId`
@@ -558,31 +606,9 @@ export async function alreadyCounted(
 	at: Date,
 	changes: RowChange[]
 ): Promise<{ change: RowChange; count: CountEntry; named: boolean }[]> {
-	const named =
-		namedId === productId
-			? null
-			: await tx.product.findUnique({ where: { id: namedId } });
-	const seen = new Set<string>();
-	// Per session and place only the count that was valid, the latest first.
-	const counts = (
-		await tx.countEntry.findMany({
-			where: {
-				locationId: { in: changes.map((c) => c.locationId) },
-				countedAt: { gte: at },
-				OR: [
-					{ productId: namedId },
-					...(named?.deletedAt
-						? [{ productId, countedAt: { gte: named.deletedAt } }]
-						: []),
-				],
-				session: { status: 'closed' },
-			},
-			orderBy: latestFirst,
-		})
-	).filter((c) => {
-		const key = `${c.sessionId}:${c.locationId}`;
-		return !seen.has(key) && seen.add(key);
-	});
+	const counts = await countsSince(tx, namedId, productId, at, changes, [
+		'closed',
+	]);
 	const found = changes.flatMap((change) => {
 		const count = counts.find(
 			(c) =>

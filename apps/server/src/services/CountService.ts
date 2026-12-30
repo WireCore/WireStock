@@ -9,6 +9,7 @@ import { conflictError } from '../graphql/errors.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { record, spaceScope } from './AuditService.js';
 import {
+	addsBeside,
 	closedLines,
 	type CountedRow,
 	dayText,
@@ -29,6 +30,7 @@ import { activeModules } from './modules.js';
 import { idOrMerged, toBase, withCodes } from './ProductService.js';
 import {
 	assertDevices,
+	changeOf,
 	correctRows,
 	hashOf,
 	lotOf,
@@ -540,7 +542,8 @@ export async function countLine(
 					datesOf(
 						lot,
 						known.filter((r) => r.lotId === lot.id),
-						input.rows!.at(i)!
+						input.rows!.at(i)!,
+						base.at(i)!.isZero()
 					)),
 				...(lot && { lotId: lot.id }),
 				...(lot?.kind === 'serial' && { serial: true }),
@@ -578,13 +581,15 @@ export async function countLine(
 
 /// The dates of the row somebody counted of a lot, never those of another row
 /// than the one named. `known`: its rows there. Both dates sent (null is one,
-/// left out is not) name a known row, also an empty one. A new row only where
+/// left out is not) name a known row; an empty one only when counted as 0
+/// (`none`), as goods are not found where nothing lies. A new row only where
 /// the lot does not lie, or lies only in rows that cannot be the one meant: an
 /// opening day none has, or unopened with the lot's date beside opened ones.
 function datesOf(
 	lot: Lot,
 	known: KnownRow[],
-	sent: { expiresOn?: Date | null; openedOn?: Date | null }
+	sent: { expiresOn?: Date | null; openedOn?: Date | null },
+	none: boolean
 ): Pick<RowKey, 'expiresOn' | 'openedOn'> {
 	const lotDate = dayText(lot.expiresOn);
 	const expiresOn = dayText(sent.expiresOn ?? null);
@@ -593,7 +598,12 @@ function datesOf(
 		sent.expiresOn !== undefined && sent.openedOn !== undefined;
 	if (
 		complete &&
-		known.some((r) => r.expiresOn === expiresOn && r.openedOn === openedOn)
+		known.some(
+			(r) =>
+				(r.held || none) &&
+				r.expiresOn === expiresOn &&
+				r.openedOn === openedOn
+		)
 	)
 		return { expiresOn, openedOn };
 	const there = known.filter((r) => r.held);
@@ -760,6 +770,7 @@ export const closeCount = (
 		locale,
 		async (tx, open, now) => {
 			const lines = await openLines(tx, open);
+			const doubled = await doubledLots(tx, open, lines);
 			await correctRows(tx, {
 				userId,
 				session: open,
@@ -778,6 +789,12 @@ export const closeCount = (
 				occurredAt: now,
 			});
 			await clearMarks(tx, open, lines);
+			if (doubled.length) {
+				await tx.stockItem.updateMany({
+					where: { OR: doubled, quantity: { gt: 0 } },
+					data: { needsReview: true },
+				});
+			}
 			const booked = lines
 				.filter((l) => l.rows.some((r) => !r.correction.isZero()))
 				.map((l) => l.productId);
@@ -815,6 +832,34 @@ export const closeCount = (
 			};
 		}
 	);
+
+/// The lots `markDoubled` marked a row of that nobody counted since, while
+/// closing adds goods to another one: all their rows stay to be checked.
+async function doubledLots(tx: Tx, session: Session, lines: Line[]) {
+	const marked = await tx.stockItem.findMany({
+		where: {
+			spaceId: session.spaceId,
+			locationId: { in: session.places.map((p) => p.locationId) },
+			lotId: { not: null },
+			needsReview: true,
+			quantity: { gt: 0 },
+		},
+	});
+	return marked
+		.filter((item) => {
+			const line = lines.find(
+				(l) =>
+					l.productId === item.productId &&
+					l.locationId === item.locationId
+			);
+			return line && addsBeside(line, changeOf(item, item.quantity));
+		})
+		.map(({ productId, locationId, lotId }) => ({
+			productId,
+			locationId,
+			lotId,
+		}));
+}
 
 /// A counted row has nothing left to check, also where nothing was wrong.
 async function clearMarks(tx: Tx, session: Session, lines: Line[]) {

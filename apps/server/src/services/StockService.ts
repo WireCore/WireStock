@@ -10,12 +10,17 @@ import {
 } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import {
+	addsBeside,
 	alreadyCounted,
+	closedLines,
 	type CountedRow,
+	countsSince,
 	dayDate,
 	dayText,
 	latestFirst,
 	namesRow,
+	OPEN_COUNT,
+	openLines,
 	type RowChange,
 	rowKey,
 	type RowKey,
@@ -377,7 +382,7 @@ function split(rows: Row[], quantity: Decimal, short: Row) {
 	return [...parts.values()];
 }
 
-const changeOf = (
+export const changeOf = (
 	row: Pick<StockItem, 'locationId' | 'expiresOn' | 'openedOn' | 'lotId'>,
 	delta: Decimal
 ): RowChange => ({
@@ -740,6 +745,54 @@ async function takenBack(
 		},
 	});
 	return { back: [loose ? { ...back, lotId: null } : back], open: false };
+}
+
+/// A late booking brought goods into a row of a lot, and a count made after it
+/// that did not name this row found more in another one: they may be the same
+/// goods. Nobody can tell, so the rows of the lot there are to be checked.
+async function markDoubled(
+	tx: Tx,
+	namedId: string,
+	productId: string,
+	at: Date,
+	changes: RowChange[]
+) {
+	const gained = changes.filter((c) => c.lotId && new Decimal(c.delta).gt(0));
+	if (!gained.length) return;
+	const counts = await countsSince(tx, namedId, productId, at, gained, [
+		...OPEN_COUNT,
+		'closed',
+	]);
+	for (const count of counts.filter((c) => c.rows)) {
+		const { sessionId, locationId } = count;
+		const only = { productId: count.productId, locationId };
+		const session = await tx.countSession.findUniqueOrThrow({
+			where: { id: sessionId },
+			include: { places: true },
+		});
+		const open = session.status !== 'closed';
+		const [line] = open
+			? await openLines(tx, session, only)
+			: await closedLines(tx, sessionId, only);
+		for (const row of gained) {
+			if (!line || row.locationId !== locationId) continue;
+			const added = addsBeside(line, row);
+			if (!added) continue;
+			const lot = { productId, locationId, lotId: row.lotId };
+			const held = await tx.stockItem.findMany({
+				where: { ...lot, quantity: { gt: 0 } },
+			});
+			const holds = (r: RowKey) =>
+				held.some((h) => rowKey(changeOf(h, h.quantity)) === rowKey(r));
+			// Closing an open count is still to add them.
+			if (holds(row) && (open || added.some(holds))) {
+				await tx.stockItem.updateMany({
+					where: { id: { in: held.map((h) => h.id) } },
+					data: { needsReview: true },
+				});
+			}
+		}
+	}
 }
 
 /// Tells whether a row at the place was set after a moment (`since` or later):
@@ -1378,6 +1431,13 @@ export async function bookIn(
 				data: { needsReview: true },
 			});
 		}
+		await markDoubled(
+			tx,
+			input.productId ?? product.id,
+			product.id,
+			input.occurredAt,
+			changes.filter((c) => !seen.some((s) => s.change === c))
+		);
 	}
 	await assertSerials(tx, changes);
 	await outdateChecks(tx, movement, changes);

@@ -55,7 +55,7 @@ type StockItem {
 	"Null: of no known lot."
 	lot: Lot
 	quantity: Decimal!
-	"A booking left the quantity negative or received a tracked product without its lot; a count (adjust, empty) clears it."
+	"A booking left the quantity negative or received a tracked product without its lot, or one that arrived late may have brought goods of a lot a count had found in another row already; a count (adjust, empty) clears it."
 	needsReview: Boolean!
 	updatedAt: DateTime!
 }
