@@ -1011,6 +1011,8 @@
 		"until": "Best before {date}",
 		"noDate": "no best-before date",
 		"byRow": "Count one by one",
+		"last": "Last counted: {quantity}",
+		"rowsMissing": "Please also count what was counted before: {rows}.",
 		"asSum": "Count as a sum",
 		"retry": "Try again",
 		"invalid": "Please enter a number with up to 3 decimals.",

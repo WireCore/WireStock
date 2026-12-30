@@ -140,6 +140,10 @@ async function open(component: typeof CountView, role = 'manager') {
 type Page = Awaited<ReturnType<typeof open>>['wrapper'];
 const get = (w: Page, id: string) => w.get(`[data-testid="${id}"]`);
 const has = (w: Page, id: string) => w.find(`[data-testid="${id}"]`).exists();
+const rowFields = (w: Page) =>
+	w
+		.findAll<HTMLInputElement>('[data-testid="count-row"]')
+		.map((f) => f.element.value);
 const tidy = (text: string) => text.replace(/\s+/g, ' ');
 const input = (name: string) =>
 	state.calls.filter((c) => c.name === name).map((c) => c.vars.input as Vars);
@@ -532,9 +536,64 @@ it('shows the count of somebody else also after switching the fields', async () 
 	];
 	await queryClient.invalidateQueries({ queryKey: ['counts'] });
 	await flushPromises();
-	expect(
-		wrapper
-			.findAll<HTMLInputElement>('[data-testid="count-row"]')
-			.map((f) => f.element.value)
-	).toEqual(['4', '5']);
+	expect(rowFields(wrapper)).toEqual(['', '']);
+	expect(tidy(wrapper.text())).toContain('Last counted: 5 pcs');
+});
+
+it('a recount row by row sends only what was entered for it, all rows of it', async () => {
+	state.session.lines = [
+		line('1', 'Milk', {
+			...counted('8', '0'),
+			rows: [
+				row('5', '5', '2027-01-05'),
+				row('3', '3', '2027-03-01'),
+				row('2'),
+			],
+		}),
+	];
+	const { wrapper } = await open(CountView);
+	expect(rowFields(wrapper)).toEqual(['', '', '']);
+	expect(tidy(wrapper.text())).toContain('Last counted: 5 pcs');
+	// Left as it is: nothing is stored.
+	await get(wrapper, 'count-row').trigger('focusout');
+	await flushPromises();
+	expect(input('CountLine')).toEqual([]);
+	await type(wrapper, 'count-row', '4', 1);
+	expect(input('CountLine')).toEqual([]);
+	expect(wrapper.get('[role="alert"]').text()).toContain(
+		'counted before: Best before 01/05/2027.'
+	);
+	// Not handed in without it.
+	await get(wrapper, 'count-submit').trigger('click');
+	await flushPromises();
+	expect(get(wrapper, 'count-unstored').text()).toContain('Milk');
+	await type(wrapper, 'count-row', '3');
+	expect(input('CountLine').map((i) => i.rows)).toEqual([
+		[
+			{ expiresOn: '2027-01-05', openedOn: null, quantity: '3' },
+			{ expiresOn: '2027-03-01', openedOn: null, quantity: '4' },
+		],
+	]);
+	// Stored: the next count starts anew.
+	state.session.lines = [
+		line('1', 'Milk', {
+			...counted('7', '-1', { entries: [entry('7')] }),
+			rows: [
+				row('5', '3', '2027-01-05'),
+				row('3', '4', '2027-03-01'),
+				row('2'),
+			],
+		}),
+	];
+	await queryClient.invalidateQueries({ queryKey: ['counts'] });
+	await flushPromises();
+	expect(rowFields(wrapper)).toEqual(['', '', '']);
+	expect(tidy(wrapper.text())).toContain('Last counted: 4 pcs');
+	// The same amounts later are another count.
+	const rows = wrapper.findAll<HTMLInputElement>('[data-testid="count-row"]');
+	await rows[0]!.setValue('3');
+	await type(wrapper, 'count-row', '4', 1);
+	const [first, again] = input('CountLine');
+	expect(again!.rows).toEqual(first!.rows);
+	expect(again!.id).not.toBe(first!.id);
 });

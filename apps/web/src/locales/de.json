@@ -1011,6 +1011,8 @@
 		"until": "MHD {date}",
 		"noDate": "ohne MHD",
 		"byRow": "Einzeln zählen",
+		"last": "Zuletzt gezählt: {quantity}",
+		"rowsMissing": "Bitte auch zählen, was schon gezählt war: {rows}.",
 		"asSum": "Als Summe zählen",
 		"retry": "Erneut versuchen",
 		"invalid": "Bitte eine Zahl mit bis zu 3 Nachkommastellen eingeben.",

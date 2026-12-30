@@ -1,7 +1,11 @@
 <script setup lang="ts">
 	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { newMovementId, parseQuantity } from '@wirestock/client';
+	import {
+		formatQuantity,
+		newMovementId,
+		parseQuantity,
+	} from '@wirestock/client';
 	import { Button, Input, NativeSelect } from '@wirecore/wirelayer-vue';
 	import {
 		countLineMutation,
@@ -37,7 +41,9 @@
 	/// Each best-before date for itself; else one sum.
 	const single = ref(false);
 	const sum = ref('');
-	/// By `keyOf`: the rows can change while somebody types.
+	/// By `keyOf`: the rows can change while somebody types. Always empty at
+	/// first: a count sends all of them as counted now, and what was counted
+	/// before may not be there any more.
 	const rows = ref<Record<string, string>>({});
 	const keyOf = (r: CountRow) => `${r.expiresOn}|${r.openedOn}`;
 	const textOf = (r: CountRow) => rows.value[keyOf(r)] ?? '';
@@ -55,6 +61,14 @@
 		])
 	);
 
+	/// Counted before, so the next count needs them too: it replaces this one.
+	const missing = () =>
+		single.value
+			? props.line.rows.filter(
+					(r) => r.counted != null && !textOf(r).trim()
+				)
+			: [];
+
 	function load() {
 		const [last] = props.line.entries;
 		const byRow = props.line.rows.some((r) => r.counted != null);
@@ -68,12 +82,7 @@
 			last && !byRow
 				? typed(unit ? last.unitQuantity! : last.quantity)
 				: '';
-		rows.value = Object.fromEntries(
-			props.line.rows.map((r) => [
-				keyOf(r),
-				r.counted == null ? '' : typed(r.counted),
-			])
-		);
+		rows.value = {};
 		stored.value = now.value;
 	}
 	load();
@@ -88,16 +97,23 @@
 	const error = ref('');
 	const texts = () =>
 		single.value ? props.line.rows.map(textOf) : [sum.value];
-	/// The same content keeps its id, so sending it again counts once.
+	/// The same content keeps its id until it is stored, so sending it again
+	/// counts once.
 	let sent = { content: '', id: '' };
 	/// Whether what is typed is stored now.
 	async function store(): Promise<boolean> {
 		// Also what was typed while the last one was on its way.
 		while (now.value !== stored.value) {
 			// Emptied: what was counted stays, there is nothing to store.
-			if (texts().every((text) => !text.trim())) return true;
+			if (texts().every((text) => !text.trim())) break;
 			if (texts().some((text) => text.trim() && !parseQuantity(text))) {
 				error.value = t('counts.invalid');
+				return false;
+			}
+			if (missing().length) {
+				error.value = t('counts.rowsMissing', {
+					rows: missing().map(rowText).join('; '),
+				});
 				return false;
 			}
 			const content = now.value;
@@ -137,6 +153,8 @@
 				return false;
 			}
 			stored.value = content;
+			// The same amounts later are another count.
+			sent = { content: '', id: '' };
 			emit('saved');
 		}
 		// Only now: a line that moves up under the pointer loses the click.
@@ -196,7 +214,18 @@
 				:key="keyOf(row)"
 				class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] sm:max-w-80"
 			>
-				<span class="text-muted">{{ rowText(row) }}</span>
+				<span class="flex min-w-0 flex-col text-muted"
+					>{{ rowText(row) }}
+					<span v-if="row.counted != null">{{
+						t('counts.last', {
+							quantity: formatQuantity(
+								Number(row.counted),
+								line.product.baseUnit,
+								locale
+							),
+						})
+					}}</span></span
+				>
 				<Input
 					v-model="rows[keyOf(row)]"
 					inputmode="decimal"
