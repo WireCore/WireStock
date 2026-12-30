@@ -102,6 +102,11 @@ async function mountList(
 				name: 'space-location',
 				component: {},
 			},
+			{
+				path: '/spaces/:id/batches/:lotId',
+				name: 'space-batch',
+				component: {},
+			},
 		],
 	});
 	const wrapper = mount(StockList, {
@@ -508,4 +513,66 @@ it('sends no more than 200 rows at once', async () => {
 	expect(toast).toHaveBeenCalledWith(
 		expect.objectContaining({ type: 'error' })
 	);
+});
+
+const batch = (code: string, expiresOn: string | null = null) => ({
+	id: `lot-${code}`,
+	code,
+	kind: 'batch' as const,
+	expiresOn,
+});
+const tracked = (id: string, more: Partial<StockRow> = {}): StockRow => {
+	const plain = row(id, 'Salmon', null);
+	return {
+		...plain,
+		product: { ...plain.product, tracking: 'batch' },
+		...more,
+	};
+};
+
+it('shows the batch of a row, with its date where the row has none', async () => {
+	api.rows = [
+		tracked('a', { lot: batch('L1', '2026-12-20') }),
+		tracked('b', { needsReview: true }),
+		row('c', 'Rice', null),
+	];
+	const wrapper = await mountList('member');
+	const [first, second, third] = wrapper.findAll('tbody tr');
+	const link = first!.get('a');
+	expect(link.text()).toBe('Batch L1');
+	expect(link.attributes('href')).toBe('/spaces/s1/batches/lot-L1');
+	expect(first!.text()).toContain('12/20/2026');
+	expect(first!.text()).toContain('(expired)');
+	// Two batches of a product are told apart.
+	expect(first!.html()).toContain('Salmon, Batch L1, Fridge');
+	expect(second!.text()).toContain('without a batch');
+	expect(third!.text()).not.toContain('batch');
+	// Says what the mark means and what to do.
+	expect(wrapper.get('[data-testid="review-text"]').text()).toContain(
+		'Count these items'
+	);
+});
+
+it('without tracked products nothing new shows', async () => {
+	api.rows = [row('a', 'Eggs', null, '-2')];
+	const wrapper = await mountList('member');
+	expect(wrapper.find('[data-testid="review-text"]').exists()).toBe(false);
+	await wrapper.get('[data-testid="more"]').trigger('click');
+	await flushPromises();
+	expect(document.body.textContent).not.toContain('Oldest first');
+});
+
+it('a tracked product can be taken out oldest first', async () => {
+	api.rows = [tracked('a', { lot: batch('L1') })];
+	const wrapper = await mountList('member');
+	await wrapper.get('[data-testid="more"]').trigger('click');
+	await flushPromises();
+	const item = [...document.querySelectorAll('[role="menuitem"]')].find((i) =>
+		i.textContent?.includes('Oldest first')
+	) as HTMLElement;
+	item.click();
+	await flushPromises();
+	expect(wrapper.emitted('book')).toMatchObject([
+		['consume', { id: 'a' }, 'oldest'],
+	]);
 });

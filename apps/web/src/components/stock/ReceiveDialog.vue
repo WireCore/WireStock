@@ -19,6 +19,7 @@
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		Alert,
+		Autocomplete,
 		Button,
 		DatePicker,
 		Dialog,
@@ -28,13 +29,15 @@
 		Input,
 		NativeSelect,
 		Spinner,
+		toast,
 	} from '@wirecore/wirelayer-vue';
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
 	import TabularNum from '../TabularNum.vue';
 	import ProductTile from './ProductTile.vue';
 	import { lookupCodeQuery, productDatabaseQuery } from '../../lib/catalog';
 	import { errorText } from '../../lib/errorText';
-	import { gql } from '../../lib/graphql';
+	import { gql, type GqlError } from '../../lib/graphql';
+	import { dayText, lotsQuery, type Tracking } from '../../lib/lots';
 	import {
 		bookMutation,
 		locationLabel,
@@ -55,6 +58,8 @@
 		units?: boolean;
 		/// The space has the module `minStock`: products have a default location.
 		minStock?: boolean;
+		/// The space has the module `batches`: new batches can be received.
+		batches?: boolean;
 	}>();
 	const emit = defineEmits<{ done: []; cancel: [] }>();
 	const { t, locale } = useI18n();
@@ -80,6 +85,7 @@
 		unit?: string;
 		units?: Unit[];
 		imageUrl?: string | null;
+		tracking?: Tracking;
 	};
 
 	const step = ref<'search' | 'scan' | 'details'>(
@@ -105,6 +111,12 @@
 	const expiresOn = ref<string | null>(null);
 	// The date came from the product's shelf life (helper text).
 	const suggested = ref(false);
+	const lotCode = ref('');
+	const lotError = ref(false);
+	/// The date a batch brought, and what the field had before.
+	const lotBrought = ref<{ date: string | null; suggested: boolean }>();
+	/// The known date of a batch that was refused with another one.
+	const knownDate = ref('');
 	const note = ref('');
 	const error = ref('');
 	const quantityError = ref(false);
@@ -137,6 +149,61 @@
 	function setExpiresOn(value: string | null) {
 		expiresOn.value = value;
 		suggested.value = false;
+		lotBrought.value = undefined;
+	}
+
+	const byBatch = computed(() => picked.value?.tracking === 'batch');
+	/// shortcut: the 200 newest batches; the date of an older one is told when
+	/// the receipt is refused (LOT_DATE), a search once products have more.
+	const { data: lotData } = useQuery({
+		queryKey: computed(() => [
+			'lots',
+			props.spaceId,
+			picked.value?.productId,
+		]),
+		queryFn: () =>
+			gql(lotsQuery, {
+				spaceId: props.spaceId,
+				productId: picked.value!.productId!,
+			}),
+		enabled: () => byBatch.value && !!picked.value?.productId,
+	});
+	const lots = computed(() =>
+		(lotData.value?.lots ?? []).filter((l) => l.kind === 'batch')
+	);
+	const knownLot = computed(() => {
+		const code = lotCode.value.trim().toLowerCase();
+		return code
+			? lots.value.find((l) => l.code.toLowerCase() === code)
+			: undefined;
+	});
+	// A batch has one date: a known one brings it, another code gives back what
+	// was there before.
+	watch(knownLot, (lot) => {
+		if (lotBrought.value) {
+			const { date, suggested: before } = lotBrought.value;
+			setExpiresOn(date);
+			suggested.value = before;
+		}
+		if (!lot?.expiresOn) return;
+		const before = { date: expiresOn.value, suggested: suggested.value };
+		setExpiresOn(lot.expiresOn.slice(0, 10));
+		lotBrought.value = before;
+	});
+	watch(lotCode, () => {
+		knownDate.value = '';
+		lotError.value = false;
+	});
+	function takeKnownDate() {
+		setExpiresOn(knownDate.value);
+		knownDate.value = '';
+		error.value = '';
+	}
+	/// Its tracking was switched off meanwhile.
+	const notTracked = ref(false);
+	function bookWithout() {
+		picked.value = { ...picked.value!, tracking: 'none' };
+		submit();
 	}
 
 	/// Fills in the product's default location while none is chosen.
@@ -162,6 +229,10 @@
 		shelfLifeDays?: number | null,
 		codeUnitId?: string
 	) {
+		// Before the product changes: the date of its batch goes.
+		if (lotBrought.value) setExpiresOn(null);
+		lotCode.value = '';
+		notTracked.value = false;
 		picked.value = what;
 		unitId.value = codeUnitId ?? '';
 		void presetDefault(what);
@@ -211,6 +282,7 @@
 						unit: p.baseUnit,
 						units: p.units,
 						imageUrl: p.imageUrl,
+						tracking: p.tracking,
 					},
 					p.shelfLifeDays,
 					lookupCode.unit?.id
@@ -376,6 +448,7 @@
 						unit: p.baseUnit,
 						units: p.units,
 						imageUrl: p.imageUrl,
+						tracking: p.tracking,
 					},
 					p.shelfLifeDays
 				),
@@ -482,7 +555,15 @@
 		const q = parseQuantity(quantity.value);
 		quantityError.value = q === null || Number(q) === 0;
 		nameError.value = changeable.value && !productName.value.trim();
-		if (q === null || quantityError.value || nameError.value) return;
+		lotError.value =
+			byBatch.value && !!props.batches && !lotCode.value.trim();
+		if (
+			q === null ||
+			quantityError.value ||
+			nameError.value ||
+			lotError.value
+		)
+			return;
 		book.mutate(q);
 	}
 
@@ -501,11 +582,25 @@
 					locationId: location.value,
 					quantity: q,
 					...entry.input.value,
+					...(byBatch.value &&
+						lotCode.value.trim() && {
+							lotCode: lotCode.value.trim(),
+						}),
 					...(expiresOn.value && { expiresOn: expiresOn.value }),
 					...(note.value && { note: note.value }),
 				},
 			}),
-		onSuccess: async () => {
+		onSuccess: async ({ book }) => {
+			// Without a batch by the person's choice there is nothing to tell.
+			if (book.lotMissing && !byBatch.value)
+				toast({
+					type: 'warn',
+					title: t('lots.missingTitle'),
+					description: t('lots.missingText', {
+						name: picked.value?.name,
+					}),
+				});
+			await queryClient.invalidateQueries({ queryKey: ['lots'] });
 			await queryClient.invalidateQueries({ queryKey: ['stock'] });
 			await queryClient.invalidateQueries({ queryKey: ['movements'] });
 			await queryClient.invalidateQueries({ queryKey: ['products'] });
@@ -513,7 +608,17 @@
 			await queryClient.invalidateQueries({ queryKey: ['shopping'] });
 			emit('done');
 		},
-		onError: (e) => (error.value = errorText(e)),
+		onError: (e) => {
+			const { reason, expiresOn: known } = e as GqlError;
+			notTracked.value = reason === 'NOT_TRACKED';
+			knownDate.value = (reason === 'LOT_DATE' && known) || '';
+			error.value = knownDate.value
+				? t('lots.dateDiffers', {
+						code: lotCode.value.trim(),
+						date: dayText(knownDate.value),
+					})
+				: errorText(e);
+		},
 	});
 
 	const unitSum = computed(() => {
@@ -598,7 +703,29 @@
 				v-if="error"
 				status="danger"
 				:title="step === 'details' ? t('stock.bookFailed') : undefined"
-				>{{ error }}</Alert
+				>{{ error }}
+				<template v-if="knownDate || notTracked" #actions>
+					<Button
+						v-if="knownDate"
+						variant="outline"
+						size="sm"
+						type="button"
+						data-testid="take-lot-date"
+						@click="takeKnownDate"
+						>{{
+							t('lots.dateTake', { date: dayText(knownDate) })
+						}}</Button
+					>
+					<Button
+						v-else
+						variant="outline"
+						size="sm"
+						type="button"
+						data-testid="book-without"
+						@click="bookWithout"
+						>{{ t('lots.bookWithout') }}</Button
+					>
+				</template></Alert
 			>
 
 			<div v-if="step === 'search'" class="-mx-2 flex flex-col gap-1">
@@ -793,11 +920,51 @@
 					</Field>
 				</div>
 				<Field
+					v-if="byBatch && batches"
+					:label="t('lots.code')"
+					:helper-text="t('lots.codeHint')"
+					:error="lotError ? t('lots.codeMissing') : undefined"
+				>
+					<Autocomplete
+						v-model="lotCode"
+						:items="lots.map((l) => l.code)"
+						required
+						maxlength="64"
+						data-testid="lot-code"
+					/>
+				</Field>
+				<Alert
+					v-else-if="byBatch"
+					status="info"
+					data-testid="batches-off"
+					>{{
+						t(lots.length ? 'lots.moduleOff' : 'lots.moduleOffNone')
+					}}</Alert
+				>
+				<Field
+					v-if="byBatch && !batches && lots.length"
+					:label="t('lots.code')"
+				>
+					<NativeSelect
+						v-model="lotCode"
+						data-testid="known-lot"
+						:items="[
+							{ value: '', label: t('lots.without.batch') },
+							...lots.map((l) => ({
+								value: l.code,
+								label: l.code,
+							})),
+						]"
+					/>
+				</Field>
+				<Field
 					:label="t('stock.bestBefore')"
 					:helper-text="
-						suggested && expiresOn
-							? t('stock.shelfLifeHint')
-							: undefined
+						lotBrought && knownLot
+							? t('lots.dateTaken', { code: knownLot.code })
+							: suggested && expiresOn
+								? t('stock.shelfLifeHint')
+								: undefined
 					"
 				>
 					<DatePicker

@@ -90,3 +90,20 @@ it('the timeline is hidden without items in the window', () => {
 	]);
 	expect(wrapper.find('section').exists()).toBe(false);
 });
+
+it('takes the date of the batch where the row has none, and names the batch', () => {
+	const wrapper = mountTimeline([
+		{
+			...row('1', 'Salmon', null),
+			lot: {
+				id: 'x',
+				code: 'L1',
+				kind: 'batch',
+				expiresOn: '2026-12-23',
+			},
+		},
+	]);
+	const item = wrapper.get('[data-testid="timeline-item"]');
+	expect(item.text()).toContain('tomorrow');
+	expect(item.text()).toContain('Batch L1');
+});

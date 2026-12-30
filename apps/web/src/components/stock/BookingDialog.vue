@@ -6,8 +6,9 @@
 		formatQuantity,
 		newMovementId,
 		parseQuantity,
+		todayIso,
 	} from '@wirestock/client';
-	import { useMutation, useQueryClient } from '@tanstack/vue-query';
+	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		Alert,
 		Button,
@@ -17,16 +18,30 @@
 		Input,
 		NativeSelect,
 		NumberInput,
+		RadioCard,
+		RadioGroup,
+		toast,
 	} from '@wirecore/wirelayer-vue';
+	import { useDebounced } from '../../lib/debounced';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import {
+		bestBefore,
+		byLot,
+		dayText,
+		isTracked,
+		lotLabel,
+		partsText,
+		withdrawalPlanQuery,
+	} from '../../lib/lots';
+	import {
 		bookMutation,
 		locationLabel,
+		stockQuery,
 		type LocationRow,
 	} from '../../lib/stock';
 	import { useEntryUnit } from '../../lib/units';
-	import type { BookingKind, StockRow } from './types';
+	import type { BookingKind, StockRow, TakeFrom } from './types';
 
 	const props = defineProps<{
 		spaceId: string;
@@ -34,6 +49,8 @@
 		locations: LocationRow[];
 		/// The row the booking acts on.
 		item: StockRow;
+		/// For a tracked product: what is chosen at first, else that row.
+		take?: TakeFrom;
 		/// The space has a shopping list (empty mentions it).
 		shopping?: boolean;
 		/// The space has the module `units`: a unit can be chosen.
@@ -48,10 +65,104 @@
 	// or a retry books once.
 	const movementId = newMovementId();
 
-	const onHand = Number(props.item.quantity);
 	const unit = props.item.product.baseUnit;
+
+	// Of a tracked product other batches may lie at the place.
+	const choosable =
+		(props.type === 'consume' || props.type === 'move') &&
+		(isTracked(props.item.product) || !!props.item.lot);
+	const { data: there } = useQuery({
+		queryKey: [
+			'stock',
+			props.spaceId,
+			props.item.location.id,
+			'booking',
+			props.item.product.id,
+		],
+		queryFn: () =>
+			gql(stockQuery, {
+				spaceId: props.spaceId,
+				locationId: props.item.location.id,
+				includeSublocations: false,
+				productId: props.item.product.id,
+				sort: 'EXPIRES_ON',
+			}),
+		enabled: choosable,
+	});
+	const rows = computed<StockRow[]>(() => there.value?.stock ?? [props.item]);
+	const sumOf = (list: StockRow[]) =>
+		Math.round(
+			list.reduce((sum, r) => sum + Number(r.quantity), 0) * 1000
+		) / 1000;
+	const choice = ref<string | null>(
+		props.take === 'oldest' ? 'oldest' : 'one'
+	);
+	const oldest = computed(() => choosable && choice.value === 'oldest');
+	/// What can be named: each batch as a whole, rows without one, and the row
+	/// the dialog was opened from.
+	const options = computed(() => {
+		const own = (props.take ?? 'row') === 'row' ? props.item.id : '';
+		const found = new Map<string, StockRow[]>();
+		for (const row of rows.value) {
+			const { lot } = row;
+			const same = rows.value.filter((r) => lot && r.lot?.id === lot.id);
+			if (row.id === own || !lot) found.set(`row:${row.id}`, [row]);
+			if (lot && (row.id !== own || same.length > 1))
+				found.set(`lot:${lot.id}`, same);
+		}
+		return [...found].map(([value, list]) => {
+			const row = list[0]!;
+			const single = value.startsWith('row:');
+			const until = bestBefore(row);
+			return {
+				value,
+				list,
+				label: [
+					lotLabel(row),
+					until &&
+						t('stock.bestBeforeDate', { date: dayText(until) }),
+					single &&
+						row.openedOn &&
+						t('stock.opened', { date: dayText(row.openedOn) }),
+					formatQuantity(sumOf(list), unit, locale.value),
+					single &&
+						row.lot &&
+						found.has(`lot:${row.lot.id}`) &&
+						t('lots.onlyRow'),
+				]
+					.filter(Boolean)
+					.join(', '),
+			};
+		});
+	});
+	const chosen = ref(
+		props.take === 'lot' && props.item.lot
+			? `lot:${props.item.lot.id}`
+			: `row:${props.item.id}`
+	);
+	const picked = computed(
+		() =>
+			options.value.find((o) => o.value === chosen.value) ??
+			options.value[0]
+	);
+	const source = computed(() => {
+		if (oldest.value) return {};
+		const [kind, id] = (choosable && picked.value?.value.split(':')) || [];
+		// Exactly this row, not every row of the product there.
+		return kind === 'lot'
+			? { lotId: id }
+			: { stockItemId: id ?? props.item.id };
+	});
+	const onHand = computed(() => {
+		if (!choosable) return Number(props.item.quantity);
+		return sumOf(oldest.value ? rows.value : (picked.value?.list ?? []));
+	});
 	const quantity = ref<number | null>(
-		props.type === 'adjust' ? onHand : props.type === 'consume' ? 1 : null
+		props.type === 'adjust'
+			? onHand.value
+			: props.type === 'consume'
+				? 1
+				: null
 	);
 	const entry = useEntryUnit(
 		() => props.item.product,
@@ -63,7 +174,7 @@
 	let filled = quantity.value;
 	watch(unitId, () => {
 		if (props.type !== 'adjust' || quantity.value !== filled) return;
-		filled = quantity.value = entry.fromBase(onHand);
+		filled = quantity.value = entry.fromBase(onHand.value);
 	});
 	const toLocation = ref('');
 	const note = ref('');
@@ -89,18 +200,77 @@
 			timeZone: 'UTC',
 		}).format(new Date(iso));
 	const description = computed(() => {
-		const { product, expiresOn, openedOn } = props.item;
+		const { product, openedOn, lot } = props.item;
+		if (rows.value.length > 1) {
+			const lots = new Set(rows.value.map((r) => r.lot?.id));
+			const all = amount(sumOf(rows.value));
+			return `${product.name}, ${
+				lots.has(undefined)
+					? all
+					: t('lots.inBatches', { quantity: all }, lots.size)
+			}`;
+		}
+		const expiresOn = bestBefore(props.item);
+		const name = [product.name, lotLabel(props.item)]
+			.filter(Boolean)
+			.join(', ');
 		const text =
-			props.type === 'consume' && expiresOn
+			(props.type === 'consume' || lot) && expiresOn
 				? t('stock.expiresDescription', {
-						name: product.name,
+						name,
 						date: dateText(expiresOn),
 					})
-				: product.name;
+				: name;
 		return openedOn
 			? `${text}, ${t('stock.opened', { date: dateText(openedOn) })}`
 			: text;
 	});
+	// The plan follows the amount after a typing pause; one for another amount
+	// is not shown.
+	const planned = computed(() =>
+		oldest.value && quantity.value
+			? String(entry.toBase(quantity.value))
+			: ''
+	);
+	const asked = useDebounced(planned);
+	const { data: planData } = useQuery({
+		queryKey: computed(() => [
+			'stock',
+			props.spaceId,
+			props.item.location.id,
+			'plan',
+			props.item.product.id,
+			asked.value,
+		]),
+		queryFn: () =>
+			gql(withdrawalPlanQuery, {
+				spaceId: props.spaceId,
+				productId: props.item.product.id,
+				locationId: props.item.location.id,
+				quantity: asked.value,
+			}),
+		enabled: () => !!asked.value,
+	});
+	const plan = computed(() =>
+		planned.value && planned.value === asked.value
+			? (planData.value?.withdrawalPlan ?? [])
+			: []
+	);
+	/// The batches with a date that the plan uses up here.
+	const usedUp = computed(() =>
+		byLot(plan.value).flatMap(({ lot, quantity }) => {
+			const list = rows.value.filter((r) => lot && r.lot?.id === lot.id);
+			const until = list[0]?.lot?.expiresOn;
+			if (!until || quantity < sumOf(list)) return [];
+			const today = todayIso(new Date());
+			return t(
+				until.slice(0, 10) < today
+					? 'lots.usedUpExpired'
+					: 'lots.usedUp',
+				{ code: lot!.code, date: dayText(until) }
+			);
+		})
+	);
 	const targets = computed(() => [
 		{ value: '', label: '–' },
 		...props.locations
@@ -110,19 +280,23 @@
 	const helper = computed(() => {
 		const sum = entry.sum(quantity.value);
 		if (props.type !== 'adjust')
-			return [sum, t('stock.available', { quantity: amount(onHand) })]
+			return [
+				sum,
+				t('stock.available', { quantity: amount(onHand.value) }),
+			]
 				.filter(Boolean)
 				.join(' ');
 		const booked = [
 			sum,
-			t('stock.bookedSoFar', { quantity: amount(onHand) }),
+			t('stock.bookedSoFar', { quantity: amount(onHand.value) }),
 		]
 			.filter(Boolean)
 			.join(' ');
 		if (quantity.value == null) return booked;
 		// Rounded to the 3 decimals a quantity has; typographic minus.
 		const diff =
-			Math.round((entry.toBase(quantity.value) - onHand) * 1000) / 1000;
+			Math.round((entry.toBase(quantity.value) - onHand.value) * 1000) /
+			1000;
 		const difference = new Intl.NumberFormat(locale.value, {
 			maximumFractionDigits: 3,
 			signDisplay: 'exceptZero',
@@ -161,8 +335,7 @@
 					type: props.type,
 					productId: props.item.product.id,
 					locationId: props.item.location.id,
-					// Exactly this row, not every row of the product there.
-					stockItemId: props.item.id,
+					...source.value,
 					...(props.type === 'move' && {
 						toLocationId: toLocation.value,
 					}),
@@ -170,7 +343,17 @@
 					...(note.value && { note: note.value }),
 				},
 			}),
-		onSuccess: async () => {
+		onSuccess: async ({ book }) => {
+			// Somebody else may have booked since the plan was made.
+			const parts = book.movement.parts ?? [];
+			if (choosable && parts.length)
+				toast({
+					type: 'success',
+					title: t(
+						props.type === 'move' ? 'lots.moved' : 'lots.taken'
+					),
+					description: partsText(parts, unit),
+				});
 			await queryClient.invalidateQueries({ queryKey: ['stock'] });
 			await queryClient.invalidateQueries({ queryKey: ['movements'] });
 			// A booking adds and drops automatic entries.
@@ -260,12 +443,41 @@
 						/>
 					</Field>
 				</div>
-				<p v-else data-testid="empty-explain">
+				<p v-if="type === 'empty'" data-testid="empty-explain">
 					{{ t('stock.emptyExplain', { quantity: amount(onHand) }) }}
 					<template v-if="shopping">{{
 						t('stock.emptyShopping')
 					}}</template>
 				</p>
+				<template v-if="choosable && rows.length > 1">
+					<RadioGroup v-model="choice" :label="t('lots.code')">
+						<RadioCard
+							value="oldest"
+							:title="t('lots.oldest')"
+							:description="
+								partsText(plan, unit) || t('lots.oldestHint')
+							"
+							data-testid="take-oldest"
+						/>
+						<RadioCard
+							value="one"
+							:title="t('lots.pick')"
+							:description="t('lots.pickHint')"
+							data-testid="take-one"
+						/>
+					</RadioGroup>
+					<NativeSelect
+						v-if="!oldest"
+						:model-value="picked?.value"
+						:aria-label="t('lots.code')"
+						:items="options"
+						data-testid="pick-lot"
+						@update:model-value="(value) => (chosen = value)"
+					/>
+					<Alert v-if="usedUp.length" status="info">{{
+						usedUp.join(' ')
+					}}</Alert>
+				</template>
 				<Field :label="t('stock.note')" optional
 					><Input
 						v-model="note"

@@ -196,7 +196,9 @@
 				i > 0
 		);
 	const single = (line: CountLine) =>
-		line.rows.filter((r) => r.counted != null && line.rows.length > 1);
+		line.rows.filter(
+			(r) => r.counted != null && (line.rows.length > 1 || r.lot)
+		);
 
 	const product = {
 		id: 'product',
@@ -380,6 +382,7 @@
 											)
 										: inputs.delete(row.id)
 							"
+							:space-id="space.id"
 							:count-id="id"
 							:line="row"
 							:units="units"
@@ -388,6 +391,7 @@
 								unstored = '';
 								reload();
 							"
+							@stale="reload"
 						/>
 					</template>
 					<template #cell-state="{ row }">
@@ -418,9 +422,9 @@
 							/></span>
 							<span
 								v-for="r in single(row)"
-								:key="rowText(r)"
+								:key="rowText(r, row.product)"
 								class="text-[13px] text-muted"
-								>{{ rowText(r) }}:
+								>{{ rowText(r, row.product) }}:
 								{{ amount(r.expected, row) }}</span
 							>
 						</div>
@@ -438,7 +442,7 @@
 							/></span>
 							<span
 								v-for="r in single(row)"
-								:key="rowText(r)"
+								:key="rowText(r, row.product)"
 								class="text-[13px] text-muted"
 								>{{ amount(r.counted, row) }}</span
 							>

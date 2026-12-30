@@ -15,7 +15,9 @@ export class GqlError extends Error {
 		readonly max?: number,
 		/// `extensions.count` of COUNT_OVERLAP and IN_COUNT: the count that is in
 		/// the way.
-		readonly count?: { id: string; name: string }
+		readonly count?: { id: string; name: string },
+		/// `extensions.expiresOn` of LOT_DATE: the date the batch has.
+		readonly expiresOn?: string
 	) {
 		super(message);
 	}
@@ -67,7 +69,10 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 			typeof first?.extensions?.max === 'number'
 				? first.extensions.max
 				: undefined,
-			first?.extensions?.count as GqlError['count']
+			first?.extensions?.count as GqlError['count'],
+			typeof first?.extensions?.expiresOn === 'string'
+				? first.extensions.expiresOn
+				: undefined
 		);
 	}
 }

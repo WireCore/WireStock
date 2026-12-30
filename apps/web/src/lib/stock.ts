@@ -69,10 +69,16 @@ export const stockQuery = graphql(`
 		$search: String
 		$expiringWithinDays: Int
 		$sort: StockSort
+		$includeSublocations: Boolean
+		$productId: ID
+		$lotKind: LotKind
 	) {
 		stock(
 			spaceId: $spaceId
 			locationId: $locationId
+			includeSublocations: $includeSublocations
+			productId: $productId
+			lotKind: $lotKind
 			search: $search
 			expiringWithinDays: $expiringWithinDays
 			sort: $sort
@@ -83,11 +89,18 @@ export const stockQuery = graphql(`
 			quantity
 			needsReview
 			updatedAt
+			lot {
+				id
+				code
+				kind
+				expiresOn
+			}
 			product {
 				id
 				name
 				category
 				baseUnit
+				tracking
 				shelfLifeDays
 				openedLifeDays
 				units {
@@ -111,6 +124,7 @@ export const productsQuery = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			shelfLifeDays
 			imageUrl
 			units {
@@ -150,7 +164,16 @@ export const bookMutation = graphql(`
 		book(input: $input) {
 			movement {
 				id
+				parts {
+					lot {
+						id
+						code
+						kind
+					}
+					quantity
+				}
 			}
+			lotMissing
 		}
 	}
 `);
@@ -197,6 +220,14 @@ export const movementsQuery = graphql(`
 				id
 				name
 				baseUnit
+			}
+			parts {
+				lot {
+					id
+					code
+					kind
+				}
+				quantity
 			}
 			fromLocation {
 				id

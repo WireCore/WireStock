@@ -28,6 +28,7 @@
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
 	import { gql } from '../../lib/graphql';
+	import { byLot, lotText } from '../../lib/lots';
 	import TabularNum from '../TabularNum.vue';
 	import {
 		dateTimeText,
@@ -148,6 +149,26 @@
 				locale.value
 			)} (${formatQuantity(Math.abs(quantity), m.product.baseUnit, locale.value)})`;
 		return m.type === 'adjust' && quantity > 0 ? `+${text}` : text;
+	}
+	/// The batches of a booking; none where it had nothing to do with one.
+	function lots(m: Row) {
+		const parts = byLot(m.parts ?? []);
+		if (!parts.some((p) => p.lot)) return [];
+		return parts.map(({ lot, quantity }) => ({
+			lot,
+			text: [
+				lot ? lotText(lot) : t('lots.without.batch'),
+				...(parts.length > 1
+					? [
+							formatQuantity(
+								quantity,
+								m.product?.baseUnit ?? '',
+								locale.value
+							),
+						]
+					: []),
+			].join(': '),
+		}));
 	}
 	const rowId = (m: Row) => m.id;
 	const who = (m: Row) =>
@@ -272,6 +293,27 @@
 							t(`history.types.${row.type}`)
 						}}</span>
 					</div>
+				</template>
+				<template #cell-product="{ row }">
+					{{ row.product?.name ?? row.movedLocation?.name }}
+					<template
+						v-for="{ lot, text } in lots(row)"
+						:key="lot?.id ?? ''"
+					>
+						<RouterLink
+							v-if="lot"
+							:to="{
+								name: 'space-batch',
+								params: { id: spaceId, lotId: lot.id },
+							}"
+							class="block w-fit text-[13px] text-muted underline max-sm:flex max-sm:min-h-11 max-sm:items-center"
+							data-testid="history-lot"
+							>{{ text }}</RouterLink
+						>
+						<span v-else class="block text-[13px] text-muted">{{
+							text
+						}}</span>
+					</template>
 				</template>
 				<template #cell-person="{ row }">
 					<div class="flex items-center gap-2">

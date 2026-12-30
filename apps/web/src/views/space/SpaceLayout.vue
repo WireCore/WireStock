@@ -25,7 +25,11 @@
 	import BookingDialog from '../../components/stock/BookingDialog.vue';
 	import OpenDialog from '../../components/stock/OpenDialog.vue';
 	import ReceiveDialog from '../../components/stock/ReceiveDialog.vue';
-	import type { BookingKind, StockRow } from '../../components/stock/types';
+	import type {
+		BookingKind,
+		StockRow,
+		TakeFrom,
+	} from '../../components/stock/types';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { addShoppingItemMutation } from '../../lib/shopping';
@@ -70,6 +74,9 @@
 		...(shopping.value
 			? [{ name: 'space-shopping', label: t('shopping.tab') }]
 			: []),
+		...(space.value?.modules.includes('batches')
+			? [{ name: 'space-batches', label: t('lots.tab') }]
+			: []),
 		...(space.value?.modules.includes('inventory')
 			? [{ name: 'space-counts', label: t('counts.tab') }]
 			: []),
@@ -89,6 +96,7 @@
 			'space-labels',
 			'space-counts',
 			'space-count',
+			'space-batch',
 		].includes(String(route.name))
 	);
 	const changes = computed(
@@ -100,6 +108,7 @@
 	const currentTab = computed(() => {
 		const name = String(route.name);
 		if (name === 'space-count') return 'space-counts';
+		if (name === 'space-batch') return 'space-batches';
 		return ['space-import', 'space-labels', 'space-location'].includes(name)
 			? 'space'
 			: name;
@@ -128,14 +137,18 @@
 
 	const booking = ref<
 		| { type: 'receive'; mode: 'search' | 'code' }
-		| { type: Exclude<BookingKind, 'receive'>; item: StockRow }
+		| {
+				type: Exclude<BookingKind, 'receive'>;
+				item: StockRow;
+				take?: TakeFrom;
+		  }
 		| null
 	>(null);
-	function book(type: BookingKind, item?: StockRow) {
+	function book(type: BookingKind, item?: StockRow, take?: TakeFrom) {
 		booking.value =
 			type === 'receive' || !item
 				? { type: 'receive', mode: 'search' }
-				: { type, item };
+				: { type, item, take };
 	}
 	function receive(mode: 'search' | 'code') {
 		booking.value = { type: 'receive', mode };
@@ -349,6 +362,7 @@
 			"
 			:units="space.modules.includes('units')"
 			:min-stock="space.modules.includes('minStock')"
+			:batches="space.modules.includes('batches')"
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"
@@ -370,6 +384,7 @@
 			:space-id="id"
 			:type="booking.type"
 			:item="booking.item"
+			:take="booking.take"
 			:shopping="shopping"
 			:units="space.modules.includes('units')"
 			:locations="locations"

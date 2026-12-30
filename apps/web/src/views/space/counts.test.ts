@@ -23,6 +23,9 @@ type State = {
 	modules: string[];
 	/// Answers mutations only then.
 	wait: Promise<void> | null;
+	/// The known batches of every product.
+	lots: unknown[];
+	tracking: string;
 };
 const state = vi.hoisted((): State => ({
 	calls: [],
@@ -32,6 +35,8 @@ const state = vi.hoisted((): State => ({
 	confirmed: true,
 	modules: [],
 	wait: null,
+	lots: [],
+	tracking: 'none',
 }));
 const confirm = vi.hoisted(() => vi.fn());
 vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
@@ -50,9 +55,16 @@ vi.mock('../../lib/graphql', () => ({
 		if (name === 'Products')
 			return Promise.resolve({
 				products: [
-					{ id: 'p9', name: 'Washers', baseUnit: 'pcs', units: [] },
+					{
+						id: 'p9',
+						name: 'Washers',
+						baseUnit: 'pcs',
+						units: [],
+						tracking: state.tracking,
+					},
 				],
 			});
+		if (name === 'Lots') return Promise.resolve({ lots: state.lots });
 		state.calls.push({ name, vars });
 		if (state.error) {
 			const failure = Object.assign(new Error('x'), state.error);
@@ -164,6 +176,8 @@ beforeEach(() => {
 	state.confirmed = true;
 	state.modules = ['inventory', 'units'];
 	state.wait = null;
+	state.lots = [];
+	state.tracking = 'none';
 	confirm.mockReset();
 	confirm.mockImplementation(() => Promise.resolve(state.confirmed));
 	state.session = {
@@ -361,8 +375,13 @@ it('counts a date that is not in stock', async () => {
 	await type(wrapper, 'count-row', '1', 1);
 	expect(input('CountLine').map((i) => i.rows)).toEqual([
 		[
-			{ expiresOn: DAY, openedOn: null, quantity: '9' },
-			{ expiresOn: '2027-02-01', openedOn: null, quantity: '1' },
+			{ expiresOn: DAY, openedOn: null, lotId: null, quantity: '9' },
+			{
+				expiresOn: '2027-02-01',
+				openedOn: null,
+				lotId: null,
+				quantity: '1',
+			},
 		],
 	]);
 });
@@ -412,10 +431,22 @@ it('counts each date for itself', async () => {
 	await type(wrapper, 'count-row', '4');
 	await type(wrapper, 'count-row', '5', 1);
 	expect(input('CountLine').map((i) => i.rows)).toEqual([
-		[{ expiresOn: '2027-01-05', openedOn: null, quantity: '4' }],
 		[
-			{ expiresOn: '2027-01-05', openedOn: null, quantity: '4' },
-			{ expiresOn: null, openedOn: null, quantity: '5' },
+			{
+				expiresOn: '2027-01-05',
+				openedOn: null,
+				lotId: null,
+				quantity: '4',
+			},
+		],
+		[
+			{
+				expiresOn: '2027-01-05',
+				openedOn: null,
+				lotId: null,
+				quantity: '4',
+			},
+			{ expiresOn: null, openedOn: null, lotId: null, quantity: '5' },
 		],
 	]);
 	expect(input('CountLine')[0]).not.toHaveProperty('quantity');
@@ -701,8 +732,18 @@ it('a recount row by row sends only what was entered for it, all rows of it', as
 	await type(wrapper, 'count-row', '3');
 	expect(input('CountLine').map((i) => i.rows)).toEqual([
 		[
-			{ expiresOn: '2027-01-05', openedOn: null, quantity: '3' },
-			{ expiresOn: '2027-03-01', openedOn: null, quantity: '4' },
+			{
+				expiresOn: '2027-01-05',
+				openedOn: null,
+				lotId: null,
+				quantity: '3',
+			},
+			{
+				expiresOn: '2027-03-01',
+				openedOn: null,
+				lotId: null,
+				quantity: '4',
+			},
 		],
 	]);
 	// Stored: the next count starts anew.
@@ -727,4 +768,236 @@ it('a recount row by row sends only what was entered for it, all rows of it', as
 	const [first, again] = input('CountLine');
 	expect(again!.rows).toEqual(first!.rows);
 	expect(again!.id).not.toBe(first!.id);
+});
+
+const lot = (code: string, expiresOn: string | null = DAY) => ({
+	id: `lot${code}`,
+	code,
+	kind: 'batch',
+	expiresOn,
+});
+const A = lot('A');
+const B = lot('B');
+const lotRow = (
+	of: ReturnType<typeof lot> | null,
+	expected: string,
+	more: object = {}
+) => ({
+	...row(expected),
+	expiresOn: of?.expiresOn ?? null,
+	lot: of,
+	...more,
+});
+const salmon = (rows: object[], more: object = {}) => {
+	const plain = line('1', 'Salmon', { rows, ...more });
+	return { ...plain, product: { ...plain.product, tracking: 'batch' } };
+};
+const sent = () => input('CountLine').map((i) => i.rows);
+
+it('counts two batches of the same date each for itself', async () => {
+	state.session.lines = [
+		salmon([lotRow(A, '4'), lotRow(B, '6'), lotRow(null, '1')]),
+	];
+	const { wrapper } = await open(CountView);
+	// By row from the start: a sum would not say which batch.
+	expect(rowFields(wrapper)).toEqual(['', '', '']);
+	const text = tidy(wrapper.text());
+	expect(text).toContain('Batch A, Best before 01/05/2027');
+	expect(text).toContain('Batch B, Best before 01/05/2027');
+	expect(text).toContain('without a batch');
+
+	// What was left out is named before anything is stored.
+	await type(wrapper, 'count-row', '4');
+	expect(state.calls).toEqual([]);
+	const alert = tidy(wrapper.get('[role="alert"]').text());
+	expect(alert).toContain('Batch B, Best before 01/05/2027; without a batch');
+	await type(wrapper, 'count-row', '5', 1);
+	expect(state.calls).toEqual([]);
+	await get(wrapper, 'count-without').trigger('click');
+	await flushPromises();
+	expect(sent()).toEqual([
+		[
+			{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '4' },
+			{ expiresOn: DAY, openedOn: null, lotId: 'lotB', quantity: '5' },
+		],
+	]);
+});
+
+it('sends the dates of the row itself, an undated one shows that of its batch', async () => {
+	state.session.lines = [salmon([lotRow(A, '4', { expiresOn: null })])];
+	const { wrapper } = await open(CountView);
+	expect(tidy(wrapper.text())).toContain('Batch A, Best before 01/05/2027');
+	await type(wrapper, 'count-row', '4');
+	expect(sent()).toEqual([
+		[{ expiresOn: null, openedOn: null, lotId: 'lotA', quantity: '4' }],
+	]);
+});
+
+it('stock that changed meanwhile is loaded again, what was typed stays', async () => {
+	state.session.lines = [salmon([lotRow(A, '4'), lotRow(B, '6')])];
+	const { wrapper } = await open(CountView);
+	const fields = wrapper.findAll<HTMLInputElement>(
+		'[data-testid="count-row"]'
+	);
+	await fields[0]!.setValue('4');
+	state.error = { code: 'VALIDATION', reason: 'LOT_ROWS' };
+	// A pack of A was opened, B is gone.
+	state.session.lines = [
+		salmon([
+			lotRow(A, '3'),
+			lotRow(A, '1', { openedOn: '2026-12-01', expiresOn: '2026-12-04' }),
+		]),
+	];
+	await type(wrapper, 'count-row', '6', 1);
+	expect(tidy(wrapper.get('[role="alert"]').text())).toContain(
+		i18n.global.t('counts.changed')
+	);
+	expect(rowFields(wrapper)).toEqual(['4', '', '6']);
+	expect(tidy(wrapper.text())).toContain(
+		'Batch A, Best before 12/04/2026, opened 12/01/2026'
+	);
+	// B is still named, and can be taken away.
+	await get(wrapper, 'count-remove-date').trigger('click');
+	await type(wrapper, 'count-row', '1', 1);
+	expect(sent()[1]).toEqual([
+		{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '4' },
+		{
+			expiresOn: '2026-12-04',
+			openedOn: '2026-12-01',
+			lotId: 'lotA',
+			quantity: '1',
+		},
+	]);
+	expect(input('CountLine')[1]!.id).not.toBe(input('CountLine')[0]!.id);
+});
+
+async function addLot(w: Page, id: string, openedOn?: string) {
+	if (!has(w, 'count-lot')) await get(w, 'count-add-lot').trigger('click');
+	await flushPromises();
+	await get(w, 'count-lot').setValue(id);
+	if (openedOn)
+		w.findComponent(DatePicker as Component).vm.$emit(
+			'update:modelValue',
+			openedOn
+		);
+	await flushPromises();
+	await get(w, 'count-lot-submit').trigger('click');
+	await flushPromises();
+}
+
+it('adds a known batch that was found, an unknown one is received first', async () => {
+	state.modules.push('expiry');
+	state.lots = [A, B, lot('C', null)];
+	state.session.lines = [salmon([lotRow(A, '4')])];
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-add-lot').trigger('click');
+	await flushPromises();
+	expect(wrapper.text()).toContain(i18n.global.t('counts.addLotHint'));
+	expect(wrapper.text()).not.toContain(i18n.global.t('counts.otherDate'));
+
+	// A lies there already: no second row of it.
+	await addLot(wrapper, 'lotA');
+	expect(rowFields(wrapper)).toEqual(['']);
+	expect(wrapper.text()).toContain(i18n.global.t('counts.lotThere'));
+	await addLot(wrapper, 'lotC');
+	await addLot(wrapper, 'lotA', '2026-12-02');
+	expect(rowFields(wrapper)).toEqual(['', '', '']);
+	await type(wrapper, 'count-row', '3');
+	expect(tidy(wrapper.get('[role="alert"]').text())).toContain('Batch C');
+	expect(state.calls).toEqual([]);
+	await type(wrapper, 'count-row', '2', 1);
+	await type(wrapper, 'count-row', '1', 2);
+	expect(sent()).toEqual([
+		[
+			{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '3' },
+			{ expiresOn: null, openedOn: null, lotId: 'lotC', quantity: '2' },
+			{
+				expiresOn: DAY,
+				openedOn: '2026-12-02',
+				lotId: 'lotA',
+				quantity: '1',
+			},
+		],
+	]);
+});
+
+it('offers the opened packs that are there before another opening day', async () => {
+	state.modules.push('expiry');
+	state.lots = [A];
+	state.session.lines = [
+		salmon([lotRow(A, '1', { openedOn: '2026-12-01' })]),
+	];
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-add-lot').trigger('click');
+	await flushPromises();
+	await get(wrapper, 'count-lot').setValue('lotA');
+	expect(tidy(wrapper.text())).toContain(
+		'Opened packs of it are listed above: Batch A, Best before 01/05/2027, opened 12/01/2026'
+	);
+	await addLot(wrapper, 'lotA', '2026-12-01');
+	expect(rowFields(wrapper)).toEqual(['']);
+	// Unopened ones beside it are another row.
+	wrapper
+		.findComponent(DatePicker as Component)
+		.vm.$emit('update:modelValue', null);
+	await addLot(wrapper, 'lotA');
+	expect(rowFields(wrapper)).toEqual(['', '']);
+});
+
+it('a row only an earlier count found is taken back by leaving it out', async () => {
+	state.session.lines = [
+		salmon(
+			[
+				lotRow(A, '4', { counted: '4' }),
+				lotRow(A, '0', { openedOn: '2026-12-01', counted: '1' }),
+			],
+			counted('5', '1')
+		),
+	];
+	const { wrapper } = await open(CountView);
+	await type(wrapper, 'count-row', '4');
+	expect(state.calls).toEqual([]);
+	await type(wrapper, 'count-row', '0', 1);
+	expect(sent()).toEqual([
+		[{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '4' }],
+	]);
+});
+
+it('a tracked product not on the list is added with its batch', async () => {
+	state.tracking = 'batch';
+	state.lots = [A];
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-add').trigger('click');
+	await flushPromises();
+	vi.useFakeTimers({ toFake: ['setTimeout'] });
+	await body.get('[data-testid="add-search"]').setValue('wash');
+	vi.runAllTimers();
+	vi.useRealTimers();
+	await flushPromises();
+	await body.get('[data-testid="pick-option"]').trigger('click');
+	await flushPromises();
+	await body.get('[data-testid="add-quantity"]').setValue('4');
+	const button = body.get('[data-testid="add-submit"]');
+	expect(button.attributes('disabled')).toBeDefined();
+	expect(body.text()).toContain(i18n.global.t('counts.addLotHint'));
+	await body.get('[data-testid="add-lot"]').setValue('lotA');
+	expect(button.attributes('disabled')).toBeUndefined();
+	await body.get('form').trigger('submit');
+	await flushPromises();
+	const [first] = input('CountLine');
+	expect(first).not.toHaveProperty('quantity');
+	expect(first!.rows).toEqual([
+		{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '4' },
+	]);
+});
+
+it('the check names the batch, also a single one', async () => {
+	Object.assign(state.session, { status: 'submitted' });
+	state.session.lines = [
+		salmon([lotRow(A, '4', { counted: '3' })], counted('3', '-1')),
+	];
+	const { wrapper } = await open(CountView);
+	expect(tidy(wrapper.get('tbody').text())).toContain(
+		'Batch A, Best before 01/05/2027: 4 pcs'
+	);
 });

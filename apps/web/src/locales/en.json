@@ -141,7 +141,13 @@
 			"COUNT_MERGED": "The product was merged with another one after it was counted. Please count it again.",
 			"COUNT_PLACE": "This location is not part of the stock count.",
 			"IN_COUNT": "This is being counted in a stock count. It has to be closed or cancelled first.",
-			"IN_COUNT_NAMED": "This is being counted in the stock count “{name}”. It has to be closed or cancelled first."
+			"IN_COUNT_NAMED": "This is being counted in the stock count “{name}”. It has to be closed or cancelled first.",
+			"SERIALS_IN_STOCK": "Devices with a serial number are still in stock. Take them out first, then the tracking can be changed.",
+			"NOT_TRACKED": "The product is no longer tracked like this, the setting was changed in the catalog meanwhile.",
+			"LOT_DATE": "This batch already has another best-before date.",
+			"LOT_ROWS": "The stock of this batch has changed meanwhile. Check the items and count again.",
+			"TRACKING": "The two products are tracked differently. Set the same tracking for both in the catalog first.",
+			"SERIALS_COLLIDE": "Both products have devices with the same serial number. They cannot be merged like this."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -564,7 +570,18 @@
 		"openedLifeHint": "Sets the new date when you mark something as opened.",
 		"unsavedTitle": "Unsaved changes",
 		"unsavedText": "Save your changes to this item or discard them before you go on.",
-		"discard": "Discard"
+		"discard": "Discard",
+		"tracking": "Tracking",
+		"trackingHint": "Decides what is asked for when booking.",
+		"trackings": {
+			"none": "None",
+			"batch": "By batch",
+			"serial": "By serial number"
+		},
+		"trackingStock": {
+			"batch": "Stock that is already there stays “without a batch” until it is used or stored again with one.",
+			"serial": "Stock that is already there stays “without a serial number” until it is used or stored again with one."
+		}
 	},
 	"scan": {
 		"noCamera": "Type the code instead.",
@@ -1061,7 +1078,87 @@
 		"closedText": "By {name}, {time}.",
 		"skipped": {
 			"NEGATIVE": "{quantity} is booked, there is no more left.",
-			"COUNTED_LATER": "{quantity} is booked, the stock was already counted by hand afterwards."
-		}
+			"COUNTED_LATER": "{quantity} is booked, the stock was already counted by hand afterwards.",
+			"SERIAL_ELSEWHERE": "Not booked: the device is still in stock at another location. Count it there too, or move it."
+		},
+		"lotsLeft": "Not counted yet: {rows}. What you leave out stays as it is.",
+		"changed": "The stock has changed meanwhile and the items were reloaded. Check your numbers and save again.",
+		"addLot": "Found another batch",
+		"addLotHint": "Known batches only. Store a new one first, then count it.",
+		"addLotOpened": "Opened on",
+		"addLotSubmit": "Add batch",
+		"lotThere": "This batch is already listed above. Count it there.",
+		"lotThereOpened": "Opened packs of it are listed above: {rows}. Enter another day only if it is none of them.",
+		"lotMissing": "An added batch has no quantity yet: {rows}",
+		"chooseLot": "Please choose",
+		"addLotOpenedHint": "Only for an opened pack that is not listed above.",
+		"without": "Save without these"
+	},
+	"lots": {
+		"tab": "Batches",
+		"all": "All batches",
+		"search": "Search product or batch",
+		"empty": "No batches yet",
+		"emptyText": "Every batch is listed here with its location and quantity once a product is stored with one. Whether a product is tracked by batch is set in the catalog.",
+		"batch": "Batch",
+		"withdraw": "Take out",
+		"withdrawOf": "Take out {name}, {lot}",
+		"trace": "Trace {lot}",
+		"then": ", then ",
+		"chooseBy": "Order",
+		"oldest": "Oldest first",
+		"oldestHint": "Opened packs first, then the earliest best-before date.",
+		"pick": "Choose yourself",
+		"pickHint": "Take from one batch",
+		"inBatches": "{quantity} in {n} batch | {quantity} in {n} batches",
+		"usedUp": "{code} expires on {date} and is used up here after this.",
+		"usedUpExpired": "{code} expired on {date} and is used up here after this.",
+		"taken": "Taken out",
+		"moved": "Moved",
+		"code": "Batch",
+		"codeHint": "It is on the packaging, often after “L”.",
+		"codeMissing": "Please enter the batch.",
+		"dateTaken": "The date of batch {code}.",
+		"dateDiffers": "Batch {code} is already known with the date {date}. A batch has only one best-before date.",
+		"dateTake": "Use {date}",
+		"moduleOff": "The Batches module is switched off in this space. Only known batches can be stored, new ones cannot.",
+		"moduleOffNone": "The Batches module is switched off in this space. The product is stored without a batch.",
+		"bookWithout": "Store without a batch",
+		"missingTitle": "Stored without a batch or serial number",
+		"missingText": "{name} is tracked. To add it: take this amount out and store it again with its number.",
+		"reviewText": "“{mark}” is on amounts that are below zero, were booked without a batch or serial number, or may be there twice because a booking arrived late. Count these items and the mark goes away.",
+		"received": "Received",
+		"used": "Used",
+		"corrected": "Corrected",
+		"inStock": "Still there",
+		"way": "Way of the batch",
+		"wayAll": "Show all {n} bookings",
+		"places": "Where it is now",
+		"placesNone": "Nothing of it is left.",
+		"uses": "Where it went",
+		"usesNone": "Nothing of it was used yet.",
+		"use": "Use",
+		"noNote": "not stated",
+		"elsewhere": "This batch is or was also in other spaces that you cannot see. What is there is not counted here.",
+		"inSpaces": "From the spaces {names}.",
+		"csv": "As CSV",
+		"pdf": "As PDF",
+		"step": "{type}, {quantity}",
+		"fromTo": "{from} to {to}",
+		"name": {
+			"batch": "Batch {code}",
+			"serial": "Serial number {code}"
+		},
+		"title": {
+			"batch": "{name}, batch {code}",
+			"serial": "{name}, serial number {code}"
+		},
+		"without": {
+			"batch": "without a batch",
+			"serial": "without a serial number"
+		},
+		"takeOldest": "Oldest first",
+		"onlyRow": "only this item",
+		"hasOpened": "some opened"
 	}
 }

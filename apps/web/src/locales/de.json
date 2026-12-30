@@ -141,7 +141,13 @@
 			"COUNT_MERGED": "Der Artikel wurde nach dem Zählen mit einem anderen zusammengeführt. Bitte zähle ihn noch einmal.",
 			"COUNT_PLACE": "Dieser Ort gehört nicht zu der Inventur.",
 			"IN_COUNT": "Das wird gerade in einer Inventur gezählt. Sie muss zuerst abgeschlossen oder abgebrochen werden.",
-			"IN_COUNT_NAMED": "Das wird gerade in der Inventur „{name}“ gezählt. Sie muss zuerst abgeschlossen oder abgebrochen werden."
+			"IN_COUNT_NAMED": "Das wird gerade in der Inventur „{name}“ gezählt. Sie muss zuerst abgeschlossen oder abgebrochen werden.",
+			"SERIALS_IN_STOCK": "Davon sind noch Geräte mit Seriennummer im Bestand. Buche sie zuerst aus, dann lässt sich die Verfolgung ändern.",
+			"NOT_TRACKED": "Der Artikel wird nicht mehr so verfolgt, die Einstellung wurde inzwischen im Katalog geändert.",
+			"LOT_DATE": "Diese Charge hat schon ein anderes Haltbarkeitsdatum.",
+			"LOT_ROWS": "Der Bestand dieser Charge hat sich inzwischen geändert. Prüfe die Positionen und zähle noch einmal.",
+			"TRACKING": "Die beiden Artikel werden verschieden verfolgt. Stelle im Katalog zuerst bei beiden dieselbe Verfolgung ein.",
+			"SERIALS_COLLIDE": "Beide Artikel haben Geräte mit derselben Seriennummer. Zusammenführen geht so nicht."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -564,7 +570,18 @@
 		"openedLifeHint": "Daraus ergibt sich das neue Datum, wenn du etwas als geöffnet markierst.",
 		"unsavedTitle": "Ungespeicherte Änderungen",
 		"unsavedText": "Speichere deine Änderungen an diesem Artikel oder verwirf sie, bevor es weitergeht.",
-		"discard": "Verwerfen"
+		"discard": "Verwerfen",
+		"tracking": "Verfolgung",
+		"trackingHint": "Bestimmt, was beim Buchen gefragt wird.",
+		"trackings": {
+			"none": "Keine",
+			"batch": "Nach Charge",
+			"serial": "Nach Seriennummer"
+		},
+		"trackingStock": {
+			"batch": "Bestand, der schon da ist, bleibt „ohne Charge“, bis er verbraucht oder mit Charge neu eingelagert ist.",
+			"serial": "Bestand, der schon da ist, bleibt „ohne Seriennummer“, bis er verbraucht oder mit Seriennummer neu eingelagert ist."
+		}
 	},
 	"scan": {
 		"noCamera": "Gib den Code stattdessen ein.",
@@ -1061,7 +1078,87 @@
 		"closedText": "Von {name}, {time}.",
 		"skipped": {
 			"NEGATIVE": "Gebucht wird {quantity}, mehr ist nicht mehr da.",
-			"COUNTED_LATER": "Gebucht wird {quantity}, der Bestand wurde danach schon von Hand gezählt."
-		}
+			"COUNTED_LATER": "Gebucht wird {quantity}, der Bestand wurde danach schon von Hand gezählt.",
+			"SERIAL_ELSEWHERE": "Nicht gebucht: Das Gerät liegt laut Bestand noch an einem anderen Ort. Zähle es auch dort oder verschiebe es."
+		},
+		"lotsLeft": "Noch nicht gezählt: {rows}. Was du auslässt, bleibt, wie es ist.",
+		"changed": "Der Bestand hat sich inzwischen geändert, die Positionen sind neu geladen. Prüfe deine Zahlen und speichere noch einmal.",
+		"addLot": "Weitere Charge gefunden",
+		"addLotHint": "Nur bekannte Chargen. Eine neue lagerst du zuerst ein, gezählt wird sie danach.",
+		"addLotOpened": "Geöffnet am",
+		"addLotSubmit": "Charge hinzufügen",
+		"lotThere": "Diese Charge steht schon oben. Zähle sie dort.",
+		"lotThereOpened": "Geöffnet steht sie oben schon als: {rows}. Nur wenn es keine davon ist, gib den neuen Tag an.",
+		"lotMissing": "Für eine zusätzliche Charge fehlt die Menge: {rows}",
+		"chooseLot": "Bitte wählen",
+		"addLotOpenedHint": "Nur für eine geöffnete Packung, die oben nicht steht.",
+		"without": "Ohne diese speichern"
+	},
+	"lots": {
+		"tab": "Chargen",
+		"all": "Alle Chargen",
+		"search": "Artikel oder Charge suchen",
+		"empty": "Noch keine Chargen",
+		"emptyText": "Hier steht jede Charge mit Ort und Menge, sobald ein Artikel mit Charge eingelagert ist. Ob ein Artikel nach Charge verfolgt wird, stellst du im Katalog ein.",
+		"batch": "Charge",
+		"withdraw": "Entnehmen",
+		"withdrawOf": "{name}, {lot} entnehmen",
+		"trace": "{lot} zurückverfolgen",
+		"then": ", dann ",
+		"chooseBy": "Reihenfolge",
+		"oldest": "Älteste zuerst",
+		"oldestHint": "Geöffnetes zuerst, dann das früheste Haltbarkeitsdatum.",
+		"pick": "Selbst wählen",
+		"pickHint": "Eine bestimmte Charge entnehmen",
+		"inBatches": "{quantity} in {n} Charge | {quantity} in {n} Chargen",
+		"usedUp": "{code} läuft am {date} ab und ist danach hier aufgebraucht.",
+		"usedUpExpired": "{code} ist am {date} abgelaufen und danach hier aufgebraucht.",
+		"taken": "Entnommen",
+		"moved": "Verschoben",
+		"code": "Charge",
+		"codeHint": "Steht auf der Verpackung, oft hinter „L“.",
+		"codeMissing": "Bitte die Charge eingeben.",
+		"dateTaken": "Das Datum der Charge {code}.",
+		"dateDiffers": "Die Charge {code} ist schon mit dem Datum {date} bekannt. Eine Charge hat nur ein Haltbarkeitsdatum.",
+		"dateTake": "{date} übernehmen",
+		"moduleOff": "Das Modul Chargen ist in diesem Bereich ausgeschaltet. Einlagern lassen sich nur schon bekannte Chargen, neue nicht.",
+		"moduleOffNone": "Das Modul Chargen ist in diesem Bereich ausgeschaltet. Der Artikel wird ohne Charge eingelagert.",
+		"bookWithout": "Ohne Charge einlagern",
+		"missingTitle": "Ohne Charge oder Seriennummer eingelagert",
+		"missingText": "{name} wird verfolgt. Zum Nachtragen: diese Menge ausbuchen und mit Nummer neu einlagern.",
+		"reviewText": "„{mark}“ steht an Mengen, die im Minus sind, ohne Charge oder Seriennummer gebucht wurden oder doppelt da sein können, weil eine Buchung verspätet ankam. Zähle diese Positionen nach, dann verschwindet der Hinweis.",
+		"received": "Eingegangen",
+		"used": "Verbraucht",
+		"corrected": "Korrigiert",
+		"inStock": "Noch vorhanden",
+		"way": "Weg der Charge",
+		"wayAll": "Alle {n} Buchungen zeigen",
+		"places": "Wo sie jetzt liegt",
+		"placesNone": "Davon ist nichts mehr da.",
+		"uses": "Wohin sie ging",
+		"usesNone": "Davon wurde noch nichts verbraucht.",
+		"use": "Verwendung",
+		"noNote": "ohne Angabe",
+		"elsewhere": "Diese Charge gab oder gibt es auch in anderen Bereichen, die du nicht sehen kannst. Was dort liegt, ist hier nicht mitgezählt.",
+		"inSpaces": "Aus den Bereichen {names}.",
+		"csv": "Als CSV",
+		"pdf": "Als PDF",
+		"step": "{type}, {quantity}",
+		"fromTo": "{from} nach {to}",
+		"name": {
+			"batch": "Charge {code}",
+			"serial": "Seriennummer {code}"
+		},
+		"title": {
+			"batch": "{name}, Charge {code}",
+			"serial": "{name}, Seriennummer {code}"
+		},
+		"without": {
+			"batch": "ohne Charge",
+			"serial": "ohne Seriennummer"
+		},
+		"takeOldest": "Älteste zuerst entnehmen",
+		"onlyRow": "nur diese Position",
+		"hasOpened": "davon geöffnet"
 	}
 }

@@ -114,6 +114,18 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 									import('./views/space/CountView.vue'),
 							},
 							{
+								path: 'batches',
+								name: 'space-batches',
+								component: () =>
+									import('./views/space/BatchesTab.vue'),
+							},
+							{
+								path: 'batches/:lotId',
+								name: 'space-batch',
+								component: () =>
+									import('./views/space/BatchView.vue'),
+							},
+							{
 								path: 'import',
 								name: 'space-import',
 								component: () =>

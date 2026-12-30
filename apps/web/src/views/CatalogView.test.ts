@@ -1,20 +1,31 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
+import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { computed } from 'vue';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
+import { operationName } from '../lib/testGql';
 import { spaceKey } from './space/context';
 import CatalogView from './CatalogView.vue';
 
-const state = vi.hoisted(() => ({ products: [] as unknown[] }));
+const state = vi.hoisted(() => ({
+	products: [] as unknown[],
+	spaces: [] as unknown[],
+}));
 vi.mock('../lib/graphql', () => ({
-	gql: vi.fn((_: unknown, vars: { id?: string }) =>
-		vars.id
+	gql: vi.fn((document: TypedDocumentNode, vars: { id?: string }) => {
+		const name = operationName(document);
+		if (name === 'Space')
+			return Promise.resolve({
+				space: { owner: { kind: 'organization', id: 'o1' } },
+			});
+		if (name === 'Spaces') return Promise.resolve({ spaces: state.spaces });
+		return vars.id
 			? state.products.length
 				? Promise.resolve({ product: { ...milk, name: 'Asked for' } })
 				: Promise.reject(new Error('NOT_FOUND'))
-			: Promise.resolve({ products: state.products })
-	),
+			: Promise.resolve({ products: state.products });
+	}),
 }));
 
 const milk = {
@@ -53,6 +64,7 @@ async function mountView(role: string, productId?: string) {
 
 beforeEach(() => {
 	state.products = [milk];
+	state.spaces = [];
 	book.mockClear();
 });
 
@@ -98,4 +110,26 @@ it('opens the product of the link, and prints its label', async () => {
 	state.products = [];
 	const gone = await mountView('viewer', 'p1');
 	expect(gone.find('form').exists()).toBe(false);
+});
+
+it('offers the tracking of the modules in the spaces the person manages', async () => {
+	const space = (module: string, myRole = 'manager', id = 'o1') => ({
+		id: module,
+		modules: [module],
+		myRole,
+		owner: { kind: 'organization', id },
+	});
+	state.spaces = [
+		space('batches'),
+		space('serials', 'member'),
+		space('serials', 'manager', 'other'),
+	];
+	const wrapper = await mountView('manager');
+	await wrapper.get('li button').trigger('click');
+	expect(
+		wrapper
+			.get('[data-testid="tracking"]')
+			.findAll('option')
+			.map((o) => o.element.value)
+	).toEqual(['none', 'batch']);
 });

@@ -2,6 +2,7 @@
 	import { computed } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { expiryState, relativeDays } from '@wirestock/client';
+	import { bestBefore, lotLabel } from '../../lib/lots';
 	import type { StockRow } from './types';
 
 	const DAYS = 14;
@@ -25,22 +26,27 @@
 	// Expired items and those of the next 14 days, soonest first.
 	const items = computed(() =>
 		props.rows
-			.filter((r) => r.expiresOn && daysFromToday(r.expiresOn) <= DAYS)
-			.map((r) => {
-				const days = daysFromToday(r.expiresOn!);
+			.flatMap((row) => {
+				const expiresOn = bestBefore(row);
+				return expiresOn && daysFromToday(expiresOn) <= DAYS
+					? [{ row, expiresOn }]
+					: [];
+			})
+			.map(({ row, expiresOn }) => {
+				const days = daysFromToday(expiresOn);
 				const state = expiryState(
-					r.expiresOn!,
+					expiresOn,
 					props.today,
 					props.warnDays
 				)!;
 				return {
-					row: r,
+					row,
 					days,
 					look: look[state],
 					// Expired items get a dot, not a bar.
 					width: days < 0 ? undefined : `${(days / DAYS) * 100}%`,
 					text: relativeDays(
-						r.expiresOn!,
+						expiresOn,
 						props.today,
 						locale.value === 'de' ? 'de' : 'en'
 					),
@@ -108,9 +114,14 @@
 				class="contents"
 				data-testid="timeline-item"
 			>
-				<span class="truncate font-medium">{{
-					item.row.product.name
-				}}</span>
+				<span class="truncate font-medium"
+					>{{ item.row.product.name
+					}}<span
+						v-if="lotLabel(item.row)"
+						class="block truncate text-[13px] font-normal text-muted"
+						>{{ lotLabel(item.row) }}</span
+					></span
+				>
 				<!-- The bar never shrinks, so it stays to scale; a long one wraps the text below. -->
 				<div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
 					<span

@@ -336,3 +336,58 @@ it('the days after opening belong to the expiry module', async () => {
 	expect(off.shown).toBe(false);
 	expect(off.input).not.toHaveProperty('openedLifeDays');
 });
+
+const mountTracked = (trackings: string[], tracking = 'none', canEdit = true) =>
+	mount(ProductEditor, {
+		props: {
+			spaceId: 's',
+			product: { ...product, tracking } as never,
+			canEdit,
+			trackings: trackings as never,
+		},
+		global: { plugins: [VueQueryPlugin, i18n] },
+	});
+const trackingOf = (w: ReturnType<typeof mountTracked>) =>
+	w.find<HTMLSelectElement>('[data-testid="tracking"]');
+
+it('offers the ways of tracking there are, and the present one', () => {
+	const choices = (w: ReturnType<typeof mountTracked>) =>
+		trackingOf(w)
+			.findAll('option')
+			.map((o) => o.text());
+	expect(choices(mountTracked(['none', 'batch']))).toEqual([
+		'None',
+		'By batch',
+	]);
+	expect(choices(mountTracked(['none'], 'serial'))).toEqual([
+		'None',
+		'By serial number',
+	]);
+	// Nothing to choose: nothing new.
+	expect(trackingOf(mountTracked(['none'])).exists()).toBe(false);
+	expect(trackingOf(mountEditor()).exists()).toBe(false);
+	const viewer = trackingOf(mountTracked([], 'batch', false));
+	expect(viewer.element.disabled).toBe(true);
+	expect(viewer.element.value).toBe('batch');
+});
+
+it('saves the tracking and says what becomes of the present stock', async () => {
+	// Not the first save, which the mock refuses.
+	calls.ops.push({ name: 'x', vars: {} });
+	const wrapper = mountTracked(['none', 'batch']);
+	const hint = i18n.global.t('catalog.trackingStock.batch');
+	expect(wrapper.text()).not.toContain(hint);
+	await trackingOf(wrapper).setValue('batch');
+	expect(wrapper.text()).toContain(hint);
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.ops.at(-1)!.vars.input).toMatchObject({ tracking: 'batch' });
+});
+
+it('leaves the tracking out where there is nothing to choose', async () => {
+	calls.ops.push({ name: 'x', vars: {} });
+	const wrapper = mountEditor();
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	expect(calls.ops.at(-1)!.vars.input).not.toHaveProperty('tracking');
+});

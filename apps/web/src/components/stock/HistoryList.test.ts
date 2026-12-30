@@ -1,4 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils';
+import { createMemoryHistory, createRouter } from 'vue-router';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { beforeEach, expect, it, vi } from 'vitest';
@@ -186,4 +187,46 @@ it('an opening reads "Opened" with the amount', async () => {
 	expect(line.text()).toContain('Opened');
 	expect(line.text()).toContain('1 l');
 	expect(line.find('svg').exists()).toBe(true);
+});
+
+it('names the batch of a booking, several with their amounts', async () => {
+	const lot = (code: string) => ({ id: code, code, kind: 'batch' });
+	state.movements = [
+		{ ...consume, parts: [{ lot: lot('L1'), quantity: '1' }] },
+		{
+			...consume,
+			id: 'm3',
+			quantity: '-5',
+			parts: [
+				{ lot: lot('L1'), quantity: '1.2' },
+				{ lot: lot('L1'), quantity: '3' },
+				{ lot: null, quantity: '0.8' },
+			],
+		},
+		{ ...consume, id: 'm4', parts: [{ lot: null, quantity: '1' }] },
+	];
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{
+				path: '/s/:id/batches/:lotId',
+				name: 'space-batch',
+				component: {},
+			},
+		],
+	});
+	const wrapper = mount(HistoryList, {
+		props: { spaceId: 's', locations: [], meId: 'u1' },
+		global: { plugins: [VueQueryPlugin, i18n, router] },
+	});
+	await flushPromises();
+	const [one, two, none] = wrapper
+		.findAll('tbody tr')
+		.map((r) => r.text().replace(/\s+/g, ' '));
+	expect(one).toContain('Batch L1');
+	expect(one).not.toContain('L1: ');
+	expect(two).toContain('Batch L1: 4.2 l');
+	expect(two).toContain('without a batch: 0.8 l');
+	expect(none).not.toContain('batch');
+	expect(wrapper.get('tbody a').attributes('href')).toBe('/s/s/batches/L1');
 });

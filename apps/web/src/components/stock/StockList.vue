@@ -1,10 +1,11 @@
 <script setup lang="ts">
 	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { useRouter } from 'vue-router';
+	import { RouterLink, useRouter } from 'vue-router';
 	import { useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		ArrowRightLeft,
+		CalendarClock,
 		ClipboardList,
 		Ellipsis,
 		MapPinPlus,
@@ -18,7 +19,6 @@
 		Tag,
 	} from '@lucide/vue';
 	import {
-		expiryState,
 		formatQuantity,
 		formatShortExpiry,
 		newMovementId,
@@ -45,6 +45,7 @@
 	import TabularNum from '../TabularNum.vue';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { bestBefore, isTracked, lotLabel, lotText } from '../../lib/lots';
 	import { mySettingsQuery } from '../../lib/settings';
 	import {
 		addShoppingItemMutation,
@@ -58,9 +59,10 @@
 		type LocationRow,
 	} from '../../lib/stock';
 	import BulkEditDialog from './BulkEditDialog.vue';
+	import ExpiryDate from './ExpiryDate.vue';
 	import ExpiryTimeline from './ExpiryTimeline.vue';
 	import MoveRowsDialog from './MoveRowsDialog.vue';
-	import type { BookingKind, StockRow } from './types';
+	import type { BookingKind, StockRow, TakeFrom } from './types';
 
 	const props = defineProps<{
 		spaceId: string;
@@ -76,7 +78,7 @@
 		spaceName: string;
 	}>();
 	const emit = defineEmits<{
-		book: [type: BookingKind, item?: StockRow];
+		book: [type: BookingKind, item?: StockRow, take?: TakeFrom];
 		/// Print labels for these products.
 		labels: [productIds: string[]];
 	}>();
@@ -295,6 +297,15 @@
 	const canOpen = (r: StockRow) =>
 		props.expiry && !r.openedOn && Number(r.quantity) > 0;
 	const moreBookings = (r: StockRow) => [
+		...(isTracked(r.product)
+			? [
+					{
+						value: 'oldest',
+						label: t('lots.takeOldest'),
+						icon: CalendarClock,
+					},
+				]
+			: []),
 		...(canOpen(r)
 			? [
 					{
@@ -309,6 +320,11 @@
 		{ value: 'empty', label: t('stock.title.empty'), icon: PackageX },
 	];
 
+	function more(kind: string, r: StockRow) {
+		if (kind === 'oldest') emit('book', 'consume', r, 'oldest');
+		else emit('book', kind as BookingKind, r);
+	}
+
 	const openedText = (openedOn: string) =>
 		t('stock.opened', {
 			date: formatShortExpiry(
@@ -319,19 +335,14 @@
 		});
 
 	const rowId = (r: StockRow) => r.id;
-	const rowLabel = (r: StockRow) => `${r.product.name}, ${r.location.name}`;
+	const rowLabel = (r: StockRow) =>
+		[r.product.name, lotLabel(r), r.location.name]
+			.filter(Boolean)
+			.join(', ');
+	const needsReview = (r: StockRow) =>
+		r.needsReview || Number(r.quantity) < 0;
 	const quantityText = (r: StockRow) =>
 		formatQuantity(Number(r.quantity), r.product.baseUnit, locale.value);
-	const state = (r: StockRow) =>
-		expiryState(r.expiresOn ?? null, today.value, warnDays.value);
-	// A calendar date as dd.mm.yyyy: UTC, so it never shifts a day.
-	const dateText = (iso: string) =>
-		new Intl.DateTimeFormat(locale.value, {
-			day: '2-digit',
-			month: '2-digit',
-			year: 'numeric',
-			timeZone: 'UTC',
-		}).format(new Date(iso));
 </script>
 
 <template>
@@ -445,6 +456,19 @@
 				<p v-else-if="data && !rows.length" class="text-muted">
 					{{ t('stock.noMatch') }}
 				</p>
+				<p
+					v-if="
+						rows.some(
+							(r) =>
+								needsReview(r) &&
+								(r.lot || isTracked(r.product))
+						)
+					"
+					class="text-sm text-muted"
+					data-testid="review-text"
+				>
+					{{ t('lots.reviewText', { mark: t('stock.needsReview') }) }}
+				</p>
 				<Checkbox
 					v-if="booking && rows.length"
 					:checked="allTicked"
@@ -472,7 +496,7 @@
 					class="ws-touch"
 				>
 					<template #cell-product="{ row }">
-						<div class="flex flex-wrap items-center gap-1.5">
+						<div class="flex flex-wrap items-center gap-x-1.5">
 							{{ row.product.name }}
 							<!-- Opened before the module was switched off: it
 							     tells the two rows of the product apart. -->
@@ -481,41 +505,37 @@
 								variant="info"
 								>{{ openedText(row.openedOn) }}</Badge
 							>
+							<RouterLink
+								v-if="row.lot"
+								:to="{
+									name: 'space-batch',
+									params: { id: spaceId, lotId: row.lot.id },
+								}"
+								class="w-full text-[13px] font-normal text-muted underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+								data-testid="row-lot"
+								>{{ lotText(row.lot) }}</RouterLink
+							>
+							<span
+								v-else-if="isTracked(row.product)"
+								class="w-full text-[13px] font-normal text-muted"
+								data-testid="row-lot"
+								>{{ lotLabel(row) }}</span
+							>
 						</div>
 					</template>
 					<template #cell-expiresOn="{ row }">
 						<div class="flex flex-wrap items-center gap-1.5">
-							<template v-if="row.expiresOn">
+							<template v-if="bestBefore(row)">
 								<!-- On phones the header is not visible. -->
 								<span
 									class="text-muted sm:hidden"
 									aria-hidden="true"
 									>{{ t('stock.bestBefore') }}</span
 								>
-								<Badge
-									v-if="
-										state(row) === 'expired' ||
-										state(row) === 'soon'
-									"
-									:variant="
-										state(row) === 'expired'
-											? 'danger'
-											: 'warn'
-									"
-									><TabularNum
-										:text="dateText(row.expiresOn)"
-									/>
-									<span class="sr-only"
-										>({{
-											t(
-												`stock.expiryState.${state(row)}`
-											)
-										}})</span
-									></Badge
-								>
-								<TabularNum
-									v-else
-									:text="dateText(row.expiresOn)"
+								<ExpiryDate
+									:date="bestBefore(row)!"
+									:today="today"
+									:warn-days="warnDays"
 								/>
 							</template>
 							<Badge v-if="row.openedOn" variant="info">{{
@@ -526,13 +546,9 @@
 					<template #cell-quantity="{ row }">
 						<div class="flex flex-col items-end gap-1">
 							<TabularNum :text="quantityText(row)" />
-							<Badge
-								v-if="
-									row.needsReview || Number(row.quantity) < 0
-								"
-								variant="warn"
-								>{{ t('stock.needsReview') }}</Badge
-							>
+							<Badge v-if="needsReview(row)" variant="warn">{{
+								t('stock.needsReview')
+							}}</Badge>
 						</div>
 					</template>
 					<template #cell-book="{ row }">
@@ -555,10 +571,7 @@
 									content: 'max-sm:[&_[role=menuitem]]:h-11',
 								}"
 								placement="bottom-end"
-								@select="
-									(kind) =>
-										emit('book', kind as BookingKind, row)
-								"
+								@select="(kind) => more(kind, row)"
 							>
 								<IconButton
 									:icon="Ellipsis"

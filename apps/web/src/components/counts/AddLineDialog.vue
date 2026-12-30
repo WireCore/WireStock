@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, useId } from 'vue';
+	import { computed, ref, useId, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQuery } from '@tanstack/vue-query';
 	import { PackagePlus, Search } from '@lucide/vue';
@@ -18,6 +18,7 @@
 	import { useDebounced } from '../../lib/debounced';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { lotsQuery, lotText } from '../../lib/lots';
 	import {
 		locationLabel,
 		productsQuery,
@@ -63,11 +64,34 @@
 		() => props.units
 	);
 	const { unitId } = entry;
+	/// Its batch, 'none' for goods without one: a sum would lie without one.
+	const lotId = ref('');
+	const byBatch = computed(() => product.value?.tracking === 'batch');
+	const { data: lotData } = useQuery({
+		queryKey: computed(() => ['lots', props.spaceId, product.value?.id]),
+		queryFn: () =>
+			gql(lotsQuery, {
+				spaceId: props.spaceId,
+				productId: product.value!.id,
+			}),
+		enabled: () => byBatch.value,
+	});
+	const lots = computed(() => lotData.value?.lots ?? []);
+	watch(product, () => (lotId.value = ''));
 	const quantity = computed(() => parseQuantity(text.value));
 	const known = computed(() =>
 		props.listed.includes(`${locationId.value}:${product.value?.id}`)
 	);
 
+	function lotRow() {
+		const lot = lots.value.find((l) => l.id === lotId.value);
+		return {
+			expiresOn: lot?.expiresOn ?? null,
+			openedOn: null,
+			lotId: lot?.id ?? null,
+			quantity: quantity.value!,
+		};
+	}
 	// The same content keeps its id, so sending it again counts once.
 	let sent = { content: '', id: '' };
 	const add = useMutation({
@@ -76,7 +100,9 @@
 				countId: props.countId,
 				productId: product.value!.id,
 				locationId: locationId.value,
-				quantity: quantity.value,
+				...(byBatch.value
+					? { rows: [lotRow()] }
+					: { quantity: quantity.value }),
 				...entry.input.value,
 			};
 			const content = JSON.stringify(count);
@@ -149,6 +175,27 @@
 							]"
 						/>
 					</Field>
+					<Field
+						v-if="byBatch"
+						:label="t('lots.code')"
+						:helper-text="t('counts.addLotHint')"
+					>
+						<NativeSelect
+							v-model="lotId"
+							data-testid="add-lot"
+							:items="[
+								{ value: '', label: t('counts.chooseLot') },
+								...lots.map((l) => ({
+									value: l.id,
+									label: lotText(l),
+								})),
+								{
+									value: 'none',
+									label: t('lots.without.batch'),
+								},
+							]"
+						/>
+					</Field>
 					<div class="flex items-start gap-3">
 						<Field
 							class="min-w-0 flex-1"
@@ -197,6 +244,7 @@
 						!product ||
 						!locationId ||
 						!quantity ||
+						(byBatch && !lotId) ||
 						known ||
 						add.isPending.value
 					"

@@ -2,6 +2,13 @@ import type { ResultOf } from '@graphql-typed-document-node/core';
 import { graphql } from '@wirestock/api-types';
 import { formatQuantity } from '@wirestock/client';
 import { i18n } from '../i18n';
+import {
+	bestBefore,
+	dayText,
+	lotLabel,
+	type LotRow,
+	type Tracking,
+} from './lots';
 
 export const countSessionsQuery = graphql(`
 	query CountSessions($spaceId: ID!) {
@@ -48,6 +55,7 @@ export const countSessionQuery = graphql(`
 					id
 					name
 					baseUnit
+					tracking
 					units {
 						id
 						name
@@ -66,6 +74,12 @@ export const countSessionQuery = graphql(`
 				rows {
 					expiresOn
 					openedOn
+					lot {
+						id
+						code
+						kind
+						expiresOn
+					}
 					expected
 					counted
 				}
@@ -160,24 +174,23 @@ export function whenText(iso: string): string {
 export const signed = (n: number) =>
 	`${n > 0 ? '+' : ''}${formatQuantity(n, '', i18n.global.locale.value).trim()}`;
 
-/// "MHD 05.01.2027, geöffnet am 02.01.2027".
-export function rowText(row: Pick<CountRow, 'expiresOn' | 'openedOn'>) {
-	const { t, locale } = i18n.global;
-	const day = (iso: string) =>
-		new Intl.DateTimeFormat(locale.value, {
-			day: '2-digit',
-			month: '2-digit',
-			year: 'numeric',
-			timeZone: 'UTC',
-		}).format(new Date(iso));
+/// "MHD 05.01.2027, geöffnet am 02.01.2027", with a product that is tracked
+/// "Charge A, MHD 05.01.2027".
+export function rowText(
+	row: Pick<CountRow, 'expiresOn' | 'openedOn'> & { lot?: LotRow | null },
+	product: { tracking?: Tracking } = {}
+) {
+	const { t } = i18n.global;
+	const until = bestBefore(row);
 	return [
-		row.expiresOn
-			? t('counts.until', { date: day(row.expiresOn) })
+		lotLabel({ lot: row.lot, product }),
+		until
+			? t('counts.until', { date: dayText(until) })
 			: t('counts.noDate'),
-		...(row.openedOn
-			? [t('stock.opened', { date: day(row.openedOn) })]
-			: []),
-	].join(', ');
+		row.openedOn ? t('stock.opened', { date: dayText(row.openedOn) }) : '',
+	]
+		.filter(Boolean)
+		.join(', ');
 }
 
 /// A counted line with a difference, in any of its rows.

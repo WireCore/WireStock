@@ -26,6 +26,7 @@
 	} from '../../lib/catalog';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { bestBefore, lotLabel } from '../../lib/lots';
 	import { bookMutation, stockQuery } from '../../lib/stock';
 	import { useEntryUnit } from '../../lib/units';
 	import type { StockRow } from './types';
@@ -52,7 +53,7 @@
 
 	const product = props.item.product;
 	const onHand = ref(Number(props.item.quantity));
-	const oldDate = props.item.expiresOn?.slice(0, 10) ?? null;
+	const oldDate = bestBefore(props.item)?.slice(0, 10) ?? null;
 	const suggestedDays = product.openedLifeDays ?? null;
 	// en-CA writes YYYY-MM-DD.
 	const today = new Intl.DateTimeFormat('en-CA', {
@@ -83,6 +84,7 @@
 
 	const description = [
 		product.name,
+		lotLabel(props.item),
 		props.item.location.name,
 		oldDate && t('stock.bestBeforeDate', { date: dateText(oldDate) }),
 	]

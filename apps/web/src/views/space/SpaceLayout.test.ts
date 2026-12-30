@@ -142,6 +142,7 @@ async function mountView(path = '/spaces/s1') {
 					{ path: 'import', name: 'space-import', component: stub },
 					{ path: 'labels', name: 'space-labels', component: stub },
 					{ path: 'counts', name: 'space-counts', component: stub },
+					{ path: 'batches', name: 'space-batches', component: stub },
 					{ path: 'history', name: 'space-history', component: stub },
 					{ path: 'catalog', name: 'catalog', component: stub },
 					{ path: 'members', name: 'space-members', component: stub },
@@ -453,6 +454,16 @@ it('a viewer prints labels too: from the space and for a location', async () => 
 		'/spaces/s1/labels'
 	);
 	wrapper.unmount();
+});
+
+it('batches have a tab with their module only', async () => {
+	const off = await mountView();
+	expect(tabs(off.wrapper)).not.toContain('Batches');
+	off.wrapper.unmount();
+	modules = ['batches'];
+	const on = await mountView();
+	expect(tabs(on.wrapper)).toContain('Batches');
+	on.wrapper.unmount();
 });
 
 it('stock counts have a tab with their module, managers start one', async () => {

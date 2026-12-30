@@ -332,3 +332,34 @@ it('a refused booking says why; the retry keeps the movement id', async () => {
 	expect(api.books[0]!.movementId).toBe(api.books[1]!.movementId);
 	expect(wrapper.emitted('done')).toBeUndefined();
 });
+
+it('starts from the date of the batch where the row has none', async () => {
+	await open(
+		{},
+		{
+			item: {
+				id: 'row1',
+				expiresOn: null,
+				lot: {
+					id: 'x',
+					code: 'L1',
+					kind: 'batch',
+					expiresOn: '2020-01-02',
+				},
+				quantity: '4',
+				needsReview: false,
+				updatedAt: '2026-12-17T00:00:00Z',
+				product: { id: 'p1', name: 'Lachs', baseUnit: 'kg' },
+				location: { id: 'f', name: 'Kühlschrank' },
+			} satisfies StockRow,
+		}
+	);
+	const text = body.get('[role="dialog"]').text();
+	expect(text).toContain('Charge L1');
+	expect(text).toContain('02.01.2020');
+	await submit();
+	expect(api.books.at(-1)).toMatchObject({
+		stockItemId: 'row1',
+		expiresOn: '2020-01-02',
+	});
+});

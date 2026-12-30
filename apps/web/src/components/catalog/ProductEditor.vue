@@ -39,6 +39,7 @@
 	} from '../../lib/catalog';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import type { Tracking } from '../../lib/lots';
 	import type { LocationRow } from '../../lib/stock';
 
 	const props = defineProps<{
@@ -50,6 +51,8 @@
 		spaceName?: string;
 		modules?: string[];
 		locations?: LocationRow[];
+		/// The ways of tracking to choose from.
+		trackings?: Tracking[];
 	}>();
 	const emit = defineEmits<{ done: []; label: [] }>();
 	const { t, locale } = useI18n();
@@ -61,6 +64,7 @@
 	const manufacturer = ref(props.product.manufacturer ?? '');
 	const shelfLifeDays = ref(props.product.shelfLifeDays ?? null);
 	const openedLifeDays = ref(props.product.openedLifeDays ?? null);
+	const tracking = ref<Tracking>(props.product.tracking ?? 'none');
 	const expiryOn = computed(() => !!props.modules?.includes('expiry'));
 	const codes = ref([...props.product.codes]);
 	const units = ref([...(props.product.units ?? [])]);
@@ -76,6 +80,15 @@
 	const revision = ref(props.product.revision);
 	/// The product as saved, to tell what was typed since.
 	const saved = ref<ProductRow>(props.product);
+	/// Also the present one, where its module is off by now.
+	const trackings = computed(() =>
+		(['none', 'batch', 'serial'] as const).filter(
+			(way) =>
+				way === 'none' ||
+				way === saved.value.tracking ||
+				props.trackings?.includes(way)
+		)
+	);
 	// The delete question names what is really deleted.
 	const savedName = computed(() => saved.value.name);
 	const newCode = ref('');
@@ -116,6 +129,7 @@
 		manufacturer.value = p.manufacturer ?? '';
 		shelfLifeDays.value = p.shelfLifeDays ?? null;
 		openedLifeDays.value = p.openedLifeDays ?? null;
+		tracking.value = p.tracking ?? 'none';
 	}
 	const dirty = () => {
 		const p = saved.value;
@@ -126,6 +140,7 @@
 			manufacturer.value !== (p.manufacturer ?? '') ||
 			shelfLifeDays.value !== (p.shelfLifeDays ?? null) ||
 			openedLifeDays.value !== (p.openedLifeDays ?? null) ||
+			tracking.value !== (p.tracking ?? 'none') ||
 			!!newCode.value ||
 			!!unitForm.value?.dirty() ||
 			!!setting.value?.dirty()
@@ -174,6 +189,9 @@
 					shelfLifeDays: shelfLifeDays.value,
 					...(expiryOn.value && {
 						openedLifeDays: openedLifeDays.value,
+					}),
+					...(tracking.value !== (saved.value.tracking ?? 'none') && {
+						tracking: tracking.value,
 					}),
 					revision: revision.value,
 				},
@@ -470,6 +488,26 @@
 					class="ws-num"
 					:classes="{ button: 'max-sm:w-11' }"
 					data-testid="opened-life-days"
+			/></Field>
+			<Field
+				v-if="trackings.length > 1"
+				:label="t('catalog.tracking')"
+				:helper-text="
+					tracking === 'none' || tracking === saved.tracking
+						? t('catalog.trackingHint')
+						: t(`catalog.trackingStock.${tracking}`)
+				"
+				class="max-sm:col-span-2"
+				><NativeSelect
+					v-model="tracking"
+					:disabled="!canEdit"
+					data-testid="tracking"
+					:items="
+						trackings.map((way) => ({
+							value: way,
+							label: t(`catalog.trackings.${way}`),
+						}))
+					"
 			/></Field>
 		</div>
 

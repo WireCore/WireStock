@@ -1,6 +1,7 @@
 <script setup lang="ts">
-	import { computed, ref, watch } from 'vue';
+	import { computed, nextTick, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
+	import { useQuery } from '@tanstack/vue-query';
 	import { X } from '@lucide/vue';
 	import {
 		formatQuantity,
@@ -23,17 +24,20 @@
 	} from '../../lib/counts';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { isTracked, lotsQuery, lotText } from '../../lib/lots';
 	import { useEntryUnit } from '../../lib/units';
 
 	/// The fields to count one line; leaving them stores it.
 	const props = defineProps<{
+		spaceId: string;
 		countId: string;
 		line: CountLine;
 		units: boolean;
 		/// The space has best-before dates.
 		expiry: boolean;
 	}>();
-	const emit = defineEmits<{ saved: [] }>();
+	/// `stale`: the stock is another one than on the screen.
+	const emit = defineEmits<{ saved: []; stale: [] }>();
 	const { t, locale } = useI18n();
 
 	const entry = useEntryUnit(
@@ -48,6 +52,13 @@
 			maximumFractionDigits: 3,
 		}).format(Number(n));
 
+	/// The rows belong to batches: a sum would not say which was counted.
+	const byLot = computed(
+		() =>
+			isTracked(props.line.product) || props.line.rows.some((r) => r.lot)
+	);
+	const textFor = (row: CountRow) => rowText(row, props.line.product);
+
 	/// Each best-before date for itself; else one sum.
 	const single = ref(false);
 	const sum = ref('');
@@ -55,8 +66,8 @@
 	/// first: a count sends all of them as counted now, and what was counted
 	/// before may not be there any more.
 	const rows = ref<Record<string, string>>({});
-	const keyOf = (r: CountRow) => `${r.expiresOn}|${r.openedOn}`;
-	/// Rows for a date that is not in stock.
+	const keyOf = (r: CountRow) => `${r.expiresOn}|${r.openedOn}|${r.lot?.id}`;
+	/// Rows for a date or a batch that is not in stock.
 	const added = ref<CountRow[]>([]);
 	const extra = computed(() =>
 		added.value.filter(
@@ -90,6 +101,19 @@
 				)
 			: [];
 	const addedEmpty = () => extra.value.filter((r) => !textOf(r).trim());
+	/// Other batches that lie there: named before a count without them is stored.
+	const uncounted = () =>
+		single.value && byLot.value
+			? props.line.rows.filter(
+					(r) =>
+						r.counted == null &&
+						Number(r.expected) !== 0 &&
+						!textOf(r).trim()
+				)
+			: [];
+	/// The person left them out on purpose.
+	const without = ref(false);
+	const askWithout = ref(false);
 
 	function load() {
 		const [last] = props.line.entries;
@@ -98,7 +122,8 @@
 			!byRow && last?.unitName
 				? entry.units.value.find((u) => u.name === last.unitName)
 				: undefined;
-		single.value = byRow;
+		single.value = byRow || (byLot.value && !last);
+		without.value = askWithout.value = false;
 		unitId.value = unit?.id ?? '';
 		sum.value =
 			last && !byRow
@@ -116,6 +141,49 @@
 			if (now.value === stored.value) load();
 		}
 	);
+	// What was typed for a row that is gone by now stays, to be checked.
+	watch(
+		() => props.line.rows,
+		(after, before) => {
+			const keys = new Set([...after, ...added.value].map(keyOf));
+			for (const row of before)
+				if (textOf(row).trim() && !keys.has(keyOf(row)))
+					added.value.push({ ...row, expected: '0', counted: null });
+		}
+	);
+
+	/// Exactly the rows on the screen, null included: the server takes no other
+	/// one instead.
+	function countedRows() {
+		const rows = shown.value.flatMap((r) => {
+			const quantity = parseQuantity(textOf(r));
+			const { expiresOn, openedOn, lot } = r;
+			return quantity
+				? [
+						{
+							row: r,
+							input: {
+								expiresOn,
+								openedOn,
+								lotId: lot?.id ?? null,
+								quantity,
+							},
+						},
+					]
+				: [];
+		});
+		// A row only an earlier count found is taken back by leaving it out.
+		const kept = rows.filter(
+			({ row, input }) =>
+				!(
+					row.lot &&
+					row.counted != null &&
+					Number(row.expected) === 0 &&
+					Number(input.quantity) === 0
+				)
+		);
+		return (kept.length ? kept : rows).map((r) => r.input);
+	}
 
 	const error = ref('');
 	const otherDate = ref<string | null>(null);
@@ -128,6 +196,8 @@
 	async function store(): Promise<boolean> {
 		// A date chosen but not added yet is not lost either.
 		addDate();
+		if (lotId.value) addLot();
+		askWithout.value = false;
 		// Also what was typed while the last one was on its way.
 		while (now.value !== stored.value) {
 			// Emptied: what was counted stays, there is nothing to store.
@@ -139,12 +209,21 @@
 			}
 			const lacking = [
 				['counts.rowsMissing', missing()] as const,
-				['counts.addedMissing', addedEmpty()] as const,
+				[
+					byLot.value ? 'counts.lotMissing' : 'counts.addedMissing',
+					addedEmpty(),
+				] as const,
+				// Asked for last, the person may leave these out.
+				...(without.value
+					? []
+					: [['counts.lotsLeft', uncounted()] as const]),
 			].filter(([, of]) => of.length);
+			askWithout.value =
+				lacking.length === 1 && lacking[0]![0] === 'counts.lotsLeft';
 			if (lacking.length) {
 				error.value = lacking
 					.map(([key, of]) =>
-						t(key, { rows: of.map(rowText).join('; ') })
+						t(key, { rows: of.map(textFor).join('; ') })
 					)
 					.join('. ');
 				return false;
@@ -161,28 +240,18 @@
 						locationId: props.line.location.id,
 						...(single.value
 							? {
-									rows: shown.value.flatMap((r) => {
-										const quantity = parseQuantity(
-											textOf(r)
-										);
-										const { expiresOn, openedOn } = r;
-										return quantity
-											? [
-													{
-														expiresOn,
-														openedOn,
-														quantity,
-													},
-												]
-											: [];
-									}),
+									rows: countedRows(),
 								}
 							: { quantity: parseQuantity(sum.value) }),
 						...entry.input.value,
 					},
 				});
 			} catch (e) {
-				error.value = errorText(e);
+				const { reason } = e as { reason?: string };
+				if (reason === 'LOT_ROWS' || reason === 'LOT_DATE') {
+					error.value = t('counts.changed');
+					emit('stale');
+				} else error.value = errorText(e);
 				return false;
 			}
 			stored.value = content;
@@ -223,10 +292,85 @@
 	function addDate() {
 		const expiresOn = otherDate.value;
 		if (!expiresOn) return;
-		const row = { expiresOn, openedOn: null, expected: '0', counted: null };
+		const row = {
+			expiresOn,
+			openedOn: null,
+			lot: null,
+			expected: '0',
+			counted: null,
+		};
 		dateThere.value = shown.value.some((r) => keyOf(r) === keyOf(row));
 		if (!dateThere.value) added.value.push(row);
 		otherDate.value = null;
+	}
+	const addingLot = ref(false);
+	const { data: lotData } = useQuery({
+		queryKey: computed(() => [
+			'lots',
+			props.spaceId,
+			props.line.product.id,
+		]),
+		queryFn: () =>
+			gql(lotsQuery, {
+				spaceId: props.spaceId,
+				productId: props.line.product.id,
+			}),
+		enabled: addingLot,
+	});
+	const lots = computed(() => lotData.value?.lots ?? []);
+	/// '' none chosen, 'none' goods without a batch.
+	const lotId = ref('');
+	const lotOpenedOn = ref<string | null>(null);
+	const lotThere = ref(false);
+	const withoutLot = computed(() =>
+		t(
+			props.line.product.tracking === 'serial'
+				? 'lots.without.serial'
+				: 'lots.without.batch'
+		)
+	);
+	/// The opened packs of the chosen batch that are listed.
+	const openedThere = computed(() =>
+		shown.value.filter((r) => r.lot?.id === lotId.value && r.openedOn)
+	);
+	watch([lotId, lotOpenedOn], () => (lotThere.value = false));
+	/// A new row only where the batch has none, or for a pack found opened (or
+	/// unopened beside opened ones), as the server takes them.
+	function addLot() {
+		const lot = lots.value.find((l) => l.id === lotId.value) ?? null;
+		const openedOn = lotOpenedOn.value;
+		const same = shown.value.filter((r) => r.lot?.id === lot?.id);
+		if (same.some((r) => r.openedOn === openedOn)) {
+			lotThere.value = true;
+			return;
+		}
+		added.value.push({
+			expiresOn: lot?.expiresOn ?? null,
+			openedOn,
+			lot,
+			expected: '0',
+			counted: null,
+		});
+		lotId.value = '';
+		lotOpenedOn.value = null;
+		void focus('[data-testid="count-row"]');
+	}
+	const root = ref<HTMLElement>();
+	/// The last field of the kind; a button that goes would leave no focus.
+	async function focus(selector: string) {
+		await nextTick();
+		[...root.value!.querySelectorAll<HTMLElement>(selector)]
+			.at(-1)
+			?.focus();
+	}
+	function startLot() {
+		addingLot.value = true;
+		void focus('[data-testid="count-lot"]');
+	}
+	/// Stores without the batches that were not counted.
+	function saveWithout() {
+		without.value = true;
+		void save();
 	}
 	function removeDate(row: CountRow) {
 		added.value = added.value.filter((r) => keyOf(r) !== keyOf(row));
@@ -239,6 +383,7 @@
 		single.value = !single.value;
 		added.value = [];
 		dateThere.value = false;
+		lotId.value = '';
 		// Nothing typed yet in the other fields.
 		stored.value = now.value;
 	}
@@ -256,7 +401,7 @@
 </script>
 
 <template>
-	<div class="flex min-w-0 flex-col gap-1.5" @focusout="left">
+	<div ref="root" class="flex min-w-0 flex-col gap-1.5" @focusout="left">
 		<div class="flex items-start gap-2">
 			<Input
 				v-if="!single"
@@ -297,7 +442,7 @@
 					class="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]"
 				>
 					<span class="flex min-w-0 flex-col text-muted"
-						>{{ rowText(row) }}
+						>{{ textFor(row) }}
 						<span v-if="row.counted != null">{{
 							last(row.counted)
 						}}</span></span
@@ -307,7 +452,7 @@
 						inputmode="decimal"
 						class="w-32"
 						:invalid="!!error"
-						:aria-label="`${name}, ${rowText(row)}`"
+						:aria-label="`${name}, ${textFor(row)}`"
 						data-testid="count-row"
 						@keydown.enter="save"
 					/>
@@ -317,13 +462,73 @@
 					:icon="X"
 					variant="text"
 					size="sm"
-					:label="t('counts.removeDate', { row: rowText(row) })"
+					:label="t('counts.removeDate', { row: textFor(row) })"
 					data-testid="count-remove-date"
 					@click="removeDate(row)"
 				/>
 			</div>
+			<Button
+				v-if="byLot && !addingLot"
+				variant="text"
+				size="sm"
+				class="self-start"
+				data-testid="count-add-lot"
+				@click="startLot"
+				>{{ t('counts.addLot') }}</Button
+			>
 			<div
-				v-if="expiry"
+				v-else-if="byLot"
+				class="flex flex-col gap-3 rounded-lg border border-line p-3 sm:max-w-96"
+			>
+				<Field
+					:label="t('counts.addLot')"
+					:helper-text="t('counts.addLotHint')"
+					:error="lotThere ? t('counts.lotThere') : undefined"
+				>
+					<NativeSelect
+						v-model="lotId"
+						data-testid="count-lot"
+						:items="[
+							{ value: '', label: t('counts.chooseLot') },
+							...lots.map((l) => ({
+								value: l.id,
+								label: lotText(l),
+							})),
+							{ value: 'none', label: withoutLot },
+						]"
+					/>
+				</Field>
+				<p v-if="openedThere.length" class="text-[13px] text-muted">
+					{{
+						t('counts.lotThereOpened', {
+							rows: openedThere.map(textFor).join('; '),
+						})
+					}}
+				</p>
+				<Field
+					v-if="expiry && lotId && lotId !== 'none'"
+					:label="t('counts.addLotOpened')"
+					:helper-text="t('counts.addLotOpenedHint')"
+					optional
+				>
+					<DatePicker
+						v-model="lotOpenedOn"
+						:locale="locale"
+						clearable
+					/>
+				</Field>
+				<Button
+					variant="outline"
+					size="sm"
+					class="self-start"
+					:disabled="!lotId"
+					data-testid="count-lot-submit"
+					@click="addLot"
+					>{{ t('counts.addLotSubmit') }}</Button
+				>
+			</div>
+			<div
+				v-else-if="expiry"
 				class="flex flex-wrap items-start gap-2"
 				data-testid="count-other-date"
 			>
@@ -356,6 +561,16 @@
 		<p v-if="error" role="alert" class="text-[13px] text-danger">
 			{{ error }}
 			<button
+				v-if="askWithout"
+				type="button"
+				class="underline max-sm:min-h-11"
+				data-testid="count-without"
+				@click="saveWithout"
+			>
+				{{ t('counts.without') }}
+			</button>
+			<button
+				v-else
 				type="button"
 				class="underline max-sm:min-h-11"
 				data-testid="count-retry"

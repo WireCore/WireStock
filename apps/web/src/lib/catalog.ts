@@ -1,5 +1,6 @@
 import { graphql } from '@wirestock/api-types';
 import type { Unit } from '@wirestock/client';
+import type { Tracking } from './lots';
 
 export const catalogQuery = graphql(`
 	query Catalog($spaceId: ID!, $search: String) {
@@ -8,6 +9,7 @@ export const catalogQuery = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
@@ -34,6 +36,7 @@ export const catalogProductQuery = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
@@ -60,6 +63,7 @@ export const lookupCodeQuery = graphql(`
 				id
 				name
 				baseUnit
+				tracking
 				shelfLifeDays
 				imageUrl
 				units {
@@ -128,6 +132,7 @@ export const updateProductMutation = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
@@ -162,6 +167,7 @@ export const addProductCodeMutation = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
@@ -186,6 +192,7 @@ export const removeProductCodeMutation = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
@@ -218,6 +225,7 @@ export const addProductUnitMutation = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
@@ -246,6 +254,7 @@ export const removeProductUnitMutation = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
@@ -305,6 +314,7 @@ export const setProductImageMutation = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
@@ -329,6 +339,7 @@ export const linkProductMutation = graphql(`
 			name
 			category
 			baseUnit
+			tracking
 			manufacturer
 			manufacturerNumber
 			shelfLifeDays
@@ -413,6 +424,7 @@ export type ProductRow = {
 	name: string;
 	category?: string | null;
 	baseUnit: string;
+	tracking?: Tracking;
 	manufacturer?: string | null;
 	manufacturerNumber?: string | null;
 	shelfLifeDays?: number | null;
