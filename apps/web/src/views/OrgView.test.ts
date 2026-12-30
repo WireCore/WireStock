@@ -170,7 +170,10 @@ it('invite shows the copyable accept link without SMTP', async () => {
 		role: 'member',
 		organizationId: 'o1',
 	});
-	expect(body.find('[role="dialog"]').exists()).toBe(false);
+	// It leaves with a transition.
+	await vi.waitFor(() =>
+		expect(body.find('[role="dialog"]').exists()).toBe(false)
+	);
 	const link = wrapper.find<HTMLInputElement>(
 		'[data-testid="org-invite-link"]'
 	);

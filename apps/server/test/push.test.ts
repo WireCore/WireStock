@@ -664,7 +664,8 @@ describe('the message', () => {
 				wanted('manager', MIN, 'minStock'),
 			])
 		);
-		const all = JSON.stringify(expo.requests);
+		// Without the random id: it may contain a 37.
+		const all = JSON.stringify(expo.requests).replaceAll(s.spaceId, '');
 		for (const word of [
 			'Brot',
 			'37',
