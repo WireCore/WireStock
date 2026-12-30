@@ -58,9 +58,16 @@ function trustProxy(value = ''): boolean | number | string {
 	return /^\d+$/.test(value) ? Number(value) : value;
 }
 
+const publicUrl = process.env.PUBLIC_URL || 'http://localhost:8094';
+/// Chat clients sign in over HTTPS only, except on the own machine.
+const { protocol, hostname } = new URL(publicUrl);
+const chatPossible =
+	protocol === 'https:' ||
+	['localhost', '127.0.0.1', '[::1]'].includes(hostname);
+
 export const env = {
 	DATABASE_URL: required('DATABASE_URL'),
-	PUBLIC_URL: process.env.PUBLIC_URL || 'http://localhost:8094',
+	PUBLIC_URL: publicUrl,
 	BETTER_AUTH_SECRET: secret,
 	REGISTRATION: registration,
 	SMTP_HOST: optional('SMTP_HOST'),
@@ -85,6 +92,9 @@ export const env = {
 	WEB_DIST: webDist,
 	/// `off` switches the hourly best-before digest off.
 	REMINDERS: process.env.REMINDERS !== 'off',
+	/// Read access for chat clients (`/mcp`) and the sign-in for them; `off`
+	/// switches both off, as does a plain http `PUBLIC_URL`.
+	MCP: process.env.MCP !== 'off' && chatPossible,
 	/// `wirecloud`: people sign in through WireCloud (OIDC), companies and teams
 	/// come from its contract; `local`: own accounts.
 	AUTH_MODE: authMode,

@@ -5,7 +5,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { HttpError } from '../utils/ErrorCodes.js';
 import { record, spaceScope, tieInvites } from './AuditService.js';
-import { type InviteGrant, useInvite } from './InviteService.js';
+import { type InviteGrant, publicUrl, useInvite } from './InviteService.js';
 import { isRequired } from './TwoFactorPolicyService.js';
 
 type Tx = Prisma.TransactionClient;
@@ -40,6 +40,8 @@ export async function describe() {
 		smtp: Boolean(env.SMTP_HOST),
 		require2fa: await isRequired(),
 		locale: 'de',
+		// The address for chat clients, absent while the access is off.
+		...(env.MCP && { mcpUrl: publicUrl('/mcp') }),
 		...(env.AUTH_MODE === 'wirecloud' && {
 			authMode: env.AUTH_MODE,
 			wirecloudUrl: env.WIRECLOUD_PUBLIC_URL ?? null,

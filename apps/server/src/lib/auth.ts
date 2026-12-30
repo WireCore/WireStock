@@ -1,4 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { cimd } from '@better-auth/cimd';
+import { fetchClientMetadataResource } from '@better-auth/cimd/node';
+import { mcp } from '@better-auth/mcp';
 import { passkey } from '@better-auth/passkey';
 import { betterAuth } from 'better-auth';
 import { prismaAdapter } from 'better-auth/adapters/prisma';
@@ -6,6 +9,7 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { bearer, organization, twoFactor } from 'better-auth/plugins';
 import prisma from '../database.js';
 import { orgScope } from '../services/AccessAudit.js';
+import { CHAT_SCOPE, endChatClients } from '../services/ChatClientService.js';
 import {
 	grantInvitation,
 	registrationScope,
@@ -65,6 +69,42 @@ function refuseInWireCloud(): Promise<void> {
 	return Promise.resolve();
 }
 
+/// "Sign out everywhere" and its kind: they end the chat clients too.
+const ENDS_CHAT_CLIENTS = ['/revoke-sessions', '/revoke-other-sessions'];
+
+/// The authorization server for chat clients. Its tokens are random strings
+/// looked up on every call (`checkChatToken`), so ending one works at once and
+/// there is no signing key to protect. Only the endpoints of `mcp.route.ts`
+/// are reachable.
+const chatClients = () => [
+	mcp({
+		resource: publicUrl('/mcp'),
+		loginPage: '/connect-chat',
+		consentPage: '/connect-chat',
+		scopes: [CHAT_SCOPE, 'offline_access'],
+		grantTypes: ['authorization_code', 'refresh_token'],
+		advertisedMetadata: { token_endpoint_auth_methods_supported: ['none'] },
+		disableJwtPlugin: true,
+		codeExpiresIn: 300,
+		accessTokenExpiresIn: 900,
+		refreshTokenExpiresIn: 30 * 86_400,
+		// Strict: a rotated token used again ends the client's access.
+		refreshTokenReuseInterval: 0,
+		// Everybody on claude.ai comes from a few addresses.
+		rateLimit: {
+			token: { window: 60, max: 120 },
+			revoke: { window: 60, max: 120 },
+		},
+	}),
+	// A client is known by the URL of its own description; nobody registers.
+	cimd({
+		fetchClientMetadataResource,
+		metadataProfile: 'mcp-2026-07-28',
+		originBoundFields: ['redirect_uris', 'post_logout_redirect_uris'],
+		metadataStaleIfError: '24h',
+	}),
+];
+
 /// `wirecloud` mode: the account row keeps no ID token.
 const withoutIdToken = <T extends { idToken?: string | null }>(account: T) =>
 	Promise.resolve({
@@ -111,6 +151,19 @@ export const auth = betterAuth({
 		before: createAuthMiddleware((ctx) => {
 			if (ctx.path === '/organization/leave') return refuseInWireCloud();
 			return Promise.resolve();
+		}),
+		after: createAuthMiddleware(async (ctx) => {
+			const userId = ctx.context.session?.user.id;
+			const body = ctx.body as { revokeOtherSessions?: unknown } | null;
+			if (
+				userId &&
+				!(ctx.context.returned instanceof Error) &&
+				(ENDS_CHAT_CLIENTS.includes(ctx.path) ||
+					(ctx.path === '/change-password' &&
+						body?.revokeOtherSessions === true))
+			) {
+				await endChatClients(prisma, [userId]);
+			}
 		}),
 	},
 	databaseHooks: {
@@ -190,6 +243,7 @@ export const auth = betterAuth({
 		// Without SMTP nobody can confirm an address (D40).
 		requireEmailVerification: smtp,
 		revokeSessionsOnPasswordReset: true,
+		onPasswordReset: ({ user }) => endChatClients(prisma, [user.id]),
 		resetPasswordTokenExpiresIn: 3600,
 		// For the admin's link (`createResetLink`) and, with SMTP, the mail.
 		sendResetPassword: async ({ user, token }) => {
@@ -311,6 +365,7 @@ export const auth = betterAuth({
 						origin: origin.origin,
 					}),
 				]),
+		...(env.MCP ? chatClients() : []),
 	],
 });
 

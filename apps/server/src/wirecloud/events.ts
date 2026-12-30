@@ -2,6 +2,7 @@ import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { recordingAccess } from '../services/AccessAudit.js';
+import { endChatClients } from '../services/ChatClientService.js';
 import { removeAccess, removeTeamMembers } from './access.js';
 import {
 	addTeamMember,
@@ -131,13 +132,14 @@ const localId = async (
 	externalId: unknown
 ) => (await refOf(tx, kind, String(externalId)))?.localId;
 
-/// Ends every session of these people, app sessions included, and their
-/// pending app connect codes.
+/// Ends every session of these people, app sessions included, their pending
+/// app connect codes and their chat clients.
 export async function signOut(tx: Tx, userIds: string[]): Promise<void> {
 	if (userIds.length === 0) return;
 	const userId = { in: userIds };
 	await tx.session.deleteMany({ where: { userId } });
 	await tx.mobileConnectCode.deleteMany({ where: { userId } });
+	await endChatClients(tx, userIds);
 }
 
 /// Signs out those among `userIds` left without any membership and without

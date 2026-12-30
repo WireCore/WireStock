@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
+import { env } from '../src/lib/env.js';
 import { renderMail } from '../src/lib/mails.js';
 import { buildServer } from '../src/server.js';
 import {
@@ -39,6 +40,7 @@ describe('instance and admin', () => {
 			url: '/api/v1/instance',
 		});
 		expect(first.json()).toEqual({
+			mcpUrl: `${env.PUBLIC_URL}/mcp`,
 			registration: 'first',
 			smtp: false,
 			require2fa: false,

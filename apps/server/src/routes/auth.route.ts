@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import { auth, sessionOf } from '../lib/auth.js';
 import { env } from '../lib/env.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
@@ -14,6 +14,9 @@ const PER_ADDRESS =
 /// mode WireCloud does all of it.
 const LOCAL_ONLY =
 	/^\/api\/auth\/(sign-in\/email|sign-up\/|request-password-reset|reset-password|two-factor\/|passkey\/|organization\/invite-member)/;
+/// The authorization server for chat clients: `mcp.route.ts` lets through what
+/// it needs; client and consent management stay closed.
+const CHAT_CLIENTS = /^\/api\/auth\/(admin\/)?oauth2\//;
 const SSO_CALLBACK = /^\/api\/auth\/sso\/callback\b/;
 
 /// The decoded path of `url`, or null when it differs from the routed one
@@ -48,6 +51,18 @@ function ssoErrorRedirect(
 	);
 }
 
+/// Sends an answer of better-auth.
+export async function relay(reply: FastifyReply, response: Response) {
+	reply.status(response.status);
+	response.headers.forEach((value, key) => {
+		// Several cookies would be joined into one header here.
+		if (key !== 'set-cookie') reply.header(key, value);
+	});
+	const cookies = response.headers.getSetCookie();
+	if (cookies.length > 0) reply.header('set-cookie', cookies);
+	return reply.send(response.body ? await response.text() : null);
+}
+
 /// better-auth answers everything under /api/auth itself; this passes the
 /// request through and wraps the sign-up in the registration transaction.
 export function registerAuthRoutes(app: FastifyInstance): void {
@@ -60,7 +75,9 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 			// only a canonical path passes, so every check below sees what
 			// better-auth sees (decoded: `sign%2Din` must not skip them).
 			const path = canonicalPath(url, request.params['*']);
-			if (!path) throw new HttpError(404, ErrorCodes.NOT_FOUND);
+			if (!path || CHAT_CLIENTS.test(path)) {
+				throw new HttpError(404, ErrorCodes.NOT_FOUND);
+			}
 			const headers = new Headers();
 			for (const [key, value] of Object.entries(request.headers)) {
 				if (value) headers.append(key, value.toString());
@@ -107,15 +124,7 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 						)
 					: await auth.handler(req);
 			}
-
-			reply.status(response.status);
-			response.headers.forEach((value, key) => {
-				// Several cookies would be joined into one header here.
-				if (key !== 'set-cookie') reply.header(key, value);
-			});
-			const cookies = response.headers.getSetCookie();
-			if (cookies.length > 0) reply.header('set-cookie', cookies);
-			return reply.send(response.body ? await response.text() : null);
+			return relay(reply, response);
 		},
 	});
 }

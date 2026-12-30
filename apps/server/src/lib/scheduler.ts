@@ -1,5 +1,6 @@
 import { env } from './env.js';
 import { forgetGoneAccounts } from '../services/AuditService.js';
+import { purgeChatClients } from '../services/ChatClientService.js';
 import { runDigest } from '../services/ReminderService.js';
 import { purgeImportLines } from '../services/ImportService.js';
 import { purgeRemoved } from '../services/ShoppingService.js';
@@ -26,6 +27,10 @@ export function startReminders(): () => void {
 		void forgetGoneAccounts().catch(() =>
 			// eslint-disable-next-line no-console -- no request logger at hand here
 			console.error('change log clean-up failed')
+		);
+		void purgeChatClients(new Date()).catch(() =>
+			// eslint-disable-next-line no-console -- no request logger at hand here
+			console.error('chat client clean-up failed')
 		);
 	};
 	const first = setTimeout(run, 30_000).unref();

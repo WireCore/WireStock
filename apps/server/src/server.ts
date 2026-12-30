@@ -15,6 +15,7 @@ import { registerFileRoutes } from './routes/files.route.js';
 import { registerInstanceRoutes } from './routes/instance.route.js';
 import { registerInviteRoutes } from './routes/invites.route.js';
 import { registerLabelRoutes } from './routes/labels.route.js';
+import { registerMcpRoutes } from './routes/mcp.route.js';
 import { registerMobileRoutes } from './routes/mobile.route.js';
 import { registerSessionRoutes } from './routes/sessions.route.js';
 import { registerWireCloudRoutes } from './routes/wirecloud.route.js';
@@ -88,6 +89,7 @@ export function buildServer(
 	registerAuditRoutes(app);
 	registerLabelRoutes(app);
 	registerCountRoutes(app);
+	if (env.MCP) registerMcpRoutes(app);
 	registerMobileRoutes(app);
 	registerSessionRoutes(app);
 	registerWireCloudRoutes(app);
@@ -105,7 +107,7 @@ const logRequest = (request: FastifyRequest) => ({
 	remoteAddress: request.ip,
 });
 
-const NOT_SPA = /^\/(api|graphi?ql|health|\.well-known|assets|wc)(\/|\?|$)/;
+const NOT_SPA = /^\/(api|graphi?ql|health|\.well-known|assets|wc|mcp)(\/|\?|$)/;
 
 /// The built web app. Vite hashes everything under assets/, so those files
 /// never change; index.html must be fetched fresh after an update.

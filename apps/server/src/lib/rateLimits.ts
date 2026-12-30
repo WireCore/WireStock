@@ -17,6 +17,8 @@ const LIMITS = {
 	/// While typing, and up to six pictures per result list.
 	wcpdSearch: { max: 120, timeWindow: '1 minute' },
 	wcpdImage: { max: 300, timeWindow: '1 minute' },
+	/// Calls of one chat client for one person.
+	chat: { max: 120, timeWindow: '1 minute' },
 	inviteLookup: { max: 20, timeWindow: '1 minute' },
 	/// WireCloud's event delivery: batches with retries, generous.
 	events: { max: 300, timeWindow: '1 minute' },

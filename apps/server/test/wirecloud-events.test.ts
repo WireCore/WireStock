@@ -25,6 +25,8 @@ vi.hoisted(() => {
 	process.env.WIRECLOUD_PUBLIC_URL = 'https://wirecloud.test';
 });
 
+vi.mock('@better-auth/cimd/node', () => import('./helpers/mcp.js'));
+
 import prisma from '../src/database.js';
 import { auth } from '../src/lib/auth.js';
 import { env } from '../src/lib/env.js';
@@ -32,6 +34,7 @@ import { s3Client } from '../src/lib/storage.js';
 import { auditWords } from '../src/services/AuditWords.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
+import { connectChat, refresh, resetMcp, rpc } from './helpers/mcp.js';
 
 const app = buildServer();
 const REF_ISSUER = 'https://wirecloud.test/api/auth';
@@ -948,5 +951,55 @@ describe('the change log', () => {
 			].sort()
 		);
 		expect(seen.join()).not.toContain(other);
+	});
+});
+
+describe('chat clients', () => {
+	beforeEach(resetMcp);
+
+	/// A person who allowed a chat client, signed in as in the browser.
+	async function chatting(sub: string, privateAccess = false) {
+		const who = await person(sub, privateAccess);
+		const cookie = who.headers.authorization.replace(
+			'Bearer ',
+			'wirestock.session_token='
+		);
+		return { ...who, tokens: await connectChat(app, cookie) };
+	}
+	const status = async (who: { tokens: { access_token: string } }) =>
+		(await rpc(app, who.tokens.access_token)).statusCode;
+
+	it.each(['account.suspended', 'account.deleted'])(
+		'%s ends them at once, the refresh too',
+		async (type) => {
+			const olga = await chatting('s-olga', true);
+			const max = await chatting('s-max', true);
+			expect(await status(olga)).toBe(200);
+			await deliverOk([event(type, { account: 's-olga' })]);
+			expect(await status(olga)).toBe(401);
+			expect(
+				(await refresh(app, olga.tokens.refresh_token)).statusCode
+			).toBe(400);
+			expect(await status(max)).toBe(200);
+		}
+	);
+
+	it('losing the last company ends them, losing one of two does not', async () => {
+		const olga = await chatting('s-olga');
+		await company('c1', { [olga.id]: 'member' });
+		await company('c2', { [olga.id]: 'member' });
+		const revoked = (company: string) =>
+			event('membership.revoked', { company, account: 's-olga' });
+		await deliverOk([revoked('c1')]);
+		expect(await status(olga)).toBe(200);
+		await deliverOk([revoked('c2')]);
+		expect(await status(olga)).toBe(401);
+	});
+
+	it('a suspended company stays readable, as in the web app', async () => {
+		const olga = await chatting('s-olga');
+		await company('c1', { [olga.id]: 'owner' });
+		await deliverOk([event('org.suspended', { company: 'c1' })]);
+		expect(await status(olga)).toBe(200);
 	});
 });

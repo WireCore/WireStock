@@ -59,26 +59,33 @@ model User {
   setting          UserSetting?
   reminderLogs     ReminderLog[]
   mobileCodes      MobileConnectCode[]
+  chatClients      OauthClient[]
+  chatRefresh      OauthRefreshToken[]
+  chatAccess       OauthAccessToken[]
+  chatConsents     OauthConsent[]
+  chatCalls        ChatCall[]
 
   @@unique([email])
 }
 
 model Session {
-  id                   String   @id
+  id                   String              @id
   expiresAt            DateTime
-  token                String   @db.VarChar(255)
-  createdAt            DateTime @default(now())
-  updatedAt            DateTime @updatedAt
-  ipAddress            String?  @db.Text
-  userAgent            String?  @db.Text
+  token                String              @db.VarChar(255)
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  ipAddress            String?             @db.Text
+  userAgent            String?             @db.Text
   userId               String
-  user                 User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  activeOrganizationId String?  @db.Text
-  activeTeamId         String?  @db.Text
+  user                 User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activeOrganizationId String?             @db.Text
+  activeTeamId         String?             @db.Text
   /// `mobile` for a session of the app (`/api/v1/mobile/token`), else `web`.
-  clientKind           String   @default("web") @db.VarChar(16)
+  clientKind           String              @default("web") @db.VarChar(16)
   /// The device name the app sent when it connected.
-  deviceLabel          String?  @db.VarChar(64)
+  deviceLabel          String?             @db.VarChar(64)
+  chatRefresh          OauthRefreshToken[]
+  chatAccess           OauthAccessToken[]
 
   @@unique([token])
   @@index([userId])
@@ -847,4 +854,192 @@ model SsoProvider {
   providerId     String  @unique @db.VarChar(191)
   organizationId String? @db.Text
   domain         String  @db.Text
+}
+
+// Chat clients (MCP): the tables of better-auth's OAuth provider; the field
+// names are its own, lists and JSON are text. The migration gives client ids,
+// resources and tokens a binary collation: they are compared byte by byte.
+
+/// A chat client as its metadata document describes it; `clientId` is the
+/// document's URL.
+model OauthClient {
+  id                               String                @id
+  clientId                         String                @unique @db.VarChar(255)
+  clientSecret                     String?               @db.Text
+  clientDiscoveryId                String?               @db.Text
+  disabled                         Boolean?              @default(false)
+  skipConsent                      Boolean?
+  enableEndSession                 Boolean?
+  subjectType                      String?               @db.Text
+  scopes                           String?               @db.Text
+  clientCredentialsScopes          String?               @db.Text
+  userId                           String?
+  user                             User?                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt                        DateTime?
+  updatedAt                        DateTime?
+  name                             String?               @db.Text
+  uri                              String?               @db.Text
+  icon                             String?               @db.Text
+  contacts                         String?               @db.Text
+  tos                              String?               @db.Text
+  policy                           String?               @db.Text
+  softwareId                       String?               @db.Text
+  softwareVersion                  String?               @db.Text
+  softwareStatement                String?               @db.Text
+  redirectUris                     String                @db.Text
+  postLogoutRedirectUris           String?               @db.Text
+  backchannelLogoutUri             String?               @db.Text
+  backchannelLogoutSessionRequired Boolean?
+  tokenEndpointAuthMethod          String?               @db.Text
+  applicationType                  String?               @db.Text
+  jwks                             String?               @db.Text
+  jwksUri                          String?               @db.Text
+  grantTypes                       String?               @db.Text
+  responseTypes                    String?               @db.Text
+  requirePKCE                      Boolean?
+  dpopBoundAccessTokens            Boolean?              @default(false)
+  referenceId                      String?               @db.Text
+  metadata                         String?               @db.Text
+  resources                        OauthClientResource[]
+  refreshTokens                    OauthRefreshToken[]
+  accessTokens                     OauthAccessToken[]
+  consents                         OauthConsent[]
+
+  @@index([userId])
+}
+
+/// What tokens are for: this instance's MCP address, only.
+model OauthResource {
+  id                            String                @id
+  identifier                    String                @unique @db.VarChar(255)
+  name                          String                @db.Text
+  accessTokenTtl                Int?
+  refreshTokenTtl               Int?
+  signingAlgorithm              String?               @db.Text
+  signingKeyId                  String?               @db.Text
+  allowedScopes                 String?               @db.Text
+  customClaims                  String?               @db.Text
+  dpopBoundAccessTokensRequired Boolean?              @default(false)
+  disabled                      Boolean?              @default(false)
+  createdAt                     DateTime?
+  updatedAt                     DateTime?
+  policyVersion                 Int?                  @default(1)
+  metadata                      String?               @db.Text
+  clients                       OauthClientResource[]
+}
+
+model OauthClientResource {
+  id         String        @id
+  clientId   String        @db.VarChar(255)
+  client     OauthClient   @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  resourceId String        @db.VarChar(255)
+  resource   OauthResource @relation(fields: [resourceId], references: [identifier], onDelete: Cascade)
+  metadata   String?       @db.Text
+  createdAt  DateTime?
+
+  @@unique([clientId, resourceId])
+  @@index([resourceId])
+}
+
+/// `token` is a hash; a rotated token stays, so its replay is noticed.
+model OauthRefreshToken {
+  id                      String             @id
+  token                   String             @unique @db.VarChar(191)
+  clientId                String             @db.VarChar(255)
+  client                  OauthClient        @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId               String?
+  session                 Session?           @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId                  String
+  user                    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId             String?            @db.Text
+  authorizationCodeId     String?
+  resources               String?            @db.Text
+  requestedUserInfoClaims String?            @db.Text
+  expiresAt               DateTime
+  createdAt               DateTime
+  revoked                 DateTime?
+  rotatedAt               DateTime?
+  rotationReplayResponse  String?            @db.Text
+  rotationReplayExpiresAt DateTime?
+  authTime                DateTime?
+  confirmation            String?            @db.Text
+  scopes                  String             @db.Text
+  accessTokens            OauthAccessToken[]
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@index([expiresAt])
+}
+
+/// `token` is a hash.
+model OauthAccessToken {
+  id                      String             @id
+  token                   String             @unique @db.VarChar(191)
+  clientId                String             @db.VarChar(255)
+  client                  OauthClient        @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  sessionId               String?
+  session                 Session?           @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  userId                  String?
+  user                    User?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId             String?            @db.Text
+  authorizationCodeId     String?
+  resources               String?            @db.Text
+  requestedUserInfoClaims String?            @db.Text
+  refreshId               String?
+  refresh                 OauthRefreshToken? @relation(fields: [refreshId], references: [id], onDelete: Cascade)
+  expiresAt               DateTime
+  createdAt               DateTime
+  revoked                 DateTime?
+  confirmation            String?            @db.Text
+  scopes                  String             @db.Text
+
+  @@index([clientId])
+  @@index([sessionId])
+  @@index([userId])
+  @@index([authorizationCodeId])
+  @@index([refreshId])
+  @@index([expiresAt])
+}
+
+/// What a person allowed a client. Without it no token of theirs works.
+model OauthConsent {
+  id                      String      @id
+  clientId                String      @db.VarChar(255)
+  client                  OauthClient @relation(fields: [clientId], references: [clientId], onDelete: Cascade)
+  userId                  String?
+  user                    User?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  referenceId             String?     @db.Text
+  resources               String?     @db.Text
+  requestedUserInfoClaims String?     @db.Text
+  scopes                  String      @db.Text
+  createdAt               DateTime
+  updatedAt               DateTime
+  /// The last tool call (WireStock's own column).
+  lastUsedAt              DateTime?
+
+  @@index([clientId])
+  @@index([userId])
+}
+
+/// Unused: only clients with key-signed logins need it.
+model OauthClientAssertion {
+  id        String   @id
+  expiresAt DateTime
+}
+
+/// A tool call of a chat client: which and when, never what was asked. Kept
+/// 30 days.
+model ChatCall {
+  id         BigInt   @id @default(autoincrement())
+  userId     String
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// At that time; stays when the client is disconnected.
+  clientName String   @db.VarChar(255)
+  tool       String   @db.VarChar(64)
+  createdAt  DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
 }
