@@ -229,6 +229,51 @@ false)`: at the start, when the app comes to the foreground, when the network
 - **"Neuer Ort"** (managers, writable space) is online only and not in the queue: the
   server has no id that makes a repeated request harmless.
 
+## Labels and moving containers
+
+- The scanner and its code entry take the same: a code, or the link of a printed
+  label (`<server>/q/l/<code>` for a location, `/q/p/<code>` for a product;
+  `readScan` in `src/lib/labels.ts`). The origin has to be the one the app is
+  connected to and the path has to match exactly. A label of another origin is
+  named as such; it and any other link or text is never requested or opened, and
+  never becomes the code of a new product. A text that the copy knows as the code
+  of a product still opens it.
+- Labels carry `PUBLIC_URL` of the server. An app connected to the same server
+  under another address (e.g. its LAN IP) takes them for labels of another server.
+- The codes of the labels are part of the offline copy (`labelCode`), so labels
+  open without a network. Making a code changes `updatedAt` of the row, not its
+  `revision`: the phones load that row once more. One the copies do not know is
+  asked for with `labelTarget`; offline the app says so instead of "unknown".
+- A location opens a sheet with its path, stock, "Bestand öffnen", "Einlagern hier"
+  and, for a movable one, "umziehen". One in another space switches the scanner to
+  that space and says so. A product that the open space does not have offers the
+  spaces that do.
+- **Moving a container**: after "umziehen" the next label is the target. Refused at
+  once are the container itself, a location inside it, where it already is, and
+  another space (`moveProblem` in `src/lib/places.ts`). Members and managers, online
+  only; the movement id belongs to the confirmation, so trying again after a
+  missing answer moves once.
+
+## Scan mode
+
+- "Scan-Modus" on the scan page, or "Einlagern hier" on a location: one place, then
+  one scan after the other (`src/lib/scanList.ts`). The same code again adds one, the
+  code of a pack one pack, in a line of its own. Tapping a line changes amount,
+  unit and date or removes it.
+- `codeGuard` counts a code once while the camera sees it, and again after it was
+  out of the picture for 1.5 s. A counted scan vibrates once and shows its name and
+  amount, a refused one vibrates twice.
+- An unknown code becomes a line that needs a name (with the suggestion of the
+  product database); as long as one has none, nothing is booked. Offline only codes
+  and labels of the copy count, others are left out with a message.
+- "Buchen" puts a receipt per line into the queue in one write, all or none, each
+  with the id the line got when it was scanned. The list is empty after that, so a
+  second press books nothing.
+- The list is kept in the kv-store per space, for one account on one server. It
+  survives closing the app; leaving with lines asks whether to keep or discard them.
+  Signing out, changing the server and another account delete it, the settings ask
+  before.
+
 ## Editing products
 
 - The pencil on the product page shows for managers of a writable space, whom the

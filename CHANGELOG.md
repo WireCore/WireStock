@@ -49,6 +49,13 @@ All notable changes to WireStock. The format follows
   7 labels or for label printers with 62 mm tape, with names in any script. The
   phone's camera opens the location or product in the web app, after the sign-in
   if needed. The label of a merged product opens the kept one.
+- App: the scanner opens printed labels, also without a network: a location with its
+  stock, a product directly. A movable container is moved by scanning it and then
+  its new location.
+- App: scan mode to store many items at once: choose a location, scan one item
+  after the other and book them together. The same code again counts up, the code of
+  a pack counts packs. The list survives closing the app and works offline for
+  known codes.
 - Stock counts (module "Inventur", new tab): a manager starts a count for some
   locations, members count together at the desk, in base units or a unit, as a
   sum or per best-before date, and a manager checks the differences and closes
