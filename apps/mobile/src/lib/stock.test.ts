@@ -93,3 +93,10 @@ it('stockEmptyKind tells an empty space from a miss and offline', () => {
 	expect(stockEmptyKind([], true, true)).toBe('noMatch');
 	expect(stockEmptyKind([], false, false)).toBe('empty');
 });
+
+it('an opened amount says until when', () => {
+	expect(expiryBadge('2026-12-24', '2026-12-22', 'de', 3, true)).toEqual({
+		variant: 'warn',
+		text: 'bis 24.12.',
+	});
+});

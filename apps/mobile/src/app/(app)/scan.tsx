@@ -60,9 +60,15 @@ export default function ScanScreen() {
 
 	function open(found: Resolved, code: string) {
 		if (found.kind === 'product')
-			return router.replace(
-				`/space/${spaceId}/product/${found.product.id}`
-			);
+			return router.replace({
+				pathname: '/space/[id]/product/[productId]',
+				params: {
+					id: spaceId,
+					productId: found.product.id,
+					// The code of a pack: the sheets start with its unit.
+					...(found.unit && { unitId: found.unit.id }),
+				},
+			});
 		const notice = scanNotice(found, space);
 		if (notice) return setMessage({ ...notice, text: t(notice.text) });
 		router.replace({

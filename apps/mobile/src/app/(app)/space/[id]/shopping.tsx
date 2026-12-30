@@ -30,8 +30,10 @@ import { t, useLocale } from '../../../../i18n';
 import { toQuantity } from '../../../../lib/booking';
 import { useOnline } from '../../../../lib/network';
 import { UNITS, canCreate } from '../../../../lib/products';
+import { useQueue } from '../../../../lib/queue';
 import {
 	addItem,
+	markedLines,
 	splitItems,
 	type ShoppingRow,
 } from '../../../../lib/shopping';
@@ -64,6 +66,7 @@ export default function ShoppingScreen() {
 	const [checking, setChecking] = useState<ShoppingRow>();
 	const [showDone, setShowDone] = useState(false);
 	const { open, done } = splitItems(list.data ?? []);
+	const marked = markedLines(id, useQueue(), open);
 	const onSuccess = useResolveClassNames('text-on-success').color as string;
 
 	// Empty is a line without a quantity; 0 is a typo.
@@ -179,7 +182,7 @@ export default function ShoppingScreen() {
 				{list.isError && !list.data && (
 					<Alert status="danger">{t('shopping.error')}</Alert>
 				)}
-				{list.data && !open.length && (
+				{list.data && !open.length && !marked.length && (
 					<EmptyState
 						className="flex-1 justify-center"
 						icon={ShoppingCart}
@@ -229,6 +232,25 @@ export default function ShoppingScreen() {
 								</View>
 							);
 						})}
+					</View>
+				)}
+				{marked.length > 0 && (
+					<View>
+						{marked.map((line) => (
+							<View
+								key={line.id}
+								accessible
+								accessibilityLabel={`${line.name}, ${t('shopping.waiting')}`}
+								className="min-h-14 flex-row items-center gap-3.5 border-b border-line"
+							>
+								<Text className="flex-1 font-sans-semibold text-base">
+									{line.name}
+								</Text>
+								<Text variant="muted">
+									{t('shopping.waiting')}
+								</Text>
+							</View>
+						))}
 					</View>
 				)}
 				{done.length > 0 && (

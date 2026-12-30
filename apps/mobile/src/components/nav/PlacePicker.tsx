@@ -8,6 +8,7 @@ import { t } from '../../i18n';
 import { groupSpaces } from '../../lib/context';
 import { placeRows } from '../../lib/nav';
 import { useLocations, useSpaces } from '../../lib/spaces';
+import { NewPlace } from '../booking/NewPlace';
 import { ContextSwitch, useChoice } from './ContextSwitch';
 
 /// Sheet "Bereich und Ort": the context and one list of its spaces with the
@@ -78,6 +79,7 @@ export function PlacePicker({
 						);
 					})}
 				</View>
+				<NewPlace spaceId={spaceId} onCreated={onLocation} />
 			</View>
 		</Sheet>
 	);

@@ -1,8 +1,8 @@
-import { newMovementId } from '@wirestock/client';
+import { newMovementId, type Unit } from '@wirestock/client';
 import { t } from '../i18n';
 import { shoppingKey } from './context';
 import { queryClient } from './queryClient';
-import { enqueue, flush } from './queue';
+import { enqueue, flush, isMine, type QueueState } from './queue';
 
 /// A line of the shopping list (`AppShopping`).
 export type ShoppingRow = {
@@ -19,6 +19,8 @@ export type ShoppingRow = {
 		name: string;
 		baseUnit: string;
 		shelfLifeDays?: number | null;
+		/// Missing in a list that an app before 0.3 stored.
+		units?: Unit[];
 	} | null;
 };
 
@@ -36,7 +38,11 @@ export function splitItems(rows: ShoppingRow[]) {
 export type Receive = {
 	movementId: string;
 	locationId: string;
+	/// In the unit, else in base units.
 	quantity: string;
+	unitId?: string;
+	/// The factor that was shown.
+	unitFactor?: string;
 	expiresOn?: string;
 };
 
@@ -97,6 +103,43 @@ export function addItem(
 	]);
 	void flush();
 	return id;
+}
+
+/// Queues the mark of a product as almost empty and sends it. The server adds a
+/// line, or keeps the one the product has. The id is for `undoMark`.
+export function markAlmostEmpty(
+	spaceId: string,
+	product: { id: string; name: string }
+): string {
+	const id = newMovementId();
+	enqueue({
+		id,
+		spaceId,
+		mutation: 'almostEmpty',
+		variables: { spaceId, productId: product.id },
+		label: `${t('shopping.almostEmpty')} · ${product.name}`,
+		mark: { name: product.name },
+	});
+	void flush();
+	return id;
+}
+
+/// The products marked as almost empty that wait to be sent and are not in the
+/// list yet. Their lines have no id before, so they cannot be checked off.
+export function markedLines(
+	spaceId: string,
+	{ pending }: QueueState,
+	open: ShoppingRow[]
+): { id: string; name: string }[] {
+	const listed = new Set(open.map((r) => r.product?.id));
+	return pending.flatMap((e) => {
+		const productId = e.variables.productId as string;
+		if (!e.mark || e.mark.undone || e.spaceId !== spaceId || !isMine(e))
+			return [];
+		if (listed.has(productId)) return [];
+		listed.add(productId);
+		return [{ id: e.id, name: e.mark.name }];
+	});
 }
 
 /// Queues the check-off (with `receive`: and the receipt, one transaction on

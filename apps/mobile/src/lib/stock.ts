@@ -37,13 +37,15 @@ export function loadedAt(at: number, locale: Locale): string {
 			}).format(at);
 }
 
-/// The short expiry badge of a row ("MHD 23.12."), coloured by state; null
+/// The short expiry badge of a row ("MHD 23.12.", opened "bis 23.12."),
+/// coloured by state; null
 /// without a date.
 export function expiryBadge(
 	expiresOn: string | null | undefined,
 	today: string,
 	locale: 'de' | 'en',
-	expiryDays: number
+	expiryDays: number,
+	opened = false
 ): { variant: 'danger' | 'warn' | 'outline'; text: string } | null {
 	const state = expiryState(expiresOn ?? null, today, expiryDays);
 	if (!state || !expiresOn) return null;
@@ -52,7 +54,7 @@ export function expiryBadge(
 		? { variant: 'danger', text: t('stock.expired', { date }) }
 		: {
 				variant: state === 'soon' ? 'warn' : 'outline',
-				text: t('stock.bestBefore', { date }),
+				text: t(opened ? 'stock.until' : 'stock.bestBefore', { date }),
 			};
 }
 

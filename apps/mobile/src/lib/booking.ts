@@ -1,4 +1,11 @@
-import { formatQuantity, parseQuantity, todayIso } from '@wirestock/client';
+import {
+	formatQuantity,
+	formatUnits,
+	parseQuantity,
+	toBaseQuantity,
+	todayIso,
+	type Unit,
+} from '@wirestock/client';
 import { t } from '../i18n';
 import { enqueue, flush } from './queue';
 
@@ -23,7 +30,7 @@ export type Row = {
 	location: Place;
 };
 
-export type BookingKind = 'receive' | 'consume' | 'move' | 'empty';
+export type BookingKind = 'receive' | 'consume' | 'move' | 'empty' | 'open';
 
 /// What the booking sheet hands over; `row` for the row actions.
 export type Booking = {
@@ -34,15 +41,27 @@ export type Booking = {
 	location: Place;
 	toLocation?: Place;
 	row?: Row;
-	/// A `Decimal` string from parseQuantity; none for empty.
+	/// A `Decimal` string from parseQuantity, in `unit`; none for empty.
 	quantity?: string;
+	/// The unit as it was shown; none is the base unit.
+	unit?: Unit;
+	/// For open the date the opened amount gets, null when it has none.
 	expiresOn?: string | null;
+	/// Only for open: the day.
+	openedOn?: string;
 };
 
-/// What a waiting booking does to the shown stock.
+/// What a waiting booking does to the shown stock; the quantity is in base
+/// units.
 export type StockChange = Pick<
 	Booking,
-	'type' | 'product' | 'location' | 'toLocation' | 'quantity' | 'expiresOn'
+	| 'type'
+	| 'product'
+	| 'location'
+	| 'toLocation'
+	| 'quantity'
+	| 'expiresOn'
+	| 'openedOn'
 > & {
 	/// The movement id.
 	id: string;
@@ -65,6 +84,59 @@ export function toQuantity(value: number | null): string | null {
 	return rounded > 0 ? parseQuantity(String(rounded)) : null;
 }
 
+/// The units a quantity can be entered in next to the base unit: none without
+/// the module.
+export const unitsOf = (
+	space: { modules: string[] } | null | undefined,
+	product: { units?: Unit[] } | null | undefined
+): Unit[] => (space?.modules.includes('units') ? (product?.units ?? []) : []);
+
+/// What the server books in base units for a quantity in a unit: its factor
+/// wins that the person saw.
+export const inBase = (quantity: string, unitFactor?: string | null): number =>
+	unitFactor ? toBaseQuantity(quantity, unitFactor) : Number(quantity);
+
+/// The value of a quantity field in `unit`: as it is sent and in base units.
+/// Null when the server would refuse it.
+export function readAmount(value: number | null, unit?: Unit) {
+	const quantity = toQuantity(value);
+	if (!quantity) return null;
+	const base = inBase(quantity, unit?.factor);
+	return base > 0 && base < 1e15 ? { quantity, base } : null;
+}
+
+/// The unit of a `BookingInput` or a receipt: with the factor that was shown.
+export const unitInput = (unit?: Unit) =>
+	unit && { unitId: unit.id, unitFactor: unit.factor };
+
+/// Today in the space's time zone, else the phone's: the latest day the
+/// server takes as the day of opening.
+export function todayIn(timeZone?: string, now = new Date()): string {
+	const [month, date, year] = new Intl.DateTimeFormat('en-US', {
+		timeZone,
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit',
+	})
+		.format(now)
+		.split('/');
+	return `${year}-${month}-${date}`;
+}
+
+/// The best-before date an opened amount gets: the earlier of the row's and
+/// the day of opening plus the days it keeps; without days the row's.
+export function openedUntil(
+	rowDate: string | null,
+	openedOn: string,
+	days: number | null
+): string | null {
+	if (days === null) return day(rowDate);
+	const until = new Date(openedOn);
+	until.setUTCDate(until.getUTCDate() + days);
+	const date = until.toISOString().slice(0, 10);
+	return rowDate && day(rowDate)! < date ? day(rowDate) : date;
+}
+
 /// The `BookingInput`; `occurredAt` is when the person confirmed, also offline.
 export function bookingInput(b: Booking, occurredAt: string) {
 	return {
@@ -77,27 +149,29 @@ export function bookingInput(b: Booking, occurredAt: string) {
 		// Exactly this row, not every row of the product there.
 		...(b.row && { stockItemId: b.row.id }),
 		...(b.quantity && { quantity: b.quantity }),
-		...(b.expiresOn && { expiresOn: b.expiresOn }),
+		...unitInput(b.unit),
+		// Null keeps the row's date; without it the server would compute one.
+		...(b.type === 'open'
+			? { openedOn: b.openedOn, expiresOn: b.expiresOn ?? null }
+			: b.expiresOn && { expiresOn: b.expiresOn }),
 		occurredAt,
 	};
 }
 
 const day = (date?: string | null) => date?.slice(0, 10) ?? null;
-/// `a` + `b` in whole thousandths, so no float error shows.
-const plus = (a: string, b: string, sign = 1) =>
-	String(
-		(Math.round(Number(a) * 1000) + sign * Math.round(Number(b) * 1000)) /
-			1000
-	);
+// Thousandths as whole numbers, so no float error shows.
+const milli = (quantity: string) => Math.round(Number(quantity) * 1000);
+const plus = (quantity: string, delta: number) =>
+	String((milli(quantity) + delta) / 1000);
 
-/// Adds `quantity` to the row of the product at `location` with those dates, or
-/// a new row (its id is a placeholder until the booking was sent).
+/// Adds `delta` thousandths to the row of the product at `location` with those
+/// dates, or a new row (its id is a placeholder until the booking was sent).
 function into(
 	rows: Row[],
 	b: StockChange,
 	location: Place,
 	{ expiresOn, openedOn }: Pick<Row, 'expiresOn' | 'openedOn'>,
-	quantity: string
+	delta: number
 ): Row[] {
 	const match = (r: Row) =>
 		r.product.id === b.product.id &&
@@ -106,15 +180,16 @@ function into(
 		day(r.openedOn) === day(openedOn);
 	if (rows.some(match))
 		return rows.map((r) =>
-			match(r) ? { ...r, quantity: plus(r.quantity, quantity) } : r
+			match(r) ? { ...r, quantity: plus(r.quantity, delta) } : r
 		);
 	return [
 		...rows,
 		{
-			id: `pending-${b.id}`,
+			// One booking may make several rows, with different dates.
+			id: `pending-${b.id}-${day(expiresOn)}-${day(openedOn)}`,
 			expiresOn,
 			openedOn,
-			quantity,
+			quantity: plus('0', delta),
 			needsReview: false,
 			updatedAt: new Date().toISOString(),
 			product: b.product,
@@ -123,13 +198,47 @@ function into(
 	];
 }
 
-/// The stock list as it is after the booking, before the server answered. The
-/// server does not list rows at exactly zero.
-export const applyBooking = (rows: Row[], b: StockChange): Row[] =>
-	booked(rows, b).filter((r) => Number(r.quantity) !== 0);
+/// The stock list as it is after the bookings, before the server answered. A
+/// row at zero stays until all are applied, as a later one may add to it; the
+/// server does not list it.
+export const applyBookings = (rows: Row[], changes: StockChange[]): Row[] =>
+	changes.reduce(booked, rows).filter((r) => milli(r.quantity) !== 0);
+
+/// The rows a booking takes from, in the server's order (`bookIn` and `fefo`
+/// in StockService.ts): the named one, and the opened ones after it when an
+/// unopened one holds too little. Without a name all of the product there,
+/// opened ones first, then the earliest date.
+function sources(rows: Row[], b: StockChange): Row[] {
+	const here = rows
+		.filter(
+			(r) =>
+				r.product.id === b.product.id && r.location.id === b.location.id
+		)
+		.sort(
+			(x, y) =>
+				Number(!x.openedOn) - Number(!y.openedOn) ||
+				// No date comes last.
+				(day(x.expiresOn) ?? '9999').localeCompare(
+					day(y.expiresOn) ?? '9999'
+				) ||
+				(x.openedOn ?? '').localeCompare(y.openedOn ?? '')
+		);
+	if (!b.stockItemId)
+		return here.filter(
+			(r) => !b.expiresOn || day(r.expiresOn) === day(b.expiresOn)
+		);
+	// shortcut: a row that others used up, or that a merge joined with another,
+	// shows no change until the booking was sent; map it when people miss it.
+	const named = rows.find((r) => r.id === b.stockItemId);
+	if (!named) return [];
+	const more = b.type === 'consume' || b.type === 'move';
+	return more && !named.openedOn
+		? [named, ...here.filter((r) => r.openedOn)]
+		: [named];
+}
 
 function booked(rows: Row[], b: StockChange): Row[] {
-	const q = b.quantity ?? '0';
+	const q = milli(b.quantity ?? '0');
 	if (b.type === 'receive')
 		return into(
 			rows,
@@ -138,32 +247,74 @@ function booked(rows: Row[], b: StockChange): Row[] {
 			{ expiresOn: b.expiresOn ?? null, openedOn: null },
 			q
 		);
-	const from = rows.find((r) => r.id === b.stockItemId);
-	// shortcut: a row that others used up, or that a merge joined with another,
-	// shows no change until the booking was sent; map it when people miss it.
-	if (!from) return rows;
-	const taken = rows
-		.map((r) => {
-			if (r !== from) return r;
-			if (b.type === 'empty') return null;
-			const quantity = plus(r.quantity, q, -1);
-			return {
-				...r,
-				quantity,
-				needsReview: r.needsReview || Number(quantity) < 0,
-			};
-		})
-		.filter((r) => r !== null);
-	return b.type === 'move' && b.toLocation
-		? into(taken, b, b.toLocation, from, q)
+	const from = sources(rows, b);
+	const [first] = from;
+	if (!first) return rows;
+	if (b.type === 'empty')
+		return rows.map((r) =>
+			from.includes(r) ? { ...r, quantity: '0', needsReview: false } : r
+		);
+	// The server refuses these.
+	if (b.type === 'open' && (first.openedOn || q > milli(first.quantity)))
+		return rows;
+	const parts = new Map<Row, number>();
+	let rest = q;
+	for (const row of from) {
+		const take = Math.min(rest, Math.max(milli(row.quantity), 0));
+		if (take) parts.set(row, take);
+		rest -= take;
+	}
+	// More than there is: the named row, else the last one, goes negative.
+	const short = b.stockItemId ? first : from.at(-1)!;
+	if (rest) parts.set(short, (parts.get(short) ?? 0) + rest);
+	const taken = rows.map((r) => {
+		const take = parts.get(r);
+		if (!take) return r;
+		const quantity = plus(r.quantity, -take);
+		return {
+			...r,
+			quantity,
+			needsReview: r.needsReview || Number(quantity) < 0,
+		};
+	});
+	if (b.type === 'open') {
+		const { expiresOn } = first;
+		const until = b.expiresOn;
+		const keeps = !until || (expiresOn && day(expiresOn)! < day(until)!);
+		return into(
+			taken,
+			b,
+			b.location,
+			{
+				expiresOn: keeps ? expiresOn : until,
+				openedOn: b.openedOn ?? null,
+			},
+			q
+		);
+	}
+	const { toLocation } = b;
+	return b.type === 'move' && toLocation
+		? [...parts].reduce(
+				(all, [row, take]) => into(all, b, toLocation, row, take),
+				taken
+			)
 		: taken;
 }
 
 /// Queues the booking and sends it; the shown stock has it at once (`stockOf`).
 export function book(b: Booking, locale: string): void {
-	const amount = b.quantity
-		? formatQuantity(Number(b.quantity), b.product.baseUnit, locale)
-		: '';
+	const { quantity, unit } = b;
+	const base =
+		quantity &&
+		formatQuantity(
+			inBase(quantity, unit?.factor),
+			b.product.baseUnit,
+			locale
+		);
+	const amount =
+		quantity && unit
+			? `${formatUnits(Number(quantity), unit.name, locale)} (${base})`
+			: base;
 	// A second submit of the same booking changes nothing.
 	enqueue({
 		id: b.movementId,

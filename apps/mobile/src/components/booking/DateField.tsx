@@ -14,6 +14,8 @@ export function DateField({
 	description,
 	value,
 	onChange,
+	max,
+	required,
 }: {
 	label: string;
 	/// Under the sheet's title, e.g. the product.
@@ -21,6 +23,10 @@ export function DateField({
 	/// `YYYY-MM-DD` or null.
 	value: string | null;
 	onChange: (value: string | null) => void;
+	/// The latest day.
+	max?: string;
+	/// Always a date: without the button that clears it.
+	required?: boolean;
 }) {
 	const locale = useLocale();
 	const muted = useResolveClassNames('text-muted').color as string;
@@ -63,14 +69,16 @@ export function DateField({
 					closeLabel={t('booking.close')}
 					footer={
 						<View className="w-full flex-row gap-2">
-							<Button
-								variant="outline"
-								size="lg"
-								className="flex-1"
-								onPress={() => close(null)}
-							>
-								{t('booking.noDate')}
-							</Button>
+							{!required && (
+								<Button
+									variant="outline"
+									size="lg"
+									className="flex-1"
+									onPress={() => close(null)}
+								>
+									{t('booking.noDate')}
+								</Button>
+							)}
 							<Button
 								size="lg"
 								className="flex-1"
@@ -83,7 +91,11 @@ export function DateField({
 				>
 					{/* Lines it up with the description, see BookingSheet. */}
 					<View className="px-3 py-2">
-						<Calendar value={draft} onValueChange={setDraft} />
+						<Calendar
+							value={draft}
+							onValueChange={setDraft}
+							max={max}
+						/>
 					</View>
 				</Sheet>
 			)}

@@ -1,12 +1,5 @@
-import { formatQuantity, newMovementId } from '@wirestock/client';
-import {
-	Alert,
-	Button,
-	Field,
-	NumberInput,
-	Text,
-	TreeSelect,
-} from '@wirecore/wirelayer-native';
+import { formatQuantity, newMovementId, type Unit } from '@wirestock/client';
+import { Alert, Button, Field, Text } from '@wirecore/wirelayer-native';
 import { Sheet } from '../ui/Sheet';
 import { Check } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
@@ -16,13 +9,16 @@ import { t, useLocale } from '../../i18n';
 import {
 	book,
 	inDays,
-	toQuantity,
+	unitsOf,
 	type BookingKind,
 	type Row,
 } from '../../lib/booking';
 import { locationRows } from '../../lib/nav';
-import { locationTree } from '../../lib/stock';
+import { useSpace } from '../../lib/spaces';
+import { AmountField, useAmount } from './AmountField';
 import { DateField } from './DateField';
+import { NewPlace } from './NewPlace';
+import { PlaceField, usePlace } from './PlaceField';
 
 type Location = { id: string; name: string; parent: { id: string } | null };
 
@@ -33,18 +29,22 @@ export function BookingSheet({
 	kind,
 	product,
 	row,
+	unitId,
 	locations,
 	onClose,
 }: {
 	spaceId: string;
-	kind: BookingKind;
+	kind: Exclude<BookingKind, 'open'>;
 	product: {
 		id: string;
 		name: string;
 		baseUnit: string;
 		shelfLifeDays?: number | null;
+		units?: Unit[];
 	};
 	row?: Row;
+	/// The unit of a scanned pack.
+	unitId?: string;
 	locations: Location[];
 	onClose: () => void;
 }) {
@@ -60,22 +60,27 @@ export function BookingSheet({
 				? inDays(product.shelfLifeDays)
 				: null,
 	}));
-	const [quantity, setQuantity] = useState<number | null>(1);
-	const [locationId, setLocationId] = useState<string | null>(null);
+	const entry = useAmount(unitsOf(useSpace(spaceId).data, product), {
+		unitId,
+	});
+	const receiving = usePlace(
+		spaceId,
+		locations,
+		kind === 'receive' ? product.id : undefined
+	);
 	const [toLocationId, setToLocationId] = useState<string | null>(null);
 	const [expiresOn, setExpiresOn] = useState<string | null>(suggested);
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
-	const tree = useMemo(() => locationTree(locations), [locations]);
 	const targets = useMemo(() => locationRows(locations), [locations]);
 
-	const place = (id: string | null) => {
+	const place = (id: string | null | undefined) => {
 		const found = locations.find((l) => l.id === id);
 		return found && { id: found.id, name: found.name };
 	};
-	const q = kind === 'empty' ? null : toQuantity(quantity);
-	const quantityBad = kind !== 'empty' && q === null;
-	const location = row?.location ?? place(locationId);
+	const booked = kind === 'empty' ? null : entry.amount;
+	const quantityBad = kind !== 'empty' && !booked;
+	const location = row?.location ?? place(receiving.place?.id);
 	const toLocation = place(toLocationId);
 	const placeBad =
 		!location ||
@@ -96,7 +101,10 @@ export function BookingSheet({
 					location,
 					...(kind === 'move' && toLocation && { toLocation }),
 					row,
-					...(q && { quantity: q }),
+					...(booked && {
+						quantity: booked.quantity,
+						unit: entry.unit,
+					}),
 					...(kind === 'receive' && { expiresOn }),
 				},
 				locale
@@ -118,37 +126,29 @@ export function BookingSheet({
 			closeLabel={t('booking.close')}
 			footer={
 				<Button size="lg" className="flex-1" onPress={submit}>
-					{t('booking.book')}
+					{booked && entry.units.length
+						? t('booking.bookAmount', {
+								amount: formatQuantity(
+									booked.base,
+									product.baseUnit,
+									locale
+								),
+							})
+						: t('booking.book')}
 				</Button>
 			}
 		>
 			{/* The sheet body is padded for option lists (px-2); px-3 more lines
 			the fields up with the description (px-5). */}
 			<View className="gap-4 px-3 py-2">
-				{kind === 'receive' && (
-					<Field
-						label={t('booking.location')}
-						error={
-							touched && !location
-								? t('booking.locationMissing')
-								: undefined
-						}
-					>
-						<TreeSelect
-							items={tree}
-							value={locationId}
-							onValueChange={setLocationId}
-							placeholder={t('booking.location')}
-						/>
-					</Field>
-				)}
 				{kind === 'empty' ? (
 					<Text className="text-base leading-6">
 						{t('booking.emptyText', { amount: amount ?? '' })}
 					</Text>
 				) : (
-					<Field
-						label={t('booking.quantity')}
+					<AmountField
+						entry={entry}
+						baseUnit={product.baseUnit}
 						helperText={
 							amount
 								? t('booking.available', { amount })
@@ -159,16 +159,15 @@ export function BookingSheet({
 								? t('booking.quantityInvalid')
 								: undefined
 						}
-					>
-						<NumberInput
-							value={quantity}
-							onValueChange={setQuantity}
-							suffix={product.baseUnit}
-							size="lg"
-							allowNegative={false}
-							selectOnFocus
-						/>
-					</Field>
+					/>
+				)}
+				{kind === 'receive' && (
+					<PlaceField
+						spaceId={spaceId}
+						locations={locations}
+						entry={receiving}
+						missing={touched}
+					/>
 				)}
 				{kind === 'move' && row && (
 					<Field
@@ -223,6 +222,10 @@ export function BookingSheet({
 								);
 							})}
 						</View>
+						<NewPlace
+							spaceId={spaceId}
+							onCreated={setToLocationId}
+						/>
 					</Field>
 				)}
 				{kind === 'receive' && (

@@ -1,4 +1,4 @@
-import { formatQuantity, todayIso } from '@wirestock/client';
+import { formatQuantity, formatShortExpiry, todayIso } from '@wirestock/client';
 import { Badge, Text } from '@wirecore/wirelayer-native';
 import { MapPin } from 'lucide-react-native';
 import type { ReactNode } from 'react';
@@ -8,6 +8,7 @@ import { ListRow } from '../ui/ListRow';
 
 type Row = {
 	expiresOn?: string | null;
+	openedOn?: string | null;
 	quantity: string;
 	needsReview: boolean;
 	product: { name: string; baseUnit: string; imageUrl?: string | null };
@@ -31,15 +32,16 @@ export function StockRow({
 	children?: ReactNode;
 }) {
 	const locale = useLocale();
+	const today = todayIso(new Date());
+	const opened =
+		row.openedOn &&
+		t('stock.opened', {
+			date: formatShortExpiry(row.openedOn, today, locale),
+		});
 	const badge =
 		expiryDays === null
 			? null
-			: expiryBadge(
-					row.expiresOn,
-					todayIso(new Date()),
-					locale,
-					expiryDays
-				);
+			: expiryBadge(row.expiresOn, today, locale, expiryDays, !!opened);
 	const quantity = formatQuantity(
 		Number(row.quantity),
 		row.product.baseUnit,
@@ -50,6 +52,7 @@ export function StockRow({
 		row.product.name,
 		row.location.name,
 		quantity,
+		opened,
 		badge?.text,
 		row.needsReview ? t('stock.review') : undefined,
 	]
@@ -58,7 +61,15 @@ export function StockRow({
 	return (
 		<ListRow
 			title={place ? row.location.name : row.product.name}
-			subtitle={place ? undefined : row.location.name}
+			subtitle={
+				!place
+					? [row.location.name, opened].filter(Boolean).join(' · ')
+					: opened && (
+							<Badge variant="info" className="mt-1 self-start">
+								{opened}
+							</Badge>
+						)
+			}
 			icon={place ? MapPin : undefined}
 			imageUrl={place ? undefined : row.product.imageUrl}
 			accessibilityLabel={label}

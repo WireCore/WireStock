@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import {
-	applyBooking,
+	applyBookings,
+	inBase,
 	type BookingKind,
 	type Row,
 	type StockChange,
@@ -34,7 +35,9 @@ type Input = {
 	toLocationId?: string;
 	stockItemId?: string;
 	quantity?: string;
-	expiresOn?: string;
+	unitFactor?: string;
+	expiresOn?: string | null;
+	openedOn?: string;
 };
 
 /// A row only a waiting booking made; the server does not know it yet.
@@ -53,7 +56,14 @@ function changeOf(entry: QueueEntry): StockChange | null {
 				: undefined;
 	if (!input) return null;
 	const names = entry.names ?? namesOf(entry.spaceId, input);
-	return names ? { ...input, ...names, id: entry.id } : null;
+	if (!names) return null;
+	const { quantity, unitFactor } = input;
+	return {
+		...input,
+		...names,
+		id: entry.id,
+		...(quantity && { quantity: String(inBase(quantity, unitFactor)) }),
+	};
 }
 
 /// The names of an entry that an app before 0.3 stored without them.
@@ -77,11 +87,13 @@ export function withWaiting(
 	spaceId: string,
 	queue: QueueState
 ): Row[] {
-	const booked = queue.pending
-		.filter((e) => e.spaceId === spaceId && isMine(e))
-		.map(changeOf)
-		.filter((c) => c !== null)
-		.reduce(applyBooking, rows);
+	const booked = applyBookings(
+		rows,
+		queue.pending
+			.filter((e) => e.spaceId === spaceId && isMine(e))
+			.map(changeOf)
+			.filter((c) => c !== null)
+	);
 	const edits = queue.pending.filter((e) => e.mutation === 'updateProduct');
 	if (!edits.length) return booked;
 	const edited = new Set(edits.map((e) => e.edit?.product.id));

@@ -29,12 +29,12 @@ export const lookupCodeDocument = graphql(`
 		lookupCode(spaceId: $spaceId, code: $code) {
 			existsInCatalog
 			product {
+				...CopyProduct
+			}
+			unit {
 				id
 				name
-				baseUnit
-				codes
-				shelfLifeDays
-				imageUrl
+				factor
 			}
 			suggestion {
 				name
@@ -72,6 +72,16 @@ function store(
 	} catch {
 		// E.g. a full disk: the next sync brings it.
 	}
+}
+
+/// Asks the server for a code. The product goes into the copy: with a new pack
+/// the product page has to know its unit at once.
+export async function lookupCode(spaceId: string, code: string) {
+	const file = copyDb();
+	const answer = await gql(lookupCodeDocument, { spaceId, code });
+	const { product } = answer.lookupCode;
+	if (product) store(file, spaceId, product);
+	return answer;
 }
 
 /// A product from the copy; one it does not have (yet) from the server, which

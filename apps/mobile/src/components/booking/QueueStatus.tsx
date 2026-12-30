@@ -84,6 +84,7 @@ function reason(e: QueueEntry): string {
 	if (isConflict(e)) return t('merge.needed');
 	if (e.lastError?.code === 'UNIT')
 		return t('product.unitChanged', { unit: e.lastError.message });
+	if (e.lastError?.reason === 'NOT_ENOUGH') return t('booking.notEnough');
 	if (e.kept) return t('product.merged', { name: e.kept.name });
 	return e.kept === null ? t('product.gone') : errorText(e.lastError);
 }

@@ -28,6 +28,14 @@ it('resolves a catalog product', async () => {
 	expect(run).toHaveBeenCalledWith('s1', '123');
 });
 
+it('says which pack a code stands for', async () => {
+	const product = { id: 'p1', name: 'Milk', baseUnit: 'l' };
+	const unit = { id: 'u1', name: 'Karton', factor: '12' };
+	expect(
+		await resolveCode('s1', '9', true, lookup({ product, unit }))
+	).toEqual({ kind: 'product', product, unit });
+});
+
 it('resolves a WCPD suggestion', async () => {
 	expect(await resolveCode('s1', '1', true, lookup({ suggestion }))).toEqual({
 		kind: 'suggestion',

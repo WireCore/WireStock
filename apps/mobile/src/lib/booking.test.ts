@@ -1,10 +1,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { setAccount, setToken } from './auth';
 import {
-	applyBooking as apply,
+	applyBookings,
 	book,
 	bookingInput,
 	inDays,
+	openedUntil,
+	readAmount,
+	todayIn,
 	toQuantity,
 	type Booking,
 	type Row,
@@ -33,7 +36,7 @@ const base = {
 
 /// As the queue hands a booking to the overlay.
 const applyBooking = (rows: Row[], { movementId, row, ...b }: Booking): Row[] =>
-	apply(rows, { ...b, id: movementId, stockItemId: row?.id });
+	applyBookings(rows, [{ ...b, id: movementId, stockItemId: row?.id }]);
 
 afterEach(() => {
 	vi.clearAllTimers();
@@ -219,4 +222,189 @@ it('a quantity field value becomes the decimal string, above 0 only', () => {
 	expect(toQuantity(null)).toBeNull();
 	expect(toQuantity(Number.NaN)).toBeNull();
 	expect(toQuantity(1e21)).toBeNull();
+});
+
+/// An unopened and an opened pack of the same product and place.
+const closed: Row = { ...row, quantity: '1' };
+const opened: Row = {
+	...row,
+	id: 'r2',
+	expiresOn: '2026-12-24',
+	openedOn: '2026-12-21',
+	quantity: '1',
+};
+const shown = (rows: Row[]) =>
+	rows.map((r) => [r.location.id, r.openedOn, r.expiresOn, r.quantity]);
+const consume = (quantity: string, from?: Row): Booking => ({
+	...base,
+	type: 'consume',
+	location: fridge,
+	row: from,
+	quantity,
+});
+
+it('what an unopened row lacks comes from the opened ones', () => {
+	expect(applyBooking([closed, opened], consume('2', closed))).toEqual([]);
+	expect(
+		shown(applyBooking([closed, opened], consume('1.5', closed)))
+	).toEqual([['l1', '2026-12-21', '2026-12-24', '0.5']]);
+	// More than both hold: the named row goes negative.
+	expect(applyBooking([closed, opened], consume('3', closed))).toMatchObject([
+		{ id: 'r1', quantity: '-1', needsReview: true },
+	]);
+	// Enough there, or an opened row named: only that one.
+	expect(shown(applyBooking([closed, opened], consume('1', closed)))).toEqual(
+		[['l1', '2026-12-21', '2026-12-24', '1']]
+	);
+	expect(applyBooking([closed, opened], consume('2', opened))).toMatchObject([
+		{ id: 'r1', quantity: '1' },
+		{ id: 'r2', quantity: '-1' },
+	]);
+	// An opened pack at another place stays out.
+	const away = { ...opened, location: cellar };
+	expect(applyBooking([closed, away], consume('2', closed))).toMatchObject([
+		{ id: 'r1', quantity: '-1' },
+		{ id: 'r2', quantity: '1' },
+	]);
+});
+
+it('opened packs go by their date, earliest first', () => {
+	const later = { ...opened, id: 'r3', expiresOn: '2026-12-27' };
+	const never = { ...opened, id: 'r4', expiresOn: null };
+	expect(
+		applyBooking([never, later, closed, opened], consume('3', closed)).map(
+			(r) => r.id
+		)
+	).toEqual(['r4']);
+});
+
+it('without a row opened ones go first, then the earliest date', () => {
+	const old = { ...closed, id: 'r5', expiresOn: '2026-12-22' };
+	const rows = [closed, old, opened];
+	expect(applyBooking(rows, consume('1'))).toMatchObject([
+		{ id: 'r1' },
+		{ id: 'r5' },
+	]);
+	expect(applyBooking(rows, consume('2'))).toMatchObject([{ id: 'r1' }]);
+});
+
+it('a move takes the opened part along with its dates', () => {
+	const moved = applyBooking([closed, opened], {
+		...consume('2', closed),
+		type: 'move',
+		toLocation: cellar,
+	});
+	expect(shown(moved)).toEqual([
+		['l2', null, '2026-12-30', '1'],
+		['l2', '2026-12-21', '2026-12-24', '1'],
+	]);
+	// Lists need an id per row.
+	expect(new Set(moved.map((r) => r.id)).size).toBe(2);
+});
+
+const open = (more: Partial<Booking> = {}): Booking => ({
+	...base,
+	type: 'open',
+	location: fridge,
+	row,
+	quantity: '1',
+	openedOn: '2026-12-22',
+	expiresOn: '2026-12-25',
+	...more,
+});
+
+it('opening moves an amount into a row of its own', () => {
+	expect(shown(applyBooking([row], open()))).toEqual([
+		['l1', null, '2026-12-30', '1'],
+		['l1', '2026-12-22', '2026-12-25', '1'],
+	]);
+	// The last one.
+	expect(shown(applyBooking([row], open({ quantity: '2' })))).toEqual([
+		['l1', '2026-12-22', '2026-12-25', '2'],
+	]);
+	// It joins what was opened on the same day with the same date.
+	expect(
+		applyBooking(
+			[row, { ...opened, expiresOn: '2026-12-25' }],
+			open({ openedOn: '2026-12-21' })
+		)
+	).toMatchObject([
+		{ id: 'r1', quantity: '1' },
+		{ id: 'r2', quantity: '2' },
+	]);
+});
+
+it('an opened amount never gets a later date than its row', () => {
+	const dates = (expiresOn: string | null, from = row) =>
+		applyBooking([from], open({ row: from, expiresOn })).at(-1)!.expiresOn;
+	expect(dates('2027-01-05')).toBe('2026-12-30');
+	expect(dates(null)).toBe('2026-12-30');
+	expect(dates('2027-01-05', { ...row, expiresOn: null } as never)).toBe(
+		'2027-01-05'
+	);
+});
+
+it('shows no opening that the server refuses', () => {
+	expect(applyBooking([row], open({ quantity: '3' }))).toEqual([row]);
+	expect(applyBooking([opened], open({ row: opened }))).toEqual([opened]);
+});
+
+it('a row used up by one booking takes what the next one adds', () => {
+	const rows = applyBookings(
+		[row],
+		[
+			{ ...consume('2'), id: 'm1', stockItemId: 'r1' },
+			{
+				...consume('3'),
+				type: 'receive',
+				id: 'm2',
+				expiresOn: row.expiresOn,
+			},
+		]
+	);
+	expect(rows).toMatchObject([{ id: 'r1', quantity: '3' }]);
+});
+
+it('sends an opening with its day and date, null included', () => {
+	const input = bookingInput(open({ expiresOn: null }), 'now');
+	expect(input).toMatchObject({
+		type: 'open',
+		stockItemId: 'r1',
+		openedOn: '2026-12-22',
+		expiresOn: null,
+	});
+	expect(bookingInput(consume('1', row), 'now')).not.toHaveProperty(
+		'expiresOn'
+	);
+});
+
+it('sends the amount in the unit with the factor that was shown', () => {
+	const unit = { id: 'u1', name: 'Karton', factor: '120' };
+	expect(bookingInput({ ...consume('2', row), unit }, 'now')).toMatchObject({
+		quantity: '2',
+		unitId: 'u1',
+		unitFactor: '120',
+	});
+	expect(readAmount(2, unit)).toEqual({ quantity: '2', base: 240 });
+	expect(readAmount(2)).toEqual({ quantity: '2', base: 2 });
+	// Half up, without float errors.
+	expect(readAmount(1.005, { ...unit, factor: '100' })?.base).toBe(100.5);
+	expect(readAmount(0.001, { ...unit, factor: '0.5' })?.base).toBe(0.001);
+	// The server refuses what rounds to nothing.
+	expect(readAmount(0.001, { ...unit, factor: '0.4' })).toBeNull();
+	expect(readAmount(null, unit)).toBeNull();
+});
+
+it('the date after opening is the earlier one', () => {
+	expect(openedUntil('2026-12-30', '2026-12-29', 3)).toBe('2026-12-30');
+	expect(openedUntil('2027-03-01', '2026-12-30', 3)).toBe('2027-01-02');
+	expect(openedUntil(null, '2026-12-30', 0)).toBe('2026-12-30');
+	expect(openedUntil('2026-12-30', '2026-12-22', null)).toBe('2026-12-30');
+	expect(openedUntil(null, '2026-12-22', null)).toBeNull();
+});
+
+it('today is the day in the time zone of the space', () => {
+	const now = new Date('2026-12-30T23:30:00Z');
+	expect(todayIn('Europe/Berlin', now)).toBe('2026-12-31');
+	expect(todayIn('America/New_York', now)).toBe('2026-12-30');
 });

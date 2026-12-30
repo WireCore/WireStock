@@ -1,21 +1,16 @@
 import { newMovementId } from '@wirestock/client';
-import {
-	Alert,
-	Button,
-	Field,
-	NumberInput,
-	Switch,
-	TreeSelect,
-} from '@wirecore/wirelayer-native';
+import { Alert, Button, Field, Switch } from '@wirecore/wirelayer-native';
 import { Sheet } from '../ui/Sheet';
 import { Check } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { t } from '../../i18n';
-import { inDays, toQuantity } from '../../lib/booking';
+import { inDays, unitInput, unitsOf } from '../../lib/booking';
 import { checkItem, type ShoppingRow } from '../../lib/shopping';
-import { locationTree } from '../../lib/stock';
+import { useSpace } from '../../lib/spaces';
+import { AmountField, useAmount } from '../booking/AmountField';
 import { DateField } from '../booking/DateField';
+import { PlaceField, usePlace } from '../booking/PlaceField';
 
 type Location = { id: string; name: string; parent: { id: string } | null };
 
@@ -34,10 +29,13 @@ export function CheckSheet({
 }) {
 	const [movementId] = useState(newMovementId);
 	const [receive, setReceive] = useState(false);
-	const [quantity, setQuantity] = useState<number | null>(
-		Number(row.quantity ?? 1)
-	);
-	const [locationId, setLocationId] = useState<string | null>(null);
+	// The line's amount is in base units.
+	const entry = useAmount(unitsOf(useSpace(spaceId).data, row.product), {
+		initial: Number(row.quantity ?? 1),
+		follows: row.quantity != null,
+	});
+	const { amount, unit } = entry;
+	const receiving = usePlace(spaceId, locations, row.product?.id);
 	// As in the receive sheet: suggested from the product's shelf life.
 	const [suggested] = useState(() =>
 		row.product?.shelfLifeDays != null
@@ -47,25 +45,24 @@ export function CheckSheet({
 	const [expiresOn, setExpiresOn] = useState(suggested);
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
-	const tree = useMemo(() => locationTree(locations), [locations]);
-	const q = toQuantity(quantity);
-	const quantityBad = q === null;
 
 	function submit() {
 		try {
 			if (receive) {
 				setTouched(true);
-				if (q === null || !locationId) return;
+				const { place } = receiving;
+				if (!amount || !place) return;
 				checkItem(
 					spaceId,
 					row,
 					{
 						movementId,
-						locationId,
-						quantity: q,
+						locationId: place.id,
+						quantity: amount.quantity,
+						...unitInput(unit),
 						...(expiresOn && { expiresOn }),
 					},
-					locations.find((l) => l.id === locationId)
+					{ id: place.id, name: place.name }
 				);
 			} else checkItem(spaceId, row);
 			onClose();
@@ -103,42 +100,23 @@ export function CheckSheet({
 				</Switch>
 				{receive && (
 					<>
-						<Field
-							label={t('booking.location')}
-							error={
-								touched && !locationId
-									? t('booking.locationMissing')
-									: undefined
+						<AmountField
+							entry={entry}
+							baseUnit={
+								row.product?.baseUnit ?? row.unit ?? undefined
 							}
-						>
-							<TreeSelect
-								items={tree}
-								value={locationId}
-								onValueChange={setLocationId}
-								placeholder={t('booking.location')}
-							/>
-						</Field>
-						<Field
-							label={t('booking.quantity')}
 							error={
-								touched && quantityBad
+								touched && !amount
 									? t('shopping.quantityInvalid')
 									: undefined
 							}
-						>
-							<NumberInput
-								value={quantity}
-								onValueChange={setQuantity}
-								suffix={
-									row.product?.baseUnit ??
-									row.unit ??
-									undefined
-								}
-								size="lg"
-								allowNegative={false}
-								selectOnFocus
-							/>
-						</Field>
+						/>
+						<PlaceField
+							spaceId={spaceId}
+							locations={locations}
+							entry={receiving}
+							missing={touched}
+						/>
 						<Field
 							label={t('booking.bestBefore')}
 							helperText={

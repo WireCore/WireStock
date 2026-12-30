@@ -1,18 +1,13 @@
-import { GqlError, gql } from './api';
+import { GqlError } from './api';
 import { copyCode, readableCopy } from './copy';
-import { canCreate, lookupCodeDocument } from './products';
+import { canCreate, lookupCode } from './products';
 import { t, type TextKey } from '../i18n';
-
-type Lookup = (spaceId: string, code: string) => ReturnType<typeof lookupCode>;
-
-const lookupCode = (spaceId: string, code: string) =>
-	gql(lookupCodeDocument, { spaceId, code });
 
 export type Resolved =
 	| {
 			kind: 'product';
 			product: { id: string; name: string; baseUnit: string };
-			/// Set when the code was found in the copy and stands for a pack.
+			/// Set when the code stands for a pack.
 			unit?: { id: string; name: string; factor: string } | null;
 	  }
 	| {
@@ -37,14 +32,15 @@ export async function resolveCode(
 	spaceId: string,
 	code: string,
 	online: boolean,
-	lookup: Lookup = lookupCode
+	lookup = lookupCode
 ): Promise<Resolved> {
 	const known = readableCopy(spaceId) && copyCode(spaceId, code);
 	if (known) return { kind: 'product', ...known };
 	if (!online) return { kind: 'offline' };
 	try {
 		const { lookupCode: hit } = await lookup(spaceId, code.trim());
-		if (hit.product) return { kind: 'product', product: hit.product };
+		if (hit.product)
+			return { kind: 'product', product: hit.product, unit: hit.unit };
 		if (hit.existsInCatalog) return { kind: 'hidden' };
 		if (hit.suggestion) return { kind: 'suggestion', wcpd: hit.suggestion };
 		return { kind: 'unknown' };

@@ -21,7 +21,8 @@ export function ListRow({
 	children,
 }: {
 	title: string;
-	subtitle?: string;
+	/// A text or, e.g., a badge.
+	subtitle?: ReactNode;
 	/// The tile without an image.
 	icon?: LucideIcon;
 	/// Relative to the server; the files route needs the bearer token.
@@ -38,7 +39,9 @@ export function ListRow({
 				<Text numberOfLines={1} className="font-medium">
 					{title}
 				</Text>
-				{subtitle ? (
+				{typeof subtitle !== 'string' ? (
+					subtitle
+				) : subtitle ? (
 					<Text numberOfLines={1} className="text-sm text-muted">
 						{subtitle}
 					</Text>

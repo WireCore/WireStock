@@ -37,6 +37,7 @@ import {
 	subscribeQueue,
 	unsentCount,
 } from './queue';
+import { createPlace } from './places';
 import { load } from './remindersSync';
 import { resolveCode } from './resolveCode';
 import { checkItem } from './shopping';
@@ -649,6 +650,42 @@ describe('reading', () => {
 		});
 	});
 
+	it('a code asked for online brings its product into the copy', async () => {
+		await keepAndSync('s1');
+		const box = { id: 'u1', name: 'Karton', factor: '12', codes: ['99'] };
+		const found = product('p1', 'Milch', {
+			revision: 2,
+			codes: ['99'],
+			units: [box],
+		});
+		other = () => ({
+			lookupCode: { product: found, unit: box, existsInCatalog: true },
+		});
+		expect(await resolveCode('s1', '99', true)).toMatchObject({
+			unit: { id: 'u1' },
+		});
+		expect(copyProduct('s1', 'p1')?.units).toEqual([box]);
+	});
+
+	it('a new place is there at once; without a network nothing waits', async () => {
+		await keepAndSync('s1');
+		const input = {
+			spaceId: 's1',
+			name: 'Keller',
+			type: 'room' as const,
+			parentId: null,
+			movable: false,
+		};
+		other = () => ({ createLocation: place('l9', 'Keller') });
+		expect((await createPlace(input)).id).toBe('l9');
+		expect(copyLocations('s1').map((l) => l.name)).toContain('Keller');
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		await expect(createPlace(input)).rejects.toThrow();
+		expect(queueState().pending).toEqual([]);
+	});
+
 	it('amounts stay text', async () => {
 		answers = [
 			first({ stockItems: [row('r1', 'p1', '123456789012345.678')] }),
@@ -1021,6 +1058,102 @@ describe('waiting bookings', () => {
 		await flush();
 		expect(queryClient.getQueryData(whole)).toMatchObject([{ id: 'r2' }]);
 		expect(queryClient.getQueryData(filtered)).toEqual([]);
+	});
+
+	it('count in the factor that was shown, whatever the server has now', async () => {
+		const box = (factor: string) =>
+			product('p1', 'Milch', {
+				revision: Number(factor),
+				units: [{ id: 'u1', name: 'Karton', factor, codes: [] }],
+			});
+		answers = [first({ products: [box('12')] })];
+		await keepAndSync('s1');
+		const sent: object[] = [];
+		other = ({ variables }) => {
+			sent.push(variables.input);
+			throw new TypeError('Network failed');
+		};
+		book(
+			{
+				movementId: 'm1',
+				spaceId: 's1',
+				type: 'receive',
+				product: milk,
+				location: kitchen,
+				quantity: '2',
+				unit: { id: 'u1', name: 'Karton', factor: '12' },
+			},
+			'de'
+		);
+		await flush();
+		expect(shown()).toEqual([['Milch', '26']]);
+		writeRows('s1', { products: [box('20')] });
+		expect(shown()).toEqual([['Milch', '26']]);
+		expect(queueState().pending[0]!.label).toBe(
+			'Zugang · Milch · 2 Karton (24 l)'
+		);
+		await flush();
+		expect(sent).toHaveLength(2);
+		for (const input of sent)
+			expect(input).toMatchObject({
+				quantity: '2',
+				unitId: 'u1',
+				unitFactor: '12',
+			});
+	});
+
+	it('opening the last one: the opened row stays when the answer comes', async () => {
+		answers = [
+			first({
+				stockItems: [row('r1', 'p1', '1', { expiresOn: '2027-01-20' })],
+			}),
+			page({ cursor: 'c2' }),
+		];
+		await keepAndSync('s1');
+		const [last] = copyStock('s1');
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		book(
+			{
+				movementId: 'm1',
+				spaceId: 's1',
+				type: 'open',
+				product: milk,
+				location: kitchen,
+				row: last,
+				quantity: '1',
+				openedOn: '2026-12-30',
+				expiresOn: '2027-01-02',
+			},
+			'de'
+		);
+		await flush();
+		const rows = () =>
+			stockOf('s1').map((r) => [r.openedOn, r.expiresOn, r.quantity]);
+		const after = [['2026-12-30', '2027-01-02', '1']];
+		expect(rows()).toEqual(after);
+		const seen: unknown[] = [];
+		const stop = subscribeQueue(() => seen.push(rows()));
+		other = () => ({
+			book: {
+				stockItems: [
+					{ ...last, quantity: '0', updatedAt: at(1) },
+					{
+						...last,
+						id: 'r2',
+						openedOn: '2026-12-30',
+						expiresOn: '2027-01-02',
+						updatedAt: at(1),
+					},
+				],
+			},
+		});
+		await flush();
+		stop();
+		expect(queueState().pending).toEqual([]);
+		for (const now of seen) expect(now).toEqual(after);
+		expect(stockOf('s1')[0]!.id).toBe('r2');
 	});
 
 	it('removing the space keeps them in the queue', async () => {

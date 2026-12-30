@@ -6,20 +6,22 @@ import {
 	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
-import { newMovementId } from '@wirestock/client';
+import { unitContent } from '@wirestock/client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, Pencil, Plus, ShoppingCart } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookingSheet } from '../../../../../components/booking/BookingSheet';
+import { OpenSheet } from '../../../../../components/booking/OpenSheet';
 import { QueueStatus } from '../../../../../components/booking/QueueStatus';
 import { StockRow } from '../../../../../components/stock/StockRow';
 import { ImageTile } from '../../../../../components/ui/ListRow';
 import { t, useLocale } from '../../../../../i18n';
 import type { BookingKind, Row } from '../../../../../lib/booking';
+import { canUndo, undoMark } from '../../../../../lib/queue';
 import { isNew, useStock } from '../../../../../lib/shownStock';
-import { addItem } from '../../../../../lib/shopping';
+import { markAlmostEmpty } from '../../../../../lib/shopping';
 import { canCreate, canEdit, useProduct } from '../../../../../lib/products';
 import {
 	useExpiryDays,
@@ -27,15 +29,19 @@ import {
 	useSpace,
 } from '../../../../../lib/spaces';
 
-const ROW_ACTIONS = ['consume', 'move', 'empty'] as const;
+const ROW_ACTIONS = ['consume', 'open', 'move', 'empty'] as const;
+/// How long a mark as almost empty can be taken back.
+const UNDO_MS = 8000;
 
-/// A product with its stock rows: receive it, or consume, move or empty a row.
+/// A product with its stock rows: receive it, or consume, open, move or empty a
+/// row. `unitId`: it was opened by the code of a pack.
 export default function ProductScreen() {
-	useLocale();
+	const locale = useLocale();
 	const top = useSafeAreaInsets().top;
-	const { id, productId } = useLocalSearchParams<{
+	const { id, productId, unitId } = useLocalSearchParams<{
 		id: string;
 		productId: string;
+		unitId?: string;
 	}>();
 	const product = useProduct(id, productId);
 	const space = useSpace(id).data;
@@ -54,11 +60,19 @@ export default function ProductScreen() {
 	const info = product.data ?? rows[0]?.product;
 	const writable = canCreate(space);
 	const shopping = space?.modules.includes('shopping');
-	const [added, setAdded] = useState(false);
+	const units = product.data?.units ?? [];
+	const scanned = units.find((u) => u.id === unitId);
+	/// The mark that can be taken back for a few seconds.
+	const [mark, setMark] = useState<string>();
+	useEffect(() => {
+		if (!mark) return;
+		const timer = setTimeout(() => setMark(undefined), UNDO_MS);
+		return () => clearTimeout(timer);
+	}, [mark]);
 	const [failed, setFailed] = useState(false);
-	// One shopping item per opening: a double tap adds it once.
-	const [shoppingId] = useState(newMovementId);
 	const [sheet, setSheet] = useState<{ kind: BookingKind; row?: Row }>();
+	const canOpen = (row: Row) =>
+		expiryDays !== null && !row.openedOn && Number(row.quantity) > 0;
 	return (
 		<View className="flex-1">
 			<View
@@ -116,6 +130,19 @@ export default function ProductScreen() {
 										{product.data.codes.join(', ')}
 									</Text>
 								) : null}
+								{scanned && (
+									<Text variant="muted">
+										{t('product.scanned', {
+											unit: scanned.name,
+											content: unitContent(
+												scanned,
+												units,
+												info.baseUnit,
+												locale
+											),
+										})}
+									</Text>
+								)}
 							</View>
 						</View>
 					)}
@@ -136,33 +163,22 @@ export default function ProductScreen() {
 									size="lg"
 									className="flex-1"
 									leadingIcon={ShoppingCart}
-									disabled={added}
+									// A double tap marks it once.
+									disabled={!!mark}
 									onPress={() => {
 										try {
-											addItem(
-												id,
-												{
-													productId,
-													productName: info.name,
-												},
-												shoppingId
-											);
-											setAdded(true);
+											setMark(markAlmostEmpty(id, info));
+											setFailed(false);
 										} catch {
 											setFailed(true);
 										}
 									}}
-									accessibilityLabel={`${t('shopping.addProduct')}: ${info.name}`}
+									accessibilityLabel={`${t('shopping.almostEmpty')}: ${info.name}`}
 								>
-									{t('shopping.title')}
+									{t('shopping.almostEmpty')}
 								</Button>
 							)}
 						</View>
-					)}
-					{added && info && (
-						<Alert status="success">
-							{t('shopping.added', { name: info.name })}
-						</Alert>
 					)}
 					{failed && (
 						<Alert status="danger">{t('errors.generic')}</Alert>
@@ -181,12 +197,16 @@ export default function ProductScreen() {
 							place
 						>
 							{writable && !isNew(row) && (
-								<View className="flex-row gap-2 px-4 pb-3">
-									{ROW_ACTIONS.map((kind) => (
+								<View className="flex-row flex-wrap gap-2 px-4 pb-3">
+									{ROW_ACTIONS.filter(
+										(kind) =>
+											kind !== 'open' || canOpen(row)
+									).map((kind) => (
 										<Button
 											key={kind}
 											variant="outline"
-											className="h-11 flex-1 px-2"
+											// Four of them stand in two lines.
+											className={`h-11 grow px-2 ${canOpen(row) ? 'basis-[45%]' : 'basis-0'}`}
 											onPress={() =>
 												setSheet({ kind, row })
 											}
@@ -204,12 +224,44 @@ export default function ProductScreen() {
 					)}
 				</View>
 			</ScrollView>
-			{sheet && info && (
+			{mark && (
+				<View className="absolute inset-x-4 bottom-4">
+					<Alert
+						status="success"
+						title={t('shopping.marked')}
+						actions={
+							// Not when the product was on the list before.
+							canUndo(mark) && (
+								<Button
+									variant="outline"
+									className="min-h-11 self-start"
+									onPress={() => {
+										undoMark(mark);
+										setMark(undefined);
+									}}
+								>
+									{t('shopping.undo')}
+								</Button>
+							)
+						}
+					/>
+				</View>
+			)}
+			{sheet?.kind === 'open' && sheet.row && info && (
+				<OpenSheet
+					spaceId={id}
+					product={info}
+					row={sheet.row}
+					onClose={() => setSheet(undefined)}
+				/>
+			)}
+			{sheet && sheet.kind !== 'open' && info && (
 				<BookingSheet
 					spaceId={id}
 					kind={sheet.kind}
 					product={info}
 					row={sheet.row}
+					unitId={unitId}
 					locations={locations}
 					onClose={() => setSheet(undefined)}
 				/>

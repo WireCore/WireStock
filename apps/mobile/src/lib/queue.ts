@@ -1,6 +1,7 @@
 import type { ResultOf } from '@graphql-typed-document-node/core';
 import { newMovementId } from '@wirestock/client';
 import { useSyncExternalStore } from 'react';
+import { t } from '../i18n';
 import { gql, GqlError } from './api';
 import { getAccount } from './auth';
 import type { Booking, Row } from './booking';
@@ -34,8 +35,11 @@ import {
 import { queryClient } from './queryClient';
 import {
 	addShoppingDocument,
+	almostEmptyDocument,
 	bookDocument,
 	checkShoppingDocument,
+	openLinesDocument,
+	removeShoppingDocument,
 } from './spaces';
 import { storage } from './storage';
 
@@ -44,6 +48,8 @@ const MUTATIONS = {
 	book: bookDocument,
 	addShopping: addShoppingDocument,
 	checkShopping: checkShoppingDocument,
+	almostEmpty: almostEmptyDocument,
+	removeShopping: removeShoppingDocument,
 	updateProduct: updateProductDocument,
 	setSetting: setSettingDocument,
 };
@@ -66,6 +72,15 @@ export type QueueEntry = {
 	names?: Pick<Booking, 'product' | 'location' | 'toLocation'>;
 	/// Of `updateProduct` and `setSetting`; the input is made from it.
 	edit?: ProductEdit;
+	/// Of `almostEmpty`.
+	mark?: {
+		name: string;
+		/// The open lines before the mark was first sent. Without them it never
+		/// left the phone.
+		known?: string[];
+		/// Taken back while it may have been on its way: its line goes again.
+		undone?: true;
+	};
 	/// A refused edit whose product is gone: the one it was merged into, null
 	/// when it was deleted.
 	kept?: { id: string; name: string } | null;
@@ -76,7 +91,12 @@ export type QueueEntry = {
 	unanswered?: number;
 	/// Server errors (INTERNAL, also a proxy's 5xx page) so far.
 	serverErrors?: number;
-	lastError?: { code: string; message: string; max?: number };
+	lastError?: {
+		code: string;
+		message: string;
+		max?: number;
+		reason?: string;
+	};
 };
 
 export type QueueState = { pending: QueueEntry[]; failed: QueueEntry[] };
@@ -138,7 +158,14 @@ const without = (list: QueueEntry[], id: string) =>
 export function enqueue(
 	entry: Pick<
 		QueueEntry,
-		'id' | 'spaceId' | 'mutation' | 'variables' | 'label' | 'names' | 'edit'
+		| 'id'
+		| 'spaceId'
+		| 'mutation'
+		| 'variables'
+		| 'label'
+		| 'names'
+		| 'edit'
+		| 'mark'
 	>
 ): boolean {
 	const accountId = getAccount();
@@ -402,6 +429,72 @@ export function discard(id: string): void {
 	void queryClient.invalidateQueries({ queryKey: ['shopping'] });
 }
 
+/// Per sent mark the entry that removes its line again; null when the product
+/// was on the list before. Only for the seconds the app offers it.
+const undos = new Map<string, QueueEntry | null>();
+
+const pendingEntry = (id: string) =>
+	queueState().pending.find((e) => e.id === id);
+
+/// Whether a mark can be taken back: it waits, or it made the line.
+export const canUndo = (id: string): boolean => {
+	const entry = pendingEntry(id);
+	return entry ? !entry.mark?.undone : !!undos.get(id);
+};
+
+/// Takes a mark as almost empty back: drops it while it never left the phone,
+/// else removes the line it made or makes.
+export function undoMark(id: string): void {
+	const undo = undos.get(id);
+	undos.delete(id);
+	save((s) => ({
+		...s,
+		pending: undo
+			? [...s.pending, undo]
+			: s.pending.flatMap((e) =>
+					e.id !== id || !e.mark
+						? [e]
+						: e.mark.known
+							? [{ ...e, mark: { ...e.mark, undone: true } }]
+							: []
+				),
+	}));
+	void flush();
+}
+
+/// The queue after a mark was sent. The line is its own when it was not open
+/// before and is not one that somebody else wrote meanwhile.
+function marked(
+	entry: QueueEntry,
+	line: ResultOf<typeof almostEmptyDocument>['markAlmostEmpty']
+) {
+	const { mark, ...rest } = pendingEntry(entry.id) ?? entry;
+	const own =
+		!mark?.known?.includes(line.id) &&
+		line.source === 'almostEmpty' &&
+		line.createdById === entry.accountId;
+	const undo: QueueEntry | null = own
+		? {
+				...rest,
+				id: `undo-${line.id}`,
+				mutation: 'removeShopping',
+				variables: { id: line.id },
+				label: `${t('shopping.undo')} · ${entry.label}`,
+				unanswered: undefined,
+				serverErrors: 0,
+				lastError: undefined,
+			}
+		: null;
+	if (!mark?.undone) undos.set(entry.id, undo);
+	save((s) => ({
+		...s,
+		pending: [
+			...without(s.pending, entry.id),
+			...(mark?.undone && undo ? [undo] : []),
+		],
+	}));
+}
+
 /// Only the signed-in account's entries for the current server go out and show.
 export const isMine = (e: QueueEntry) =>
 	e.accountId === getAccount() && e.serverUrl === serverUrl();
@@ -428,13 +521,16 @@ const MAX_UNANSWERED_MS = 24 * 3_600_000;
 
 /// Whether the server may have booked a waiting entry of the space already:
 /// stock loaded now could contain it, and the shown stock would count it twice.
-/// Not for edits: they set a value, so twice is the same as once.
+/// Not for edits: they set a value, so twice is the same as once. Marks as almost
+/// empty change no stock.
 export const mayBeBooked = (spaceId: string): boolean =>
 	queueState().pending.some(
 		(e) =>
 			isMine(e) &&
 			e.spaceId === spaceId &&
 			!e.edit &&
+			e.mutation !== 'almostEmpty' &&
+			e.mutation !== 'removeShopping' &&
 			e.unanswered !== undefined &&
 			Math.abs(Date.now() - e.unanswered) < MAX_UNANSWERED_MS
 	);
@@ -592,6 +688,21 @@ async function send(): Promise<boolean> {
 			try {
 				if (entry.mutation === 'setSetting')
 					await checkUnit(entry, abort.signal);
+				if (entry.mark && !entry.mark.known) {
+					const { shoppingList } = await gql(
+						openLinesDocument,
+						{ spaceId: entry.spaceId },
+						abort.signal
+					);
+					// Taken back meanwhile.
+					if (!pendingEntry(entry.id)) continue;
+					change({
+						mark: {
+							...entry.mark,
+							known: shoppingList.map((l) => l.id),
+						},
+					});
+				}
 				const answer = await gql(
 					// shortcut: the variables were typed when queued; the union of
 					// documents cannot be narrowed by the stored name.
@@ -606,6 +717,14 @@ async function send(): Promise<boolean> {
 								ResultOf<typeof setSettingDocument>
 						>;
 					answered((updateProduct ?? setProductSetting)!, true);
+					continue;
+				}
+				if (entry.mark) {
+					const { markAlmostEmpty } = answer as unknown as ResultOf<
+						typeof almostEmptyDocument
+					>;
+					marked(entry, markAlmostEmpty);
+					changed.add(entry.spaceId);
 					continue;
 				}
 				// Booked now or before (a replay): done either way. The rows and
@@ -624,6 +743,23 @@ async function send(): Promise<boolean> {
 				changed.add(entry.spaceId);
 			} catch (error) {
 				let code = error instanceof GqlError ? error.code : 'NETWORK';
+				const now = pendingEntry(entry.id);
+				// A mark taken back before it was sent.
+				if (!now) continue;
+				// Taken back and refused, or a line that is gone already.
+				if (
+					REJECTED.has(code) &&
+					(now.mark?.undone ||
+						(entry.mutation === 'removeShopping' &&
+							code === 'NOT_FOUND'))
+				) {
+					save((s) => ({
+						...s,
+						pending: without(s.pending, entry.id),
+					}));
+					changed.add(entry.spaceId);
+					continue;
+				}
 				if (entry.edit && code === 'CONFLICT') {
 					const row = (error as GqlError).current as
 						ServerValues | undefined;
@@ -637,7 +773,7 @@ async function send(): Promise<boolean> {
 				const serverErrors =
 					(entry.serverErrors ?? 0) + (code === 'INTERNAL' ? 1 : 0);
 				const failed: QueueEntry = {
-					...entry,
+					...now,
 					// A clear refusal booked nothing, but an earlier attempt may
 					// have.
 					unanswered:
@@ -650,6 +786,10 @@ async function send(): Promise<boolean> {
 						code,
 						message: error instanceof Error ? error.message : '',
 						max: error instanceof GqlError ? error.max : undefined,
+						reason:
+							error instanceof GqlError
+								? error.reason
+								: undefined,
 					},
 				};
 				if (REJECTED.has(code) || serverErrors >= MAX_SERVER_ERRORS) {

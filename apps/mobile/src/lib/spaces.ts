@@ -36,6 +36,7 @@ export const spaceDocument = graphql(`
 		space(id: $id) {
 			id
 			name
+			timezone
 			mode
 			modules
 			myRole
@@ -125,6 +126,11 @@ export const shoppingDocument = graphql(`
 				name
 				baseUnit
 				shelfLifeDays
+				units {
+					id
+					name
+					factor
+				}
 			}
 		}
 	}
@@ -144,6 +150,48 @@ export const checkShoppingDocument = graphql(`
 			id
 			bookedStockItems {
 				...StockRow
+			}
+		}
+	}
+`);
+
+/// The open lines before a product is marked as almost empty: one of them may
+/// be what the server answers with.
+export const openLinesDocument = graphql(`
+	query AppOpenLines($spaceId: ID!) {
+		shoppingList(spaceId: $spaceId) {
+			id
+		}
+	}
+`);
+
+export const almostEmptyDocument = graphql(`
+	mutation AppAlmostEmpty($spaceId: ID!, $productId: ID!) {
+		markAlmostEmpty(spaceId: $spaceId, productId: $productId) {
+			id
+			source
+			createdById
+		}
+	}
+`);
+
+export const removeShoppingDocument = graphql(`
+	mutation AppRemoveShopping($id: ID!) {
+		removeShoppingItem(id: $id)
+	}
+`);
+
+export const createLocationDocument = graphql(`
+	mutation AppCreateLocation($input: CreateLocationInput!) {
+		createLocation(input: $input) {
+			id
+			name
+			type
+			movable
+			imageUrl
+			revision
+			parent {
+				id
 			}
 		}
 	}
