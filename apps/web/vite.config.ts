@@ -15,8 +15,7 @@ export default defineConfig({
 			'/health': 'http://localhost:8090',
 			'/mcp': 'http://localhost:8090',
 			'/.well-known': 'http://localhost:8090',
-			// ws for the subscriptions of later releases.
-			'/graphql': { target: 'http://localhost:8090', ws: true },
+			'/graphql': 'http://localhost:8090',
 		},
 	},
 	test: {
