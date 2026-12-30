@@ -6,6 +6,18 @@ All notable changes to WireStock. The format follows
 
 ## [Unreleased]
 
+### Before you update
+
+- Take over the new `docker-compose.prod.yml` as well: an old copy does not pass
+  the new settings to the server.
+- Chat access is on by default on `https` instances; nobody's stock is read before
+  that person allows it. `MCP=off` switches it off, but only with the new compose
+  file.
+- Update the apps before you give codes to units: an app of 0.2.x books the code
+  of a box of 12 as 1 piece.
+
+See "Updating from 0.2.x" in `docs/self-hosting.md`.
+
 ### Added
 
 - Web: "Passwort vergessen?" on the sign-in page sends a reset link (local
@@ -184,6 +196,9 @@ All notable changes to WireStock. The format follows
   page.
 - Web: the buttons of the confirm dialogs are large enough for fingers on
   phones, and German texts say "Artikel" throughout.
+- A GraphQL request may ask for at most four of the fields that read a whole space
+  (`stock`, `changes`, `countSession` and the like; `VALIDATION` / `TOO_MANY`), so
+  that one request cannot stop the server for seconds.
 
 ## [0.2.4] - 2026-12-29
 

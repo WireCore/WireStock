@@ -83,7 +83,9 @@ days has to connect again.
 ## Switching it off
 
 `MCP=off` in `.env` removes the endpoint, the sign-in for chat clients and the
-section in the settings. It is also off by itself while `PUBLIC_URL` is plain
+section in the settings; after an update from 0.2.x this needs the new
+`docker-compose.prod.yml` ([Updating from 0.2.x](self-hosting.md#updating-from-02x)).
+It is also off by itself while `PUBLIC_URL` is plain
 `http` on anything but `localhost`.
 
 ## Reverse proxy

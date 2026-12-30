@@ -267,6 +267,37 @@ docker compose -f docker-compose.prod.yml up -d
 Make a backup first. Migrations run on start; there is no downgrade, restore
 the backup to go back.
 
+`docker-compose.prod.yml` belongs to a release as well: compare your copy with
+the one of the new release and take over what was added. Compose passes only the
+variables that are listed there, so a new setting in `.env` does nothing with an
+old file, without any message.
+
+### Updating from 0.2.x
+
+- **Chat access is on by default** wherever `PUBLIC_URL` is `https`: a person can
+  allow a client such as Claude to read what they can see themselves
+  ([chat.md](chat.md)). Nothing is read before somebody allows it. To switch it
+  off, set `MCP=off` in `.env`. This needs the new compose file, or this line
+  under `environment` of `wirestock` in your copy:
+
+    ```yaml
+    MCP: ${MCP:-}
+    ```
+
+    Check it with `docker compose -f docker-compose.prod.yml config`: it has to
+    show `MCP: "off"` or `MCP: 'off'`.
+
+- If chat access stays on and your reverse proxy only passes certain paths, add
+  those named in [chat.md](chat.md#reverse-proxy).
+- Push messages are off by default. `EXPO_PUSH=on` needs the lines `EXPO_PUSH`
+  and `EXPO_ACCESS_TOKEN` of the new compose file; see
+  [Push messages](#push-messages). All other settings keep their names and
+  defaults.
+- **Update the apps before you give codes to units.** An app of 0.2.x books the
+  code of a pack as one piece: a box of 12 counts as 1.
+- Business spaces get the modules for units, minimum stock and stock counts
+  switched on; each can be switched off in the settings of the space.
+
 ## Security status
 
 Known `npm audit` findings and why they stay are listed in
