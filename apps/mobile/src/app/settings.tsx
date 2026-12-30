@@ -30,15 +30,21 @@ import {
 	setRemindersEnabled,
 } from '../lib/reminders';
 import { syncReminders } from '../lib/remindersSync';
+import { scannedCount } from '../lib/scanList';
 import { useAllSpaces } from '../lib/spaces';
 
 /// Signing out or another server hides the unsent bookings of this account:
-/// online they are sent first, the rest only after a confirmation.
+/// online they are sent first, the rest only after a confirmation. A scanned list
+/// that was not booked goes with the sign-out, so that is asked too.
 async function confirmUnsent(): Promise<boolean> {
 	if (onlineManager.isOnline()) await flush();
 	const count = unsentCount();
 	// Closed without an answer: stay signed in, as before.
-	return !count || (await ask({ kind: 'unsent', count })) === true;
+	if (count && (await ask({ kind: 'unsent', count })) !== true) return false;
+	const scanned = scannedCount();
+	return (
+		!scanned || (await ask({ kind: 'scanLost', count: scanned })) === true
+	);
 }
 
 export default function Settings() {

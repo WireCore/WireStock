@@ -4,7 +4,7 @@ import { serverUrl } from './config';
 import { openCopy } from './copy';
 import { clearCache } from './queryClient';
 import { cancelReminders } from './reminders';
-import { ACCOUNT_KEY, storage } from './storage';
+import { ACCOUNT_KEY, SCAN_KEY, storage } from './storage';
 
 const TOKEN_KEY = 'wirestock.token';
 /// How long sign-out waits for the server before signing out locally.
@@ -43,6 +43,8 @@ export async function setToken(token: string): Promise<void> {
 
 /// Remembers the account of the token (cache buster) once `me` answered.
 export function setAccount(account: string): void {
+	if (storage.getItemSync(ACCOUNT_KEY) !== account)
+		storage.removeItemSync(SCAN_KEY);
 	storage.setItemSync(ACCOUNT_KEY, account);
 	update({ token: getToken(), account });
 }
@@ -51,6 +53,7 @@ export function setAccount(account: string): void {
 export async function clearSession(): Promise<void> {
 	await SecureStore.deleteItemAsync(TOKEN_KEY);
 	storage.removeItemSync(ACCOUNT_KEY);
+	storage.removeItemSync(SCAN_KEY);
 	update({ token: null, account: null });
 	openCopy(null);
 	await clearCache();

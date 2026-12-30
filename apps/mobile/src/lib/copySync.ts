@@ -43,7 +43,23 @@ export const productFragment = graphql(`
 		}
 		imageUrl
 		wcpdProductId
+		labelCode
 		revision
+	}
+`);
+
+export const locationFragment = graphql(`
+	fragment CopyLocation on Location {
+		id
+		name
+		type
+		movable
+		imageUrl
+		labelCode
+		revision
+		parent {
+			id
+		}
 	}
 `);
 
@@ -57,15 +73,7 @@ export const changesDocument = graphql(`
 				...CopyProduct
 			}
 			locations {
-				id
-				name
-				type
-				movable
-				imageUrl
-				revision
-				parent {
-					id
-				}
+				...CopyLocation
 			}
 			stockItems {
 				id

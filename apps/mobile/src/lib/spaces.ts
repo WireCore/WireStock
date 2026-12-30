@@ -187,15 +187,15 @@ export const removeShoppingDocument = graphql(`
 export const createLocationDocument = graphql(`
 	mutation AppCreateLocation($input: CreateLocationInput!) {
 		createLocation(input: $input) {
-			id
-			name
-			type
-			movable
-			imageUrl
-			revision
-			parent {
-				id
-			}
+			...CopyLocation
+		}
+	}
+`);
+
+export const moveLocationDocument = graphql(`
+	mutation AppMoveLocation($input: MoveLocationInput!) {
+		moveLocation(input: $input) {
+			...CopyLocation
 		}
 	}
 `);

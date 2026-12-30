@@ -8,3 +8,5 @@ export const storage = Storage;
 export const SERVER_KEY = 'wirestock.server';
 /// The signed-in account; part of the cache buster.
 export const ACCOUNT_KEY = 'wirestock.account';
+/// The lists of the scan mode (`scanList.ts`).
+export const SCAN_KEY = 'wirestock.scan';

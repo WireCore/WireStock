@@ -20,6 +20,23 @@ export class GqlError extends Error {
 	}
 }
 
+/// `gql` that gives up after `ms`; that is no `GqlError`. For lookups a person
+/// waits for.
+export async function gqlWithin<TData, TVars extends Record<string, unknown>>(
+	ms: number,
+	document: TypedDocumentNode<TData, TVars>,
+	variables: TVars
+): Promise<TData> {
+	// No AbortSignal.timeout in Hermes.
+	const abort = new AbortController();
+	const timer = setTimeout(() => abort.abort(), ms);
+	try {
+		return await gql(document, variables, abort.signal);
+	} finally {
+		clearTimeout(timer);
+	}
+}
+
 /// Typed request with the app's bearer token. `A-AUTH` forgets the token, which
 /// sends the app to the connect screen.
 export async function gql<TData, TVars extends Record<string, unknown>>(

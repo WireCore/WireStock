@@ -6,9 +6,30 @@ import { useResolveClassNames } from 'uniwind';
 import { t, useLocale } from '../../i18n';
 import { answer, usePrompt } from '../../lib/prompt';
 
+/// The questions about something that waits: what goes ahead, what stays, and why
+/// it is asked.
+const WAITING = {
+	unsent: [
+		'settings.unsentContinue',
+		'settings.unsentCancel',
+		'settings.unsentText',
+	],
+	removeCopy: [
+		'copy.removeContinue',
+		'settings.unsentCancel',
+		'copy.removeText',
+	],
+	scanList: ['scanMode.discard', 'scanMode.keep', 'scanMode.leaveText'],
+	scanLost: [
+		'settings.unsentContinue',
+		'settings.unsentCancel',
+		'scanMode.lostText',
+	],
+} as const;
+
 /// The open question of lib/prompt as a bottom drawer: the reminder
-/// permission, the sign-out with unsent bookings or the removal of an offline
-/// copy with some. Closing it answers null.
+/// permission, or going on although bookings wait or a scanned list is there.
+/// Closing it answers null.
 export function PromptDrawer() {
 	useLocale();
 	const prompt = usePrompt();
@@ -17,14 +38,7 @@ export function PromptDrawer() {
 	const reminders = prompt.kind === 'reminders';
 	const [yes, no] = reminders
 		? [t('reminders.allow'), t('reminders.later')]
-		: [
-				t(
-					prompt.kind === 'removeCopy'
-						? 'copy.removeContinue'
-						: 'settings.unsentContinue'
-				),
-				t('settings.unsentCancel'),
-			];
+		: [t(WAITING[prompt.kind][0]), t(WAITING[prompt.kind][1])];
 	return (
 		<Sheet
 			open
@@ -32,7 +46,13 @@ export function PromptDrawer() {
 			title={
 				reminders
 					? t('reminders.askTitle')
-					: t('booking.pending', { count: String(prompt.count) })
+					: t(
+							prompt.kind === 'scanList' ||
+								prompt.kind === 'scanLost'
+								? 'scanMode.unbooked'
+								: 'booking.pending',
+							{ count: String(prompt.count) }
+						)
 			}
 			closeLabel={t('booking.close')}
 			footer={
@@ -57,7 +77,7 @@ export function PromptDrawer() {
 						</>
 					) : (
 						<>
-							{/* Staying is the default; signing out or removing is second. */}
+							{/* Staying is the default; signing out, removing or throwing away is second. */}
 							<Button
 								size="lg"
 								block
@@ -94,11 +114,7 @@ export function PromptDrawer() {
 				</View>
 			) : (
 				<Text className="px-3 py-2 text-base leading-6">
-					{t(
-						prompt.kind === 'removeCopy'
-							? 'copy.removeText'
-							: 'settings.unsentText'
-					)}
+					{t(WAITING[prompt.kind][2])}
 				</Text>
 			)}
 		</Sheet>

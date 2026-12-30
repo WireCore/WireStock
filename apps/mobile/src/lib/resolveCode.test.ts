@@ -74,13 +74,17 @@ it('a network failure counts as offline, an API error is thrown', async () => {
 	);
 });
 
-it('ignores the same code for 2 s, other codes pass', () => {
+it('counts a code held in front of the camera once, a second scan again', () => {
 	const guard = codeGuard();
 	expect(guard('a', 1000)).toBe(true);
-	expect(guard('a', 2999)).toBe(false);
-	expect(guard('b', 3000)).toBe(true);
-	expect(guard('a', 3100)).toBe(true);
-	expect(guard('a', 5100)).toBe(true);
+	// However long: the camera reports it every half second.
+	for (let at = 1500; at < 20_000; at += 500)
+		expect(guard('a', at)).toBe(false);
+	expect(guard('a', 21_000)).toBe(true);
+	// Two codes in one picture alternate.
+	expect(guard('b', 21_100)).toBe(true);
+	expect(guard('a', 21_200)).toBe(false);
+	expect(guard('b', 21_300)).toBe(false);
 });
 
 it('maps API errors to message keys', () => {

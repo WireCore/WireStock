@@ -6,7 +6,14 @@ import { t, type TextKey } from '../i18n';
 export type Resolved =
 	| {
 			kind: 'product';
-			product: { id: string; name: string; baseUnit: string };
+			product: {
+				id: string;
+				name: string;
+				baseUnit: string;
+				imageUrl?: string | null;
+				shelfLifeDays?: number | null;
+				units?: { id: string; name: string; factor: string }[];
+			};
 			/// Set when the code stands for a pack.
 			unit?: { id: string; name: string; factor: string } | null;
 	  }
@@ -69,15 +76,16 @@ export function scanNotice(
 	};
 }
 
-/// `accept(code, now)` is false for the same code seen again within `windowMs`,
-/// so a code held in front of the camera counts once.
-export function codeGuard(windowMs = 2000) {
-	let last: { code: string; at: number } | undefined;
+/// `accept(code, now)` is false while a code stays in front of the camera, which
+/// reports it again and again: it counts once, and again after it was out of the
+/// picture for `awayMs`. Call it for every report, also for those not used. The
+/// camera component holds equal reports back for 0.5 s, so less would count twice.
+export function codeGuard(awayMs = 1500) {
+	const seen = new Map<string, number>();
 	return (code: string, now = Date.now()): boolean => {
-		if (last && last.code === code && now - last.at < windowMs)
-			return false;
-		last = { code, at: now };
-		return true;
+		const last = seen.get(code);
+		seen.set(code, now);
+		return last === undefined || now - last >= awayMs;
 	};
 }
 

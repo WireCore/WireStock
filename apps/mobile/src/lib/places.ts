@@ -5,7 +5,8 @@ import { locationsKey } from './context';
 import { copyDb, writeRows, type CopyLocation } from './copy';
 import { syncSpace } from './copySync';
 import { queryClient } from './queryClient';
-import { createLocationDocument } from './spaces';
+import type { LabelledPlace } from './labels';
+import { createLocationDocument, moveLocationDocument } from './spaces';
 
 type PlaceInput = VariablesOf<typeof createLocationDocument>['input'] & {
 	spaceId: string;
@@ -27,36 +28,34 @@ export const PLACE_TYPES = [
 	'other',
 ] as const satisfies readonly PlaceType[];
 
-/// Creates a place, online only: nothing makes a repeated request harmless, so
-/// it does not wait in the queue. The new place is known here at once.
-export async function createPlace(input: PlaceInput): Promise<CopyLocation> {
-	const { spaceId } = input;
+/// Sends a change of a place and puts the answer where the screens read it.
+async function send(
+	spaceId: string,
+	request: (signal: AbortSignal) => Promise<CopyLocation>
+): Promise<CopyLocation> {
 	const file = copyDb();
 	// No AbortSignal.timeout in Hermes.
 	const abort = new AbortController();
 	const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
 	try {
-		const { createLocation } = await gql(
-			createLocationDocument,
-			{ input },
-			abort.signal
-		);
+		const place = await request(abort.signal);
 		// Not into the copy of another account.
 		if (copyDb() === file) {
 			try {
-				writeRows(spaceId, { locations: [createLocation] });
+				writeRows(spaceId, { locations: [place] });
 			} catch {
 				// E.g. a full disk: the next sync brings it.
 			}
 			// Without a copy the screens read this.
 			queryClient.setQueryData<CopyLocation[]>(
 				locationsKey(spaceId),
-				(rows) => rows && [...rows, createLocation]
+				(rows) =>
+					rows && [...rows.filter((r) => r.id !== place.id), place]
 			);
 		}
-		return createLocation;
+		return place;
 	} catch (error) {
-		// It may have been created all the same: show what is there.
+		// It may have arrived all the same: show what is there.
 		if (!(error instanceof GqlError)) {
 			void syncSpace(spaceId);
 			void queryClient.invalidateQueries({
@@ -68,6 +67,57 @@ export async function createPlace(input: PlaceInput): Promise<CopyLocation> {
 		clearTimeout(timer);
 	}
 }
+
+/// Creates a place, online only: nothing makes a repeated request harmless, so
+/// it does not wait in the queue. The new place is known here at once.
+export const createPlace = (input: PlaceInput) =>
+	send(
+		input.spaceId,
+		async (signal) =>
+			(await gql(createLocationDocument, { input }, signal))
+				.createLocation
+	);
+
+/// Why a container cannot go to a target; null when it can. As the server
+/// decides it (`moveContainer` in LocationService.ts), which also refuses what
+/// changed since.
+export function moveProblem(
+	container: LabelledPlace,
+	target: LabelledPlace
+): 'otherSpace' | 'self' | 'inside' | 'there' | null {
+	if (target.spaceId !== container.spaceId) return 'otherSpace';
+	if (target.id === container.id) return 'self';
+	if (target.path.some((p) => p.id === container.id)) return 'inside';
+	return container.path.at(-1)?.id === target.id ? 'there' : null;
+}
+
+/// Moves a container with its content, online only. The server does it once per
+/// `movementId`, so the same call may be repeated.
+export async function moveContainer({
+	spaceId,
+	...input
+}: {
+	spaceId: string;
+	id: string;
+	movementId: string;
+	toParentId: string;
+}): Promise<CopyLocation> {
+	try {
+		return await send(
+			spaceId,
+			async (signal) =>
+				(await gql(moveLocationDocument, { input }, signal))
+					.moveLocation
+		);
+	} catch (error) {
+		// Refused: the places here are older than the server's.
+		if (error instanceof GqlError) void syncSpace(spaceId);
+		throw error;
+	}
+}
+
+export const useMoveContainer = () =>
+	useMutation({ mutationFn: moveContainer, networkMode: 'always' });
 
 /// Offline it fails at once instead of waiting for the network.
 export const useCreatePlace = () =>

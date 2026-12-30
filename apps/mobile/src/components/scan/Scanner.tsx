@@ -6,20 +6,23 @@ import { t } from '../../i18n';
 
 /// The camera over the free height with a frame and the supported code types;
 /// asks for permission first and explains why. Without permission the manual
-/// entry below it still works.
+/// entry below it still works. It never pauses, so that `codeGuard` sees whether
+/// a code is still there.
 export function Scanner({
-	paused,
+	compact,
 	onCode,
 }: {
-	paused: boolean;
+	/// A strip above a list instead of the free height.
+	compact?: boolean;
 	onCode: (code: string) => void;
 }) {
 	const [permission, request] = useCameraPermissions();
-	if (!permission) return <View className="flex-1" />;
+	const size = compact ? '' : 'flex-1';
+	if (!permission) return <View className={size} />;
 	if (!permission.granted)
 		return permission.canAskAgain ? (
 			<EmptyState
-				className="flex-1 justify-center px-5"
+				className={`${size} justify-center px-5`}
 				icon={Camera}
 				headingLevel={2}
 				title={t('scan.allow')}
@@ -32,7 +35,7 @@ export function Scanner({
 			/>
 		) : (
 			<EmptyState
-				className="flex-1 justify-center px-5"
+				className={`${size} justify-center px-5`}
 				icon={Camera}
 				headingLevel={2}
 				title={t('scan.deniedTitle')}
@@ -50,8 +53,8 @@ export function Scanner({
 			/>
 		);
 	return (
-		<View className="flex-1">
-			<View className="flex-1 overflow-hidden">
+		<View className={size}>
+			<View className={`overflow-hidden ${compact ? 'h-48' : 'flex-1'}`}>
 				<CameraView
 					style={{ flex: 1 }}
 					facing="back"
@@ -65,17 +68,19 @@ export function Scanner({
 							'qr',
 						],
 					}}
-					onBarcodeScanned={
-						paused ? undefined : ({ data }) => onCode(data)
-					}
+					onBarcodeScanned={({ data }) => onCode(data)}
 					accessibilityLabel={t('scan.hint')}
 				/>
 				{/* The frame where the code belongs; not a crop, the whole picture is read. */}
 				<View className="pointer-events-none absolute inset-0 items-center justify-center">
-					<View className="h-40 w-64 rounded-2xl border-2 border-white/80" />
+					<View
+						className={`${compact ? 'h-32' : 'h-40'} w-64 rounded-2xl border-2 border-white/80`}
+					/>
 				</View>
 			</View>
-			<Text className="px-4 py-3 text-center">{t('scan.hint')}</Text>
+			{!compact && (
+				<Text className="px-4 py-3 text-center">{t('scan.hint')}</Text>
+			)}
 		</View>
 	);
 }

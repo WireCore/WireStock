@@ -237,6 +237,7 @@ describe('the queue', () => {
 				type: 'room',
 				movable: false,
 				imageUrl: null,
+				labelCode: null,
 				revision: 1,
 				parent: null,
 			},
@@ -280,6 +281,7 @@ describe('the queue', () => {
 			codes: [],
 			units: [],
 			imageUrl: null,
+			labelCode: null,
 			wcpdProductId: null,
 			revision: 5,
 		};

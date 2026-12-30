@@ -36,13 +36,19 @@ import { useExpiryDays, useLocations, useSpace } from '../../../../lib/spaces';
 
 export default function SpaceScreen() {
 	useLocale();
-	const { id } = useLocalSearchParams<{ id: string }>();
+	// `placeId`: opened for one place, e.g. from its label.
+	const { id, placeId } = useLocalSearchParams<{
+		id: string;
+		placeId?: string;
+	}>();
 	const online = useOnline();
 	const account = useSession()?.account;
 	const space = useSpace(id).data;
 	const [search, setSearch] = useState('');
 	const [debounced, setDebounced] = useState('');
-	const [locationId, setLocationId] = useState<string | null>(null);
+	const [locationId, setLocationId] = useState<string | null>(
+		placeId ?? null
+	);
 	const [picking, setPicking] = useState(false);
 	const locations = useLocations(id).data;
 	const settingsDays = useExpiryDays().data ?? 3;

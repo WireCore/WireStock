@@ -129,9 +129,9 @@ export const de = {
 		'Erlaube ihn in den Einstellungen des Geräts oder tippe den Code ein.',
 	'scan.deniedTitle': 'Kamerazugriff abgelehnt',
 	'scan.settings': 'Einstellungen öffnen',
-	'scan.hint': 'Halte die Kamera auf einen Barcode.',
+	'scan.hint': 'Halte die Kamera auf einen Barcode oder ein Etikett.',
 	'scan.manual': 'Code eingeben',
-	'scan.manualHelp': 'Barcode, GTIN oder eigener Code',
+	'scan.manualHelp': 'Barcode, eigener Code oder Link',
 	'scan.lookup': 'Suchen',
 	'scan.looking': 'Suche …',
 	'scan.offline':
@@ -144,6 +144,84 @@ export const de = {
 		'Dieser Code ist noch nicht angelegt, und dieser Bereich ist nur lesbar.',
 	'scan.unknownTitle': 'Unbekannter Code',
 	'scan.noAccess': 'In diesem Bereich darfst du keine Artikel anlegen.',
+	'label.foreignTitle': 'Etikett eines anderen Servers',
+	'label.foreign':
+		'Dieses Etikett gehört zu {server}. Die App ist mit {own} verbunden und öffnet es nicht.',
+	'label.otherTitle': 'Kein Code eines Artikels',
+	'label.other':
+		'Dieser Code enthält einen Link oder Text, der nicht zu WireStock gehört.',
+	'label.unknownTitle': 'Unbekanntes Etikett',
+	'label.unknown':
+		'Der Ort oder Artikel wurde gelöscht, oder du kannst ihn nicht sehen.',
+	'label.offline':
+		'Dieses Etikett ist nicht auf dem Gerät und kann ohne Netz nicht nachgeschlagen werden.',
+	'label.movable': 'beweglicher Behälter',
+	'label.switched':
+		'Dieser Ort liegt in einem anderen Bereich. Du bist jetzt in „{space}“.',
+	'label.chooseSpace':
+		'Dieser Artikel liegt in einem anderen Bereich. Wähle, wo du ihn öffnen willst.',
+	'label.empty': 'Hier liegt nichts.',
+	'label.more': 'Und {count} weitere im Bestand.',
+	'label.openStock': 'Bestand öffnen',
+	'label.receiveHere': 'Einlagern hier',
+	'label.moveNamed': '{name} umziehen',
+	'label.moveTitle': 'Behälter umziehen',
+	'label.moveContent': '{name}, Artikel darin: {count}',
+	'label.move': 'Umziehen',
+	'label.from': 'Von',
+	'label.to': 'Nach, eben gescannt',
+	'label.otherTarget': 'Anderes Ziel scannen',
+	'label.scanTarget':
+		'Scanne jetzt das Etikett des Orts, an den „{name}“ soll.',
+	'label.targetMissing': 'Das ist kein Etikett eines Orts.',
+	'label.moved': '„{name}“ ist jetzt hier: {target}.',
+	'label.moveOffline': 'Umziehen geht nur mit Netz.',
+	'label.moveNoAnswer':
+		'Der Server hat nicht geantwortet. Du kannst es gefahrlos noch einmal versuchen.',
+	'label.moveRefused':
+		'Der Server hat das abgelehnt, weil sich die Orte inzwischen geändert haben. Scanne den Behälter noch einmal.',
+	'label.move.self': '„{name}“ kann nicht in sich selbst umziehen.',
+	'label.move.inside': '„{target}“ liegt selbst in „{name}“.',
+	'label.move.there': '„{name}“ ist schon in „{target}“.',
+	'label.move.otherSpace':
+		'„{target}“ liegt in einem anderen Bereich. Umziehen geht nur innerhalb eines Bereichs.',
+	'scanMode.title': 'Scan-Modus',
+	'scanMode.hint': 'Scanne einen Artikel nach dem anderen.',
+	'scanMode.camera': 'Mit der Kamera scannen',
+	'scanMode.add': 'Hinzufügen',
+	'scanMode.place': 'Einlagern in',
+	'scanMode.placeKept':
+		'Die Liste ist noch für „{place}“. Buche sie zuerst oder ändere den Ort oben.',
+	'scanMode.placeElsewhere': 'Dieser Ort liegt in einem anderen Bereich.',
+	'scanMode.productElsewhere':
+		'Diesen Artikel gibt es in diesem Bereich nicht.',
+	'scanMode.offline':
+		'Dieser Code ist nicht auf dem Gerät. Ohne Netz kommt er nicht auf die Liste.',
+	'scanMode.count': '{count} Artikel gescannt',
+	'scanMode.book': '{count} Artikel buchen',
+	'scanMode.booked': '{count} Artikel eingelagert.',
+	'scanMode.bookedOffline':
+		'{count} Artikel eingelagert. Sie werden gesendet, sobald du wieder Netz hast.',
+	'scanMode.noDate': 'kein MHD',
+	'scanMode.needsName': 'Unbekannter Code, braucht einen Namen',
+	'scanMode.namesMissing':
+		'Gib unbekannten Codes einen Namen oder entferne sie.',
+	'scanMode.nameOffline':
+		'Einen neuen Artikel kannst du nur mit Netz anlegen. Die Zeile bleibt auf der Liste.',
+	'scanMode.name': 'Benennen',
+	'scanMode.edit': 'Menge, Einheit und Datum ändern',
+	'scanMode.remove': 'Entfernen',
+	'scanMode.less': '{name}: weniger',
+	'scanMode.more': '{name}: mehr',
+	'scanMode.readOnly':
+		'Dieser Bereich ist nur lesbar. Hier kannst du nichts einlagern.',
+	'scanMode.unbooked': '{count} Artikel noch nicht gebucht',
+	'scanMode.leaveText':
+		'Behältst du die Liste, geht es beim nächsten Mal hier weiter.',
+	'scanMode.keep': 'Liste behalten',
+	'scanMode.discard': 'Liste verwerfen',
+	'scanMode.lostText':
+		'Du hast im Scan-Modus Artikel gescannt und nicht gebucht. Beim Abmelden wird die Liste gelöscht.',
 	'product.new': 'Artikel anlegen',
 	'product.newTitle': 'Neuer Artikel',
 	'product.name': 'Name',

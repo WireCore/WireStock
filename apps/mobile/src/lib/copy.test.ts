@@ -67,6 +67,7 @@ const product = (
 	codes: [],
 	units: [],
 	imageUrl: null,
+	labelCode: null,
 	wcpdProductId: null,
 	revision: 1,
 	...more,
@@ -77,6 +78,7 @@ const place = (id: string, name: string, parent?: string) => ({
 	type: 'room' as const,
 	movable: false,
 	imageUrl: null,
+	labelCode: null,
 	revision: 1,
 	parent: parent ? { id: parent } : null,
 });

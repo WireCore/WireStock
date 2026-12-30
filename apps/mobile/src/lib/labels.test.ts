@@ -1,0 +1,281 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { setAccount, setToken } from './auth';
+import { setServerUrl } from './config';
+import {
+	copyLocations,
+	keepSpace,
+	openCopy,
+	writePages,
+	type CopyProduct,
+} from './copy';
+import type { Changes } from './copySync';
+import { readIn, readScan, resolveLabel, type LabelledPlace } from './labels';
+import { moveContainer, moveProblem } from './places';
+
+vi.mock('react-native', () => ({ AppState: {} }));
+
+const OWN = 'https://stock.example.com';
+const CODE = 'abcdefgh23';
+
+const product = (id: string, more: Partial<CopyProduct> = {}): CopyProduct => ({
+	id,
+	name: id,
+	category: null,
+	tags: [],
+	baseUnit: 'Stück',
+	manufacturer: null,
+	manufacturerNumber: null,
+	shelfLifeDays: null,
+	openedLifeDays: null,
+	codes: [],
+	units: [],
+	imageUrl: null,
+	labelCode: null,
+	wcpdProductId: null,
+	revision: 1,
+	...more,
+});
+const location = (id: string, parent: string | null, labelCode?: string) => ({
+	id,
+	name: id,
+	type: 'bin' as const,
+	movable: id === 'box',
+	imageUrl: null,
+	labelCode: labelCode ?? null,
+	revision: 1,
+	parent: parent ? { id: parent } : null,
+});
+const keep = (spaceId: string, more: Partial<Changes>) => {
+	keepSpace(spaceId);
+	writePages(spaceId, [
+		{
+			cursor: 'c',
+			hasMore: false,
+			reload: false,
+			products: [],
+			locations: [],
+			stockItems: [],
+			settings: [],
+			deletedProductIds: [],
+			deletedLocationIds: [],
+			...more,
+		},
+	]);
+};
+const answer = (body: object) =>
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => Response.json(body))
+	);
+
+beforeEach(async () => {
+	setServerUrl(OWN);
+	await setToken('t');
+	setAccount('a');
+	openCopy(null);
+	openCopy('a');
+	vi.stubGlobal(
+		'fetch',
+		vi.fn(async () => {
+			throw new TypeError('Network failed');
+		})
+	);
+});
+
+describe('readScan', () => {
+	it.each([
+		[`${OWN}/q/l/${CODE}`, 'location'],
+		[`${OWN}/q/p/${CODE}`, 'product'],
+		[` HTTPS://Stock.Example.com/q/l/${CODE.toUpperCase()}\n`, 'location'],
+		[`${OWN}:443/q/l/${CODE}`, 'location'],
+	])('%s is a label of this server', (raw, kind) => {
+		expect(readScan(raw, OWN)).toEqual({
+			kind: 'label',
+			label: { kind, code: CODE },
+		});
+	});
+
+	it.each([
+		[`https://other.example.com/q/l/${CODE}`, 'https://other.example.com'],
+		[`http://stock.example.com/q/l/${CODE}`, 'http://stock.example.com'],
+		[`${OWN}:8443/q/p/${CODE}`, `${OWN}:8443`],
+		[`${OWN}.evil.example/q/l/${CODE}`, `${OWN}.evil.example`],
+	])('%s is a label of another server', (raw, server) => {
+		expect(readScan(raw, OWN)).toEqual({ kind: 'foreign', server });
+	});
+
+	it.each([
+		`${OWN}/q/l/${CODE}/`,
+		`${OWN}/q/l/${CODE}/more`,
+		`${OWN}/q/l/${CODE}?x=1`,
+		`${OWN}/q/l/${CODE}#x`,
+		`${OWN}/q/l/short`,
+		`${OWN}/q/x/${CODE}`,
+		`${OWN}/Q/L/${CODE}`,
+		`${OWN}/x/q/l/${CODE}`,
+		`https://user@stock.example.com/q/l/${CODE}`,
+		`https://evil.example\\@stock.example.com/q/l/${CODE}`,
+		`wirestock://stock.example.com/q/l/${CODE}`,
+		'https://example.com/menu',
+		'www.example.com',
+		'WIFI:S:home;T:WPA;P:secret;;',
+		'BEGIN:VCARD\nN:Doe\nEND:VCARD',
+		'Hello world',
+		'x'.repeat(65),
+	])('%s is neither', (raw) => {
+		expect(readScan(raw, OWN)).toEqual({ kind: 'other' });
+	});
+
+	it.each(['4006381333931', '4 006381 333931', 'REGAL-A1', 'LOT:12'])(
+		'%s is a code',
+		(raw) => {
+			expect(readScan(raw, OWN)).toEqual({ kind: 'code', code: raw });
+		}
+	);
+
+	it('a stored code stays one, whatever it looks like', () => {
+		keep('s1', { products: [product('p1', { codes: ['ShelfA1'] })] });
+		expect(readIn('s1', 'Shelf A1').kind).toBe('code');
+		expect(readIn('s1', 'Shelf A2').kind).toBe('other');
+	});
+});
+
+describe('resolveLabel', () => {
+	const label = { kind: 'location', code: CODE } as const;
+	const ofProduct = { kind: 'product', code: CODE } as const;
+
+	it('finds a place in any copy without asking', async () => {
+		keep('s1', {});
+		keep('s2', {
+			locations: [location('hall', null), location('box', 'hall', CODE)],
+		});
+		expect(await resolveLabel('s1', label, true)).toEqual({
+			kind: 'place',
+			place: {
+				id: 'box',
+				spaceId: 's2',
+				name: 'box',
+				movable: true,
+				path: [{ id: 'hall', name: 'hall' }],
+			},
+		});
+		expect(fetch).not.toHaveBeenCalled();
+	});
+
+	it('a product opens here when the space has it, else offers the holders', async () => {
+		const products = [product('p1', { labelCode: CODE })];
+		keep('s2', { products });
+		keep('s3', {
+			products,
+			locations: [location('hall', null)],
+			stockItems: [
+				{
+					id: 'r1',
+					expiresOn: null,
+					openedOn: null,
+					quantity: '1',
+					needsReview: false,
+					updatedAt: '2026-12-30T10:00:00.000Z',
+					product: { id: 'p1' },
+					location: { id: 'hall' },
+				},
+			],
+		});
+		const ids = async (spaceId: string) => {
+			const found = await resolveLabel(spaceId, ofProduct, false);
+			return found.kind === 'product' && found.spaces.map((s) => s.id);
+		};
+		expect(await ids('s2')).toEqual(['s2']);
+		expect(await ids('s1')).toEqual(['s3']);
+	});
+
+	it('asks the server, which may not know it', async () => {
+		answer({
+			data: {
+				labelTarget: {
+					location: { id: 'l', name: 'L', movable: false, path: [] },
+					product: null,
+					spaces: [{ id: 's9', name: 'Nine' }],
+				},
+			},
+		});
+		expect(await resolveLabel('s1', label, true)).toMatchObject({
+			kind: 'place',
+			place: { id: 'l', spaceId: 's9' },
+		});
+		answer({
+			errors: [{ message: 'x', extensions: { code: 'NOT_FOUND' } }],
+		});
+		expect(await resolveLabel('s1', label, true)).toEqual({
+			kind: 'unknown',
+		});
+	});
+
+	it('says offline, not unknown, without a network', async () => {
+		expect(await resolveLabel('s1', label, false)).toEqual({
+			kind: 'offline',
+		});
+		expect(fetch).not.toHaveBeenCalled();
+		expect(await resolveLabel('s1', label, true)).toEqual({
+			kind: 'offline',
+		});
+	});
+});
+
+it('a container goes neither into itself, nor below, nor elsewhere', () => {
+	const place = (
+		id: string,
+		path: string[] = [],
+		spaceId = 's1'
+	): LabelledPlace => ({
+		id,
+		spaceId,
+		name: id,
+		movable: true,
+		path: path.map((id) => ({ id, name: id })),
+	});
+	const box = place('box', ['hall']);
+	expect(moveProblem(box, place('shelf', ['hall']))).toBeNull();
+	expect(moveProblem(box, box)).toBe('self');
+	expect(moveProblem(box, place('tray', ['hall', 'box']))).toBe('inside');
+	expect(moveProblem(box, place('x', ['hall', 'box', 'tray']))).toBe(
+		'inside'
+	);
+	expect(moveProblem(box, place('hall'))).toBe('there');
+	expect(moveProblem(box, place('shelf', [], 's2'))).toBe('otherSpace');
+});
+
+it('a move is known at once with its label, and is sent again with its id', async () => {
+	keep('s1', {
+		locations: [
+			location('hall', null),
+			location('shelf', null),
+			location('box', 'hall', CODE),
+		],
+	});
+	const move = {
+		spaceId: 's1',
+		id: 'box',
+		movementId: 'm1',
+		toParentId: 'shelf',
+	};
+	await expect(moveContainer(move)).rejects.toThrow('Network failed');
+	answer({
+		data: {
+			moveLocation: { ...location('box', 'shelf', CODE), revision: 2 },
+		},
+	});
+	await moveContainer(move);
+	const [, init] = vi.mocked(fetch).mock.calls[0]!;
+	expect(
+		(JSON.parse(init!.body as string) as { variables: object }).variables
+	).toEqual({ input: { id: 'box', movementId: 'm1', toParentId: 'shelf' } });
+	expect(copyLocations('s1').find((l) => l.id === 'box')).toMatchObject({
+		parent: { id: 'shelf' },
+		labelCode: CODE,
+		revision: 2,
+	});
+	expect(
+		await resolveLabel('s1', { kind: 'location', code: CODE }, false)
+	).toMatchObject({ place: { path: [{ id: 'shelf' }] } });
+});

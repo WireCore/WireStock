@@ -5,7 +5,11 @@ export type Prompt =
 	| { kind: 'reminders' }
 	| { kind: 'unsent'; count: number }
 	/// Removing the offline copy of a space with waiting bookings.
-	| { kind: 'removeCopy'; count: number };
+	| { kind: 'removeCopy'; count: number }
+	/// Leaving the scan mode with lines: true throws them away.
+	| { kind: 'scanList'; count: number }
+	/// Signing out, which deletes them.
+	| { kind: 'scanLost'; count: number };
 
 /// true: go ahead, false: the other button, null: closed without an answer.
 export type Answer = boolean | null;

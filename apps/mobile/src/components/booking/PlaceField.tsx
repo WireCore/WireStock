@@ -39,18 +39,20 @@ export function PlaceField({
 	locations,
 	entry: { place, choose, isDefault },
 	missing,
+	label = t('booking.location'),
 }: {
 	spaceId: string;
 	locations: Location[];
 	entry: ReturnType<typeof usePlace>;
 	/// Tried to book without a place.
 	missing: boolean;
+	label?: string;
 }) {
 	const tree = useMemo(() => locationTree(locations), [locations]);
 	return (
 		<View>
 			<Field
-				label={t('booking.location')}
+				label={label}
 				helperText={
 					[
 						// The field shows only the name.

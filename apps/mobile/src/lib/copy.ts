@@ -21,7 +21,7 @@ const DIRECTORY = process.env.EXPO_OS === 'ios' ? Paths.cache.uri : undefined;
 export const THUMBS = new Directory(Paths.cache, 'thumbs');
 
 /// Another version drops the copy and loads it again: raise it with SCHEMA.
-const VERSION = 1;
+const VERSION = 2;
 // Amounts are TEXT, as the API sends them. `search` and `codes` are folded.
 const SCHEMA = `
 CREATE TABLE meta (owner TEXT NOT NULL);
@@ -33,7 +33,7 @@ CREATE TABLE product (
 	spaceId TEXT, id TEXT, name TEXT, category TEXT, tags TEXT, baseUnit TEXT,
 	manufacturer TEXT, manufacturerNumber TEXT, shelfLifeDays INTEGER,
 	openedLifeDays INTEGER, wcpdProductId TEXT, imageUrl TEXT,
-	revision INTEGER, search TEXT, codes TEXT,
+	labelCode TEXT, revision INTEGER, search TEXT, codes TEXT,
 	PRIMARY KEY (spaceId, id)
 ) WITHOUT ROWID;
 CREATE TABLE unit (
@@ -48,7 +48,7 @@ CREATE TABLE code (
 CREATE INDEX code_product ON code (spaceId, productId);
 CREATE TABLE location (
 	spaceId TEXT, id TEXT, parentId TEXT, name TEXT, type TEXT,
-	movable INTEGER, imageUrl TEXT, revision INTEGER,
+	movable INTEGER, imageUrl TEXT, labelCode TEXT, revision INTEGER,
 	PRIMARY KEY (spaceId, id)
 ) WITHOUT ROWID;
 CREATE TABLE stock (
@@ -82,6 +82,7 @@ const COLUMNS = {
 		'openedLifeDays',
 		'wcpdProductId',
 		'imageUrl',
+		'labelCode',
 		'revision',
 		'search',
 		'codes',
@@ -95,6 +96,7 @@ const COLUMNS = {
 		'type',
 		'movable',
 		'imageUrl',
+		'labelCode',
 		'revision',
 	],
 	stock: [
@@ -679,7 +681,7 @@ export function copyProduct(spaceId: string, id: string): CopyProduct | null {
 	>(
 		`SELECT id, name, category, tags, baseUnit, manufacturer,
 			manufacturerNumber, shelfLifeDays, openedLifeDays, wcpdProductId,
-			imageUrl, revision
+			imageUrl, labelCode, revision
 		FROM product WHERE spaceId = ? AND id = ?`,
 		spaceId,
 		id
@@ -744,6 +746,20 @@ export function copyCode(spaceId: string, code: string) {
 		: null;
 }
 
+/// Where the code of a label is known: the spaces with a readable copy that have
+/// the place or product, `first` before the others.
+export const copyLabel = (
+	kind: 'location' | 'product',
+	code: string,
+	first: string
+) =>
+	all<{ spaceId: string; id: string }>(
+		`SELECT spaceId, id FROM ${kind} WHERE labelCode = ?
+		ORDER BY spaceId <> ?, spaceId`,
+		code,
+		first
+	).filter((r) => readableCopy(r.spaceId));
+
 /// The places of a space by name, flat.
 export const copyLocations = (spaceId: string): CopyLocation[] =>
 	all<
@@ -752,7 +768,7 @@ export const copyLocations = (spaceId: string): CopyLocation[] =>
 			movable: number;
 		}
 	>(
-		`SELECT id, parentId, name, type, movable, imageUrl, revision
+		`SELECT id, parentId, name, type, movable, imageUrl, labelCode, revision
 		FROM location WHERE spaceId = ?`,
 		spaceId
 	)

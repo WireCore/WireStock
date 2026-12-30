@@ -8,7 +8,7 @@ import {
 } from '@wirestock/client';
 import { t } from '../i18n';
 import { fold } from './copy';
-import { enqueue, flush } from './queue';
+import { enqueueAll, flush, type NewEntry } from './queue';
 
 type Place = { id: string; name: string };
 type Product = {
@@ -336,8 +336,7 @@ function booked(listed: Row[], b: StockChange): Row[] {
 		: taken;
 }
 
-/// Queues the booking and sends it; the shown stock has it at once (`stockOf`).
-export function book(b: Booking, locale: string): void {
+function entryOf(b: Booking, occurredAt: string, locale: string): NewEntry {
 	const { quantity, unit } = b;
 	const base =
 		quantity &&
@@ -350,12 +349,11 @@ export function book(b: Booking, locale: string): void {
 		quantity && unit
 			? `${formatUnits(Number(quantity), unit.name, locale)} (${base})`
 			: base;
-	// A second submit of the same booking changes nothing.
-	enqueue({
+	return {
 		id: b.movementId,
 		spaceId: b.spaceId,
 		mutation: 'book',
-		variables: { input: bookingInput(b, new Date().toISOString()) },
+		variables: { input: bookingInput(b, occurredAt) },
 		names: {
 			product: b.product,
 			location: b.location,
@@ -367,6 +365,15 @@ export function book(b: Booking, locale: string): void {
 		label: [t(`booking.${b.type}`), b.product.name, amount]
 			.filter(Boolean)
 			.join(' · '),
-	});
+	};
+}
+
+/// Queues the bookings, all or none, and sends them; the shown stock has them at
+/// once (`stockOf`). A second submit of the same ones changes nothing.
+export function bookAll(bookings: Booking[], locale: string): void {
+	const occurredAt = new Date().toISOString();
+	enqueueAll(bookings.map((b) => entryOf(b, occurredAt, locale)));
 	void flush();
 }
+
+export const book = (b: Booking, locale: string): void => bookAll([b], locale);

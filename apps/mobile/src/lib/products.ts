@@ -2,7 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { graphql } from '@wirestock/api-types';
 import { useMemo } from 'react';
 import { t } from '../i18n';
-import { gql } from './api';
+import { gql, gqlWithin } from './api';
 import { productKey, settingKey } from './context';
 import {
 	copyDb,
@@ -74,11 +74,17 @@ function store(
 	}
 }
 
+/// How long a scan waits for the server before it counts as offline.
+export const LOOKUP_MS = 15_000;
+
 /// Asks the server for a code. The product goes into the copy: with a new pack
 /// the product page has to know its unit at once.
 export async function lookupCode(spaceId: string, code: string) {
 	const file = copyDb();
-	const answer = await gql(lookupCodeDocument, { spaceId, code });
+	const answer = await gqlWithin(LOOKUP_MS, lookupCodeDocument, {
+		spaceId,
+		code,
+	});
 	const { product } = answer.lookupCode;
 	if (product) store(file, spaceId, product);
 	return answer;

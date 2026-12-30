@@ -164,41 +164,42 @@ function save(change: (current: QueueState) => QueueState) {
 const without = (list: QueueEntry[], id: string) =>
 	list.filter((e) => e.id !== id);
 
-/// Queues a request for the signed-in account and server; false when the id
-/// is queued already (the same request).
-export function enqueue(
-	entry: Pick<
-		QueueEntry,
-		| 'id'
-		| 'spaceId'
-		| 'mutation'
-		| 'variables'
-		| 'label'
-		| 'names'
-		| 'edit'
-		| 'mark'
-	>
-): boolean {
+export type NewEntry = Pick<
+	QueueEntry,
+	| 'id'
+	| 'spaceId'
+	| 'mutation'
+	| 'variables'
+	| 'label'
+	| 'names'
+	| 'edit'
+	| 'mark'
+>;
+
+/// Queues requests for the signed-in account and server in one write, all or
+/// none. Those whose id is queued already (the same request) are left out; false
+/// when nothing is left.
+export function enqueueAll(entries: NewEntry[]): boolean {
 	const accountId = getAccount();
 	const server = serverUrl();
 	if (!accountId || !server) throw new Error('Not signed in');
 	const { pending, failed } = queueState();
-	if ([...pending, ...failed].some((e) => e.id === entry.id)) return false;
-	save((s) => ({
-		pending: [
-			...s.pending,
-			{
-				...entry,
-				accountId,
-				serverUrl: server,
-				createdAt: Date.now(),
-				attempts: 0,
-			},
-		],
-		failed: s.failed,
-	}));
+	const known = new Set([...pending, ...failed].map((e) => e.id));
+	const added = entries
+		.filter((e) => !known.has(e.id))
+		.map((entry) => ({
+			...entry,
+			accountId,
+			serverUrl: server,
+			createdAt: Date.now(),
+			attempts: 0,
+		}));
+	if (!added.length) return false;
+	save((s) => ({ ...s, pending: [...s.pending, ...added] }));
 	return true;
 }
+
+export const enqueue = (entry: NewEntry): boolean => enqueueAll([entry]);
 
 /// Whether an entry edits this product, or its setting in this space. The
 /// product itself is the same in all spaces of its owner.
