@@ -11,7 +11,9 @@ import {
 	removedByHand,
 	writePages,
 } from './copy';
+import { serverReady } from './config';
 import { queryClient } from './queryClient';
+import { flush, mayBeBooked } from './queue';
 import { fillThumbs } from './thumbs';
 
 const WEEK_MS = 7 * 24 * 3_600_000;
@@ -99,7 +101,7 @@ export type Changes = ResultOf<typeof changesDocument>['changes'];
 const running = new Map<string, Promise<void>>();
 const again = new Set<string>();
 
-/// Brings the copy of a kept space up to date. One sync at a time per space; a
+/// Sends the queue, then brings the copy of a kept space up to date. One sync at a time per space; a
 /// call during one runs it once more. Never throws: `failed` tells.
 export function syncSpace(spaceId: string): Promise<void> {
 	const now = running.get(spaceId);
@@ -120,8 +122,9 @@ export function syncSpace(spaceId: string): Promise<void> {
 	return work;
 }
 
-/// All kept spaces, one after the other.
+/// Sends the queue, then syncs all kept spaces, one after the other.
 export async function syncAll(): Promise<void> {
+	await flush();
 	for (const spaceId of keptSpaces().keys()) await syncSpace(spaceId);
 }
 
@@ -162,11 +165,16 @@ function dropQueries(spaceId: string, ...more: string[]) {
 async function load(spaceId: string): Promise<void> {
 	const copy = keptSpaces().get(spaceId);
 	if (!copy || !onlineManager.isOnline()) return;
+	if (!serverReady()) return markSpace(spaceId, { failed: true });
 	// False after a sign-out, another account or a removal, also when the
 	// space was asked for again since: then nothing may be written.
 	const valid = () => keptSpaces().get(spaceId)?.born === copy.born;
 	markSpace(spaceId, { syncing: true });
 	try {
+		await flush();
+		if (!valid()) return;
+		// The flush asked for the sync that starts now.
+		again.delete(spaceId);
 		// The safety net for changes no cursor finds; a clock set back counts.
 		let replace =
 			copy.complete &&
@@ -175,8 +183,16 @@ async function load(spaceId: string): Promise<void> {
 		let pages: Changes[] = [];
 		let answers = answerCount();
 		for (;;) {
-			const page = await fetchPage(spaceId, cursor);
+			const page = mayBeBooked(spaceId)
+				? null
+				: await fetchPage(spaceId, cursor);
 			if (!valid()) return;
+			// The page may contain a booking that still waits here, and it would
+			// count twice. The sync after that booking's answer goes on.
+			if (!page || mayBeBooked(spaceId)) {
+				markSpace(spaceId, { failed: true });
+				return;
+			}
 			if (page.reload && cursor) {
 				replace = true;
 				cursor = null;

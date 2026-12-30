@@ -59,6 +59,17 @@ it('receive adds to the row of the same place and date, else a new row', () => {
 	});
 });
 
+it('a receipt that brings a negative row to zero hides it', () => {
+	const receive: Booking = {
+		...base,
+		type: 'receive',
+		location: fridge,
+		quantity: '2',
+		expiresOn: '2026-12-30',
+	};
+	expect(applyBooking([{ ...row, quantity: '-2' }], receive)).toEqual([]);
+});
+
 it('consume takes from the row and may go negative', () => {
 	const consume: Booking = {
 		...base,

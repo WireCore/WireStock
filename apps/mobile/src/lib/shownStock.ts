@@ -16,7 +16,9 @@ import {
 } from './copy';
 import { syncSpace } from './copySync';
 import {
+	flush,
 	isMine,
+	mayBeBooked,
 	queueState,
 	useQueue,
 	type QueueEntry,
@@ -128,7 +130,17 @@ export function useStock(
 	const { locationId, search, productId } = filter;
 	const copy = useCopy(spaceId);
 	const queue = useQueue();
-	const query = useQuery({ ...stockQuery(spaceId, filter), enabled: !copy });
+	const server = stockQuery(spaceId, filter);
+	const query = useQuery({
+		...server,
+		// First the waiting bookings, else the answer may contain one of them.
+		queryFn: async () => {
+			await flush();
+			if (mayBeBooked(spaceId)) throw new Error('A booking waits');
+			return server.queryFn();
+		},
+		enabled: !copy,
+	});
 	const version = copy?.version;
 	const data = useMemo(() => {
 		if (version !== undefined)

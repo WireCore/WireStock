@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setAccount, setToken } from './auth';
-import { setServerUrl } from './config';
+import { confirmServer, setServerUrl } from './config';
 import { queryClient } from './queryClient';
 import { queueState } from './queue';
 import {
@@ -19,6 +19,7 @@ let refuse: string | undefined;
 beforeEach(async () => {
 	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 	setServerUrl('https://stock.example.com');
+	confirmServer('https://stock.example.com');
 	await setToken('token');
 	setAccount('a');
 	sent = [];
@@ -129,7 +130,14 @@ it('checking off with receive sends the movement id once per opening', async () 
 	expect(checkItem('s1', row('i1'), receive)).toBe(false);
 	await vi.waitFor(() => expect(queueState().pending).toEqual([]));
 	expect(sent).toHaveLength(1);
-	expect(sent[0]!.variables.input).toEqual({ id: 'i1', receive });
+	expect(sent[0]!.variables.input).toEqual({
+		id: 'i1',
+		receive: {
+			...receive,
+			occurredAt: expect.any(String) as string,
+			sentAt: expect.any(String) as string,
+		},
+	});
 	expect(
 		queryClient.getQueryData<ShoppingRow[]>(shoppingKey('s1'))![0]!
 			.checkedAt

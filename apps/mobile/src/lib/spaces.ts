@@ -141,6 +141,9 @@ export const checkShoppingDocument = graphql(`
 	mutation AppCheckShopping($input: CheckShoppingItemInput!) {
 		checkShoppingItem(input: $input) {
 			id
+			bookedStockItems {
+				...StockRow
+			}
 		}
 	}
 `);

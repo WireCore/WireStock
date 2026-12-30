@@ -113,7 +113,18 @@ export function checkItem(
 		id: receive?.movementId ?? `check-${row.id}`,
 		spaceId,
 		mutation: 'checkShopping',
-		variables: { input: { id: row.id, ...(receive && { receive }) } },
+		variables: {
+			input: {
+				id: row.id,
+				// When the person confirmed it, also offline.
+				...(receive && {
+					receive: {
+						...receive,
+						occurredAt: new Date().toISOString(),
+					},
+				}),
+			},
+		},
 		label: [t('shopping.checkOff'), row.name].join(' · '),
 		// A free-text line has no product yet that the stock could show.
 		...(row.product &&

@@ -294,6 +294,7 @@ export function openCopy(accountId: string | null): void {
 					keep ? [[id, { ...fresh(), ...stored.get(id) }]] : []
 				)
 			);
+			for (const id of stored.keys()) if (!spaces.has(id)) empty(db, id);
 		} else wipe();
 	} catch {
 		// Without a copy (e.g. a full disk) the app asks the server. What could
@@ -306,29 +307,42 @@ export function openCopy(accountId: string | null): void {
 /// Keeps a space from now on; its rows come with the next sync.
 export function keepSpace(spaceId: string): void {
 	if (!db || spaces.has(spaceId)) return;
-	choose(spaceId, true);
+	try {
+		// What `dropSpace` could not delete.
+		empty(db, spaceId);
+		choose(spaceId, true);
+	} catch {
+		// E.g. a full disk: the app goes on asking the server.
+		return;
+	}
 	set(spaceId, fresh());
 }
 
 /// Deletes the copy of a space at once. `byHand`: opening the space does not
-/// bring it back.
+/// bring it back. Never throws.
 export function dropSpace(spaceId: string, byHand: boolean): void {
 	if (!db) return;
 	const file = db;
-	choose(spaceId, byHand ? false : undefined);
-	file.withTransactionSync(() => {
-		empty(file, spaceId);
-		file.runSync('DELETE FROM space WHERE id = ?', spaceId);
-	});
+	// Not read any more, whatever the disk says.
 	set(spaceId, null);
 	try {
+		choose(spaceId, byHand ? false : undefined);
+		empty(file, spaceId);
+		// Needs room to work; without it only the file stays as large.
 		file.execSync('VACUUM');
 	} catch {
-		// Needs room to work; the rows are gone, only the file stays as large.
+		// E.g. a full disk: `openCopy` tries again.
 	}
 }
 
 function empty(file: SQLiteDatabase, spaceId: string) {
+	file.withTransactionSync(() => {
+		clear(file, spaceId);
+		file.runSync('DELETE FROM space WHERE id = ?', spaceId);
+	});
+}
+
+function clear(file: SQLiteDatabase, spaceId: string) {
 	for (const table of Object.keys(COLUMNS))
 		file.runSync(`DELETE FROM ${table} WHERE spaceId = ?`, spaceId);
 }
@@ -519,7 +533,7 @@ export function writePages(
 		fullAt: replace || (complete && !copy.complete) ? now : copy.fullAt,
 	};
 	file.withTransactionSync(() => {
-		if (replace) empty(file, spaceId);
+		if (replace) clear(file, spaceId);
 		for (const page of pages) write(file, spaceId, page);
 		// Until now `writeRows` kept them, see there.
 		file.runSync(

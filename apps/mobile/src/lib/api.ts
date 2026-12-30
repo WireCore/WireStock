@@ -20,8 +20,8 @@ export class GqlError extends Error {
 	}
 }
 
-/// Typed request with the app's bearer token. A 401 or `A-AUTH` forgets the
-/// token, which sends the app to the connect screen.
+/// Typed request with the app's bearer token. `A-AUTH` forgets the token, which
+/// sends the app to the connect screen.
 export async function gql<TData, TVars extends Record<string, unknown>>(
 	document: TypedDocumentNode<TData, TVars>,
 	variables?: TVars,
@@ -39,8 +39,14 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 		const first = error.response.errors?.[0];
 		// Not error.message: graphql-request puts the variables into it.
 		const ext = first?.extensions ?? {};
-		let code = typeof ext.code === 'string' ? ext.code : 'INTERNAL';
-		if (error.response.status === 401) code = 'A-AUTH';
+		// A 401 without our own code is a proxy's or a hotspot's: the request did
+		// not get through, the token may be fine.
+		const code =
+			typeof ext.code === 'string'
+				? ext.code
+				: error.response.status === 401
+					? 'NETWORK'
+					: 'INTERNAL';
 		// Only the token that was refused: a newer connect stays.
 		if (code === 'A-AUTH' && token && getToken() === token)
 			await clearSession();

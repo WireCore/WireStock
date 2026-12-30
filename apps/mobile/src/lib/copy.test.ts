@@ -3,9 +3,10 @@ import { openDatabaseSync } from 'expo-sqlite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearSession, setAccount, setToken } from './auth';
 import { book, type Row } from './booking';
-import { setServerUrl } from './config';
+import { confirmServer, setServerUrl } from './config';
 import {
 	copyCode,
+	copyDb,
 	copyLocations,
 	copyProduct,
 	copySize,
@@ -24,6 +25,7 @@ import {
 	keepAndSync,
 	openedSpace,
 	removeSpace,
+	syncAll,
 	syncSpace,
 	type Changes,
 } from './copySync';
@@ -133,6 +135,7 @@ const json = (body: unknown, status = 200) =>
 
 beforeEach(async () => {
 	setServerUrl('https://stock.example.com');
+	confirmServer('https://stock.example.com');
 	onlineManager.setOnline(true);
 	answers = [first(), page({ cursor: 'c2' })];
 	asked = [];
@@ -318,7 +321,13 @@ describe('sync', () => {
 
 	it('only lost access deletes the copy', async () => {
 		await keepAndSync('s1');
-		for (const error of ['NETWORK', '502', 'RATE_LIMIT', 'WC-SUS']) {
+		for (const error of [
+			'NETWORK',
+			'502',
+			'RATE_LIMIT',
+			'WC-SUS',
+			'A-2FA',
+		]) {
 			answers = [error];
 			await syncSpace('s1');
 			expect(amounts()).toEqual([['r1', '2']]);
@@ -418,12 +427,81 @@ describe('sync', () => {
 		expect(keptSpaces().get('s1')!.cursor).toBe('c7');
 	});
 
+	it('the weekly load does not undo a booking stored meanwhile', async () => {
+		await keepAndSync('s1');
+		vi.useFakeTimers({
+			toFake: ['Date'],
+			now: Date.now() + 8 * 86_400_000,
+		});
+		answers = [
+			() => {
+				// Another request's answer arrives while the pages come.
+				writeRows('s1', {
+					stockItems: [
+						row('r1', 'p1', '0', { updatedAt: at(5) }),
+						row('r2', 'p1', '1', { updatedAt: at(5) }),
+					],
+				});
+				return first({ cursor: 'c5' });
+			},
+			first({
+				cursor: 'c6',
+				stockItems: [row('r2', 'p1', '1', { updatedAt: at(5) })],
+			}),
+		];
+		await syncSpace('s1');
+		expect(amounts()).toEqual([['r2', '1']]);
+		expect(keptSpaces().get('s1')!.cursor).toBe('c1');
+		// The next one tries again.
+		await syncSpace('s1');
+		expect(asked).toEqual([null, null, null]);
+		expect(keptSpaces().get('s1')!.cursor).toBe('c6');
+	});
+
+	it('waits for a server that is new enough; the copy shows meanwhile', async () => {
+		await keepAndSync('s1');
+		confirmServer(undefined);
+		await syncAll();
+		await syncSpace('s1');
+		expect(asked).toHaveLength(1);
+		expect(amounts()).toEqual([['r1', '2']]);
+		confirmServer('https://stock.example.com');
+		await syncAll();
+		expect(asked).toEqual([null, 'c1']);
+	});
+
+	it('a full disk does not keep the copy of a lost space readable', async () => {
+		await keepAndSync('s1');
+		const db = openDatabaseSync('wirestock-copy.db');
+		db.execSync(
+			`CREATE TRIGGER full BEFORE DELETE ON stock
+			BEGIN SELECT RAISE(ABORT, 'disk full'); END`
+		);
+		answers = ['NOT_FOUND'];
+		await expect(syncSpace('s1')).resolves.toBeUndefined();
+		expect(readableCopy('s1')).toBeNull();
+		expect(keptSpaces().has('s1')).toBe(false);
+		expect(amounts()).toHaveLength(1);
+
+		// With room again the next start deletes what is left.
+		db.execSync('DROP TRIGGER full');
+		vi.resetModules();
+		const copy = await import('./copy');
+		copy.openCopy('a');
+		expect(copy.copyStock('s1')).toEqual([]);
+	});
+
 	it('one sync at a time per space, a call meanwhile runs it once more', async () => {
-		await Promise.all([
-			keepAndSync('s1'),
-			syncSpace('s1'),
-			syncSpace('s1'),
-		]);
+		const calls: Promise<void>[] = [];
+		answers = [
+			() => {
+				calls.push(syncSpace('s1'), syncSpace('s1'));
+				return first();
+			},
+			page({ cursor: 'c2' }),
+		];
+		await keepAndSync('s1');
+		await Promise.all(calls);
 		expect(asked).toEqual([null, 'c1']);
 	});
 });
@@ -653,12 +731,111 @@ describe('waiting bookings', () => {
 		await flush();
 		stop();
 		expect(queueState().pending).toEqual([]);
-		expect(seen).toEqual([
-			['Milch', '0.5'],
-			['Milch', '0.5'],
-		]);
+		expect(seen.length).toBeGreaterThan(1);
+		for (const now of seen) expect(now).toEqual(['Milch', '0.5']);
 		expect(amounts()).toEqual([['r1', '0.5']]);
 		expect(sent[0]!.sentAt >= sent[0]!.occurredAt).toBe(true);
+	});
+
+	it('a booking whose answer was lost does not count twice', async () => {
+		await keepAndSync('s1');
+		const server = { quantity: '2', updatedAt: at(0) };
+		let lost = true;
+		other = () => {
+			// Booked once; the answer gets lost.
+			server.quantity = '1';
+			server.updatedAt = at(1);
+			if (lost) throw new TypeError('Network failed');
+			return answered([server]);
+		};
+		answers = [
+			() =>
+				page({
+					cursor: 'c2',
+					stockItems: [
+						row('r1', 'p1', server.quantity, {
+							updatedAt: server.updatedAt,
+						}),
+					],
+				}),
+		];
+		consume('m1', '1');
+		await flush();
+		// Opening the space, the timer, pull to refresh.
+		openedSpace('s1');
+		await syncAll();
+		await syncSpace('s1');
+		expect(shown()).toEqual([['Milch', '1']]);
+		expect(asked).toEqual([null]);
+		// A page on its way when the booking goes out is not stored either.
+		lost = false;
+		await syncAll();
+		expect(queueState().pending).toEqual([]);
+		expect(shown()).toEqual([['Milch', '1']]);
+		expect(asked).toEqual([null, 'c1']);
+		expect(readableCopy('s1')).toMatchObject({
+			cursor: 'c2',
+			failed: false,
+		});
+	});
+
+	it('a page asked for before a booking went out is not stored', async () => {
+		await keepAndSync('s1');
+		let fail = () => {};
+		other = () =>
+			new Promise((_resolve, reject) => {
+				fail = () => reject(new TypeError('Network failed'));
+			});
+		answers = [
+			() => {
+				consume('m1', '1');
+				return page({
+					cursor: 'c2',
+					stockItems: [row('r1', 'p1', '1', { updatedAt: at(1) })],
+				});
+			},
+		];
+		await syncSpace('s1');
+		expect(shown()).toEqual([['Milch', '1']]);
+		expect(keptSpaces().get('s1')!.cursor).toBe('c1');
+		fail();
+		await flush();
+	});
+
+	it('an entry that never gets an answer does not block the sync for ever', async () => {
+		await keepAndSync('s1');
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		consume('m1', '1');
+		await flush();
+		answers = [page({ cursor: 'c2' })];
+		await syncSpace('s1');
+		expect(keptSpaces().get('s1')!.cursor).toBe('c1');
+		vi.useFakeTimers({
+			toFake: ['Date'],
+			now: Date.now() + 25 * 3_600_000,
+		});
+		await syncSpace('s1');
+		expect(keptSpaces().get('s1')!.cursor).toBe('c2');
+	});
+
+	it('a crash between the copy and the queue ends in the right amount', async () => {
+		await keepAndSync('s1');
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		consume('m1', '1');
+		await flush();
+		// The rows of the answer were stored, the entry not yet removed.
+		const rows = [
+			row('r1', 'p1', '1', { updatedAt: at(1) }),
+		] as Changes['stockItems'];
+		writeRows('s1', { stockItems: rows });
+		other = () => answered([{ quantity: '1', updatedAt: at(1) }]);
+		await syncAll();
+		expect(queueState().pending).toEqual([]);
+		expect(shown()).toEqual([['Milch', '1']]);
 	});
 
 	it('sentAt is new with every attempt and not stored', async () => {
@@ -807,18 +984,18 @@ describe('waiting bookings', () => {
 		);
 		await flush();
 		expect(shown()).toEqual([['Milch', '5']]);
-		other = ({ query }) =>
-			query.includes('AppCheckShopping')
-				? { checkShoppingItem: { id: 'i1' } }
-				: {
-						stock: [
-							{
-								...copyStock('s1')[0],
-								quantity: '5',
-								updatedAt: at(3),
-							},
-						],
-					};
+		other = () => ({
+			checkShoppingItem: {
+				id: 'i1',
+				bookedStockItems: [
+					{
+						...copyStock('s1')[0],
+						quantity: '5',
+						updatedAt: at(3),
+					},
+				],
+			},
+		});
 		await flush();
 		expect(queueState().pending).toEqual([]);
 		expect(shown()).toEqual([['Milch', '5']]);
@@ -892,6 +1069,33 @@ describe('thumbnails', () => {
 		expect(copySize().thumbs).toBe(20);
 		await fillThumbs(25);
 		expect(asked).toHaveLength(3);
+	});
+
+	it('a list asks neither the database nor the files for each row', async () => {
+		keepSpace('s1');
+		writePages('s1', [pictures('g')]);
+		serve();
+		await fillThumbs();
+		const query = vi.spyOn(copyDb()!, 'getFirstSync');
+		const all = vi.spyOn(copyDb()!, 'getAllSync');
+		for (let i = 0; i < 100; i++)
+			expect(thumbUri(url('g'))).toBe(`${THUMBS.uri}/g.webp`);
+		expect(query).not.toHaveBeenCalled();
+		expect(all).not.toHaveBeenCalled();
+	});
+
+	it('a space removed while its pictures load leaves none', async () => {
+		keepSpace('s1');
+		writePages('s1', [pictures('h', 'i', 'j')]);
+		const asked = serve();
+		const run = fillThumbs();
+		await vi.waitFor(() => expect(asked).toHaveLength(1));
+		removeSpace('s1');
+		await run;
+		expect(asked).toHaveLength(1);
+		expect(THUMBS.list()).toEqual([]);
+		expect(thumbUri(url('h'))).toBeNull();
+		expect(copySize().thumbs).toBe(0);
 	});
 
 	it('nothing keeps those of a removed space or after a sign-out', async () => {

@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import { gql, GqlError } from './api';
 import { getAccount } from './auth';
 import type { Booking, Row } from './booking';
-import { serverUrl } from './config';
+import { serverReady, serverUrl } from './config';
 import { readableCopy, writeRows } from './copy';
 import { syncSpace } from './copySync';
 import { queryClient } from './queryClient';
@@ -11,7 +11,6 @@ import {
 	addShoppingDocument,
 	bookDocument,
 	checkShoppingDocument,
-	stockDocument,
 } from './spaces';
 import { storage } from './storage';
 
@@ -39,6 +38,9 @@ export type QueueEntry = {
 	names?: Pick<Booking, 'product' | 'location' | 'toLocation'>;
 	createdAt: number;
 	attempts: number;
+	/// When it was first sent without a clear answer: the server may have
+	/// booked it. Set before sending, so a killed app knows it too.
+	unanswered?: number;
 	/// Server errors (INTERNAL, also a proxy's 5xx page) so far.
 	serverErrors?: number;
 	lastError?: { code: string; message: string; max?: number };
@@ -159,31 +161,39 @@ export function unsentCount(spaceId?: string): number {
 	).length;
 }
 
+/// An entry whose answer does not come for this long, although others do, must
+/// not keep the copy from syncing for ever.
+const MAX_UNANSWERED_MS = 24 * 3_600_000;
+
+/// Whether the server may have booked a waiting entry of the space already:
+/// stock loaded now could contain it, and the shown stock would count it twice.
+export const mayBeBooked = (spaceId: string): boolean =>
+	queueState().pending.some(
+		(e) =>
+			isMine(e) &&
+			e.spaceId === spaceId &&
+			e.unanswered !== undefined &&
+			Math.abs(Date.now() - e.unanswered) < MAX_UNANSWERED_MS
+	);
+
 /// The variables as they go out. The phone's clock at this attempt lets the
 /// server correct `occurredAt`; it is not stored, a retry has another one.
 function outgoing({ mutation, variables }: QueueEntry) {
-	if (mutation !== 'book') return variables;
 	const sentAt = new Date().toISOString();
-	return { input: { ...(variables.input as object), sentAt } };
+	const input = variables.input as { receive?: object };
+	if (mutation === 'book') return { input: { ...input, sentAt } };
+	return mutation === 'checkShopping' && input.receive
+		? { input: { ...input, receive: { ...input.receive, sentAt } } }
+		: variables;
 }
 
 /// The stock rows a sent entry changed, as the server has them now.
-async function rowsAfter(
-	{ mutation, spaceId, names }: QueueEntry,
-	answer: object,
-	signal: AbortSignal
-): Promise<Row[]> {
-	if (mutation === 'book')
-		return (answer as ResultOf<typeof bookDocument>).book.stockItems;
-	if (mutation !== 'checkShopping' || !names) return [];
-	// A check-off does not answer with the stock.
-	const { stock } = await gql(
-		stockDocument,
-		{ spaceId, locationId: names.location.id },
-		signal
-	);
-	return stock.filter((r) => r.product.id === names.product.id);
-}
+const rowsAfter = (
+	answer: Partial<
+		ResultOf<typeof bookDocument> & ResultOf<typeof checkShoppingDocument>
+	>
+): Row[] =>
+	answer.book?.stockItems ?? answer.checkShoppingItem?.bookedStockItems ?? [];
 
 /// Puts rows of an answer into the shown stock: the copy, else the lists the
 /// server's queries loaded.
@@ -218,7 +228,9 @@ let failures = 0;
 
 /// Sends the queue one entry at a time, in order (the server allows 5 s per
 /// booking). One flush at a time; a call during a flush runs it once more.
+/// Nothing goes out before the server is known to be new enough.
 export function flush(): Promise<void> {
+	if (!serverReady()) return Promise.resolve();
 	if (running) {
 		again = true;
 		return running;
@@ -242,6 +254,14 @@ async function send(): Promise<boolean> {
 				failures = 0;
 				return true;
 			}
+			const change = (next: Partial<QueueEntry>) =>
+				save((s) => ({
+					...s,
+					pending: s.pending.map((e) =>
+						e.id === entry.id ? { ...e, ...next } : e
+					),
+				}));
+			change({ unanswered: entry.unanswered ?? Date.now() });
 			const abort = new AbortController();
 			const timeout = setTimeout(() => abort.abort(), TIMEOUT_MS);
 			try {
@@ -252,15 +272,11 @@ async function send(): Promise<boolean> {
 					outgoing(entry) as never,
 					abort.signal
 				);
-				// Without the rows the next sync brings them.
-				const rows = await rowsAfter(entry, answer, abort.signal).catch(
-					() => []
-				);
 				// Booked now or before (a replay): done either way. The rows and
 				// the entry change in one step, so the shown amount never jumps.
 				if (isMine(entry)) {
 					try {
-						storeRows(entry.spaceId, rows);
+						storeRows(entry.spaceId, rowsAfter(answer));
 					} catch {
 						// E.g. a full disk: the entry must go all the same.
 					}
@@ -276,6 +292,12 @@ async function send(): Promise<boolean> {
 					(entry.serverErrors ?? 0) + (code === 'INTERNAL' ? 1 : 0);
 				const failed: QueueEntry = {
 					...entry,
+					// A clear refusal booked nothing, but an earlier attempt may
+					// have.
+					unanswered:
+						code === 'NETWORK' || code === 'INTERNAL'
+							? (entry.unanswered ?? Date.now())
+							: entry.unanswered,
 					attempts: entry.attempts + 1,
 					serverErrors,
 					lastError: {
@@ -292,12 +314,7 @@ async function send(): Promise<boolean> {
 					changed.add(entry.spaceId);
 					continue;
 				}
-				save((s) => ({
-					pending: s.pending.map((e) =>
-						e.id === entry.id ? failed : e
-					),
-					failed: s.failed,
-				}));
+				change(failed);
 				// Offline, timeout, rate limit or a server error: try again later.
 				if (code !== 'A-AUTH') {
 					const delay =

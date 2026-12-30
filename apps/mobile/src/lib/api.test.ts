@@ -33,13 +33,15 @@ describe('gql', () => {
 		);
 	});
 
-	it('401 clears the token', async () => {
+	it('a 401 of a proxy keeps the token', async () => {
 		await setToken('t1');
-		respond(401, { errors: [{ message: 'no' }] });
-		await expect(gql(meDoc)).rejects.toMatchObject({ code: 'A-AUTH' });
-		expect(getToken()).toBeNull();
-		await loadSession();
-		expect(getToken()).toBeNull();
+		for (const body of ['<html>', { errors: [{ message: 'no' }] }]) {
+			respond(401, body);
+			await expect(gql(meDoc)).rejects.toMatchObject({
+				code: 'NETWORK',
+			});
+			expect(getToken()).toBe('t1');
+		}
 	});
 
 	it('A-AUTH clears the token', async () => {
@@ -48,6 +50,8 @@ describe('gql', () => {
 			errors: [{ message: 'no', extensions: { code: 'A-AUTH' } }],
 		});
 		await expect(gql(meDoc)).rejects.toBeInstanceOf(GqlError);
+		expect(getToken()).toBeNull();
+		await loadSession();
 		expect(getToken()).toBeNull();
 	});
 

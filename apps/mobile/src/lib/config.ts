@@ -20,6 +20,18 @@ export function serverTooOld(apiRevision: unknown): boolean {
 	return revision < MIN_API_REVISION;
 }
 
+let confirmed: string | undefined;
+
+/// Remembers that this server answered in this run of the app and is not too
+/// old; undefined takes it back.
+export function confirmServer(url: string | undefined): void {
+	confirmed = url;
+}
+
+/// Whether bookings may go out and copies be loaded: an older server refuses
+/// what this app sends, and waiting bookings would end in „Prüfen“.
+export const serverReady = () => !!confirmed && confirmed === serverUrl();
+
 /// 127/8, 10/8, 172.16/12, 192.168/16 and localhost.
 const PRIVATE_HOST =
 	/^(localhost|127\.\d+\.\d+\.\d+|10\.\d+\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|192\.168\.\d+\.\d+)$/;

@@ -73,7 +73,6 @@ function Root() {
 	const me = useMe(Boolean(session?.token)).data;
 	const theme = useNavTheme();
 	const online = useOnline();
-	useSync(online, session?.account ?? null);
 	useReminders(session?.account ?? null);
 	const server = serverUrl();
 	const instance = useQuery({
@@ -82,13 +81,25 @@ function Root() {
 			const res = await fetch(`${server}/api/v1/instance`, {
 				credentials: 'omit',
 			});
+			// A proxy's error page says nothing about the server's age.
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			return (await res.json()) as {
 				apiVersion?: number;
 				apiRevision?: number;
 			};
 		},
 		enabled: Boolean(server),
+		// Until it is new enough: bookings wait for that.
+		refetchInterval: ({ state }) =>
+			state.data && !serverTooOld(state.data.apiRevision)
+				? false
+				: 30_000,
 	});
+	useSync(
+		online,
+		session?.account ?? null,
+		!!instance.data && !serverTooOld(instance.data.apiRevision)
+	);
 
 	// Signed out the device language again, not the last account's.
 	const accountLocale = session?.token ? me?.locale : null;

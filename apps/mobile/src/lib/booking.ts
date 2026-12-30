@@ -123,8 +123,12 @@ function into(
 	];
 }
 
-/// The stock list as it is after the booking, before the server answered.
-export function applyBooking(rows: Row[], b: StockChange): Row[] {
+/// The stock list as it is after the booking, before the server answered. The
+/// server does not list rows at exactly zero.
+export const applyBooking = (rows: Row[], b: StockChange): Row[] =>
+	booked(rows, b).filter((r) => Number(r.quantity) !== 0);
+
+function booked(rows: Row[], b: StockChange): Row[] {
 	const q = b.quantity ?? '0';
 	if (b.type === 'receive')
 		return into(
@@ -135,7 +139,8 @@ export function applyBooking(rows: Row[], b: StockChange): Row[] {
 			q
 		);
 	const from = rows.find((r) => r.id === b.stockItemId);
-	// Used up by others meanwhile: the server knows what that means.
+	// shortcut: a row that others used up, or that a merge joined with another,
+	// shows no change until the booking was sent; map it when people miss it.
 	if (!from) return rows;
 	const taken = rows
 		.map((r) => {
@@ -148,8 +153,7 @@ export function applyBooking(rows: Row[], b: StockChange): Row[] {
 				needsReview: r.needsReview || Number(quantity) < 0,
 			};
 		})
-		// The server does not list rows at exactly zero.
-		.filter((r): r is Row => r !== null && Number(r.quantity) !== 0);
+		.filter((r) => r !== null);
 	return b.type === 'move' && b.toLocation
 		? into(taken, b, b.toLocation, from, q)
 		: taken;

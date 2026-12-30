@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { setAccount, setToken } from './auth';
-import { setServerUrl } from './config';
-import { enqueue, flush, queueState, retry, unsentCount } from './queue';
+import { confirmServer, setServerUrl } from './config';
+import {
+	enqueue,
+	flush,
+	mayBeBooked,
+	queueState,
+	retry,
+	unsentCount,
+} from './queue';
 import { storage } from './storage';
 
 /// A server that books each movement id once, like the real one.
@@ -22,6 +29,7 @@ function json(status: number, body: unknown) {
 beforeEach(() => {
 	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 	setServerUrl('https://stock.example.com');
+	confirmServer('https://stock.example.com');
 	booked = [];
 	requests = [];
 	mode = 'ok';
@@ -38,7 +46,9 @@ beforeEach(() => {
 			requests.push(id);
 			if (mode === 'down') throw new TypeError('Network request failed');
 			if (mode === 'auth')
-				return json(401, { errors: [{ message: 'no' }] });
+				return json(200, {
+					errors: [{ message: 'no', extensions: { code: 'A-AUTH' } }],
+				});
 			if (broken.has(id))
 				return new Response('<html>Bad Gateway</html>', {
 					status: 502,
@@ -96,6 +106,54 @@ it('same movement id twice books once (replay removes entry)', async () => {
 	expect(requests).toEqual(['m1', 'm1']);
 	expect(booked).toEqual(['m1']);
 	expect(queueState().pending).toEqual([]);
+});
+
+it('nothing goes out before the server is known to be new enough', async () => {
+	await signIn('a');
+	// As an app before 0.3 stored it.
+	add('m1');
+	confirmServer(undefined);
+	for (let i = 0; i < 6; i++) await flush();
+	// Another server's answer does not count.
+	confirmServer('https://other.example.com');
+	await flush();
+	expect(requests).toEqual([]);
+	expect(queueState()).toMatchObject({
+		pending: [{ id: 'm1', attempts: 0 }],
+		failed: [],
+	});
+
+	confirmServer('https://stock.example.com');
+	await flush();
+	expect(booked).toEqual(['m1']);
+});
+
+it('remembers that the server may have booked an entry', async () => {
+	await signIn('a');
+	add('m1');
+	expect(mayBeBooked('s1')).toBe(false);
+	mode = 'lost';
+	const sending = flush();
+	// Already while it is on its way.
+	expect(mayBeBooked('s1')).toBe(true);
+	await sending;
+	expect(mayBeBooked('s1')).toBe(true);
+	expect(mayBeBooked('s2')).toBe(false);
+	// Later refusals of the token do not say what the first attempt did.
+	mode = 'auth';
+	await flush();
+	await signIn('a');
+	expect(mayBeBooked('s1')).toBe(true);
+	mode = 'ok';
+	await flush();
+	expect(mayBeBooked('s1')).toBe(false);
+
+	// A refused token alone booked nothing.
+	add('m2');
+	mode = 'auth';
+	await flush();
+	await signIn('a');
+	expect(mayBeBooked('s1')).toBe(false);
 });
 
 it('order kept', async () => {
@@ -199,6 +257,7 @@ it("other account's entries are not sent", async () => {
 	// Nor those of the same account on another server.
 	await signIn('a');
 	setServerUrl('https://other.example.com');
+	confirmServer('https://other.example.com');
 	await flush();
 	expect(requests).toEqual(['m2']);
 });
@@ -228,6 +287,7 @@ it('survives reload from storage', async () => {
 	vi.resetModules();
 	const auth = await import('./auth');
 	const queue = await import('./queue');
+	(await import('./config')).confirmServer('https://stock.example.com');
 	await auth.loadSession();
 	expect(queue.queueState().pending.map((e) => e.id)).toEqual(['m1', 'm2']);
 	await queue.flush();
