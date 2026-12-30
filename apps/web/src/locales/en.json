@@ -618,6 +618,32 @@
 		"doneText": "Return to the app. Your phone is now listed under “Connected devices”.",
 		"devices": "View devices"
 	},
+	"connectChat": {
+		"title": "{name} wants to access WireStock",
+		"unnamed": "A chat client",
+		"account": "Signed in as {email}",
+		"read": "Read the stock",
+		"readHint": "Products, amounts, places, best-before dates, minimum stock and shopping list",
+		"write": "Book stock and change the shopping list",
+		"writeHint": "Coming with a later release",
+		"from": "Request from",
+		"back": "Returns to",
+		"local": "The access goes to a program on this computer. Allow it only if you have just started connecting there yourself.",
+		"text": "{name} sees exactly what you may see in WireStock. You can revoke the access in the settings at any time.",
+		"allow": "Allow access",
+		"deny": "Refuse",
+		"teaserTitle": "“What expires\nthis week?”",
+		"teaserText": "Ask your stock right in the chat.",
+		"failedTitle": "Cannot connect",
+		"failedSubtitle": "No access was given.",
+		"home": "Go to WireStock",
+		"errors": {
+			"client": "WireStock could not load the chat client's description, or it does not match the request.",
+			"redirect": "The chat client wants to return to an address it has not registered.",
+			"busy": "Too many requests right now. Try again in a minute.",
+			"expired": "The request has expired or is incomplete. Start connecting again in the chat client."
+		}
+	},
 	"sessions": {
 		"title": "Connected devices",
 		"web": "Browser",
@@ -632,6 +658,27 @@
 		"revokeText": "The device needs to connect again.",
 		"hint": "A signed-out device needs to connect again.",
 		"browserOn": "{browser} on {system}"
+	},
+	"chatClients": {
+		"title": "Connected chat clients",
+		"hint": "These programs may query your stock.",
+		"none": "No chat client connected yet.",
+		"read": "Read",
+		"lastUsed": "Last used {time}",
+		"unused": "Not used yet",
+		"revoke": "Revoke",
+		"revokeOf": "Revoke the access of {name}",
+		"revokeTitle": "Revoke the access of {name}?",
+		"revokeText": "{name} can no longer query your stock, at once.",
+		"new": "Connect a new one",
+		"newHint": "Enter this address as a connector in your chat client.",
+		"address": "Connector address",
+		"calls": "Last queries",
+		"callsHint": "Only the tool and the time, for 30 days. WireStock does not store what was asked.",
+		"noCalls": "No queries yet.",
+		"tool": "Tool",
+		"client": "Client",
+		"time": "Time"
 	},
 	"wirecloud": {
 		"signIn": "Sign in with WireCloud",

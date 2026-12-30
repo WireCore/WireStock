@@ -6,7 +6,12 @@
 	import { authHeadingKey, type AuthHeading } from '../lib/authHeading';
 	import { authStage } from '../lib/authStage';
 
-	defineProps<{ title: string; subtitle: string }>();
+	defineProps<{
+		title: string;
+		subtitle: string;
+		teaserTitle?: string;
+		teaserText?: string;
+	}>();
 
 	const { t } = useI18n();
 	const heading = ref<AuthHeading | null>(null);
@@ -47,10 +52,10 @@
 				<p
 					class="text-[36px]/[40px] font-semibold tracking-[-0.045em] whitespace-pre-line"
 				>
-					{{ t('auth.teaserTitle') }}
+					{{ teaserTitle ?? t('auth.teaserTitle') }}
 				</p>
 				<p class="mt-3.5 text-base/6 text-[#a7adb8]">
-					{{ t('auth.teaserText') }}
+					{{ teaserText ?? t('auth.teaserText') }}
 				</p>
 			</div>
 		</template>

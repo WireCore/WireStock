@@ -12,6 +12,8 @@ export type Instance = {
 	smtp: boolean;
 	require2fa: boolean;
 	locale: string;
+	/// The address for chat clients; missing while the access is off.
+	mcpUrl?: string;
 	/// Only sent in wirecloud mode.
 	authMode?: 'wirecloud';
 	wirecloudUrl?: string | null;

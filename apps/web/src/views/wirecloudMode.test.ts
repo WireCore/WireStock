@@ -156,6 +156,19 @@ describe('login', () => {
 		});
 	});
 
+	it('comes back to the question of a chat client', async () => {
+		const to = '/connect-chat?request=Y2xpZW50X2lkPWE';
+		const w = await mountView(
+			LoginView,
+			`/login?to=${encodeURIComponent(to)}`
+		);
+		await w.find('[data-testid="wirecloud-signin"]').trigger('click');
+		expect(sso).toHaveBeenCalledWith({
+			providerId: 'wirecloud',
+			callbackURL: to,
+		});
+	});
+
 	it('goes straight on to WireCloud from the app connect link', async () => {
 		const to = '/connect-mobile?challenge=c&state=s1&redirect=x';
 		await mountView(LoginView, `/login?to=${encodeURIComponent(to)}`);

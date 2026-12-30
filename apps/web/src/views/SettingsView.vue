@@ -11,15 +11,18 @@
 		PageHeader,
 		Switch,
 	} from '@wirecore/wirelayer-vue';
+	import ChatClients from '../components/settings/ChatClients.vue';
 	import Sessions from '../components/settings/Sessions.vue';
 	import { authClient } from '../lib/authClient';
 	import { errorText } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
 	import { meDocument } from '../lib/me';
 	import { mySettingsQuery, updateMySettingsMutation } from '../lib/settings';
+	import { useSessionStore } from '../stores/session';
 
 	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
+	const session = useSessionStore();
 
 	const { data } = useQuery({
 		queryKey: ['mySettings'],
@@ -147,6 +150,10 @@
 				</section>
 			</form>
 			<Sessions />
+			<ChatClients
+				v-if="session.instance?.mcpUrl"
+				:url="session.instance.mcpUrl"
+			/>
 		</div>
 	</div>
 </template>

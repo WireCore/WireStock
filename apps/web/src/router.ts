@@ -50,6 +50,13 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 				component: () => import('./views/TwoFactorSetupView.vue'),
 			},
 			{
+				// A chat client asks for access; signed out it comes back after
+				// the login.
+				path: '/connect-chat',
+				name: 'connect-chat',
+				component: () => import('./views/ConnectChatView.vue'),
+			},
+			{
 				path: '/',
 				component: () => import('./components/AppShell.vue'),
 				children: [

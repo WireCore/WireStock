@@ -618,6 +618,32 @@
 		"doneText": "Kehre zur App zurück. Dein Handy steht jetzt unter „Verbundene Geräte“.",
 		"devices": "Geräte ansehen"
 	},
+	"connectChat": {
+		"title": "{name} möchte auf WireStock zugreifen",
+		"unnamed": "Ein Chat-Client",
+		"account": "Angemeldet als {email}",
+		"read": "Bestand lesen",
+		"readHint": "Artikel, Mengen, Orte, Haltbarkeit, Mindestbestand und Einkaufsliste",
+		"write": "Buchen und Einkaufsliste ändern",
+		"writeHint": "Kommt mit einem späteren Release",
+		"from": "Anfrage von",
+		"back": "Zurück zu",
+		"local": "Der Zugriff geht an ein Programm auf diesem Computer. Erlaube ihn nur, wenn du das Verbinden dort gerade selbst gestartet hast.",
+		"text": "{name} sieht genau das, was du in WireStock sehen darfst. Du kannst den Zugriff jederzeit in den Einstellungen widerrufen.",
+		"allow": "Zugriff erlauben",
+		"deny": "Ablehnen",
+		"teaserTitle": "„Was läuft diese\nWoche ab?“",
+		"teaserText": "Frag deinen Bestand direkt im Chat.",
+		"failedTitle": "Verbinden nicht möglich",
+		"failedSubtitle": "Es wurde nichts freigegeben.",
+		"home": "Zu WireStock",
+		"errors": {
+			"client": "WireStock konnte die Beschreibung des Chat-Clients nicht laden, oder sie passt nicht zur Anfrage.",
+			"redirect": "Der Chat-Client will zu einer Adresse zurückkehren, die er nicht angemeldet hat.",
+			"busy": "Gerade sind zu viele Anfragen unterwegs. Versuche es in einer Minute noch einmal.",
+			"expired": "Die Anfrage ist abgelaufen oder unvollständig. Starte das Verbinden im Chat-Client noch einmal."
+		}
+	},
 	"sessions": {
 		"title": "Verbundene Geräte",
 		"web": "Browser",
@@ -632,6 +658,27 @@
 		"revokeText": "Das Gerät muss sich danach neu verbinden.",
 		"hint": "Ein abgemeldetes Gerät muss sich neu verbinden.",
 		"browserOn": "{browser} auf {system}"
+	},
+	"chatClients": {
+		"title": "Verbundene Chat-Clients",
+		"hint": "Diese Programme dürfen deinen Bestand abfragen.",
+		"none": "Noch kein Chat-Client verbunden.",
+		"read": "Lesen",
+		"lastUsed": "Zuletzt genutzt {time}",
+		"unused": "Noch nicht genutzt",
+		"revoke": "Widerrufen",
+		"revokeOf": "Zugriff von {name} widerrufen",
+		"revokeTitle": "Zugriff von {name} widerrufen?",
+		"revokeText": "{name} kann deinen Bestand sofort nicht mehr abfragen.",
+		"new": "Neu verbinden",
+		"newHint": "Trage diese Adresse in deinem Chat-Client als Connector ein.",
+		"address": "Connector-Adresse",
+		"calls": "Letzte Abfragen",
+		"callsHint": "Nur Werkzeug und Zeit, 30 Tage lang. Was gefragt wurde, speichert WireStock nicht.",
+		"noCalls": "Noch keine Abfragen.",
+		"tool": "Werkzeug",
+		"client": "Client",
+		"time": "Zeit"
 	},
 	"wirecloud": {
 		"signIn": "Mit WireCloud anmelden",

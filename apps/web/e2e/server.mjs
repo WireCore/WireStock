@@ -32,8 +32,9 @@ execFileSync('npx', ['prisma', 'migrate', 'reset', '--force'], {
 	stdio: 'inherit',
 });
 
+const offlineHost = new URL('offline-host.mjs', import.meta.url).href;
 const children = [
-	spawn('npx', ['tsx', 'src/index.ts'], {
+	spawn('npx', ['tsx', '--import', offlineHost, 'src/index.ts'], {
 		cwd: `${root}apps/server`,
 		env,
 		stdio: 'inherit',
