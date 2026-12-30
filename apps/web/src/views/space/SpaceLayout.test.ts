@@ -141,6 +141,7 @@ async function mountView(path = '/spaces/s1') {
 					},
 					{ path: 'import', name: 'space-import', component: stub },
 					{ path: 'labels', name: 'space-labels', component: stub },
+					{ path: 'counts', name: 'space-counts', component: stub },
 					{ path: 'history', name: 'space-history', component: stub },
 					{ path: 'catalog', name: 'catalog', component: stub },
 					{ path: 'members', name: 'space-members', component: stub },
@@ -447,5 +448,27 @@ it('a viewer prints labels too: from the space and for a location', async () => 
 	expect(wrapper.get('[data-testid="labels"]').attributes('href')).toBe(
 		'/spaces/s1/labels'
 	);
+	wrapper.unmount();
+});
+
+it('stock counts have a tab with their module, managers start one', async () => {
+	const button = '[data-testid="new-count"]';
+	role = 'manager';
+	const off = await mountView('/spaces/s1/counts');
+	expect(tabs(off.wrapper)).not.toContain('Stocktaking');
+	expect(off.wrapper.find(button).exists()).toBe(false);
+	off.wrapper.unmount();
+	modules = ['inventory'];
+	role = 'member';
+	const member = await mountView('/spaces/s1/counts');
+	expect(tabs(member.wrapper)).toContain('Stocktaking');
+	expect(member.wrapper.find(button).exists()).toBe(false);
+	member.wrapper.unmount();
+	role = 'manager';
+	const { wrapper } = await mountView('/spaces/s1/counts');
+	expect(wrapper.find('[data-testid="book-receive"]').exists()).toBe(false);
+	await wrapper.get(button).trigger('click');
+	await flushPromises();
+	expect(body.find('[data-testid="count-places"]').exists()).toBe(true);
 	wrapper.unmount();
 });

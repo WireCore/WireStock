@@ -122,7 +122,7 @@ it('modules beyond release 1 are switched off with "Coming later"', async () => 
 it('units and minimum stock can be switched and say what they do', async () => {
 	readOnlyReason = null;
 	const wrapper = await mountView();
-	for (const key of ['units', 'minStock'] as const) {
+	for (const key of ['units', 'minStock', 'inventory'] as const) {
 		const item = wrapper
 			.findAll('li')
 			.find((li) => li.text().includes(i18n.global.t(`modules.${key}`)))!;

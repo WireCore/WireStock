@@ -1,0 +1,445 @@
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
+import { VueQueryPlugin } from '@tanstack/vue-query';
+import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
+import { computed } from 'vue';
+import { createMemoryHistory, createRouter } from 'vue-router';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { i18n } from '../../i18n';
+import { operationName } from '../../lib/testGql';
+import NewCountDialog from '../../components/counts/NewCountDialog.vue';
+import { spaceKey } from './context';
+import CountsTab from './CountsTab.vue';
+import CountView from './CountView.vue';
+
+type Vars = Record<string, unknown>;
+type State = {
+	calls: { name: string; vars: Vars }[];
+	session: Vars;
+	sessions: unknown[];
+	/// Answers the next mutation with this error.
+	error: object | null;
+	confirmed: boolean;
+};
+const state = vi.hoisted((): State => ({
+	calls: [],
+	session: {},
+	sessions: [],
+	error: null,
+	confirmed: true,
+}));
+const confirm = vi.hoisted(() => vi.fn());
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	confirm,
+}));
+vi.mock('../../lib/graphql', () => ({
+	gql: vi.fn((document: TypedDocumentNode, vars: Vars) => {
+		const name = operationName(document);
+		if (name === 'CountSession')
+			return Promise.resolve({
+				countSession: structuredClone(state.session),
+			});
+		if (name === 'CountSessions')
+			return Promise.resolve({ countSessions: state.sessions });
+		if (name === 'Products')
+			return Promise.resolve({
+				products: [
+					{ id: 'p9', name: 'Washers', baseUnit: 'pcs', units: [] },
+				],
+			});
+		state.calls.push({ name, vars });
+		if (state.error) {
+			const failure = Object.assign(new Error('x'), state.error);
+			state.error = null;
+			return Promise.reject(failure);
+		}
+		return Promise.resolve({});
+	}),
+}));
+
+const ann = { id: 'u1', name: 'Ann' };
+const bob = { id: 'u2', name: 'Bob' };
+const entry = (quantity: string, user = ann, more: object = {}) => ({
+	id: `e${quantity}${user.id}`,
+	quantity,
+	unitName: null,
+	unitQuantity: null,
+	countedAt: '2026-12-01T10:00:00Z',
+	user,
+	...more,
+});
+const row = (
+	expected: string,
+	counted: string | null = null,
+	day?: string
+) => ({
+	expiresOn: day ?? null,
+	openedOn: null,
+	expected,
+	counted,
+});
+const line = (id: string, name: string, more: object = {}) => ({
+	id,
+	product: { id: `p${id}`, name, baseUnit: 'pcs', units: [] as object[] },
+	location: { id: 'l1', name: 'Shelf' },
+	expected: '10',
+	counted: null,
+	difference: null,
+	correction: null,
+	skipped: null,
+	rows: [row('10')],
+	entries: [],
+	...more,
+});
+const counted = (quantity: string, difference: string, more: object = {}) => ({
+	counted: quantity,
+	difference,
+	correction: difference,
+	entries: [entry(quantity)],
+	...more,
+});
+
+async function open(component: typeof CountView, role = 'manager') {
+	const stub = { template: '<i />' };
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: '/s/:id', name: 'space-counts', component: stub },
+			{ path: '/s/:id/:countId', name: 'space-count', component: stub },
+		],
+	});
+	await router.push('/s/s1/c1');
+	const wrapper = mount(component, {
+		attachTo: document.body,
+		global: {
+			plugins: [VueQueryPlugin, i18n, router],
+			provide: {
+				[spaceKey as symbol]: {
+					id: 's1',
+					role: computed(() => role),
+					modules: computed(() => ['inventory', 'units']),
+					locations: computed(() => [
+						{ id: 'l1', name: 'Shelf', path: [] },
+						{ id: 'l2', name: 'Cellar', path: [] },
+					]),
+				},
+			},
+		},
+	});
+	await flushPromises();
+	return { wrapper, router };
+}
+type Page = Awaited<ReturnType<typeof open>>['wrapper'];
+const get = (w: Page, id: string) => w.get(`[data-testid="${id}"]`);
+const has = (w: Page, id: string) => w.find(`[data-testid="${id}"]`).exists();
+const tidy = (text: string) => text.replace(/\s+/g, ' ');
+const input = (name: string) =>
+	state.calls.filter((c) => c.name === name).map((c) => c.vars.input as Vars);
+const body = new DOMWrapper(document.body);
+async function type(w: Page, id: string, value: string, i = 0) {
+	const field = w.findAll<HTMLInputElement>(`[data-testid="${id}"]`).at(i)!;
+	// Fires `change` as well, like leaving the field.
+	await field.setValue(value);
+	await flushPromises();
+}
+
+beforeEach(() => {
+	state.calls.length = 0;
+	state.error = null;
+	state.confirmed = true;
+	confirm.mockReset();
+	confirm.mockImplementation(() => Promise.resolve(state.confirmed));
+	state.session = {
+		id: 'c1',
+		name: 'Shelf',
+		status: 'running',
+		revision: 3,
+		locationIds: ['l1'],
+		startedAt: '2026-12-01T09:00:00Z',
+		submittedAt: null,
+		closedAt: null,
+		closedBy: null,
+		countedBy: [ann],
+		countedLines: 2,
+		totalLines: 3,
+		differences: 1,
+		lines: [
+			line('1', 'Bolts'),
+			line('2', 'Nuts', counted('10', '0')),
+			line('3', 'Pins', {
+				...counted('8', '-2'),
+				entries: [entry('8'), entry('7'), entry('5', bob)],
+			}),
+		],
+	};
+});
+afterEach(() => {
+	document.body.innerHTML = '';
+});
+
+it('while counting, a line says open, correct or the expected amount', async () => {
+	const { wrapper } = await open(CountView);
+	const rows = wrapper.findAll('tbody tr').map((r) => tidy(r.text()));
+	expect(rows[0]).toContain('open');
+	// Not told before somebody counted.
+	expect(rows[0]).not.toContain('10');
+	expect(rows[1]).toContain('correct');
+	expect(rows[2]).toContain('Expected 10 pcs');
+	// The other person's amount stays, not the own typing error.
+	expect(rows[2]).toContain('Before: 5 pcs by Bob');
+	expect(rows[2]).not.toContain('7 pcs');
+	expect(tidy(get(wrapper, 'count-progress').text())).toBe('2 of 3 counted');
+});
+
+it('stores a count when the field is left, and again with the same id', async () => {
+	const { wrapper } = await open(CountView);
+	state.error = { code: 'INTERNAL' };
+	await type(wrapper, 'count-quantity', '1,5');
+	await get(wrapper, 'count-retry').trigger('click');
+	await flushPromises();
+	expect(input('CountLine')).toHaveLength(2);
+	const [first, second] = input('CountLine');
+	expect(first).toEqual({
+		id: expect.any(String) as string,
+		countId: 'c1',
+		productId: 'p1',
+		locationId: 'l1',
+		quantity: '1.5',
+	});
+	expect(second).toEqual(first);
+	expect(has(wrapper, 'count-retry')).toBe(false);
+
+	// Unchanged, emptied or not a number: nothing is sent.
+	await type(wrapper, 'count-quantity', '10', 1);
+	await type(wrapper, 'count-quantity', '', 1);
+	await type(wrapper, 'count-quantity', 'x', 1);
+	expect(input('CountLine')).toHaveLength(2);
+	expect(wrapper.text()).toContain(i18n.global.t('stock.quantityInvalid'));
+	await type(wrapper, 'count-quantity', '0', 1);
+	expect(input('CountLine')[2]).toMatchObject({ quantity: '0' });
+	expect(input('CountLine')[2]!.id).not.toBe(first!.id);
+});
+
+it('counts in a unit, with the factor on the screen', async () => {
+	const unit = { id: 'b', name: 'Box', factor: '100' };
+	const bolts = line('1', 'Bolts');
+	bolts.product.units = [unit];
+	state.session.lines = [
+		bolts,
+		{
+			...bolts,
+			id: '2',
+			...counted('200', '0'),
+			entries: [
+				entry('200', ann, { unitName: 'Box', unitQuantity: '2' }),
+			],
+		},
+	];
+	const { wrapper } = await open(CountView);
+	const fields = wrapper.findAll<HTMLInputElement>(
+		'[data-testid="count-quantity"]'
+	);
+	expect(fields[1]!.element.value).toBe('2');
+	await wrapper.findAll('[data-testid="count-unit"]')[0]!.setValue('b');
+	await flushPromises();
+	expect(input('CountLine')).toEqual([]);
+	await type(wrapper, 'count-quantity', '3');
+	expect(input('CountLine')).toMatchObject([
+		{ quantity: '3', unitId: 'b', unitFactor: '100' },
+	]);
+});
+
+it('counts each date for itself', async () => {
+	state.session.lines = [
+		line('1', 'Milk', {
+			rows: [row('4', null, '2027-01-05'), row('6')],
+		}),
+	];
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-single').trigger('click');
+	await type(wrapper, 'count-row', '4');
+	await type(wrapper, 'count-row', '5', 1);
+	expect(input('CountLine').map((i) => i.rows)).toEqual([
+		[{ expiresOn: '2027-01-05', openedOn: null, quantity: '4' }],
+		[
+			{ expiresOn: '2027-01-05', openedOn: null, quantity: '4' },
+			{ expiresOn: null, openedOn: null, quantity: '5' },
+		],
+	]);
+	expect(input('CountLine')[0]).not.toHaveProperty('quantity');
+});
+
+it('adds a product that is not on the list', async () => {
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-add').trigger('click');
+	await flushPromises();
+	vi.useFakeTimers({ toFake: ['setTimeout'] });
+	await body.get('[data-testid="add-search"]').setValue('wash');
+	vi.runAllTimers();
+	vi.useRealTimers();
+	await flushPromises();
+	await body.get('[data-testid="pick-option"]').trigger('click');
+	await body.get('[data-testid="add-quantity"]').setValue('4');
+	await body.get('form').trigger('submit');
+	await flushPromises();
+	expect(input('CountLine')).toMatchObject([
+		{ productId: 'p9', locationId: 'l1', quantity: '4' },
+	]);
+	expect(body.find('[data-testid="add-search"]').exists()).toBe(false);
+});
+
+it('names what is not counted before the submit', async () => {
+	const { wrapper } = await open(CountView, 'member');
+	expect(has(wrapper, 'count-cancel')).toBe(false);
+	state.confirmed = false;
+	await get(wrapper, 'count-submit').trigger('click');
+	await flushPromises();
+	expect(confirm).toHaveBeenCalledWith(
+		expect.objectContaining({
+			description: '1 product is not counted and stays as it is.',
+		})
+	);
+	expect(state.calls).toEqual([]);
+	state.confirmed = true;
+	await get(wrapper, 'count-submit').trigger('click');
+	await flushPromises();
+	expect(state.calls).toEqual([
+		{ name: 'SubmitCount', vars: { id: 'c1', revision: 3 } },
+	]);
+});
+
+it('the check shows differences and what cannot be booked, and closes', async () => {
+	Object.assign(state.session, { status: 'submitted' });
+	(state.session.lines as unknown[])[2] = line('3', 'Pins', {
+		...counted('2', '-8'),
+		correction: '-5',
+		skipped: 'NEGATIVE',
+	});
+	const { wrapper } = await open(CountView);
+	expect(has(wrapper, 'count-quantity')).toBe(false);
+	expect(get(wrapper, 'count-differences').text()).toContain('1 difference');
+	const rows = wrapper.findAll('tbody tr').map((r) => tidy(r.text()));
+	expect(rows[0]).toContain('not counted');
+	expect(rows[2]).toContain('\u22128');
+	expect(rows[2]).toContain('\u22125 is booked, there is no more left.');
+	expect(get(wrapper, 'count-pdf').attributes('href')).toBe(
+		'/api/v1/counts/c1/protocol.pdf?locale=en'
+	);
+	await get(wrapper, 'count-close').trigger('click');
+	await flushPromises();
+	expect(confirm).toHaveBeenCalledWith(
+		expect.objectContaining({
+			description:
+				'1 difference is booked as a correction. 1 product is not counted and stays as it is. After that the count can no longer be changed.',
+		})
+	);
+	await get(wrapper, 'count-reopen').trigger('click');
+	await flushPromises();
+	expect(state.calls.map((c) => c.name)).toEqual([
+		'CloseCount',
+		'ReopenCount',
+	]);
+});
+
+it.each([
+	['submitted', 'member'],
+	['running', 'viewer'],
+	['closed', 'manager'],
+])('a %s count is only read by a %s', async (status, role) => {
+	Object.assign(state.session, {
+		status,
+		closedAt: '2026-12-02T09:00:00Z',
+		closedBy: ann,
+	});
+	const { wrapper } = await open(CountView, role);
+	for (const id of [
+		'count-quantity',
+		'count-submit',
+		'count-add',
+		'count-close',
+		'count-reopen',
+		'count-cancel',
+	])
+		expect([id, has(wrapper, id)]).toEqual([id, false]);
+	expect(has(wrapper, 'count-pdf')).toBe(true);
+	expect(wrapper.text()).toContain('Pins');
+});
+
+it('cancelling asks first and goes back to the list', async () => {
+	const { wrapper, router } = await open(CountView);
+	await get(wrapper, 'count-cancel').trigger('click');
+	await flushPromises();
+	expect(state.calls[0]).toMatchObject({ name: 'CancelCount' });
+	expect(router.currentRoute.value.name).toBe('space-counts');
+});
+
+it('the list leaves cancelled counts out', async () => {
+	const session = {
+		id: 'c1',
+		name: 'Hall / Shelf 1',
+		status: 'running',
+		startedAt: new Date().toISOString(),
+		countedLines: 18,
+		totalLines: 32,
+		countedBy: [ann, bob],
+	};
+	state.sessions = [
+		session,
+		{ ...session, id: 'c2', name: 'Gone', status: 'cancelled' },
+		{ ...session, id: 'c3', status: 'submitted', countedBy: [] },
+	];
+	const { wrapper } = await open(CountsTab);
+	const rows = wrapper.findAll('tbody tr').map((r) => tidy(r.text()));
+	expect(rows).toHaveLength(2);
+	for (const text of ['Hall / Shelf 1', '18 of 32 counted', 'Ann, Bob'])
+		expect(rows[0]).toContain(text);
+	expect(rows[0]).toMatch(/today, \d/);
+	expect(rows[1]).toContain('nobody yet');
+	expect(rows[1]).toContain('ready to close');
+	expect(wrapper.get('tbody a').attributes('href')).toBe('/s/s1/c1');
+});
+
+it('a new count sends the chosen places, what is below comes along', async () => {
+	const wrapper = mount(NewCountDialog, {
+		props: {
+			spaceId: 's1',
+			locations: [
+				{ id: 'h', name: 'Hall', path: [] },
+				{
+					id: 'a',
+					name: 'Shelf 1',
+					parent: { id: 'h' },
+					path: [{ id: 'h', name: 'Hall' }],
+				},
+				{ id: 'v', name: 'Van', path: [] },
+			] as never,
+		},
+		attachTo: document.body,
+		global: { plugins: [VueQueryPlugin, i18n] },
+	});
+	await flushPromises();
+	const boxes = body.findAll<HTMLInputElement>(
+		'[data-testid="count-places"] input'
+	);
+	const start = body.get('[data-testid="count-start"]');
+	expect(start.attributes('disabled')).toBeDefined();
+	boxes[1]!.element.click();
+	await flushPromises();
+	boxes[0]!.element.click();
+	await flushPromises();
+	expect(boxes[1]!.element.disabled).toBe(true);
+	state.error = {
+		code: 'VALIDATION',
+		reason: 'COUNT_OVERLAP',
+		count: { id: 'c0', name: 'Hall / Shelf 1' },
+	};
+	await body.get('form').trigger('submit');
+	await flushPromises();
+	expect(body.text()).toContain('being counted already: Hall / Shelf 1.');
+	await body.get('form').trigger('submit');
+	await flushPromises();
+	const [first, second] = state.calls.map((c) => c.vars);
+	expect(first).toMatchObject({ spaceId: 's1', locationIds: ['h'] });
+	expect(second).toEqual(first);
+	expect(wrapper.emitted('done')).toHaveLength(1);
+});

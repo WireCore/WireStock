@@ -104,6 +104,31 @@ it('a count reads +n for a gain and ±0 without a change', async () => {
 	expect(cells).toEqual(['+3 l', '\u22122 l', '±0 l', '±0 l']);
 });
 
+it('a correction of a stock count is named as such and leads to it', async () => {
+	state.movements = [
+		{ ...move, type: 'adjust', quantity: '-2', countSessionId: 'c1' },
+	];
+	const wrapper = mount(HistoryList, {
+		props: { spaceId: 's', locations: [], meId: 'u1' },
+		global: {
+			plugins: [VueQueryPlugin, i18n],
+			stubs: {
+				RouterLink: {
+					props: ['to'],
+					template: '<a :data-to="JSON.stringify(to)"><slot /></a>',
+				},
+			},
+		},
+	});
+	await flushPromises();
+	const link = wrapper.get('[data-testid="history-count"]');
+	expect(link.text()).toBe('Stock count');
+	expect(JSON.parse(link.attributes('data-to')!)).toEqual({
+		name: 'space-count',
+		params: { id: 's', countId: 'c1' },
+	});
+});
+
 it('offers every booking user as filter', async () => {
 	const wrapper = mountList();
 	await flushPromises();

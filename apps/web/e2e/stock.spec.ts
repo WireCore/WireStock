@@ -203,7 +203,10 @@ test('units and minimum stock flow', async ({ page }) => {
 	const space = `Lager ${Date.now()}`;
 	await page.getByTestId('new-space').click();
 	await page.getByLabel('Name').fill(space);
-	await page.getByText('Betrieb', { exact: true }).click();
+	await page
+		.getByTestId('space-form')
+		.getByText('Betrieb', { exact: true })
+		.click();
 	await page.getByRole('button', { name: 'Bereich anlegen' }).click();
 	await page.getByRole('main').getByRole('link', { name: space }).click();
 	await createLocation(page, 'Halle', '');

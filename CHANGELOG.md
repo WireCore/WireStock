@@ -49,6 +49,17 @@ All notable changes to WireStock. The format follows
   7 labels or for label printers with 62 mm tape, with names in any script. The
   phone's camera opens the location or product in the web app, after the sign-in
   if needed. The label of a merged product opens the kept one.
+- Stock counts (module "Inventur", new tab): a manager starts a count for some
+  locations, members count together at the desk, in base units or a unit, as a
+  sum or per best-before date, and a manager checks the differences and closes
+  it. Stock can be booked meanwhile: a difference is taken against the stock at
+  the moment of the count, and bookings that arrive late are allowed for.
+  Closing books the differences as corrections, which the history shows as
+  "Inventur" with a link; the result can be saved as a PDF. While a count is
+  open, its locations and counted products cannot be deleted.
+- API: `countSessions`, `countSession`, `startCount`, `countLine`, `submitCount`,
+  `reopenCount`, `closeCount`, `cancelCount`, `Movement.countSessionId` and
+  `GET /api/v1/counts/:id/protocol.pdf`.
 - API: `labels`, `labelTarget` and `POST /api/v1/spaces/:id/labels.pdf`.
 - API: `importPreview` and `importRows`.
 - API: `mergePreview`, `mergeProducts`, `linkProductToWcpd`, `updateProducts`,
@@ -70,8 +81,8 @@ All notable changes to WireStock. The format follows
   1,000 tokens.
 - The last manager grant of a space can no longer be removed or downgraded,
   except by the space's owner; the server enforces it (`LAST_MANAGER`).
-- Existing business spaces get the modules for units and minimum stock switched
-  on; households switch them on in the settings of the space.
+- Existing business spaces get the modules for units, minimum stock and stock
+  counts switched on; households switch them on in the settings of the space.
 - Web: on phones the stock list and the history show each row as a card instead
   of a table to scroll sideways.
 - Web: on phones the tabs of a space scroll inside their strip; the page no

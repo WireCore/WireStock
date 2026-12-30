@@ -129,7 +129,16 @@
 			"CODE_TAKEN": "The code already belongs to another item.",
 			"WCPD_GONE": "The product database does not answer or no longer knows the item. Please try again later.",
 			"ALREADY_LINKED": "The item is already linked to another item of the product database.",
-			"TOO_MANY_LABELS": "At most 500 labels at once. Please choose fewer."
+			"TOO_MANY_LABELS": "At most 500 labels at once. Please choose fewer.",
+			"COUNT_OVERLAP": "These locations are being counted already: {name}. Close that count first or choose other locations.",
+			"COUNT_MODULE_OFF": "The stocktaking module is off in this space.",
+			"COUNT_CLOSED": "The stock count is already closed.",
+			"COUNT_CANCELLED": "The stock count was cancelled.",
+			"COUNT_SUBMITTED": "The count is already under review. A manager can have it recounted.",
+			"COUNT_RUNNING": "Counting goes on. Submit the count for review first.",
+			"COUNT_MERGED": "The product was merged with another one after it was counted. Please count it again.",
+			"COUNT_PLACE": "This location is not part of the stock count.",
+			"IN_COUNT": "A stock count is running here. Close or cancel it first."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -239,7 +248,8 @@
 		"valuation": "Valuation",
 		"hints": {
 			"units": "Enter quantities as packs or boxes; they are stored in the base unit.",
-			"minStock": "Items below their minimum stock go on the shopping list."
+			"minStock": "Items below their minimum stock go on the shopping list.",
+			"inventory": "Count the stock at chosen locations and book the differences."
 		}
 	},
 	"orgs": {
@@ -450,7 +460,8 @@
 			"empty": "Emptied",
 			"container_move": "Container moved",
 			"migration": "Imported",
-			"open": "Opened"
+			"open": "Opened",
+			"count": "Stock count"
 		},
 		"emptyText": "This shows who received, used or moved what, and when.",
 		"type": "Booking",
@@ -890,5 +901,75 @@
 		"home": "To the spaces",
 		"chooseSpace": "Which space do you want to open the item in?",
 		"opening": "Opening the label"
+	},
+	"counts": {
+		"tab": "Stocktaking",
+		"new": "New stock count",
+		"newText": "After that, people can count here and in the app. Locations below are included.",
+		"start": "Start count",
+		"empty": "No stock counts yet",
+		"emptyText": "Check what is really there. Stock can be used and received in the meantime.",
+		"progress": "Progress",
+		"people": "Counted by",
+		"started": "Started",
+		"status": "Status",
+		"nobody": "nobody yet",
+		"of": "{n} of {all} counted",
+		"today": "today, {time}",
+		"statuses": {
+			"running": "running",
+			"submitted": "ready to close",
+			"closed": "closed",
+			"cancelled": "cancelled"
+		},
+		"all": "All stock counts",
+		"countedBy": "Counted by {names}, {time}",
+		"startedAt": "Started {time}",
+		"counted": "Counted",
+		"countedOf": "Counted: {name}",
+		"result": "Result",
+		"expected": "Expected",
+		"actual": "Actual",
+		"difference": "Difference",
+		"open": "open",
+		"right": "correct",
+		"expectedIs": "Expected {quantity}",
+		"notCounted": "not counted",
+		"noLines": "There is no stock booked at these locations.",
+		"earlier": "Before: {quantity} by {name}, {time}",
+		"until": "Best before {date}",
+		"noDate": "no best-before date",
+		"byRow": "Count one by one",
+		"asSum": "Count as a sum",
+		"retry": "Try again",
+		"add": "Add product",
+		"addText": "For something that is there but not on the list.",
+		"addSubmit": "Add",
+		"known": "This product is already on the list for this location. Count it there.",
+		"submit": "Submit for review",
+		"submitTitle": "Submit the count for review?",
+		"goOn": "Keep counting",
+		"differences": "No differences | {n} difference | {n} differences",
+		"check": "Closing books them as corrections. After that the count can no longer be changed.",
+		"checkNone": "Once closed, the count can no longer be changed.",
+		"managers": "A manager reviews and closes it.",
+		"left": "{n} product is not counted and stays as it is. | {n} products are not counted and stay as they are.",
+		"book": "Book differences and close",
+		"close": "Close",
+		"closeTitle": "Close the stock count?",
+		"closeText": "There are no differences. | {n} difference is booked as a correction. | {n} differences are booked as corrections.",
+		"final": "After that the count can no longer be changed.",
+		"reopen": "Have it recounted",
+		"pdf": "Report as PDF",
+		"cancel": "Cancel count",
+		"cancelTitle": "Cancel the stock count?",
+		"cancelText": "What was counted is lost. The stock stays as it is.",
+		"cancelledText": "This stock count was cancelled, nothing was booked.",
+		"closedTitle": "Closed, no differences | Closed, {n} difference | Closed, {n} differences",
+		"closedText": "By {name}, {time}.",
+		"skipped": {
+			"NEGATIVE": "{quantity} is booked, there is no more left.",
+			"COUNTED_LATER": "{quantity} is booked, the stock was already counted by hand afterwards."
+		}
 	}
 }

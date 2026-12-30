@@ -4,6 +4,7 @@
 	import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 	import { useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
+		ClipboardCheck,
 		Download,
 		PackagePlus,
 		QrCode,
@@ -20,6 +21,7 @@
 	} from '@wirecore/wirelayer-vue';
 	import { tabs as tabsRecipe } from '@wirecore/wirelayer-recipes';
 	import { newMovementId } from '@wirestock/client';
+	import NewCountDialog from '../../components/counts/NewCountDialog.vue';
 	import BookingDialog from '../../components/stock/BookingDialog.vue';
 	import OpenDialog from '../../components/stock/OpenDialog.vue';
 	import ReceiveDialog from '../../components/stock/ReceiveDialog.vue';
@@ -68,6 +70,9 @@
 		...(shopping.value
 			? [{ name: 'space-shopping', label: t('shopping.tab') }]
 			: []),
+		...(space.value?.modules.includes('inventory')
+			? [{ name: 'space-counts', label: t('counts.tab') }]
+			: []),
 		{ name: 'space-history', label: t('history.tab') },
 		{ name: 'catalog', label: t('catalog.title') },
 		...(role.value === 'manager'
@@ -79,12 +84,21 @@
 	]);
 	// Pages with a task of their own: without the actions of the space.
 	const ownPage = computed(() =>
-		['space-import', 'space-labels'].includes(String(route.name))
+		[
+			'space-import',
+			'space-labels',
+			'space-counts',
+			'space-count',
+		].includes(String(route.name))
 	);
-	// They and a location page belong to the stock tab.
-	const currentTab = computed(() =>
-		ownPage.value || route.name === 'space-location' ? 'space' : route.name
-	);
+	const currentTab = computed(() => {
+		const name = String(route.name);
+		if (name === 'space-count') return 'space-counts';
+		return ['space-import', 'space-labels', 'space-location'].includes(name)
+			? 'space'
+			: name;
+	});
+	const newCount = ref(false);
 	// The strip scrolls inside itself on phones; the current tab stays in view.
 	const strip = ref<HTMLElement>();
 	watch(
@@ -198,50 +212,67 @@
 				}}</Badge>
 				<Badge v-else variant="outline">{{ t('roles.viewer') }}</Badge>
 			</template>
-			<template v-if="!ownPage" #actions>
-				<Button as-child variant="outline"
-					><RouterLink
-						:to="{ name: 'space-labels', params: { id } }"
-						data-testid="labels"
-						><QrCode class="size-4" aria-hidden="true" /><span
-							class="max-sm:sr-only"
-							>{{ t('labels.tab') }}</span
-						></RouterLink
-					></Button
+			<template
+				v-if="
+					!ownPage ||
+					(route.name === 'space-counts' &&
+						tabRole === 'manager' &&
+						space.modules.includes('inventory'))
+				"
+				#actions
+			>
+				<Button
+					v-if="ownPage"
+					:leading-icon="ClipboardCheck"
+					data-testid="new-count"
+					@click="newCount = true"
+					>{{ t('counts.new') }}</Button
 				>
-				<Button v-if="writable" as-child variant="outline"
-					><RouterLink
-						:to="{ name: 'space-import', params: { id } }"
-						data-testid="import"
-						><Upload class="size-4" aria-hidden="true" />{{
-							t('spaces.import')
-						}}</RouterLink
-					></Button
-				>
-				<Menu :items="exports" placement="bottom-end">
-					<Button
-						variant="outline"
-						:leading-icon="Download"
-						data-testid="export"
-						>{{ t('spaces.export') }}</Button
+				<template v-else>
+					<Button as-child variant="outline"
+						><RouterLink
+							:to="{ name: 'space-labels', params: { id } }"
+							data-testid="labels"
+							><QrCode class="size-4" aria-hidden="true" /><span
+								class="max-sm:sr-only"
+								>{{ t('labels.tab') }}</span
+							></RouterLink
+						></Button
 					>
-				</Menu>
-				<template v-if="writable">
-					<Button
-						:leading-icon="PackagePlus"
-						data-testid="book-receive"
-						@click="receive('search')"
-						>{{ t('stock.title.receive') }}</Button
+					<Button v-if="writable" as-child variant="outline"
+						><RouterLink
+							:to="{ name: 'space-import', params: { id } }"
+							data-testid="import"
+							><Upload class="size-4" aria-hidden="true" />{{
+								t('spaces.import')
+							}}</RouterLink
+						></Button
 					>
-					<Button
-						:leading-icon="ScanBarcode"
-						:classes="{
-							base: 'bg-accent text-on-accent hover:bg-accent hover:opacity-90',
-						}"
-						data-testid="book-scan"
-						@click="receive('code')"
-						>{{ t('spaces.scan') }}</Button
-					>
+					<Menu :items="exports" placement="bottom-end">
+						<Button
+							variant="outline"
+							:leading-icon="Download"
+							data-testid="export"
+							>{{ t('spaces.export') }}</Button
+						>
+					</Menu>
+					<template v-if="writable">
+						<Button
+							:leading-icon="PackagePlus"
+							data-testid="book-receive"
+							@click="receive('search')"
+							>{{ t('stock.title.receive') }}</Button
+						>
+						<Button
+							:leading-icon="ScanBarcode"
+							:classes="{
+								base: 'bg-accent text-on-accent hover:bg-accent hover:opacity-90',
+							}"
+							data-testid="book-scan"
+							@click="receive('code')"
+							>{{ t('spaces.scan') }}</Button
+						>
+					</template>
 				</template>
 			</template>
 			<template #tabs>
@@ -335,6 +366,13 @@
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"
+		/>
+		<NewCountDialog
+			v-if="newCount"
+			:space-id="id"
+			:locations="locations"
+			@done="newCount = false"
+			@cancel="newCount = false"
 		/>
 		<!-- A new tab page per path: tabs read their route params once. -->
 		<RouterView v-slot="{ Component, route: r }">

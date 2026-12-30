@@ -129,7 +129,16 @@
 			"CODE_TAKEN": "Der Code gehört schon zu einem anderen Artikel.",
 			"WCPD_GONE": "Die Produktdatenbank antwortet nicht oder kennt den Artikel nicht mehr. Bitte versuche es später erneut.",
 			"ALREADY_LINKED": "Der Artikel ist schon mit einem anderen Artikel der Produktdatenbank verknüpft.",
-			"TOO_MANY_LABELS": "Höchstens 500 Etiketten auf einmal. Bitte wähle weniger aus."
+			"TOO_MANY_LABELS": "Höchstens 500 Etiketten auf einmal. Bitte wähle weniger aus.",
+			"COUNT_OVERLAP": "Diese Orte werden schon gezählt: {name}. Schließe diese Inventur zuerst ab oder wähle andere Orte.",
+			"COUNT_MODULE_OFF": "Das Modul Inventur ist in diesem Bereich ausgeschaltet.",
+			"COUNT_CLOSED": "Die Inventur ist schon abgeschlossen.",
+			"COUNT_CANCELLED": "Die Inventur wurde abgebrochen.",
+			"COUNT_SUBMITTED": "Die Zählung liegt schon zur Prüfung. Ein Verwalter kann nachzählen lassen.",
+			"COUNT_RUNNING": "Es wird wieder gezählt. Gib die Zählung zuerst zur Prüfung.",
+			"COUNT_MERGED": "Der Artikel wurde nach dem Zählen mit einem anderen zusammengeführt. Bitte zähle ihn noch einmal.",
+			"COUNT_PLACE": "Dieser Ort gehört nicht zu der Inventur.",
+			"IN_COUNT": "Hier läuft eine Inventur. Schließe sie zuerst ab oder brich sie ab."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -239,7 +248,8 @@
 		"valuation": "Bewertung",
 		"hints": {
 			"units": "Mengen als Packung oder Karton eingeben; gespeichert wird in der Basiseinheit.",
-			"minStock": "Artikel unter ihrem Mindestbestand kommen auf die Einkaufsliste."
+			"minStock": "Artikel unter ihrem Mindestbestand kommen auf die Einkaufsliste.",
+			"inventory": "Bestand an ausgewählten Orten nachzählen und Differenzen buchen."
 		}
 	},
 	"orgs": {
@@ -450,7 +460,8 @@
 			"empty": "Geleert",
 			"container_move": "Behälter verschoben",
 			"migration": "Importiert",
-			"open": "Geöffnet"
+			"open": "Geöffnet",
+			"count": "Inventur"
 		},
 		"emptyText": "Hier steht, wer wann was eingelagert, verbraucht oder verschoben hat.",
 		"type": "Buchung",
@@ -890,5 +901,75 @@
 		"home": "Zu den Bereichen",
 		"chooseSpace": "In welchem Bereich möchtest du den Artikel öffnen?",
 		"opening": "Etikett wird geöffnet"
+	},
+	"counts": {
+		"tab": "Inventur",
+		"new": "Neue Inventur",
+		"newText": "Danach lässt sich hier und in der App zählen. Orte darunter gehören dazu.",
+		"start": "Inventur starten",
+		"empty": "Noch keine Inventur",
+		"emptyText": "Zähle nach, was wirklich da ist. Entnahmen und Eingänge gehen währenddessen weiter.",
+		"progress": "Fortschritt",
+		"people": "Gezählt von",
+		"started": "Begonnen",
+		"status": "Status",
+		"nobody": "noch niemand",
+		"of": "{n} von {all} gezählt",
+		"today": "heute, {time}",
+		"statuses": {
+			"running": "läuft",
+			"submitted": "bereit zum Abschluss",
+			"closed": "abgeschlossen",
+			"cancelled": "abgebrochen"
+		},
+		"all": "Alle Inventuren",
+		"countedBy": "Gezählt von {names}, {time}",
+		"startedAt": "Begonnen {time}",
+		"counted": "Gezählt",
+		"countedOf": "Gezählt: {name}",
+		"result": "Ergebnis",
+		"expected": "Soll",
+		"actual": "Ist",
+		"difference": "Differenz",
+		"open": "offen",
+		"right": "stimmt",
+		"expectedIs": "Soll {quantity}",
+		"notCounted": "nicht gezählt",
+		"noLines": "An diesen Orten liegt laut Bestand nichts.",
+		"earlier": "Vorher {quantity} von {name}, {time}",
+		"until": "MHD {date}",
+		"noDate": "ohne MHD",
+		"byRow": "Einzeln zählen",
+		"asSum": "Als Summe zählen",
+		"retry": "Erneut versuchen",
+		"add": "Artikel hinzufügen",
+		"addText": "Für etwas, das dort liegt, aber nicht auf der Liste steht.",
+		"addSubmit": "Hinzufügen",
+		"known": "Dieser Artikel steht für den Ort schon auf der Liste. Zähle ihn dort.",
+		"submit": "Zur Prüfung geben",
+		"submitTitle": "Zählung zur Prüfung geben?",
+		"goOn": "Weiter zählen",
+		"differences": "Keine Differenzen | {n} Differenz | {n} Differenzen",
+		"check": "Beim Abschluss werden sie als Korrektur gebucht. Danach lässt sich die Inventur nicht mehr ändern.",
+		"checkNone": "Nach dem Abschluss lässt sich die Inventur nicht mehr ändern.",
+		"managers": "Ein Verwalter prüft und schließt ab.",
+		"left": "{n} Artikel ist nicht gezählt und bleibt unverändert. | {n} Artikel sind nicht gezählt und bleiben unverändert.",
+		"book": "Differenzen buchen und abschließen",
+		"close": "Abschließen",
+		"closeTitle": "Inventur abschließen?",
+		"closeText": "Es gibt keine Differenzen. | {n} Differenz wird als Korrektur gebucht. | {n} Differenzen werden als Korrektur gebucht.",
+		"final": "Danach lässt sich die Inventur nicht mehr ändern.",
+		"reopen": "Nachzählen lassen",
+		"pdf": "Protokoll als PDF",
+		"cancel": "Inventur abbrechen",
+		"cancelTitle": "Inventur abbrechen?",
+		"cancelText": "Was gezählt wurde, geht verloren. Der Bestand bleibt, wie er ist.",
+		"cancelledText": "Diese Inventur wurde abgebrochen, es wurde nichts gebucht.",
+		"closedTitle": "Abgeschlossen, keine Differenzen | Abgeschlossen, {n} Differenz | Abgeschlossen, {n} Differenzen",
+		"closedText": "Von {name}, {time}.",
+		"skipped": {
+			"NEGATIVE": "Gebucht wird {quantity}, mehr ist nicht mehr da.",
+			"COUNTED_LATER": "Gebucht wird {quantity}, der Bestand wurde danach schon von Hand gezählt."
+		}
 	}
 }

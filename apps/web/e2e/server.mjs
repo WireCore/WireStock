@@ -12,6 +12,8 @@ const env = {
 	// The origin the browser uses, so invite links work.
 	PUBLIC_URL: 'http://localhost:8094',
 	SMTP_HOST: '',
+	// Every spec signs in, together more often than a minute allows.
+	RATE_LIMITS: 'off',
 	// WireCloud mode (E2E_WIRECLOUD=1, internal tooling not in this
 	// repository): the instance's values, including the OIDC secret.
 	...(process.env.E2E_WIRECLOUD === '1'

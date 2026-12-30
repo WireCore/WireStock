@@ -95,6 +95,18 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 									import('./views/space/HistoryTab.vue'),
 							},
 							{
+								path: 'counts',
+								name: 'space-counts',
+								component: () =>
+									import('./views/space/CountsTab.vue'),
+							},
+							{
+								path: 'counts/:countId',
+								name: 'space-count',
+								component: () =>
+									import('./views/space/CountView.vue'),
+							},
+							{
 								path: 'import',
 								name: 'space-import',
 								component: () =>

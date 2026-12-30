@@ -1,0 +1,211 @@
+<script setup lang="ts">
+	import { computed, ref, watch } from 'vue';
+	import { useI18n } from 'vue-i18n';
+	import { newMovementId, parseQuantity } from '@wirestock/client';
+	import { Button, Input, NativeSelect } from '@wirecore/wirelayer-vue';
+	import {
+		countLineMutation,
+		rowText,
+		type CountLine,
+		type CountRow,
+	} from '../../lib/counts';
+	import { errorText } from '../../lib/errorText';
+	import { gql } from '../../lib/graphql';
+	import { useEntryUnit } from '../../lib/units';
+
+	/// The fields to count one line; leaving a field stores it.
+	const props = defineProps<{
+		countId: string;
+		line: CountLine;
+		units: boolean;
+	}>();
+	const emit = defineEmits<{ saved: [] }>();
+	const { t, locale } = useI18n();
+
+	const entry = useEntryUnit(
+		() => props.line.product,
+		() => props.units
+	);
+	const { unitId } = entry;
+	/// Typed form: no grouping, which would parse as decimals.
+	const typed = (n: string | number) =>
+		new Intl.NumberFormat(locale.value, {
+			useGrouping: false,
+			maximumFractionDigits: 3,
+		}).format(Number(n));
+
+	/// Each best-before date for itself; else one sum.
+	const single = ref(false);
+	const sum = ref('');
+	/// By `keyOf`: the rows can change while somebody types.
+	const rows = ref<Record<string, string>>({});
+	const keyOf = (r: CountRow) => `${r.expiresOn}|${r.openedOn}`;
+	const textOf = (r: CountRow) => rows.value[keyOf(r)] ?? '';
+	/// What the server has, to tell whether something new was typed.
+	const stored = ref('');
+	const now = computed(() =>
+		JSON.stringify([
+			single.value
+				? props.line.rows.map((r) => [
+						keyOf(r),
+						parseQuantity(textOf(r)) ?? textOf(r).trim(),
+					])
+				: (parseQuantity(sum.value) ?? sum.value.trim()),
+			unitId.value,
+		])
+	);
+
+	function load() {
+		const [last] = props.line.entries;
+		const byRow = props.line.rows.some((r) => r.counted != null);
+		const unit =
+			!byRow && last?.unitName
+				? entry.units.value.find((u) => u.name === last.unitName)
+				: undefined;
+		single.value = byRow;
+		unitId.value = unit?.id ?? '';
+		sum.value =
+			last && !byRow
+				? typed(unit ? last.unitQuantity! : last.quantity)
+				: '';
+		rows.value = Object.fromEntries(
+			props.line.rows.map((r) => [
+				keyOf(r),
+				r.counted == null ? '' : typed(r.counted),
+			])
+		);
+		stored.value = now.value;
+	}
+	load();
+	// Somebody else counted it, or its rows changed: not over what is typed.
+	watch(
+		() => [props.line.entries[0]?.id, ...props.line.rows.map(keyOf)].join(),
+		() => {
+			if (now.value === stored.value) load();
+		}
+	);
+
+	const error = ref('');
+	const saving = ref(false);
+	/// The same content keeps its id, so sending it again counts once.
+	let sent = { content: '', id: '' };
+	async function save() {
+		if (saving.value || now.value === stored.value) return;
+		const texts = single.value ? props.line.rows.map(textOf) : [sum.value];
+		// Emptied: what was counted stays, there is nothing to store.
+		if (texts.every((text) => !text.trim())) return;
+		if (texts.some((text) => text.trim() && !parseQuantity(text))) {
+			error.value = t('stock.quantityInvalid');
+			return;
+		}
+		const content = now.value;
+		if (sent.content !== content) sent = { content, id: newMovementId() };
+		saving.value = true;
+		error.value = '';
+		try {
+			await gql(countLineMutation, {
+				input: {
+					id: sent.id,
+					countId: props.countId,
+					productId: props.line.product.id,
+					locationId: props.line.location.id,
+					...(single.value
+						? {
+								rows: props.line.rows.flatMap((r) => {
+									const quantity = parseQuantity(textOf(r));
+									const { expiresOn, openedOn } = r;
+									return quantity
+										? [{ expiresOn, openedOn, quantity }]
+										: [];
+								}),
+							}
+						: { quantity: parseQuantity(sum.value) }),
+					...entry.input.value,
+				},
+			});
+			stored.value = content;
+			emit('saved');
+		} catch (e) {
+			error.value = errorText(e);
+			return;
+		} finally {
+			saving.value = false;
+		}
+		// Changed again while it was on its way.
+		if (now.value !== content) await save();
+	}
+	// A unit alone says nothing yet; beside an amount it changes the count.
+	watch(unitId, () => void save());
+	const name = computed(() =>
+		t('counts.countedOf', { name: props.line.product.name })
+	);
+</script>
+
+<template>
+	<div class="flex min-w-0 flex-col gap-1.5">
+		<div class="flex items-start gap-2">
+			<Input
+				v-if="!single"
+				v-model="sum"
+				inputmode="decimal"
+				class="min-w-0 flex-1 sm:max-w-44"
+				:placeholder="t('stock.quantity')"
+				:suffix="
+					entry.units.value.length ? undefined : line.product.baseUnit
+				"
+				:invalid="!!error"
+				:aria-label="name"
+				data-testid="count-quantity"
+				@change="save"
+				@keydown.enter="save"
+			/>
+			<NativeSelect
+				v-if="entry.units.value.length"
+				v-model="unitId"
+				class="w-32 shrink-0"
+				:aria-label="`${name}: ${t('stock.unit')}`"
+				:items="entry.items.value"
+				data-testid="count-unit"
+			/>
+		</div>
+		<template v-if="single">
+			<label
+				v-for="row in line.rows"
+				:key="keyOf(row)"
+				class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] sm:max-w-80"
+			>
+				<span class="text-muted">{{ rowText(row) }}</span>
+				<Input
+					v-model="rows[keyOf(row)]"
+					inputmode="decimal"
+					class="w-32"
+					:invalid="!!error"
+					:aria-label="`${name}, ${rowText(row)}`"
+					data-testid="count-row"
+					@change="save"
+					@keydown.enter="save"
+				/>
+			</label>
+		</template>
+		<Button
+			v-if="line.rows.length > 1 || single"
+			variant="text"
+			size="sm"
+			class="self-start"
+			data-testid="count-single"
+			@click="single = !single"
+			>{{ t(single ? 'counts.asSum' : 'counts.byRow') }}</Button
+		>
+		<p v-if="error" role="alert" class="text-[13px] text-danger">
+			{{ error }}
+			<button
+				type="button"
+				class="underline max-sm:min-h-11"
+				data-testid="count-retry"
+				@click="save"
+			>
+				{{ t('counts.retry') }}
+			</button>
+		</p>
+	</div>
+</template>

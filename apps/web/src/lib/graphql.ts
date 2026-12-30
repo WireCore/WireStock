@@ -12,7 +12,9 @@ export class GqlError extends Error {
 		readonly reason?: string,
 		/// `extensions.limit` and `extensions.max` of a WC-LIM.
 		readonly limit?: string,
-		readonly max?: number
+		readonly max?: number,
+		/// `extensions.count` of COUNT_OVERLAP: the count that is in the way.
+		readonly count?: { id: string; name: string }
 	) {
 		super(message);
 	}
@@ -63,7 +65,8 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 				: undefined,
 			typeof first?.extensions?.max === 'number'
 				? first.extensions.max
-				: undefined
+				: undefined,
+			first?.extensions?.count as GqlError['count']
 		);
 	}
 }

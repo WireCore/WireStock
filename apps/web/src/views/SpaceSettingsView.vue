@@ -219,7 +219,9 @@
 								:description="
 									!available
 										? t('spaces.comingLater')
-										: key === 'units' || key === 'minStock'
+										: key === 'units' ||
+											  key === 'minStock' ||
+											  key === 'inventory'
 											? t(`modules.hints.${key}`)
 											: undefined
 								"

@@ -1,9 +1,11 @@
 <script setup lang="ts">
 	import { computed, ref, type Component } from 'vue';
 	import { useI18n } from 'vue-i18n';
+	import { RouterLink } from 'vue-router';
 	import { useQuery } from '@tanstack/vue-query';
 	import {
 		ArrowRightLeft,
+		ClipboardCheck,
 		ClipboardList,
 		History,
 		Import,
@@ -253,9 +255,29 @@
 				<template #cell-type="{ row }">
 					<div class="flex items-center gap-3">
 						<span class="ws-tile" aria-hidden="true">
-							<component :is="icons[row.type]" class="size-5" />
+							<component
+								:is="
+									row.countSessionId
+										? ClipboardCheck
+										: icons[row.type]
+								"
+								class="size-5"
+							/>
 						</span>
-						<span class="font-semibold">{{
+						<RouterLink
+							v-if="row.countSessionId"
+							:to="{
+								name: 'space-count',
+								params: {
+									id: spaceId,
+									countId: row.countSessionId,
+								},
+							}"
+							class="font-semibold underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+							data-testid="history-count"
+							>{{ t('history.types.count') }}</RouterLink
+						>
+						<span v-else class="font-semibold">{{
 							t(`history.types.${row.type}`)
 						}}</span>
 					</div>
