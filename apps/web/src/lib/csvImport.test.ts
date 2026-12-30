@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+import {
+	decode,
+	FIELDS,
+	MAX_LINES,
+	parseCsv,
+	problemCsv,
+	readCsv,
+	suggest,
+	toFile,
+	toRows,
+} from './csvImport';
+
+const utf8 = (text: string) => new TextEncoder().encode(text).buffer;
+const rowsOf = (text: string) => {
+	const file = toFile('a.csv', text);
+	return toRows(file, suggest(file.header, FIELDS));
+};
+
+describe('decode', () => {
+	it('reads UTF-8 with and without BOM, and Windows-1252', () => {
+		expect(decode(utf8('\uFEFFStück'))).toBe('Stück');
+		expect(decode(utf8('Stück'))).toBe('Stück');
+		// "Stück €" as Excel saves it.
+		const bytes = [0x53, 0x74, 0xfc, 0x63, 0x6b, 0x20, 0x80];
+		expect(decode(new Uint8Array(bytes).buffer)).toBe('Stück €');
+		// "ü" in two characters.
+		expect(decode(utf8('Stu\u0308ck'))).toBe('Stück');
+	});
+	it('refuses what is no text', () => {
+		expect(() =>
+			decode(new Uint8Array([0x50, 0x4b, 3, 4, 0, 0]).buffer)
+		).toThrow('TYPE');
+	});
+});
+
+describe('parseCsv', () => {
+	it.each([';', ',', '\t'])('finds the separator %j', (s) => {
+		expect(parseCsv(`a${s}"b;,;,\t\t"${s}c\r\n1${s}2${s}3\n`)).toEqual([
+			['a', 'b;,;,\t\t', 'c'],
+			['1', '2', '3'],
+		]);
+	});
+	it('reads quotes, line breaks in quotes and empty cells', () => {
+		expect(
+			parseCsv('a;b;c\n"x\r\ny";"say ""hi""";\n;"";5" tube\r"";;')
+		).toEqual([
+			['a', 'b', 'c'],
+			['x\r\ny', 'say "hi"', ''],
+			['', '', '5" tube'],
+			['', '', ''],
+		]);
+	});
+	it('refuses a quote that never ends', () => {
+		expect(() => parseCsv('a;b\n"x;y\n1;2')).toThrow('QUOTE');
+	});
+});
+
+describe('files', () => {
+	it('numbers lines as a spreadsheet does and leaves empty ones out', () => {
+		const { lines } = toFile('a.csv', 'Name\n"a\nb"\n\n ; \nc');
+		expect(lines).toEqual([
+			{ line: 2, cells: ['a\nb'] },
+			{ line: 5, cells: ['c'] },
+		]);
+	});
+	it('has limits', async () => {
+		const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'a.csv');
+		await expect(readCsv(big)).rejects.toThrow('SIZE');
+		await expect(readCsv(new File(['Name\n\n'], 'a'))).rejects.toThrow(
+			'EMPTY'
+		);
+		await expect(readCsv(new File([''], 'a'))).rejects.toThrow('EMPTY');
+		const lines = 'x\n'.repeat(MAX_LINES);
+		expect(toFile('a', `Name\n${lines}`).lines).toHaveLength(MAX_LINES);
+		expect(() => toFile('a', `Name\n${lines}x`)).toThrow('LINES');
+	});
+	it('takes the guard off formula cells in our own files only', () => {
+		const own =
+			'\uFEFFName;Kategorie;Tags;Codes;Basiseinheit;Hersteller;x\r\n';
+		const text = '\'=1+1;\'-a;\'+b;\'@c;\'tis;"\'=""x"""\r\n';
+		expect(toFile('a', own.slice(1) + text).lines[0]!.cells).toEqual([
+			'=1+1',
+			'-a',
+			'+b',
+			'@c',
+			"'tis",
+			'="x"',
+		]);
+		expect(toFile('a', `Name;b\n${text}`).lines[0]!.cells[0]).toBe("'=1+1");
+	});
+});
+
+describe('suggest', () => {
+	it('knows the columns of the mockup and takes each field once', () => {
+		expect(
+			suggest(
+				[
+					'Bezeichnung',
+					'EAN',
+					'Menge',
+					'ME',
+					'Lagerplatz',
+					'Lieferant',
+				],
+				FIELDS
+			)
+		).toEqual(['name', 'code', 'quantity', 'unit', 'location', '']);
+		expect(suggest(['Name', 'Artikel', ''], FIELDS)).toEqual([
+			'name',
+			'',
+			'',
+		]);
+		expect(suggest(['Name', 'MHD'], ['name'])).toEqual(['name', '']);
+	});
+});
+
+// As apps/server/src/services/ExportService.ts writes them.
+describe('our own exports', () => {
+	const product = {
+		line: 2,
+		name: '=Tea, green',
+		category: 'Drinks',
+		tags: 'hot, green',
+		code: '111, 222',
+		unit: 'Pack',
+		manufacturer: 'Leaf',
+		location: 'Hall / Shelf 1/2',
+	};
+	it('reads products in both languages', () => {
+		expect(
+			rowsOf(
+				'Name;Kategorie;Tags;Codes;Basiseinheit;Hersteller;Herstellernummer;Haltbarkeit in Tagen;Einheiten;Mindestbestand;Standard-Ort;Haltbarkeit nach dem Öffnen in Tagen\r\n' +
+					'\'=Tea, green;Drinks;hot, green;111, 222;Pack;Leaf;N1;30;"a\\;b=2,5;Box=12";1,5;Hall / Shelf 1/2;5\r\n'
+			)
+		).toEqual([
+			{ ...product, units: 'a\\;b=2,5;Box=12', minQuantity: '1,5' },
+		]);
+		expect(
+			rowsOf(
+				'Name,Category,Tags,Codes,Base unit,Manufacturer,Manufacturer number,Shelf life days,Units,Minimum stock,Default location,Days after opening\r\n' +
+					'"\'=Tea, green",Drinks,"hot, green","111, 222",Pack,Leaf,N1,30,a\\;b=2.5;Box=12,1.5,Hall / Shelf 1/2,5\r\n'
+			)
+		).toEqual([
+			{ ...product, units: 'a\\;b=2.5;Box=12', minQuantity: '1.5' },
+		]);
+	});
+	it('reads stock in both languages', () => {
+		const row = {
+			line: 2,
+			name: 'Tea',
+			location: 'Hall',
+			unit: 'Pack',
+		};
+		expect(
+			rowsOf(
+				'Produkt;Lagerort;Menge;Einheit;Mindestens haltbar bis;Prüfen;Geöffnet am\r\nTea;Hall;2,5;Pack;31.01.2030;ja;\r\n'
+			)
+		).toEqual([{ ...row, quantity: '2,5', expiresOn: '31.01.2030' }]);
+		expect(
+			rowsOf(
+				'Product,Location,Quantity,Unit,Best before,Needs review,Opened on\r\nTea,Hall,2.5,Pack,2030-01-31,,\r\n'
+			)
+		).toEqual([{ ...row, quantity: '2.5', expiresOn: '2030-01-31' }]);
+	});
+});
+
+it('writes problems as a file that can be corrected and read again', () => {
+	const csv = problemCsv(
+		['Name', 'Menge'],
+		[
+			{ cells: ['=x', '-3'], problem: 'Menge ist negativ: -3' },
+			{ cells: ['only; name'], problem: 'Ort fehlt' },
+		],
+		'de'
+	);
+	expect(csv).toBe(
+		'\uFEFFName;Menge;Problem\r\n\'=x;\'-3;Menge ist negativ: -3\r\n"only; name";;Ort fehlt\r\n'
+	);
+	const again = toFile('a.csv', csv.slice(1));
+	expect(again.header).toEqual(['Name', 'Menge']);
+	expect(again.lines[0]!.cells.slice(0, 2)).toEqual(['=x', '-3']);
+});

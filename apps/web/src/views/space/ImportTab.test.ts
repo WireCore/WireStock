@@ -1,0 +1,429 @@
+import {
+	DOMWrapper,
+	flushPromises,
+	mount,
+	type VueWrapper,
+} from '@vue/test-utils';
+import { VueQueryPlugin } from '@tanstack/vue-query';
+import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
+import { computed, h, provide, type Component } from 'vue';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { FileUpload } from '@wirecore/wirelayer-vue';
+import { i18n } from '../../i18n';
+import type { ImportDraft } from '../../lib/importDraft';
+import { operationName } from '../../lib/testGql';
+import { spaceKey } from './context';
+import ImportTab from './ImportTab.vue';
+
+type Vars = Record<string, unknown>;
+type Sent = { line: number; name?: string; quantity?: string; mode: string };
+const state = vi.hoisted(() => ({
+	previews: [] as Record<string, unknown>[],
+	batches: [] as Record<string, unknown>[],
+	/// The stock of every product.
+	stock: 5,
+	fail: 0,
+	gate: null as Promise<void> | null,
+	drafts: new Map<string, unknown>(),
+	storeFails: false,
+	confirm: vi.fn(() => Promise.resolve(false)),
+	files: [] as { name: string; csv: string }[],
+}));
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	confirm: state.confirm,
+}));
+// jsdom has no IndexedDB.
+vi.mock('../../lib/importDraft', () => ({
+	loadDraft: (key: string) => Promise.resolve(state.drafts.get(key)),
+	saveDraft: (key: string, draft: unknown) => {
+		if (state.storeFails) return Promise.reject(new Error('blocked'));
+		state.drafts.set(key, structuredClone(draft));
+		return Promise.resolve();
+	},
+	dropDraft: (key: string) => Promise.resolve(state.drafts.delete(key)),
+}));
+vi.mock('../../lib/imports', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	download: (name: string, csv: string) => state.files.push({ name, csv }),
+}));
+vi.mock('../../lib/graphql', () => ({
+	gql: vi.fn(async (document: TypedDocumentNode, vars: Vars) => {
+		const name = operationName(document);
+		if (name === 'ImportPreview') {
+			state.previews.push(vars);
+			return {
+				importPreview: {
+					productsLeft: null,
+					rows: (vars.rows as Sent[]).map((r) => {
+						const bad = r.quantity === 'ca. 12';
+						return {
+							line: r.line,
+							action: bad
+								? 'error'
+								: r.name === 'New'
+									? 'create'
+									: 'update',
+							reason: bad ? 'QUANTITY' : null,
+							field: bad ? 'quantity' : null,
+							productName: r.name,
+							baseUnit: 'pc',
+							locationPath: 'Shelf',
+							newLocation: false,
+							expiresOn: null,
+							quantity: bad ? null : (r.quantity ?? null),
+							stockNow: r.name === 'New' ? '0' : `${state.stock}`,
+							stockKey: r.quantity && !bad ? r.name : null,
+							otherStock: null,
+							kept: [],
+							unchanged: false,
+						};
+					}),
+				},
+			};
+		}
+		if (name === 'ImportRows') {
+			const input = vars.input as { rows: Sent[] };
+			state.batches.push(input);
+			await state.gate;
+			if (state.fail && state.batches.length === state.fail)
+				throw Object.assign(new Error('x'), { code: 'INTERNAL' });
+			return {
+				importRows: input.rows.map((r) => ({
+					line: r.line,
+					outcome: r.mode === 'set' ? 'set' : 'added',
+					reason: null,
+					field: null,
+					booked: r.mode === 'set' ? '-3' : r.quantity,
+				})),
+			};
+		}
+		return { me: { id: 'u1' } };
+	}),
+}));
+
+beforeEach(() => {
+	Object.assign(state, { stock: 5, fail: 0, gate: null, storeFails: false });
+	state.previews.length = state.batches.length = state.files.length = 0;
+	state.drafts.clear();
+	state.confirm.mockClear();
+});
+afterEach(() => (document.body.innerHTML = ''));
+
+async function open(role = 'manager', modules = ['units', 'minStock']) {
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: '/:id?', name: 'space', component: { template: 'stock' } },
+			{ path: '/import', component: ImportTab },
+		],
+	});
+	await router.push('/import');
+	const wrapper = mount(
+		{
+			setup() {
+				provide(spaceKey, {
+					id: 's1',
+					name: computed(() => 'Kitchen'),
+					role: computed(() => role),
+					modules: computed(() => modules),
+					locations: computed(() => []),
+					book: () => {},
+				});
+				return () => h(RouterView);
+			},
+		},
+		{
+			attachTo: document.body,
+			global: { plugins: [router, VueQueryPlugin, i18n] },
+		}
+	);
+	await flushPromises();
+	return { wrapper, router };
+}
+type W = Awaited<ReturnType<typeof open>>['wrapper'];
+const get = (w: W, id: string) => w.get(`[data-testid="${id}"]`);
+const all = (w: W, id: string) => w.findAll(`[data-testid="${id}"]`);
+const has = (w: W, id: string) => w.find(`[data-testid="${id}"]`).exists();
+const tidy = (text: string) => text.replace(/\s+/g, ' ').trim();
+async function click(w: W, id: string) {
+	await get(w, id).trigger('click');
+	await flushPromises();
+}
+async function choose(w: W, csv: string) {
+	// As FileUpload reports a pick (jsdom file inputs do not reach Ark).
+	const upload = w.findComponent(FileUpload as Component) as VueWrapper;
+	upload.vm.$emit('filesChange', [new File([csv], 'list.csv')]);
+	await vi.waitFor(() => {
+		if (!has(w, 'import-next') && !w.text().includes('cannot be read'))
+			throw new Error('not read yet');
+	});
+}
+async function next(w: W) {
+	await w.get('form').trigger('submit');
+	await flushPromises();
+}
+const CSV = [
+	'Name;Menge;Lieferant',
+	'Milk;1;x',
+	'Milk;10;x',
+	'New;4;x',
+	'Duct;ca. 12;x',
+	'=Milk;2;x',
+].join('\n');
+const changes = (w: W) => all(w, 'import-change').map((c) => tidy(c.text()));
+
+it('matches the columns, asks for a name or code and sends only those', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, CSV);
+	const fields = () =>
+		all(w, 'import-field').map(
+			(f) => (f.element as HTMLSelectElement).value
+		);
+	expect(fields()).toEqual(['name', 'quantity', '']);
+	expect(w.text()).toContain('list.csv, 5 lines');
+	// Each field once: the taken ones are not offered to other columns.
+	const offered = get(w, 'import-field')
+		.findAll('option')
+		.map((o) => o.element.value);
+	expect(offered).toContain('name');
+	expect(offered).not.toContain('quantity');
+	// Without the module for best-before dates there is no such field.
+	expect(offered).not.toContain('expiresOn');
+	await get(w, 'import-field').setValue('');
+	expect(get(w, 'import-next').attributes('disabled')).toBeDefined();
+	expect(w.text()).toContain('Match a column to the name or the code.');
+	await get(w, 'import-field').setValue('name');
+	await next(w);
+	expect(state.previews[0]).toMatchObject({
+		spaceId: 's1',
+		createLocations: true,
+		locationId: null,
+	});
+	expect((state.previews[0]!.rows as Sent[])[0]).toEqual({
+		line: 2,
+		name: 'Milk',
+		quantity: '1',
+		mode: 'add',
+	});
+	w.unmount();
+});
+
+it('says why a file cannot be read', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, 'Name;Menge\n');
+	expect(w.text()).toContain('There is no line below the column names.');
+	await choose(w, CSV);
+	expect(w.text()).not.toContain('cannot be read');
+	w.unmount();
+});
+
+it('follows the choices line by line and for all shown lines', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, CSV);
+	await next(w);
+	expect(tidy(get(w, 'import-counts').text())).toBe(
+		'Will be created1Will be added to3With errors1'
+	);
+	expect(changes(w)).toEqual([
+		'from 5 → to 6 pc',
+		'from 6 → to 16 pc',
+		'from 0 → to 4 pc',
+		'from 5 → to 7 pc',
+	]);
+	expect(w.text()).toContain(
+		'Quantity is not a number with at most 3 decimals: ca. 12'
+	);
+	const modes = all(w, 'import-mode');
+	expect(modes).toHaveLength(4);
+	await modes[0]!.setValue('skip');
+	await modes[1]!.setValue('set');
+	expect(changes(w).slice(0, 2)).toEqual([
+		'from 5 → to 5 pc',
+		'from 5 → to 10 pc',
+	]);
+	expect(get(w, 'import-start').text()).toBe('Import 3 lines');
+
+	// Only the shown lines take the common choice.
+	await get(w, 'import-filter').setValue('create');
+	expect(all(w, 'import-mode')).toHaveLength(1);
+	await get(w, 'import-all').trigger('click');
+	await flushPromises();
+	const item = [...document.querySelectorAll('[role="menuitem"]')].find((i) =>
+		i.textContent?.includes('Skip')
+	)!;
+	await new DOMWrapper(item).trigger('click');
+	await flushPromises();
+	expect(get(w, 'import-start').text()).toBe('Import 2 lines');
+	expect(tidy(get(w, 'import-counts').text())).toContain('Will be created0');
+	w.unmount();
+});
+
+it('hands out the lines with errors, guarded against formulas', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, CSV.replace('Duct', '=Duct'));
+	await next(w);
+	await click(w, 'import-errors');
+	expect(state.files).toEqual([
+		{
+			name: 'list-errors.csv',
+			csv: "\uFEFFName,Menge,Lieferant,Problem\r\n'=Duct,ca. 12,x,Quantity is not a number with at most 3 decimals: ca. 12\r\n",
+		},
+	]);
+	w.unmount();
+});
+
+it('stops when the stock changed since the check, then imports', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, CSV);
+	await next(w);
+	await all(w, 'import-mode')[1]!.setValue('set');
+	state.stock = 7;
+	await click(w, 'import-start');
+	expect(has(w, 'import-changed')).toBe(true);
+	expect(state.batches).toHaveLength(0);
+	expect(changes(w)[0]).toBe('from 7 → to 8 pc');
+	// The choices stay.
+	expect((state.previews[1]!.rows as Sent[]).map((r) => r.mode)).toEqual([
+		'add',
+		'set',
+		'add',
+		'add',
+		'add',
+	]);
+	await click(w, 'import-start');
+	expect(state.batches).toHaveLength(1);
+	expect(
+		(state.batches[0]!.rows as Sent[]).map((r) => [r.line, r.mode])
+	).toEqual([
+		[2, 'add'],
+		[3, 'set'],
+		[4, 'add'],
+		[6, 'add'],
+	]);
+	expect(tidy(get(w, 'import-counts').text())).toBe(
+		'Created0Added to3Set1Skipped1Failed0'
+	);
+	// What was really booked for the line that was set.
+	expect(tidy(w.text())).toContain('−3 pc');
+	expect(state.drafts.size).toBe(0);
+	w.unmount();
+});
+
+const many = ['Name;Menge', ...Array.from({ length: 120 }, () => 'Milk;1')];
+
+it('goes on after a failed batch with the same import id', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, many.join('\n'));
+	await next(w);
+	state.fail = 2;
+	await click(w, 'import-start');
+	expect(state.batches).toHaveLength(2);
+	expect(w.text()).toContain('The import has stopped');
+	expect(tidy(w.text())).toContain('50 of 120 lines');
+	expect(state.drafts.size).toBe(1);
+	await click(w, 'import-resume');
+	expect(state.batches[2]).toEqual(state.batches[1]);
+	expect(has(w, 'import-done')).toBe(true);
+	expect(state.batches.map((b) => (b.rows as Sent[]).length)).toEqual([
+		50, 50, 50, 20,
+	]);
+	w.unmount();
+});
+
+it('offers to go on after a reload and sends every line again', async () => {
+	const first = await open();
+	await choose(first.wrapper, many.join('\n'));
+	await next(first.wrapper);
+	state.fail = 2;
+	await click(first.wrapper, 'import-start');
+	first.wrapper.unmount();
+	const before = [...state.batches];
+	state.batches.length = 0;
+	state.fail = 0;
+
+	const { wrapper: w } = await open();
+	expect(get(w, 'import-draft').text()).toContain('list.csv');
+	await click(w, 'import-continue');
+	expect(state.batches.slice(0, 2)).toEqual(before);
+	expect(state.batches).toHaveLength(3);
+	expect(has(w, 'import-done')).toBe(true);
+	expect(state.drafts.size).toBe(0);
+	w.unmount();
+});
+
+it('asks before the page is left while it runs', async () => {
+	const { wrapper: w, router } = await open();
+	await choose(w, CSV);
+	await next(w);
+	let release = () => {};
+	state.gate = new Promise((resolve) => (release = resolve));
+	await click(w, 'import-start');
+	const unload = () => {
+		const event = new Event('beforeunload', { cancelable: true });
+		window.dispatchEvent(event);
+		return event.defaultPrevented;
+	};
+	expect(unload()).toBe(true);
+	await router.push('/');
+	expect(state.confirm).toHaveBeenCalledOnce();
+	expect(router.currentRoute.value.path).toBe('/import');
+	release();
+	await flushPromises();
+	expect(unload()).toBe(false);
+	await router.push('/');
+	expect(state.confirm).toHaveBeenCalledOnce();
+	expect(router.currentRoute.value.path).toBe('/');
+	w.unmount();
+});
+
+it('says so when the browser cannot remember the import', async () => {
+	state.storeFails = true;
+	const { wrapper: w } = await open();
+	await choose(w, CSV);
+	await next(w);
+	let release = () => {};
+	state.gate = new Promise((resolve) => (release = resolve));
+	await click(w, 'import-start');
+	expect(w.text()).toContain('Your browser does not remember this import');
+	release();
+	await flushPromises();
+	expect(has(w, 'import-done')).toBe(true);
+	w.unmount();
+});
+
+it('offers a member no new locations and a viewer nothing', async () => {
+	const member = await open('member');
+	await choose(member.wrapper, CSV);
+	expect(has(member.wrapper, 'import-create-locations')).toBe(false);
+	await next(member.wrapper);
+	expect(state.previews[0]).toMatchObject({ createLocations: false });
+	member.wrapper.unmount();
+	const { wrapper: w } = await open('viewer');
+	expect(w.text()).toContain('you need to be allowed to book');
+	expect(w.find('input[type="file"]').exists()).toBe(false);
+	w.unmount();
+});
+
+it('drops an unfinished import on request', async () => {
+	state.drafts.set('u1:s1', {
+		importId: 'i',
+		startedAt: Date.now(),
+		fileName: 'old.csv',
+		header: [],
+		rows: [],
+		skipped: 0,
+		createLocations: false,
+		locationId: null,
+	} satisfies ImportDraft);
+	const { wrapper: w } = await open();
+	const discard = get(w, 'import-draft')
+		.findAll('button')
+		.find((b) => b.text() === 'Discard')!;
+	await discard.trigger('click');
+	await flushPromises();
+	expect(has(w, 'import-draft')).toBe(false);
+	expect(state.drafts.size).toBe(0);
+	w.unmount();
+});

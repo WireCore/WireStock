@@ -2,6 +2,7 @@ import { defineStore } from 'pinia';
 import { computed, ref } from 'vue';
 import { i18n } from '../i18n';
 import { authClient } from '../lib/authClient';
+import { dropDrafts } from '../lib/importDraft';
 import { GqlError, gql, type AuthErrorCode } from '../lib/graphql';
 import { meDocument } from '../lib/me';
 import { resetUserState } from '../lib/userState';
@@ -71,6 +72,7 @@ export const useSessionStore = defineStore('session', () => {
 		stopRefresh();
 		await authClient.signOut();
 		resetUserState();
+		void dropDrafts().catch(() => undefined);
 		status.value = 'anonymous';
 	}
 

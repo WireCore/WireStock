@@ -86,7 +86,10 @@ mode) — and for working on it.
   the purchase straight into stock.
 - **Best-before reminders** by e-mail and on the phone.
 - **Photos and files** in S3-compatible storage.
-- **CSV export** of stock, movements and products.
+- **CSV export** of stock, movements and products, and **CSV import** of
+  products and stock (up to 5,000 lines) with a preview and a choice per line:
+  add, set or skip. The exports of products and stock can be imported as they
+  are.
 - **Sign-in** with accounts of its own (two-factor login, invitations) or
   through WireCloud.
 - **German and English** in the web app, the mobile app and the mails.

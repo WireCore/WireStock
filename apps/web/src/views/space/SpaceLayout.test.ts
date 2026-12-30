@@ -139,6 +139,7 @@ async function mountView(path = '/spaces/s1') {
 						name: 'space-shopping',
 						component: stub,
 					},
+					{ path: 'import', name: 'space-import', component: stub },
 					{ path: 'history', name: 'space-history', component: stub },
 					{ path: 'catalog', name: 'catalog', component: stub },
 					{ path: 'members', name: 'space-members', component: stub },
@@ -406,4 +407,22 @@ it('an unknown location goes back to the whole stock', async () => {
 	await flushPromises();
 	expect(router.currentRoute.value.name).toBe('space');
 	wrapper.unmount();
+});
+
+it('offers the import to those who book, not on its own page', async () => {
+	const button = '[data-testid="import"]';
+	const viewer = await mountView();
+	expect(viewer.wrapper.find(button).exists()).toBe(false);
+	viewer.wrapper.unmount();
+	role = 'member';
+	const { wrapper } = await mountView();
+	expect(wrapper.get(button).attributes('href')).toBe('/spaces/s1/import');
+	await wrapper.get(button).trigger('click');
+	await flushPromises();
+	expect(wrapper.find(button).exists()).toBe(false);
+	wrapper.unmount();
+	readOnlyReason = 'QUOTA_EXCEEDED';
+	const locked = await mountView();
+	expect(locked.wrapper.find(button).exists()).toBe(false);
+	locked.wrapper.unmount();
 });

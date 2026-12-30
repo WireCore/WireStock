@@ -3,7 +3,7 @@
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink, RouterView, useRoute } from 'vue-router';
 	import { useQuery, useQueryClient } from '@tanstack/vue-query';
-	import { Download, PackagePlus, ScanBarcode } from '@lucide/vue';
+	import { Download, PackagePlus, ScanBarcode, Upload } from '@lucide/vue';
 	import {
 		Alert,
 		Badge,
@@ -70,9 +70,11 @@
 				]
 			: []),
 	]);
-	// A location page belongs to the stock tab.
+	// A location page and the import belong to the stock tab.
 	const currentTab = computed(() =>
-		route.name === 'space-location' ? 'space' : route.name
+		['space-location', 'space-import'].includes(String(route.name))
+			? 'space'
+			: route.name
 	);
 	// The strip scrolls inside itself on phones; the current tab stays in view.
 	const strip = ref<HTMLElement>();
@@ -170,6 +172,7 @@
 				titleRow: 'min-w-0 flex-nowrap',
 				title: 'truncate',
 				meta: 'shrink-0',
+				actions: 'ws-touch',
 			}"
 		>
 			<!-- PageHeader has one status badge; the second (meta) stays on the
@@ -180,7 +183,16 @@
 				}}</Badge>
 				<Badge v-else variant="outline">{{ t('roles.viewer') }}</Badge>
 			</template>
-			<template #actions>
+			<template v-if="route.name !== 'space-import'" #actions>
+				<Button v-if="writable" as-child variant="outline"
+					><RouterLink
+						:to="{ name: 'space-import', params: { id } }"
+						data-testid="import"
+						><Upload class="size-4" aria-hidden="true" />{{
+							t('spaces.import')
+						}}</RouterLink
+					></Button
+				>
 				<Menu :items="exports" placement="bottom-end">
 					<Button
 						variant="outline"

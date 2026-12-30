@@ -95,6 +95,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 									import('./views/space/HistoryTab.vue'),
 							},
 							{
+								path: 'import',
+								name: 'space-import',
+								component: () =>
+									import('./views/space/ImportTab.vue'),
+							},
+							{
 								path: 'catalog',
 								name: 'catalog',
 								component: () =>

@@ -1,0 +1,370 @@
+<script setup lang="ts">
+	import { computed, ref, watch } from 'vue';
+	import { useI18n } from 'vue-i18n';
+	import { Download } from '@lucide/vue';
+	import { formatQuantity } from '@wirestock/client';
+	import {
+		Alert,
+		Badge,
+		Button,
+		Menu,
+		NativeSelect,
+		Pagination,
+	} from '@wirecore/wirelayer-vue';
+	import {
+		DataTable,
+		type DataTableColumn,
+	} from '@wirecore/wirelayer-vue/data-table';
+	import TabularNum from '../TabularNum.vue';
+	import {
+		PAGE,
+		problemText,
+		type Mode,
+		type ReviewRow,
+	} from '../../lib/imports';
+	import { vTableRoles } from '../../lib/tableRoles';
+
+	const props = defineProps<{
+		rows: ReviewRow[];
+		/// New products the plan still allows; null: no limit.
+		productsLeft: number | null;
+		/// The stock is another one than when the overview was made.
+		outdated: boolean;
+		busy: boolean;
+	}>();
+	const emit = defineEmits<{
+		back: [];
+		start: [];
+		errors: [];
+		choose: [lines: number[], mode: Mode];
+	}>();
+	const { t, locale } = useI18n();
+
+	const of = (action: string) =>
+		props.rows.filter((r) => r.action === action);
+	const taken = (action: string) =>
+		of(action).filter((r) => r.mode !== 'skip').length;
+	const errors = computed(() => of('error').length);
+	const count = computed(() => taken('create') + taken('update'));
+
+	const filter = ref('');
+	const page = ref(1);
+	const filters = computed(() => [
+		{ value: '', label: t('import.all', { n: plain(props.rows.length) }) },
+		{
+			value: 'create',
+			label: t('import.filterCreate', { n: plain(of('create').length) }),
+		},
+		{
+			value: 'update',
+			label: t('import.filterUpdate', { n: plain(of('update').length) }),
+		},
+		{
+			value: 'error',
+			label: t('import.filterError', { n: plain(errors.value) }),
+		},
+	]);
+	const shown = computed(() =>
+		filter.value ? of(filter.value) : props.rows
+	);
+	watch(filter, () => (page.value = 1));
+	/// The shown lines, on all pages, that have a choice.
+	const open = computed(() =>
+		shown.value.filter((r) => r.action !== 'error')
+	);
+	const modes = (['add', 'set', 'skip'] as const).map((value) => ({
+		value,
+		label: t(`import.modes.${value}`),
+	}));
+	/// A line without a quantity is taken over or not.
+	const choices = (r: ReviewRow) =>
+		r.quantity == null
+			? [
+					{ value: 'add', label: t('import.modes.apply') },
+					{ value: 'skip', label: t('import.modes.skip') },
+				]
+			: modes;
+	function chooseAll(mode: string) {
+		emit(
+			'choose',
+			open.value.map((r) => r.line),
+			mode as Mode
+		);
+	}
+
+	const columns = computed<DataTableColumn<ReviewRow>[]>(() => [
+		{
+			id: 'line',
+			header: t('import.line'),
+			cellClass: 'text-muted max-sm:hidden!',
+		},
+		{
+			id: 'item',
+			header: t('import.item'),
+			cellClass: 'max-sm:col-span-2 wrap-anywhere',
+		},
+		{
+			id: 'place',
+			header: t('import.place'),
+			cellClass: (r) =>
+				r.locationPath
+					? 'max-sm:col-span-2 sm:min-w-40 wrap-anywhere'
+					: 'max-sm:hidden!',
+		},
+		{
+			id: 'change',
+			header: t('import.change'),
+			cellClass: (r) =>
+				r.now === null ? 'max-sm:hidden!' : 'max-sm:col-span-2',
+		},
+		{
+			id: 'action',
+			header: t('import.action'),
+			cellClass: (r) =>
+				r.action === 'error'
+					? 'max-sm:col-span-2 wrap-anywhere'
+					: 'max-sm:self-center',
+		},
+		{
+			id: 'choice',
+			header: t('import.choice'),
+			cellClass: (r) => (r.action === 'error' ? 'max-sm:hidden!' : ''),
+		},
+	]);
+	// On phones a line is a card, its state and choice side by side at the end.
+	const cards = {
+		table: 'max-sm:block max-sm:[&>tbody]:block',
+		head: 'max-sm:sr-only',
+		row: 'max-sm:grid max-sm:grid-cols-[auto_minmax(0,1fr)] max-sm:py-2 max-sm:border-b max-sm:border-line max-sm:*:border-b-0',
+		td: 'max-sm:block max-sm:py-1',
+	};
+	const rowId = (r: ReviewRow) => String(r.line);
+	const nameOf = (r: ReviewRow) =>
+		r.productName ?? r.row.name ?? r.row.code ?? '–';
+	const quantity = (n: number, r: ReviewRow) =>
+		formatQuantity(n, r.baseUnit ?? r.row.unit ?? '', locale.value).trim();
+	const plain = (n: number) => formatQuantity(n, '', locale.value).trim();
+	const dateText = (iso: string) =>
+		new Intl.DateTimeFormat(locale.value, {
+			day: '2-digit',
+			month: '2-digit',
+			year: 'numeric',
+			timeZone: 'UTC',
+		}).format(new Date(iso));
+	const state = (r: ReviewRow) =>
+		r.action !== 'error' && r.mode === 'skip'
+			? 'skip'
+			: r.unchanged && r.mode !== 'set'
+				? 'unchanged'
+				: r.action;
+	const VARIANTS: Record<string, 'success' | 'info' | 'danger'> = {
+		create: 'success',
+		update: 'info',
+		error: 'danger',
+	};
+</script>
+
+<template>
+	<section v-table-roles class="flex min-w-0 flex-col gap-6">
+		<h2 class="sr-only">{{ t('import.check') }}</h2>
+		<dl class="flex flex-wrap gap-x-12 gap-y-3" data-testid="import-counts">
+			<div
+				v-for="[label, n] in [
+					['willCreate', taken('create')],
+					['willUpdate', taken('update')],
+					['withErrors', errors],
+				] as const"
+				:key="label"
+			>
+				<dt class="text-[13px] text-muted">
+					{{ t(`import.${label}`) }}
+				</dt>
+				<dd class="text-[28px]/9 font-semibold tracking-[-0.03em]">
+					{{ plain(n) }}
+				</dd>
+			</div>
+		</dl>
+		<div role="status" class="empty:hidden">
+			<Alert
+				v-if="outdated"
+				status="warn"
+				:title="t('import.changedTitle')"
+				data-testid="import-changed"
+				>{{ t('import.changedText') }}</Alert
+			>
+		</div>
+		<Alert
+			v-if="rows.some((r) => r.reason === 'LIMIT')"
+			status="warn"
+			:title="t('import.limitTitle')"
+			>{{ t('import.limitText', productsLeft ?? 0) }}</Alert
+		>
+		<Alert
+			v-if="errors"
+			status="warn"
+			:title="t('import.errorsTitle', errors)"
+			>{{ t('import.errorsText') }}
+			<template #actions>
+				<Button
+					variant="outline"
+					size="sm"
+					:leading-icon="Download"
+					data-testid="import-errors"
+					@click="emit('errors')"
+					>{{ t('import.errorsCsv') }}</Button
+				>
+			</template>
+		</Alert>
+		<div class="flex flex-wrap items-center gap-3">
+			<NativeSelect
+				v-model="filter"
+				class="w-60 max-sm:w-full"
+				:aria-label="t('import.filter')"
+				:items="filters"
+				data-testid="import-filter"
+			/>
+			<Menu
+				:items="modes"
+				:classes="{ content: 'max-sm:[&_[role=menuitem]]:h-11' }"
+				@select="chooseAll"
+			>
+				<Button
+					variant="outline"
+					:disabled="!open.length"
+					data-testid="import-all"
+					>{{
+						t(
+							'import.forAll',
+							{ n: plain(open.length) },
+							open.length
+						)
+					}}</Button
+				>
+			</Menu>
+		</div>
+		<DataTable
+			:data="shown.slice((page - 1) * PAGE, page * PAGE)"
+			:columns="columns"
+			:caption="t('import.caption')"
+			:get-row-id="rowId"
+			:empty-text="t('import.none')"
+			:classes="cards"
+		>
+			<template #cell-line="{ row }"
+				><span class="ws-num">{{ row.line }}</span></template
+			>
+			<template #cell-item="{ row }">
+				<span class="flex flex-col">
+					<span class="font-semibold">{{ nameOf(row) }}</span>
+					<span class="text-[13px] text-muted sm:hidden">{{
+						t('import.lineOf', { n: row.line })
+					}}</span>
+					<span
+						v-if="row.kept.length"
+						class="text-[13px] text-muted"
+						data-testid="import-kept"
+						>{{
+							t('import.kept', {
+								fields: row.kept
+									.map((f) => t(`import.fields.${f}`))
+									.join(', '),
+							})
+						}}</span
+					>
+				</span>
+			</template>
+			<template #cell-place="{ row }">
+				<span class="flex flex-col items-start">
+					<span>{{ row.locationPath ?? '–' }}</span>
+					<span
+						v-if="row.newLocation"
+						class="text-[13px] text-muted"
+						>{{ t('import.newPlace') }}</span
+					>
+					<TabularNum
+						v-if="row.expiresOn"
+						class="text-[13px] text-muted"
+						:text="
+							t('import.until', { date: dateText(row.expiresOn) })
+						"
+					/>
+				</span>
+			</template>
+			<template #cell-change="{ row }">
+				<span
+					v-if="row.now !== null && row.after !== null"
+					class="flex flex-col"
+				>
+					<span data-testid="import-change"
+						><span class="sr-only">{{
+							`${t('import.from')} `
+						}}</span
+						><TabularNum
+							class="text-muted"
+							:text="plain(row.now)" /><span aria-hidden="true">
+							→ </span
+						><span class="sr-only">{{ ` ${t('import.to')} ` }}</span
+						><TabularNum
+							class="font-semibold"
+							:text="quantity(row.after, row)"
+					/></span>
+					<span
+						v-if="row.otherStock"
+						class="text-[13px] text-muted"
+						>{{
+							t('import.other', {
+								quantity: quantity(Number(row.otherStock), row),
+							})
+						}}</span
+					>
+				</span>
+				<template v-else>–</template>
+			</template>
+			<template #cell-action="{ row }">
+				<span v-if="row.action === 'error'" class="text-danger">{{
+					problemText(row, row.row)
+				}}</span>
+				<Badge v-else :variant="VARIANTS[state(row)] ?? 'outline'">{{
+					t(`import.actions.${state(row)}`)
+				}}</Badge>
+			</template>
+			<template #cell-choice="{ row }">
+				<NativeSelect
+					v-if="row.action !== 'error'"
+					:model-value="row.mode"
+					:items="choices(row)"
+					class="min-w-40"
+					:aria-label="t('import.choiceOf', { n: row.line })"
+					data-testid="import-mode"
+					@update:model-value="
+						(v) => emit('choose', [row.line], v as Mode)
+					"
+				/>
+			</template>
+		</DataTable>
+		<Pagination
+			v-model:page="page"
+			:count="shown.length"
+			:page-size="PAGE"
+			variant="auto"
+			show-summary
+			hide-single-page
+			:classes="{ trigger: 'max-sm:size-11' }"
+		/>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button
+				:disabled="!count || busy"
+				data-testid="import-start"
+				@click="emit('start')"
+				>{{
+					busy
+						? t('import.checking')
+						: t('import.start', { n: plain(count) }, count)
+				}}</Button
+			>
+			<Button variant="outline" :disabled="busy" @click="emit('back')">{{
+				t('import.back')
+			}}</Button>
+		</div>
+	</section>
+</template>

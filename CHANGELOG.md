@@ -37,6 +37,13 @@ All notable changes to WireStock. The format follows
   best-before dates the stock list shows the category.
 - Scanning the code of a pack whose product is hidden from you books that pack
   instead of a single piece.
+- CSV import ("Importieren" in a space): products and stock from a file with up
+  to 5,000 lines, also from the own exports. Columns are matched by their names,
+  missing locations can be created, and an overview shows what every line would
+  do before anything is written. Each line can be added, set or skipped; lines
+  with errors can be downloaded with the reason. An interrupted import goes on
+  without booking anything twice.
+- API: `importPreview` and `importRows`.
 - API: `mergePreview`, `mergeProducts`, `linkProductToWcpd`, `updateProducts`,
   `moveStock`, `searchProductDatabase(includeKnown)`; `lookupCode` names the
   unit of a hidden product.
@@ -49,6 +56,9 @@ All notable changes to WireStock. The format follows
 
 ### Changed
 
+- The products export writes `\`, `;` and `=` in the names of units with a
+  backslash in front, so that the column can be read again.
+- `/graphql` accepts requests up to 16 MB, for the import.
 - The last manager grant of a space can no longer be removed or downgraded,
   except by the space's owner; the server enforces it (`LAST_MANAGER`).
 - Existing business spaces get the modules for units and minimum stock switched
