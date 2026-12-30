@@ -29,6 +29,23 @@ describe('graphql', () => {
 		expect(res.json().errors[0].extensions.code).toBe('A-AUTH');
 	});
 
+	// The limits on size and tokens are those of HTTP requests.
+	it('takes no websocket', async () => {
+		const own = buildServer();
+		const url = await own.listen({ host: '127.0.0.1', port: 0 });
+		const socket = new WebSocket(
+			`${url.replace('http', 'ws')}/graphql`,
+			'graphql-transport-ws'
+		);
+		const opened = await new Promise((resolve) => {
+			socket.onopen = () => resolve(true);
+			socket.onerror = () => resolve(false);
+		});
+		socket.close();
+		await own.close();
+		expect(opened).toBe(false);
+	});
+
 	it('me with cookie returns the user and memberships', async () => {
 		const { cookie, userId } = await signUpAndSignIn(app, {
 			email: 'admin@example.com',

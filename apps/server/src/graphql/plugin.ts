@@ -67,7 +67,6 @@ export function registerGraphql(app: FastifyInstance): void {
 		context: createContext,
 		graphiql: !production,
 		queryDepth: 10,
-		subscription: true,
 		// The largest query of our apps has about 80 tokens.
 		graphql: { parseOptions: { maxTokens: MAX_QUERY_TOKENS } },
 		// `importPreview` takes up to 5,000 lines in one request.
