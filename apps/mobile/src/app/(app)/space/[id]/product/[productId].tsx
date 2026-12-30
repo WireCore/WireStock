@@ -10,7 +10,7 @@ import { unitContent } from '@wirestock/client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, Pencil, Plus, ShoppingCart } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { AccessibilityInfo, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { BookingSheet } from '../../../../../components/booking/BookingSheet';
 import { OpenSheet } from '../../../../../components/booking/OpenSheet';
@@ -19,7 +19,12 @@ import { StockRow } from '../../../../../components/stock/StockRow';
 import { ImageTile } from '../../../../../components/ui/ListRow';
 import { t, useLocale } from '../../../../../i18n';
 import type { BookingKind, Row } from '../../../../../lib/booking';
-import { canUndo, undoMark } from '../../../../../lib/queue';
+import {
+	canUndo,
+	markState,
+	undoMark,
+	useQueue,
+} from '../../../../../lib/queue';
 import { isNew, useStock } from '../../../../../lib/shownStock';
 import { markAlmostEmpty } from '../../../../../lib/shopping';
 import { canCreate, canEdit, useProduct } from '../../../../../lib/products';
@@ -32,6 +37,8 @@ import {
 const ROW_ACTIONS = ['consume', 'open', 'move', 'empty'] as const;
 /// How long a mark as almost empty can be taken back.
 const UNDO_MS = 8000;
+/// The same with a screen reader, which has to get there first.
+const UNDO_READER_MS = 60_000;
 
 /// A product with its stock rows: receive it, or consume, open, move or empty a
 /// row. `unitId`: it was opened by the code of a pack.
@@ -66,9 +73,22 @@ export default function ProductScreen() {
 	const [mark, setMark] = useState<string>();
 	useEffect(() => {
 		if (!mark) return;
-		const timer = setTimeout(() => setMark(undefined), UNDO_MS);
-		return () => clearTimeout(timer);
+		const end = (ms: number) => setTimeout(() => setMark(undefined), ms);
+		let timer = end(UNDO_MS);
+		let over = false;
+		void AccessibilityInfo.isScreenReaderEnabled().then((on) => {
+			if (!on || over) return;
+			clearTimeout(timer);
+			timer = end(UNDO_READER_MS);
+		});
+		return () => {
+			over = true;
+			clearTimeout(timer);
+		};
 	}, [mark]);
+	const queue = useQueue();
+	// Refused it is in „Prüfen“ and not on the list.
+	const marked = mark && markState(mark, queue);
 	const [failed, setFailed] = useState(false);
 	const [sheet, setSheet] = useState<{ kind: BookingKind; row?: Row }>();
 	const canOpen = (row: Row) =>
@@ -224,11 +244,15 @@ export default function ProductScreen() {
 					)}
 				</View>
 			</ScrollView>
-			{mark && (
+			{mark && marked && (
 				<View className="absolute inset-x-4 bottom-4">
 					<Alert
-						status="success"
-						title={t('shopping.marked')}
+						status={marked === 'sent' ? 'success' : 'info'}
+						title={
+							marked === 'sent'
+								? t('shopping.marked')
+								: `${t('shopping.almostEmpty')}: ${t('shopping.waiting')}`
+						}
 						actions={
 							// Not when the product was on the list before.
 							canUndo(mark) && (

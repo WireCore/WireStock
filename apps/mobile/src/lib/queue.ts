@@ -69,7 +69,10 @@ export type QueueEntry = {
 	label: string;
 	/// For the shown stock (`shownStock.ts`): what a booking is about. Missing
 	/// in entries of an app before 0.3 and where it changes no known stock.
-	names?: Pick<Booking, 'product' | 'location' | 'toLocation'>;
+	names?: Pick<Booking, 'product' | 'location' | 'toLocation'> & {
+		/// The dates of the row it names, for when that is not listed any more.
+		row?: Pick<Row, 'expiresOn' | 'openedOn'>;
+	};
 	/// Of `updateProduct` and `setSetting`; the input is made from it.
 	edit?: ProductEdit;
 	/// Of `almostEmpty`.
@@ -78,9 +81,13 @@ export type QueueEntry = {
 		/// The open lines before the mark was first sent. Without them it never
 		/// left the phone.
 		known?: string[];
-		/// Taken back while it may have been on its way: its line goes again.
-		undone?: true;
+		/// When it was taken back while it may have been on its way: its line
+		/// goes again.
+		undone?: number;
 	};
+	/// Of a `removeShopping` that takes a mark back: the line as the mark made
+	/// it, and when the person asked for it.
+	undo?: { revision: number; at: number };
 	/// A refused edit whose product is gone: the one it was merged into, null
 	/// when it was deleted.
 	kept?: { id: string; name: string } | null;
@@ -118,6 +125,10 @@ const REJECTED = new Set([
 const MAX_SERVER_ERRORS = 5;
 /// A booking whose answer does not come is sent again (the server replays it).
 const TIMEOUT_MS = 20_000;
+/// An undo is for a wrong tap and may wait out a short gap in the network.
+/// Later others may count on the line, and a repeated mark leaves no trace on
+/// it, so the line stays.
+const MAX_UNDO_MS = 10 * 60_000;
 const BACKOFF_MS = [5_000, 15_000, 60_000, 300_000];
 
 const empty: QueueState = { pending: [], failed: [] };
@@ -436,6 +447,17 @@ const undos = new Map<string, QueueEntry | null>();
 const pendingEntry = (id: string) =>
 	queueState().pending.find((e) => e.id === id);
 
+/// Whether a mark was sent; undefined when the server refused it.
+export const markState = (
+	id: string,
+	{ pending, failed }: QueueState
+): 'waiting' | 'sent' | undefined =>
+	pending.some((e) => e.id === id)
+		? 'waiting'
+		: failed.some((e) => e.id === id)
+			? undefined
+			: 'sent';
+
 /// Whether a mark can be taken back: it waits, or it made the line.
 export const canUndo = (id: string): boolean => {
 	const entry = pendingEntry(id);
@@ -450,12 +472,20 @@ export function undoMark(id: string): void {
 	save((s) => ({
 		...s,
 		pending: undo
-			? [...s.pending, undo]
+			? [
+					...s.pending,
+					{ ...undo, undo: { ...undo.undo!, at: Date.now() } },
+				]
 			: s.pending.flatMap((e) =>
 					e.id !== id || !e.mark
 						? [e]
 						: e.mark.known
-							? [{ ...e, mark: { ...e.mark, undone: true } }]
+							? [
+									{
+										...e,
+										mark: { ...e.mark, undone: Date.now() },
+									},
+								]
 							: []
 				),
 	}));
@@ -479,6 +509,7 @@ function marked(
 				id: `undo-${line.id}`,
 				mutation: 'removeShopping',
 				variables: { id: line.id },
+				undo: { revision: line.revision, at: mark?.undone ?? 0 },
 				label: `${t('shopping.undo')} · ${entry.label}`,
 				unanswered: undefined,
 				serverErrors: 0,
@@ -489,8 +520,9 @@ function marked(
 	save((s) => ({
 		...s,
 		pending: [
-			...without(s.pending, entry.id),
+			// First, as the product may be marked again behind it.
 			...(mark?.undone && undo ? [undo] : []),
+			...without(s.pending, entry.id),
 		],
 	}));
 }
@@ -668,6 +700,21 @@ async function send(): Promise<boolean> {
 						e.id === entry.id ? { ...e, ...next } : e
 					),
 				}));
+			const drop = () => {
+				save((s) => ({
+					...s,
+					pending: without(s.pending, entry.id),
+				}));
+				changed.add(entry.spaceId);
+			};
+			const undoneAt = entry.undo?.at ?? entry.mark?.undone;
+			if (
+				undoneAt !== undefined &&
+				Math.abs(Date.now() - undoneAt) > MAX_UNDO_MS
+			) {
+				drop();
+				continue;
+			}
 			change({ unanswered: entry.unanswered ?? Date.now() });
 			const abort = new AbortController();
 			const timeout = setTimeout(() => abort.abort(), TIMEOUT_MS);
@@ -702,6 +749,24 @@ async function send(): Promise<boolean> {
 							known: shoppingList.map((l) => l.id),
 						},
 					});
+				}
+				if (entry.undo) {
+					const { shoppingList } = await gql(
+						openLinesDocument,
+						{ spaceId: entry.spaceId },
+						abort.signal
+					);
+					const line = shoppingList.find(
+						(l) => l.id === entry.variables.id
+					);
+					// Gone, or somebody edited it: it is theirs now.
+					if (
+						line?.source !== 'almostEmpty' ||
+						line.revision !== entry.undo.revision
+					) {
+						drop();
+						continue;
+					}
 				}
 				const answer = await gql(
 					// shortcut: the variables were typed when queued; the union of
@@ -753,11 +818,7 @@ async function send(): Promise<boolean> {
 						(entry.mutation === 'removeShopping' &&
 							code === 'NOT_FOUND'))
 				) {
-					save((s) => ({
-						...s,
-						pending: without(s.pending, entry.id),
-					}));
-					changed.add(entry.spaceId);
+					drop();
 					continue;
 				}
 				if (entry.edit && code === 'CONFLICT') {

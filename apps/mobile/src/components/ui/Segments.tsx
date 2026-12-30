@@ -22,6 +22,9 @@ export function Segments({
 			value={value}
 			onValueChange={(v) => v !== null && onChange(v)}
 			aria-label={label}
+			title={label}
+			// The select takes '' for no choice.
+			placeholder={items.find((i) => i.value === '')?.label}
 			size="lg"
 		/>
 	) : (

@@ -206,22 +206,26 @@ false)`: at the start, when the app comes to the foreground, when the network
   shown; the server books with that factor even if the unit changed or went
   meanwhile, and the shown stock counts the same way. The code of a pack opens
   the product page with its unit (`unitId` in the route), which names the pack
-  and starts the sheets with it. A code looked up online brings its product into
+  and starts the booking sheets with it; "Geöffnet" starts in the base unit. A code looked up online brings its product into
   the copy.
 - **Default place.** With the module "minStock" a receipt, also one of a check-off,
   starts with the product's `defaultLocationId`.
 - **Opened packs** (module "expiry"): "Geöffnet" books `open` with the row, the day
   and the new date, which is never later than the row's. The latest day is today
   in the space's time zone. In the shown stock (`applyBookings` in
-  `src/lib/booking.ts`) rows match by product, place, date and `openedOn`, and
+  `src/lib/booking.ts`) rows match by product, place, date and `openedOn`, also
+  the named row of a booking once it is used up and not listed any more, and
   what an unopened row lacks comes from the opened ones, as on the server. A row
   that only a waiting booking made has no actions until it was sent.
 - **"Fast leer"** goes through the queue (`markAlmostEmpty`). The server picks the id
   of the line, so the app asks for the open lines right before it sends the mark:
   only a line that was not there before is removed by "Rückgängig" (8 seconds,
   `undoMark` in `queue.ts`). A mark that never left the phone is dropped; one
-  that may have arrived is sent again and its line then removed. Until it is sent
-  the shopping list shows it without a check-off.
+  that may have arrived is sent again and its line then removed. Right before a
+  removal the app asks for the open lines again: a line that was edited since
+  (`source`, `revision`) stays, and an undo that waited longer than 10 minutes
+  is dropped. Until the mark is sent the shopping list shows it without a
+  check-off; a line whose removal waits is left out.
 - **"Neuer Ort"** (managers, writable space) is online only and not in the queue: the
   server has no id that makes a repeated request harmless.
 

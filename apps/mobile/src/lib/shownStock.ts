@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import {
 	applyBookings,
 	inBase,
+	inOrder,
 	type BookingKind,
 	type Row,
 	type StockChange,
@@ -87,13 +88,13 @@ export function withWaiting(
 	spaceId: string,
 	queue: QueueState
 ): Row[] {
-	const booked = applyBookings(
-		rows,
-		queue.pending
-			.filter((e) => e.spaceId === spaceId && isMine(e))
-			.map(changeOf)
-			.filter((c) => c !== null)
-	);
+	const changes = queue.pending
+		.filter((e) => e.spaceId === spaceId && isMine(e))
+		.map(changeOf)
+		.filter((c) => c !== null);
+	const booked = changes.length
+		? inOrder(applyBookings(rows, changes))
+		: rows;
 	const edits = queue.pending.filter((e) => e.mutation === 'updateProduct');
 	if (!edits.length) return booked;
 	const edited = new Set(edits.map((e) => e.edit?.product.id));

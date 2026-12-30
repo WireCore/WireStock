@@ -142,6 +142,14 @@ export function markedLines(
 	});
 }
 
+/// The lines that go once an undo was sent: the list leaves them out already.
+export const removedLines = ({ pending }: QueueState) =>
+	new Set(
+		pending
+			.filter((e) => e.mutation === 'removeShopping' && isMine(e))
+			.map((e) => e.variables.id as string)
+	);
+
 /// Queues the check-off (with `receive`: and the receipt, one transaction on
 /// the server) and shows it at once, the receipt at `location` in the stock
 /// too; false when it is queued already.

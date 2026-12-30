@@ -34,6 +34,7 @@ import { useQueue } from '../../../../lib/queue';
 import {
 	addItem,
 	markedLines,
+	removedLines,
 	splitItems,
 	type ShoppingRow,
 } from '../../../../lib/shopping';
@@ -65,8 +66,12 @@ export default function ShoppingScreen() {
 	const [failed, setFailed] = useState(false);
 	const [checking, setChecking] = useState<ShoppingRow>();
 	const [showDone, setShowDone] = useState(false);
-	const { open, done } = splitItems(list.data ?? []);
-	const marked = markedLines(id, useQueue(), open);
+	const queue = useQueue();
+	const removed = removedLines(queue);
+	const { open, done } = splitItems(
+		(list.data ?? []).filter((r) => !removed.has(r.id))
+	);
+	const marked = markedLines(id, queue, open);
 	const onSuccess = useResolveClassNames('text-on-success').color as string;
 
 	// Empty is a line without a quantity; 0 is a typo.

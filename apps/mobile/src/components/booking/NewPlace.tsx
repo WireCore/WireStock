@@ -147,6 +147,7 @@ function NewPlaceSheet({
 						}))}
 						value={type}
 						onValueChange={(next) => next && setType(next)}
+						title={t('place.type')}
 						size="lg"
 					/>
 				</Field>
@@ -161,6 +162,8 @@ function NewPlaceSheet({
 						]}
 						value={parentId}
 						onValueChange={(next) => setParentId(next ?? '')}
+						title={t('place.parent')}
+						placeholder={t('place.top')}
 						size="lg"
 					/>
 				</Field>

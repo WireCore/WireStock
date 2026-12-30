@@ -10,6 +10,8 @@ import { createLocationDocument } from './spaces';
 type PlaceInput = VariablesOf<typeof createLocationDocument>['input'] & {
 	spaceId: string;
 };
+/// Without an answer for this long the sheet says so.
+const TIMEOUT_MS = 20_000;
 export type PlaceType = PlaceInput['type'];
 
 /// The types of a place, in the order of the web app.
@@ -30,8 +32,15 @@ export const PLACE_TYPES = [
 export async function createPlace(input: PlaceInput): Promise<CopyLocation> {
 	const { spaceId } = input;
 	const file = copyDb();
+	// No AbortSignal.timeout in Hermes.
+	const abort = new AbortController();
+	const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
 	try {
-		const { createLocation } = await gql(createLocationDocument, { input });
+		const { createLocation } = await gql(
+			createLocationDocument,
+			{ input },
+			abort.signal
+		);
 		// Not into the copy of another account.
 		if (copyDb() === file) {
 			try {
@@ -55,6 +64,8 @@ export async function createPlace(input: PlaceInput): Promise<CopyLocation> {
 			});
 		}
 		throw error;
+	} finally {
+		clearTimeout(timer);
 	}
 }
 

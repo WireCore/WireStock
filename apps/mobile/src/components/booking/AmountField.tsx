@@ -35,7 +35,8 @@ export function useAmount(
 		if (follows && !typed)
 			setValue(next ? inUnit(initial, next.factor) : initial);
 	};
-	if (chosen === undefined && units.some((u) => u.id === unitId))
+	// Not under an amount that was typed already.
+	if (chosen === undefined && !typed && units.some((u) => u.id === unitId))
 		choose(unitId);
 	const unit = chosen ?? undefined;
 	return {

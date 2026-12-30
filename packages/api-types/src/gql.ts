@@ -35,8 +35,8 @@ type Documents = {
     "\n\tquery AppShopping($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId, includeChecked: true) {\n\t\t\tid\n\t\t\tname\n\t\t\tquantity\n\t\t\tnote\n\t\t\tunit\n\t\t\tcheckedAt\n\t\t\trevision\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t\tunits {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tfactor\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppShoppingDocument,
     "\n\tmutation AppAddShopping($input: AddShoppingItemInput!) {\n\t\taddShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.AppAddShoppingDocument,
     "\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t\tbookedStockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppCheckShoppingDocument,
-    "\n\tquery AppOpenLines($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.AppOpenLinesDocument,
-    "\n\tmutation AppAlmostEmpty($spaceId: ID!, $productId: ID!) {\n\t\tmarkAlmostEmpty(spaceId: $spaceId, productId: $productId) {\n\t\t\tid\n\t\t\tsource\n\t\t\tcreatedById\n\t\t}\n\t}\n": typeof types.AppAlmostEmptyDocument,
+    "\n\tquery AppOpenLines($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tsource\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.AppOpenLinesDocument,
+    "\n\tmutation AppAlmostEmpty($spaceId: ID!, $productId: ID!) {\n\t\tmarkAlmostEmpty(spaceId: $spaceId, productId: $productId) {\n\t\t\tid\n\t\t\tsource\n\t\t\tcreatedById\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.AppAlmostEmptyDocument,
     "\n\tmutation AppRemoveShopping($id: ID!) {\n\t\tremoveShoppingItem(id: $id)\n\t}\n": typeof types.AppRemoveShoppingDocument,
     "\n\tmutation AppCreateLocation($input: CreateLocationInput!) {\n\t\tcreateLocation(input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\ttype\n\t\t\tmovable\n\t\t\timageUrl\n\t\t\trevision\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppCreateLocationDocument,
     "\n\tquery AppSettings {\n\t\tmySettings {\n\t\t\texpiryDays\n\t\t}\n\t}\n": typeof types.AppSettingsDocument,
@@ -131,8 +131,8 @@ const documents: Documents = {
     "\n\tquery AppShopping($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId, includeChecked: true) {\n\t\t\tid\n\t\t\tname\n\t\t\tquantity\n\t\t\tnote\n\t\t\tunit\n\t\t\tcheckedAt\n\t\t\trevision\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t\tunits {\n\t\t\t\t\tid\n\t\t\t\t\tname\n\t\t\t\t\tfactor\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n": types.AppShoppingDocument,
     "\n\tmutation AppAddShopping($input: AddShoppingItemInput!) {\n\t\taddShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.AppAddShoppingDocument,
     "\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t\tbookedStockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n": types.AppCheckShoppingDocument,
-    "\n\tquery AppOpenLines($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId) {\n\t\t\tid\n\t\t}\n\t}\n": types.AppOpenLinesDocument,
-    "\n\tmutation AppAlmostEmpty($spaceId: ID!, $productId: ID!) {\n\t\tmarkAlmostEmpty(spaceId: $spaceId, productId: $productId) {\n\t\t\tid\n\t\t\tsource\n\t\t\tcreatedById\n\t\t}\n\t}\n": types.AppAlmostEmptyDocument,
+    "\n\tquery AppOpenLines($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tsource\n\t\t\trevision\n\t\t}\n\t}\n": types.AppOpenLinesDocument,
+    "\n\tmutation AppAlmostEmpty($spaceId: ID!, $productId: ID!) {\n\t\tmarkAlmostEmpty(spaceId: $spaceId, productId: $productId) {\n\t\t\tid\n\t\t\tsource\n\t\t\tcreatedById\n\t\t\trevision\n\t\t}\n\t}\n": types.AppAlmostEmptyDocument,
     "\n\tmutation AppRemoveShopping($id: ID!) {\n\t\tremoveShoppingItem(id: $id)\n\t}\n": types.AppRemoveShoppingDocument,
     "\n\tmutation AppCreateLocation($input: CreateLocationInput!) {\n\t\tcreateLocation(input: $input) {\n\t\t\tid\n\t\t\tname\n\t\t\ttype\n\t\t\tmovable\n\t\t\timageUrl\n\t\t\trevision\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": types.AppCreateLocationDocument,
     "\n\tquery AppSettings {\n\t\tmySettings {\n\t\t\texpiryDays\n\t\t}\n\t}\n": types.AppSettingsDocument,
@@ -307,11 +307,11 @@ export function graphql(source: "\n\tmutation AppCheckShopping($input: CheckShop
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n\tquery AppOpenLines($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId) {\n\t\t\tid\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppOpenLines($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId) {\n\t\t\tid\n\t\t}\n\t}\n"];
+export function graphql(source: "\n\tquery AppOpenLines($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tsource\n\t\t\trevision\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery AppOpenLines($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tsource\n\t\t\trevision\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n\tmutation AppAlmostEmpty($spaceId: ID!, $productId: ID!) {\n\t\tmarkAlmostEmpty(spaceId: $spaceId, productId: $productId) {\n\t\t\tid\n\t\t\tsource\n\t\t\tcreatedById\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation AppAlmostEmpty($spaceId: ID!, $productId: ID!) {\n\t\tmarkAlmostEmpty(spaceId: $spaceId, productId: $productId) {\n\t\t\tid\n\t\t\tsource\n\t\t\tcreatedById\n\t\t}\n\t}\n"];
+export function graphql(source: "\n\tmutation AppAlmostEmpty($spaceId: ID!, $productId: ID!) {\n\t\tmarkAlmostEmpty(spaceId: $spaceId, productId: $productId) {\n\t\t\tid\n\t\t\tsource\n\t\t\tcreatedById\n\t\t\trevision\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation AppAlmostEmpty($spaceId: ID!, $productId: ID!) {\n\t\tmarkAlmostEmpty(spaceId: $spaceId, productId: $productId) {\n\t\t\tid\n\t\t\tsource\n\t\t\tcreatedById\n\t\t\trevision\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

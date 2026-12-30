@@ -10,7 +10,7 @@ import {
 	retry,
 	undoMark,
 } from './queue';
-import { markAlmostEmpty, markedLines } from './shopping';
+import { markAlmostEmpty, markedLines, removedLines } from './shopping';
 
 const milk = { id: 'p1', name: 'Milch' };
 type Line = {
@@ -18,6 +18,7 @@ type Line = {
 	productId: string;
 	source: string;
 	createdById: string;
+	revision: number;
 };
 /// The server's open lines.
 let lines: Line[];
@@ -34,6 +35,7 @@ const line = (id: string, more: Partial<Line> = {}): Line => ({
 	productId: 'p1',
 	source: 'almostEmpty',
 	createdById: 'a',
+	revision: 0,
 	...more,
 });
 const lost = () => {
@@ -54,7 +56,7 @@ function handle(operation: string, variables: Record<string, string>) {
 }
 
 beforeEach(async () => {
-	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 	setServerUrl('https://stock.example.com');
 	confirmServer('https://stock.example.com');
 	await setToken('token');
@@ -183,6 +185,110 @@ it('undo after a lost answer removes the line once it is known', async () => {
 	expect(queueState()).toEqual({ pending: [], failed: [] });
 });
 
+it('marked again after an undo on the way, the product is on the list', async () => {
+	after = (operation) => operation === 'AppAlmostEmpty' && lost();
+	undoMark(markAlmostEmpty('s1', milk));
+	const id = markAlmostEmpty('s1', milk);
+	await flush();
+	expect(queueState().pending).toHaveLength(1);
+	after = () => {};
+	await flush();
+	expect(lines).toHaveLength(1);
+
+	// The same while the answer is on its way.
+	lines = [];
+	let answer = () => {};
+	before = (operation) =>
+		operation === 'AppAlmostEmpty'
+			? new Promise<void>((resolve) => (answer = resolve))
+			: undefined;
+	got = [];
+	const first = markAlmostEmpty('s1', milk);
+	await vi.waitFor(() => expect(got).toEqual(['AppOpenLines']));
+	await vi.waitFor(() =>
+		expect(queueState().pending[0]!.mark!.known).toBeDefined()
+	);
+	undoMark(first);
+	const second = markAlmostEmpty('s1', milk);
+	expect(second).not.toBe(id);
+	before = () => {};
+	answer();
+	await flush();
+	expect(lines).toHaveLength(1);
+	expect(queueState()).toEqual({ pending: [], failed: [] });
+});
+
+/// A mark that was sent, and taken back without network.
+async function undoneOffline() {
+	const id = markAlmostEmpty('s1', milk);
+	await flush();
+	before = lost;
+	undoMark(id);
+	await flush();
+	expect(queueState().pending).toHaveLength(1);
+	before = () => {};
+	got = [];
+}
+
+it('an undo that waited removes its line while nobody touched it', async () => {
+	await undoneOffline();
+	await flush();
+	expect(lines).toEqual([]);
+	expect(queueState()).toEqual({ pending: [], failed: [] });
+});
+
+it.each([
+	['edited', { source: 'manual', revision: 1 }],
+	['changed in another way', { revision: 1 }],
+])('an undo that waited keeps a line that was %s', async (_how, change) => {
+	await undoneOffline();
+	lines = lines.map((l) => ({ ...l, ...change }));
+	await flush();
+	expect(lines).toHaveLength(1);
+	expect(got).toEqual(['AppOpenLines']);
+	expect(queueState()).toEqual({ pending: [], failed: [] });
+});
+
+it('an undo that waited leaves a line alone that was checked off', async () => {
+	await undoneOffline();
+	lines = [];
+	await flush();
+	expect(got).toEqual(['AppOpenLines']);
+	expect(queueState()).toEqual({ pending: [], failed: [] });
+});
+
+it('an old undo expires, the line stays', async () => {
+	await undoneOffline();
+	vi.setSystemTime(Date.now() + 11 * 60_000);
+	await flush();
+	expect(lines).toHaveLength(1);
+	expect(got).toEqual([]);
+	expect(queueState()).toEqual({ pending: [], failed: [] });
+});
+
+it('an old undo of a mark without an answer does not send the mark again', async () => {
+	before = (operation) =>
+		operation === 'AppAlmostEmpty' ? lost() : undefined;
+	const id = markAlmostEmpty('s1', milk);
+	await flush();
+	undoMark(id);
+	await flush();
+	before = () => {};
+	got = [];
+	vi.setSystemTime(Date.now() + 11 * 60_000);
+	await flush();
+	expect(got).toEqual([]);
+	expect(lines).toEqual([]);
+	expect(queueState()).toEqual({ pending: [], failed: [] });
+});
+
+it('a line whose removal waits is not in the list', async () => {
+	await undoneOffline();
+	expect([...removedLines(queueState())]).toEqual(ids());
+	await flush();
+	expect(removedLines(queueState()).size).toBe(0);
+});
+
 it('a repeated mark keeps its own line when nobody takes it back', async () => {
 	after = (operation) => operation === 'AppAlmostEmpty' && lost();
 	const id = markAlmostEmpty('s1', milk);
@@ -197,9 +303,10 @@ it('a repeated mark keeps its own line when nobody takes it back', async () => {
 it('a removal whose answer was lost, or of a line that is gone, is done', async () => {
 	const id = markAlmostEmpty('s1', milk);
 	await flush();
-	after = lost;
+	after = (operation) => operation === 'AppRemoveShopping' && lost();
 	undoMark(id);
 	await flush();
+	expect(lines).toEqual([]);
 	expect(queueState().pending).toHaveLength(1);
 	after = () => {};
 	await flush();

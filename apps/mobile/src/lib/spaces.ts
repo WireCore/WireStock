@@ -161,6 +161,8 @@ export const openLinesDocument = graphql(`
 	query AppOpenLines($spaceId: ID!) {
 		shoppingList(spaceId: $spaceId) {
 			id
+			source
+			revision
 		}
 	}
 `);
@@ -171,6 +173,7 @@ export const almostEmptyDocument = graphql(`
 			id
 			source
 			createdById
+			revision
 		}
 	}
 `);

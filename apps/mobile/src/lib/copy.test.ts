@@ -875,6 +875,101 @@ describe('waiting bookings', () => {
 		expect(shown()).toEqual([['Milch', '1']]);
 	});
 
+	it('a booking finds its row by place and dates once that was used up', async () => {
+		await keepAndSync('s1');
+		onlineManager.setOnline(false);
+		const offline = () => {
+			throw new TypeError('Network failed');
+		};
+		other = offline;
+		const [milkRow] = copyStock('s1');
+		const use = (movementId: string, quantity: string) =>
+			book(
+				{
+					movementId,
+					spaceId: 's1',
+					type: 'consume',
+					product: milk,
+					location: kitchen,
+					row: milkRow,
+					quantity,
+				},
+				'de'
+			);
+		use('m1', '2');
+		book(
+			{
+				movementId: 'm2',
+				spaceId: 's1',
+				type: 'receive',
+				product: milk,
+				location: kitchen,
+				quantity: '1',
+			},
+			'de'
+		);
+		use('m3', '1');
+		await flush();
+		expect(shown()).toEqual([]);
+		const seen: number[] = [];
+		const stop = subscribeQueue(() => seen.push(shown().length));
+		let sent = 0;
+		// Only the first gets through.
+		other = () =>
+			sent++
+				? offline()
+				: answered([{ quantity: '0', updatedAt: at(1) }]);
+		await flush();
+		stop();
+		expect(queueState().pending.map((e) => e.id)).toEqual(['m2', 'm3']);
+		expect(shown()).toEqual([]);
+		expect(seen.every((n) => n === 0)).toBe(true);
+		// Without the receipt the row goes below zero, as on the server.
+		const { pending } = queueState();
+		expect(
+			stockOf('s1', {}, { pending: pending.slice(1), failed: [] })
+		).toMatchObject([{ quantity: '-1', needsReview: true }]);
+	});
+
+	it('the shown rows are in the order of the server', async () => {
+		answers = [
+			first({
+				products: [product('p1', 'Milch'), product('p2', 'Zucker')],
+				stockItems: [
+					row('r1', 'p1', '2', { expiresOn: '2027-01-05' }),
+					row('r2', 'p1', '2'),
+					row('r3', 'p2', '1'),
+				],
+			}),
+		];
+		await keepAndSync('s1');
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		book(
+			{
+				movementId: 'm1',
+				spaceId: 's1',
+				type: 'open',
+				product: milk,
+				location: kitchen,
+				row: copyStock('s1')[0],
+				quantity: '1',
+				openedOn: '2026-12-30',
+				expiresOn: '2027-01-02',
+			},
+			'de'
+		);
+		expect(
+			stockOf('s1').map((r) => [r.product.name, r.expiresOn, r.quantity])
+		).toEqual([
+			['Milch', '2027-01-02', '1'],
+			['Milch', '2027-01-05', '1'],
+			['Milch', null, '2'],
+			['Zucker', null, '1'],
+		]);
+	});
+
 	it('sentAt is new with every attempt and not stored', async () => {
 		await keepAndSync('s1');
 		vi.useFakeTimers({ now: new Date('2026-12-30T10:00:00Z') });
@@ -949,13 +1044,13 @@ describe('waiting bookings', () => {
 			quantity: '3',
 		});
 		expect(shown()).toEqual([
-			['Milch', '1'],
-			['Milch', '1'],
 			['Äpfel', '3'],
+			['Milch', '1'],
+			['Milch', '1'],
 		]);
 		expect(shown({ locationId: 'l2' })).toEqual([
-			['Milch', '1'],
 			['Äpfel', '3'],
+			['Milch', '1'],
 		]);
 		expect(shown({ locationId: 'l1' })).toHaveLength(3);
 		expect(shown({ search: 'äpfel' })).toEqual([['Äpfel', '3']]);

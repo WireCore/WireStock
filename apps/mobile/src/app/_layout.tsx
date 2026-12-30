@@ -1,9 +1,11 @@
 import {
 	fonts,
 	LocaleProvider,
+	registerLocale,
 	setAppearance,
 	useColorScheme,
 } from '@wirecore/wirelayer-native';
+import { de } from '@wirecore/wirelayer-native/locales/de';
 import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { getRandomValues } from 'expo-crypto';
 import { useFonts } from 'expo-font';
@@ -32,6 +34,9 @@ import { useReminders } from '../lib/remindersSync';
 
 // Hermes has no Web Crypto; newMovementId (UUIDv7) needs getRandomValues.
 globalThis.crypto ??= { getRandomValues } as unknown as Crypto;
+
+// WireLayer's own labels (close, clear, increase); English is built in.
+registerLocale('de', de);
 
 // A reminder also shows while the app is open.
 Notifications.setNotificationHandler({

@@ -7,6 +7,7 @@ import {
 	type Unit,
 } from '@wirestock/client';
 import { t } from '../i18n';
+import { fold } from './copy';
 import { enqueue, flush } from './queue';
 
 type Place = { id: string; name: string };
@@ -66,6 +67,8 @@ export type StockChange = Pick<
 	/// The movement id.
 	id: string;
 	stockItemId?: string;
+	/// The dates of that row.
+	row?: Pick<Row, 'expiresOn' | 'openedOn'>;
 };
 
 /// The local date `days` after `now`, as `YYYY-MM-DD`.
@@ -164,6 +167,19 @@ const milli = (quantity: string) => Math.round(Number(quantity) * 1000);
 const plus = (quantity: string, delta: number) =>
 	String((milli(quantity) + delta) / 1000);
 
+/// Whether a row is the one of the product at `location` with those dates.
+const isRow =
+	(
+		b: StockChange,
+		location: Place,
+		{ expiresOn, openedOn }: Pick<Row, 'expiresOn' | 'openedOn'>
+	) =>
+	(r: Row) =>
+		r.product.id === b.product.id &&
+		r.location.id === location.id &&
+		day(r.expiresOn) === day(expiresOn) &&
+		day(r.openedOn) === day(openedOn);
+
 /// Adds `delta` thousandths to the row of the product at `location` with those
 /// dates, or a new row (its id is a placeholder until the booking was sent).
 function into(
@@ -173,11 +189,7 @@ function into(
 	{ expiresOn, openedOn }: Pick<Row, 'expiresOn' | 'openedOn'>,
 	delta: number
 ): Row[] {
-	const match = (r: Row) =>
-		r.product.id === b.product.id &&
-		r.location.id === location.id &&
-		day(r.expiresOn) === day(expiresOn) &&
-		day(r.openedOn) === day(openedOn);
+	const match = isRow(b, location, { expiresOn, openedOn });
 	if (rows.some(match))
 		return rows.map((r) =>
 			match(r) ? { ...r, quantity: plus(r.quantity, delta) } : r
@@ -204,6 +216,23 @@ function into(
 export const applyBookings = (rows: Row[], changes: StockChange[]): Row[] =>
 	changes.reduce(booked, rows).filter((r) => milli(r.quantity) !== 0);
 
+/// The rows in the order of the server's list: by name and dates, without one
+/// last.
+export function inOrder(rows: Row[]): Row[] {
+	const names = new Map<string, string>();
+	for (const { product } of rows)
+		if (!names.has(product.id)) names.set(product.id, fold(product.name));
+	const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+	return [...rows].sort(
+		(x, y) =>
+			compare(names.get(x.product.id)!, names.get(y.product.id)!) ||
+			compare(x.product.id, y.product.id) ||
+			compare(day(x.expiresOn) ?? '9999', day(y.expiresOn) ?? '9999') ||
+			compare(day(x.openedOn) ?? '9999', day(y.openedOn) ?? '9999') ||
+			compare(x.id, y.id)
+	);
+}
+
 /// The rows a booking takes from, in the server's order (`bookIn` and `fefo`
 /// in StockService.ts): the named one, and the opened ones after it when an
 /// unopened one holds too little. Without a name all of the product there,
@@ -227,9 +256,10 @@ function sources(rows: Row[], b: StockChange): Row[] {
 		return here.filter(
 			(r) => !b.expiresOn || day(r.expiresOn) === day(b.expiresOn)
 		);
-	// shortcut: a row that others used up, or that a merge joined with another,
-	// shows no change until the booking was sent; map it when people miss it.
-	const named = rows.find((r) => r.id === b.stockItemId);
+	// A row that was used up is not listed, one booked in since is the same.
+	const named =
+		rows.find((r) => r.id === b.stockItemId) ??
+		(b.row && rows.find(isRow(b, b.location, b.row)));
 	if (!named) return [];
 	const more = b.type === 'consume' || b.type === 'move';
 	return more && !named.openedOn
@@ -237,7 +267,12 @@ function sources(rows: Row[], b: StockChange): Row[] {
 		: [named];
 }
 
-function booked(rows: Row[], b: StockChange): Row[] {
+function booked(listed: Row[], b: StockChange): Row[] {
+	// The server still has a used up row, and takes it below zero.
+	const rows =
+		b.row && !listed.some((r) => r.id === b.stockItemId)
+			? into(listed, b, b.location, b.row, 0)
+			: listed;
 	const q = milli(b.quantity ?? '0');
 	if (b.type === 'receive')
 		return into(
@@ -325,6 +360,9 @@ export function book(b: Booking, locale: string): void {
 			product: b.product,
 			location: b.location,
 			toLocation: b.toLocation,
+			...(b.row && {
+				row: { expiresOn: b.row.expiresOn, openedOn: b.row.openedOn },
+			}),
 		},
 		label: [t(`booking.${b.type}`), b.product.name, amount]
 			.filter(Boolean)
