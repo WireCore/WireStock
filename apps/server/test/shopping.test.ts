@@ -223,6 +223,40 @@ describe('shopping list', () => {
 		expect(units).toEqual([{ name: 'Mandarinen', baseUnit: 'kg' }]);
 	});
 
+	it('a check-off answers with the rows of its receipt, also when repeated', async () => {
+		const { alice, spaceId, fridge } = await setup();
+		const query = CHECK.replace(
+			'product {',
+			'bookedStockItems { quantity product { name } location { id } } product {'
+		);
+		const item = await add(alice, { spaceId, name: 'Milch' });
+		const input = {
+			id: item.id,
+			receive: {
+				movementId: uuidv7(),
+				locationId: fridge,
+				quantity: '2',
+			},
+		};
+		for (let i = 0; i < 2; i++) {
+			const res = await gql(alice, query, { input });
+			expect(res.data!.checkShoppingItem).toMatchObject({
+				bookedStockItems: [
+					{
+						quantity: '2',
+						product: { name: 'Milch' },
+						location: { id: fridge },
+					},
+				],
+			});
+		}
+		const plain = await add(alice, { spaceId, name: 'Brot' });
+		const res = await gql(alice, query, { input: { id: plain.id } });
+		expect(res.data!.checkShoppingItem).toMatchObject({
+			bookedStockItems: null,
+		});
+	});
+
 	it('an item with a product takes its name', async () => {
 		const { alice, spaceId } = await setup();
 		const created = await gql(alice, CREATE_PRODUCT, {

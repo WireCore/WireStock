@@ -28,6 +28,8 @@ type ShoppingItem {
 	createdAt: DateTime!
 	checkedAt: DateTime
 	checkedById: ID
+	"Only in the answer of checkShoppingItem with receive: the rows of the product at the location, as BookingResult.stockItems."
+	bookedStockItems: [StockItem!]
 	revision: Int!
 }
 
@@ -68,6 +70,10 @@ input ShoppingReceiveInput {
 	"The unit's factor the person saw; queuing clients must send it (see BookingInput)."
 	unitFactor: Decimal
 	expiresOn: Date
+	"When the person confirmed it, by the device's clock; default now (see BookingInput)."
+	occurredAt: DateTime
+	"The device's clock when it sends the request, new with every retry (see BookingInput)."
+	sentAt: DateTime
 }
 
 input CheckShoppingItemInput {

@@ -28,7 +28,7 @@ type Documents = {
     "\n\tmutation AppBook($input: BookingInput!) {\n\t\tbook(input: $input) {\n\t\t\tstockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppBookDocument,
     "\n\tquery AppShopping($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId, includeChecked: true) {\n\t\t\tid\n\t\t\tname\n\t\t\tquantity\n\t\t\tnote\n\t\t\tunit\n\t\t\tcheckedAt\n\t\t\trevision\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppShoppingDocument,
     "\n\tmutation AppAddShopping($input: AddShoppingItemInput!) {\n\t\taddShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.AppAddShoppingDocument,
-    "\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.AppCheckShoppingDocument,
+    "\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t\tbookedStockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppCheckShoppingDocument,
     "\n\tquery AppSettings {\n\t\tmySettings {\n\t\t\texpiryDays\n\t\t}\n\t}\n": typeof types.AppSettingsDocument,
     "\n\tquery AuditLog($spaceId: ID!, $filter: AuditFilter, $cursor: String) {\n\t\tauditLog(spaceId: $spaceId, filter: $filter, cursor: $cursor) {\n\t\t\tcursor\n\t\t\tsince\n\t\t\tpeople {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tentries {\n\t\t\t\tid\n\t\t\t\tat\n\t\t\t\tpersonId\n\t\t\t\tperson\n\t\t\t\tchanged\n\t\t\t\twhat\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AuditLogDocument,
     "\n\tquery Catalog($spaceId: ID!, $search: String) {\n\t\tproducts(spaceId: $spaceId, search: $search) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\topenedLifeDays\n\t\t\tcodes\n\t\t\tunits {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tfactor\n\t\t\t\tcodes\n\t\t\t}\n\t\t\timageUrl\n\t\t\twcpdProductId\n\t\t\trevision\n\t\t}\n\t}\n": typeof types.CatalogDocument,
@@ -114,7 +114,7 @@ const documents: Documents = {
     "\n\tmutation AppBook($input: BookingInput!) {\n\t\tbook(input: $input) {\n\t\t\tstockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n": types.AppBookDocument,
     "\n\tquery AppShopping($spaceId: ID!) {\n\t\tshoppingList(spaceId: $spaceId, includeChecked: true) {\n\t\t\tid\n\t\t\tname\n\t\t\tquantity\n\t\t\tnote\n\t\t\tunit\n\t\t\tcheckedAt\n\t\t\trevision\n\t\t\tproduct {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tbaseUnit\n\t\t\t\tshelfLifeDays\n\t\t\t}\n\t\t}\n\t}\n": types.AppShoppingDocument,
     "\n\tmutation AppAddShopping($input: AddShoppingItemInput!) {\n\t\taddShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.AppAddShoppingDocument,
-    "\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.AppCheckShoppingDocument,
+    "\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t\tbookedStockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n": types.AppCheckShoppingDocument,
     "\n\tquery AppSettings {\n\t\tmySettings {\n\t\t\texpiryDays\n\t\t}\n\t}\n": types.AppSettingsDocument,
     "\n\tquery AuditLog($spaceId: ID!, $filter: AuditFilter, $cursor: String) {\n\t\tauditLog(spaceId: $spaceId, filter: $filter, cursor: $cursor) {\n\t\t\tcursor\n\t\t\tsince\n\t\t\tpeople {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tentries {\n\t\t\t\tid\n\t\t\t\tat\n\t\t\t\tpersonId\n\t\t\t\tperson\n\t\t\t\tchanged\n\t\t\t\twhat\n\t\t\t}\n\t\t}\n\t}\n": types.AuditLogDocument,
     "\n\tquery Catalog($spaceId: ID!, $search: String) {\n\t\tproducts(spaceId: $spaceId, search: $search) {\n\t\t\tid\n\t\t\tname\n\t\t\tcategory\n\t\t\tbaseUnit\n\t\t\tmanufacturer\n\t\t\tmanufacturerNumber\n\t\t\tshelfLifeDays\n\t\t\topenedLifeDays\n\t\t\tcodes\n\t\t\tunits {\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t\tfactor\n\t\t\t\tcodes\n\t\t\t}\n\t\t\timageUrl\n\t\t\twcpdProductId\n\t\t\trevision\n\t\t}\n\t}\n": types.CatalogDocument,
@@ -259,7 +259,7 @@ export function graphql(source: "\n\tmutation AppAddShopping($input: AddShopping
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n"];
+export function graphql(source: "\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t\tbookedStockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n"): (typeof documents)["\n\tmutation AppCheckShopping($input: CheckShoppingItemInput!) {\n\t\tcheckShoppingItem(input: $input) {\n\t\t\tid\n\t\t\tbookedStockItems {\n\t\t\t\t...StockRow\n\t\t\t}\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

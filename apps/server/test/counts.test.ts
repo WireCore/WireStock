@@ -984,6 +984,63 @@ describe('a phone whose clock is wrong', () => {
 	});
 });
 
+describe('a check-off of the shopping list that arrives late', () => {
+	const CHECK = `mutation ($input: CheckShoppingItemInput!) {
+		checkShoppingItem(input: $input) { id bookedStockItems { id quantity } } }`;
+
+	it('counts against the count from the moment it was confirmed', async () => {
+		const t = await setup();
+		await t.book('receive', '10', { occurredAt: at(-50) });
+		const { id } = await t.start();
+		await t.count(id, '12', { countedAt: at(-10) });
+		// Its clock shows an hour too many.
+		const off = 60;
+		const checkOff = async (minutes: number) => {
+			const item = await prisma.shoppingItem.create({
+				data: {
+					id: randomUUID(),
+					spaceId: t.spaceId,
+					productId: t.screws,
+					name: 'Schrauben',
+					createdById: t.owner.userId,
+				},
+			});
+			const receive = {
+				movementId: uuidv7(),
+				locationId: t.shelf,
+				quantity: '2',
+				occurredAt: at(minutes + off),
+			};
+			// A retry has another `sentAt` and books nothing again.
+			for (const sentAt of [at(off), at(off + 1)]) {
+				const { bookedStockItems } = await ok<{
+					bookedStockItems: { quantity: string }[];
+				}>(t.owner, CHECK, {
+					input: { id: item.id, receive: { ...receive, sentAt } },
+				});
+				expect(bookedStockItems).toHaveLength(1);
+			}
+		};
+		// Before the count: the counted amount already has it.
+		await checkOff(-20);
+		expect((await t.get(id)).lines[0]).toMatchObject({
+			expected: '12',
+			difference: '0',
+		});
+		// After it: the count does not know it.
+		await checkOff(-5);
+		expect((await t.get(id)).lines[0]).toMatchObject({
+			expected: '12',
+			difference: '0',
+		});
+		await t.close(id);
+		expect(await t.stock()).toEqual([14]);
+		// Closed long ago: the correction takes back what was counted.
+		await checkOff(-15);
+		expect(await t.stock()).toEqual([14]);
+	});
+});
+
 describe('a check that is no longer up to date', () => {
 	it('is refused after late bookings and counts by hand', async () => {
 		const t = await setup();

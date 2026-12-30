@@ -1,5 +1,7 @@
+import { gunzipSync } from 'node:zlib';
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
+import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -350,5 +352,47 @@ describe('changes', () => {
 			products: [{ name: 'Seen' }],
 		});
 		expect(next.products).toHaveLength(1);
+	});
+
+	it('a large answer to the app is compressed, one to a browser is not', async () => {
+		const { alice, spaceId } = await setup();
+		await prisma.product.createMany({
+			data: Array.from({ length: 1000 }, (_, i) => ({
+				ownerUserId: alice.userId,
+				name: `Schraube ${i}`,
+				searchText: `schraube ${i}`,
+			})),
+		});
+		const ask = (headers: object, query = CHANGES) =>
+			app.inject({
+				method: 'POST',
+				url: '/graphql',
+				headers: { 'accept-encoding': 'gzip, deflate, br', ...headers },
+				payload: { query, variables: { spaceId } },
+			});
+		const bearer = { authorization: `Bearer ${alice.token}` };
+		const small = await ask(bearer);
+		expect(small.headers['content-encoding']).toBe('gzip');
+		expect(Number(small.headers['content-length'])).toBe(
+			small.rawPayload.length
+		);
+		const whole = await ask({ ...bearer, 'accept-encoding': 'identity' });
+		expect(whole.headers['content-encoding']).toBeUndefined();
+		expect(small.rawPayload.length).toBeLessThan(
+			whole.rawPayload.length / 2
+		);
+		const { data } = JSON.parse(
+			gunzipSync(small.rawPayload).toString()
+		) as { data: { changes: Changes } };
+		expect(data.changes.products).toHaveLength(1000);
+
+		const browser = await ask({
+			cookie: alice.cookie,
+			origin: new URL(env.PUBLIC_URL).origin,
+		});
+		expect(browser.json<Res>().data).toBeTruthy();
+		expect(browser.headers['content-encoding']).toBeUndefined();
+		const short = await ask(bearer, 'query { me { id } }');
+		expect(short.headers['content-encoding']).toBeUndefined();
 	});
 });

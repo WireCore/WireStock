@@ -280,6 +280,8 @@ export async function check(
 		unitId?: string | null;
 		unitFactor?: string | null;
 		expiresOn?: Date | null;
+		occurredAt?: Date | null;
+		sentAt?: Date | null;
 	} | null
 ) {
 	const userId = ctx.user?.id ?? invalid('No user');
@@ -311,7 +313,7 @@ export async function check(
 			? { ...current, checkedAt: current.removedAt, checkedById: userId }
 			: current;
 	}
-	await book(
+	const { stockItems } = await book(
 		ctx,
 		{
 			movementId: receive.movementId,
@@ -325,6 +327,8 @@ export async function check(
 			unitId: receive.unitId,
 			unitFactor: receive.unitFactor,
 			expiresOn: receive.expiresOn,
+			occurredAt: receive.occurredAt,
+			sentAt: receive.sentAt,
 		},
 		{
 			id: item.id,
@@ -344,5 +348,8 @@ export async function check(
 	);
 	// None for a repeated request.
 	if (checked) tellOthers('shopping', spaceId, userId);
-	return (await find(item.id)) ?? gone();
+	return {
+		...((await find(item.id)) ?? gone()),
+		bookedStockItems: stockItems,
+	};
 }

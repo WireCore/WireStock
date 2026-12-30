@@ -2,6 +2,8 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { GraphQLError, visit } from 'graphql';
 import mercurius from 'mercurius';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import { sessionOf } from '../lib/auth.js';
 import { ErrorCodes } from '../utils/ErrorCodes.js';
 import { createContext } from './context.js';
@@ -34,6 +36,29 @@ async function largeBodyGuard(request: FastifyRequest, reply: FastifyReply) {
 		.send({ code: ErrorCodes.VALIDATION, reason: 'SIZE' });
 }
 
+const MIN_GZIP = 64 * 1024;
+const gzipped = promisify(gzip);
+
+/// Large answers to the app: the first load of a space takes megabytes. Not for
+/// callers with a cookie, whose browser a foreign page could make ask again
+/// and again to guess a secret from the size (BREACH).
+async function compress(
+	{ headers }: FastifyRequest,
+	reply: FastifyReply,
+	payload: unknown
+) {
+	if (
+		typeof payload !== 'string' ||
+		payload.length < MIN_GZIP ||
+		headers.cookie ||
+		!headers.authorization ||
+		!/\bgzip\b/.test(String(headers['accept-encoding']))
+	)
+		return payload;
+	reply.header('content-encoding', 'gzip').removeHeader('content-length');
+	return gzipped(payload);
+}
+
 export function registerGraphql(app: FastifyInstance): void {
 	const production = process.env.NODE_ENV === 'production';
 	app.register(mercurius, {
@@ -49,6 +74,7 @@ export function registerGraphql(app: FastifyInstance): void {
 		additionalRouteOptions: {
 			bodyLimit: MAX_BODY,
 			onRequest: largeBodyGuard,
+			onSend: compress,
 		},
 		// Unexpected errors (DB, bugs) are logged, never shown to the client.
 		errorFormatter: (result, context) => {

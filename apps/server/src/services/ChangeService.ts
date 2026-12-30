@@ -8,8 +8,9 @@ import { movementInclude, stockInclude } from './StockService.js';
 const PAGE = 500;
 // Master data is found by updatedAt minus this margin: transactions that write
 // it end within 30 s, so rows of that time come again and none is missed.
-// shortcut: a write that commits even later is missed; the app loads a space
-// completely once a week, a change sequence replaces both when that is too rare.
+// shortcut: a write that commits even later, or while the server's clock is set
+// back, is missed; the app loads a space completely once a week, a change
+// sequence replaces both when that is too rare.
 const MARGIN_MS = 35_000;
 
 function invalid(): never {
