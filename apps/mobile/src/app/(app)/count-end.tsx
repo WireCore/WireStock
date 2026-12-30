@@ -1,17 +1,12 @@
 import { formatQuantity } from '@wirestock/client';
-import {
-	Alert,
-	Badge,
-	Button,
-	EmptyState,
-	Text,
-} from '@wirecore/wirelayer-native';
+import { Alert, Badge, Button, Text } from '@wirecore/wirelayer-native';
 import { useMutation } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
-import { ClipboardList } from 'lucide-react-native';
 import { SectionList, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QueueStatus } from '../../components/booking/QueueStatus';
+import { NoCount } from '../../components/count/NoCount';
+import { useCountRefresh } from '../../components/count/useCountRefresh';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { t, useLocale } from '../../i18n';
 import {
@@ -38,7 +33,9 @@ export default function CountEndScreen() {
 	const online = useOnline();
 	const { bottom } = useSafeAreaInsets();
 	const space = useSpace(spaceId).data;
-	const count = useCounts(spaceId).data?.find((c) => c.id === id);
+	const counts = useCounts(spaceId);
+	const count = counts.data?.find((c) => c.id === id);
+	useCountRefresh(spaceId);
 	const { failed: refused } = ofSpace(spaceId, useQueue());
 	const submit = useMutation({
 		// It says itself what an offline attempt means.
@@ -52,15 +49,11 @@ export default function CountEndScreen() {
 
 	if (!count)
 		return (
-			<View className="flex-1">
-				<PageHeader title={t('count.finish')} />
-				<EmptyState
-					className="flex-1 justify-center"
-					icon={ClipboardList}
-					headingLevel={2}
-					title={t('count.gone')}
-				/>
-			</View>
+			<NoCount
+				title={t('count.finish')}
+				spaceId={spaceId}
+				counts={counts}
+			/>
 		);
 
 	const { counted, differences } = progressOf(count);
@@ -84,6 +77,11 @@ export default function CountEndScreen() {
 				contentContainerClassName="px-4 pb-4"
 				ListHeaderComponent={
 					<View className="gap-3 py-2">
+						{count.status === 'submitted' && (
+							<Alert status="info">
+								{t('count.submittedText')}
+							</Alert>
+						)}
 						<Alert
 							status="info"
 							title={

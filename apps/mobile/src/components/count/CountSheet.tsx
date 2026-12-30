@@ -1,7 +1,7 @@
 import {
+	formatQuantity,
 	formatShortExpiry,
-	inUnit,
-	newMovementId,
+	formatUnits,
 	todayIso,
 } from '@wirestock/client';
 import {
@@ -15,12 +15,14 @@ import {
 import { useState } from 'react';
 import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
-import { inBase, unitsOf, type Row } from '../../lib/booking';
+import { unitsOf, type Row } from '../../lib/booking';
 import {
 	countItem,
+	lastCounted,
 	readCount,
 	rowKey,
 	rowsToCount,
+	typedRows,
 	type RowKey,
 	type ShownCount,
 	type ShownLine,
@@ -29,6 +31,7 @@ import { locationPath } from '../../lib/nav';
 import { useProduct } from '../../lib/products';
 import { loadedAt, locationTree } from '../../lib/stock';
 import { AmountField, UnitField, useAmount } from '../booking/AmountField';
+import { DateField } from '../booking/DateField';
 import { Segments } from '../ui/Segments';
 import { Sheet } from '../ui/Sheet';
 import { enteredText, personOf } from './CountRow';
@@ -36,6 +39,8 @@ import { enteredText, personOf } from './CountRow';
 /// What to count. `choose`: the place is a preset that can be changed, as the
 /// product was scanned or searched and not tapped in the list.
 export type CountTarget = {
+	/// The id of the count that comes out of it, new with every opening.
+	id: string;
 	product: { id: string; name: string; baseUnit: string };
 	placeId?: string;
 	choose?: true;
@@ -43,8 +48,9 @@ export type CountTarget = {
 	unitId?: string;
 };
 
-/// Counts a product at a place, as a sum or row by row. Mounted once per opening:
-/// the id belongs to that one count.
+/// Counts a product at a place, as a sum or row by row. Mounted once per opening
+/// (`key`). All fields start empty: what was counted before is only a hint, as
+/// it may be wrong by now.
 export function CountSheet({
 	spaceId,
 	space,
@@ -69,11 +75,10 @@ export function CountSheet({
 	onSaved: (line: { name: string; placeId: string }) => void;
 }) {
 	const locale = useLocale();
-	const { choose } = target;
+	const { id, choose } = target;
 	const loaded = useProduct(spaceId, target.product.id).data;
 	const { id: productId, name, baseUnit } = loaded ?? target.product;
 	const units = unitsOf(space, loaded);
-	const [id] = useState(newMovementId);
 	const [placeId, setPlaceId] = useState(target.placeId);
 	const lineAt = (locationId?: string): ShownLine | undefined =>
 		count.lines.find(
@@ -87,51 +92,36 @@ export function CountSheet({
 	const [last] = line?.entries ?? [];
 	const wasByRow = !!line?.rows.some((r) => r.counted != null);
 	const [byRow, setByRow] = useState(wasByRow);
-	/// By `rowKey`; the others show what was counted before.
+	/// By `rowKey`; also the rows added for a date that is not in stock.
 	const [typed, setTyped] = useState<ReadonlyMap<string, number | null>>(
 		new Map()
 	);
-	const [preset] = useState(() => {
-		// The last count as it was entered, if that is still the same amount.
-		const unit = units.find(
-			(u) =>
-				u.name === last?.unitName &&
-				inBase(last.unitQuantity ?? '0', u.factor) ===
-					Number(last.quantity)
-		);
-		const unitId = target.unitId ?? unit?.id;
-		const again = last && (wasByRow || unitId === unit?.id);
-		return {
-			unitId,
-			initial:
-				again && !choose && !wasByRow
-					? Number(unit ? last.unitQuantity : last.quantity)
-					: null,
-		};
+	// The unit of the last count, if the product still has it.
+	const [unitId] = useState(
+		() => target.unitId ?? units.find((u) => u.name === last?.unitName)?.id
+	);
+	const entry = useAmount(units, {
+		// Units that load late: not under an amount typed for a row.
+		unitId: typed.size ? undefined : unitId,
+		initial: null,
+		read: readCount,
 	});
-	const entry = useAmount(units, { ...preset, read: readCount });
 	const { unit } = entry;
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
+	const [adding, setAdding] = useState<'open' | 'there'>();
+	// Handed in meanwhile: the server would refuse it.
+	const off = count.status !== 'running';
 
 	const rows = rowsToCount(
 		stock,
 		{ productId, locationId: placeId ?? '' },
 		line,
 		[...typed.keys()]
-	).map((r) => {
-		const key = rowKey(r);
-		const before =
-			r.counted === null
-				? null
-				: unit
-					? inUnit(r.counted, unit.factor)
-					: Number(r.counted);
-		return { ...r, key, value: typed.has(key) ? typed.get(key)! : before };
-	});
-	const filled = rows.filter((r) => r.value !== null);
-	const amounts = filled.map((r) => readCount(r.value, unit));
-	const rowsValid = filled.length > 0 && !amounts.includes(null);
+	);
+	const entered = typedRows(rows, typed, unit);
+	const hintOf = (counted: string | null) =>
+		counted !== null && lastCounted(counted, baseUnit, locale, unit);
 	const today = todayIso(new Date());
 	const rowText = ({ expiresOn, openedOn }: RowKey) =>
 		[
@@ -148,9 +138,38 @@ export function CountSheet({
 			.filter(Boolean)
 			.join(', ');
 
+	/// What is under the field of a row: the last count, and what a typed amount
+	/// in a unit makes.
+	function rowHelp(key: string, counted: string | null) {
+		const amount = readCount(typed.get(key) ?? null, unit);
+		return [
+			unit &&
+				amount &&
+				t('booking.unitSum', {
+					entered: formatUnits(
+						Number(amount.quantity),
+						unit.name,
+						locale
+					),
+					base: formatQuantity(amount.base, baseUnit, locale),
+				}),
+			hintOf(counted),
+		]
+			.filter(Boolean)
+			.join(' ');
+	}
+
+	function addRow(expiresOn: string | null) {
+		if (!expiresOn) return;
+		const key = rowKey({ expiresOn });
+		if (rows.some((r) => rowKey(r) === key)) return setAdding('there');
+		setTyped((now) => new Map(now).set(key, null));
+		setAdding(undefined);
+	}
+
 	function save() {
 		setTouched(true);
-		if (!place || (byRow ? !rowsValid : !entry.amount)) return;
+		if (off || !place || (byRow ? !entered.valid : !entry.amount)) return;
 		const counted = {
 			id,
 			spaceId,
@@ -162,14 +181,7 @@ export function CountSheet({
 		try {
 			countItem(
 				byRow
-					? {
-							...counted,
-							rows: filled.map(({ expiresOn, openedOn }, i) => ({
-								expiresOn,
-								openedOn,
-								quantity: amounts.at(i)!.quantity,
-							})),
-						}
+					? { ...counted, rows: entered.rows }
 					: { ...counted, quantity: entry.amount!.quantity },
 				stock,
 				locale
@@ -192,13 +204,19 @@ export function CountSheet({
 			}
 			closeLabel={t('booking.close')}
 			footer={
-				<Button size="lg" className="flex-1" onPress={save}>
+				<Button
+					size="lg"
+					className="flex-1"
+					disabled={off}
+					onPress={save}
+				>
 					{t('count.save')}
 				</Button>
 			}
 		>
 			{/* Lines the fields up with the title, see BookingSheet. */}
 			<View className="gap-4 px-3 py-2">
+				{off && <Alert status="warn">{t('count.saveOff')}</Alert>}
 				{choose && (
 					<Field
 						label={t('count.place')}
@@ -226,6 +244,7 @@ export function CountSheet({
 								// Other rows are there.
 								setTyped(new Map());
 								setByRow(false);
+								setAdding(undefined);
 							}}
 							placeholder={t('booking.location')}
 							size="lg"
@@ -241,7 +260,9 @@ export function CountSheet({
 						})}
 					</Alert>
 				)}
-				{(rows.length > 1 || byRow) && (
+				{(rows.length > 1 ||
+					byRow ||
+					(place && space.modules.includes('expiry'))) && (
 					<Segments
 						items={[
 							{ value: '', label: t('count.asSum') },
@@ -255,25 +276,67 @@ export function CountSheet({
 				{byRow ? (
 					<>
 						<UnitField entry={entry} baseUnit={baseUnit} />
-						{rows.map((r) => (
-							<Field key={r.key} label={rowText(r)}>
-								<NumberInput
-									value={r.value}
-									onValueChange={(value) =>
-										setTyped((now) =>
-											new Map(now).set(r.key, value)
-										)
+						{rows.map((r) => {
+							const key = rowKey(r);
+							return (
+								<Field
+									key={key}
+									label={rowText(r)}
+									helperText={
+										rowHelp(key, r.counted) || undefined
 									}
-									size="lg"
-									allowNegative={false}
-									selectOnFocus
-								/>
-							</Field>
-						))}
+								>
+									<NumberInput
+										value={typed.get(key) ?? null}
+										onValueChange={(value) =>
+											setTyped((now) =>
+												new Map(now).set(key, value)
+											)
+										}
+										size="lg"
+										allowNegative={false}
+										selectOnFocus
+									/>
+								</Field>
+							);
+						})}
+						{space.modules.includes('expiry') &&
+							(adding ? (
+								<Field
+									label={t('count.otherDate')}
+									error={
+										adding === 'there'
+											? t('count.dateThere')
+											: undefined
+									}
+								>
+									<DateField
+										label={t('count.otherDate')}
+										description={name}
+										value={null}
+										onChange={addRow}
+										required
+									/>
+								</Field>
+							) : (
+								<Button
+									variant="outline"
+									className="min-h-11 self-start"
+									onPress={() => setAdding('open')}
+								>
+									{t('count.otherDate')}
+								</Button>
+							))}
 						<Text variant="muted">{t('count.rowsHelp')}</Text>
-						{touched && !rowsValid && (
+						{touched && !entered.valid && (
 							<Alert status="danger" variant="simple">
-								{t('count.rowsInvalid')}
+								{entered.missing.length
+									? t('count.rowsMissing', {
+											rows: entered.missing
+												.map(rowText)
+												.join('; '),
+										})
+									: t('count.rowsInvalid')}
 							</Alert>
 						)}
 					</>
@@ -281,7 +344,12 @@ export function CountSheet({
 					<AmountField
 						entry={entry}
 						baseUnit={baseUnit}
-						helperText={t('count.zero')}
+						helperText={[
+							hintOf(line?.counted ?? null),
+							t('count.zero'),
+						]
+							.filter(Boolean)
+							.join('. ')}
 						error={
 							touched && !entry.amount
 								? t('count.invalid')

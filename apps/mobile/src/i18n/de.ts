@@ -387,6 +387,10 @@ export const de = {
 	'count.place': 'Gezählt in',
 	'count.already':
 		'Bisher gezählt: {amount} ({name}, {time}). Deine neue Zählung gilt dann statt dieser.',
+	'count.last': 'Zuletzt gezählt: {amount}',
+	'count.otherDate': 'Anderes MHD',
+	'count.dateThere': 'Dieses MHD steht schon oben.',
+	'count.rowsMissing': 'Bitte auch zählen, was schon gezählt war: {rows}.',
 	'count.mode': 'Zählweise',
 	'count.asSum': 'Als Summe',
 	'count.byRow': 'Einzeln',
@@ -398,9 +402,11 @@ export const de = {
 		'Bitte eine Menge mit höchstens 3 Nachkommastellen eingeben. Auch 0 ist möglich.',
 	'count.rowsInvalid':
 		'Bitte mindestens eine Menge eingeben, mit höchstens 3 Nachkommastellen. Auch 0 ist möglich.',
+	'count.saveOff':
+		'Diese Inventur wurde inzwischen zur Prüfung abgegeben. Deine Menge ist nicht gespeichert.',
 	'count.save': 'Zählung speichern',
 	'count.finish': 'Zählung abschließen',
-	'count.summary': '{count} Artikel gezählt, {differences}',
+	'count.summary': 'Gezählte Positionen: {count}, {differences}',
 	'count.noDifference': 'keine Differenz',
 	'count.oneDifference': '1 Differenz',
 	'count.differences': '{count} Differenzen',
@@ -439,6 +445,8 @@ export const de = {
 		'Der Artikel wurde nach deiner Zählung mit einem anderen zusammengeführt. Deine Menge meint nur einen von beiden und zählt nicht mit. Zähle ihn neu.',
 	'count.refused.gone':
 		'Der Artikel wurde inzwischen gelöscht. Deine Menge wurde nicht übernommen.',
+	'count.refused.notFound':
+		'Der Server findet den Artikel oder die Inventur nicht oder du darfst sie nicht mehr sehen. Deine Menge wurde nicht übernommen.',
 	'shopping.title': 'Einkaufsliste',
 	'shopping.name': 'Was fehlt?',
 	'shopping.nameMissing': 'Bitte einen Namen eingeben.',

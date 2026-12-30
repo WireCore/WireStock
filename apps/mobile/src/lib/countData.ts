@@ -49,7 +49,7 @@ export const countsDocument = graphql(`
 			status
 			revision
 			locationIds
-			lines {
+			lines(countedOnly: true) {
 				...CountedLine
 			}
 		}
@@ -91,11 +91,7 @@ export async function fetchCounts(spaceId: string): Promise<CountSession[]> {
 		const { countSessions } = await gqlWithin(TIMEOUT_MS, countsDocument, {
 			spaceId,
 		});
-		if (before === stored)
-			return countSessions.map((s) => ({
-				...s,
-				lines: s.lines.filter((l) => l.counted != null),
-			}));
+		if (before === stored) return countSessions;
 	}
 }
 

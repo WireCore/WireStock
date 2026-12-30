@@ -374,6 +374,10 @@ export const en: Record<keyof typeof de, string> = {
 	'count.place': 'Counted in',
 	'count.already':
 		'Counted so far: {amount} ({name}, {time}). Your new count replaces it.',
+	'count.last': 'Last counted: {amount}',
+	'count.otherDate': 'Other best-before date',
+	'count.dateThere': 'This date is already listed above.',
+	'count.rowsMissing': 'Please also count what was counted before: {rows}.',
 	'count.mode': 'Way of counting',
 	'count.asSum': 'As a sum',
 	'count.byRow': 'One by one',
@@ -385,9 +389,11 @@ export const en: Record<keyof typeof de, string> = {
 		'Please enter an amount with at most 3 decimals. 0 is possible too.',
 	'count.rowsInvalid':
 		'Please enter at least one amount, with at most 3 decimals. 0 is possible too.',
+	'count.saveOff':
+		'This count was handed in for checking meanwhile. Your amount is not saved.',
 	'count.save': 'Save count',
 	'count.finish': 'Finish counting',
-	'count.summary': 'Products counted: {count}, {differences}',
+	'count.summary': 'Lines counted: {count}, {differences}',
 	'count.noDifference': 'no difference',
 	'count.oneDifference': '1 difference',
 	'count.differences': '{count} differences',
@@ -426,6 +432,8 @@ export const en: Record<keyof typeof de, string> = {
 		'The product was merged with another one after you counted it. Your amount is about only one of them and does not count. Count it again.',
 	'count.refused.gone':
 		'The product was deleted meanwhile. Your amount was not accepted.',
+	'count.refused.notFound':
+		'The server does not find the product or the count, or you may no longer see it. Your amount was not accepted.',
 	'shopping.title': 'Shopping list',
 	'shopping.name': 'What is missing?',
 	'shopping.nameMissing': 'Please enter a name.',

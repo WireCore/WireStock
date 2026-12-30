@@ -24,6 +24,8 @@ const TIMEOUT_MS = 120_000;
 /// The space is gone or no longer the person's. Everything else (no network,
 /// rate limit, 5xx, suspended) leaves the copy alone.
 const LOST = new Set(['NOT_FOUND', 'A-FORBIDDEN']);
+const isLost = (error: unknown) =>
+	error instanceof GqlError && LOST.has(error.code);
 
 export const productFragment = graphql(`
 	fragment CopyProduct on Product {
@@ -221,13 +223,17 @@ async function load(spaceId: string): Promise<void> {
 			writePages(spaceId, pages, true);
 		if (!copy.complete) dropQueries(spaceId);
 		refreshConflicts(spaceId);
-		const counts = await fetchCounts(spaceId);
+		const counts = await fetchCounts(spaceId).catch((error: unknown) => {
+			if (isLost(error)) throw error;
+			// The stock is up to date all the same; the known counts stay.
+			return null;
+		});
 		if (!valid()) return;
-		writeCounts(spaceId, counts);
+		if (counts) writeCounts(spaceId, counts);
 		markSpace(spaceId, { failed: false });
 	} catch (error) {
 		if (!valid()) return;
-		if (error instanceof GqlError && LOST.has(error.code)) {
+		if (isLost(error)) {
 			dropSpace(spaceId, false);
 			dropQueries(spaceId, 'space', 'shopping');
 			void queryClient.invalidateQueries({ queryKey: ['spaces'] });

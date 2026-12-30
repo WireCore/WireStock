@@ -24,6 +24,7 @@ import {
 	differenceOf,
 	differs,
 	handIn,
+	lastCounted,
 	linesByPlace,
 	presetPlace,
 	progressOf,
@@ -31,6 +32,7 @@ import {
 	rowsToCount,
 	scanToCount,
 	shownCount,
+	typedRows,
 	type Counted,
 } from './counts';
 import { queryClient } from './queryClient';
@@ -427,6 +429,10 @@ describe('amounts', () => {
 		expect(readCount(null)).toBeNull();
 		expect(readCount(0.0001)).toBeNull();
 		expect(readCount(-1)).toBeNull();
+		// Not rounded without a word; steps of a float are no decimals.
+		expect(readCount(1.2345)).toBeNull();
+		expect(readCount(0.1 + 0.2)).toEqual({ quantity: '0.3', base: 0.3 });
+		expect(readCount(123456789.123)?.quantity).toBe('123456789.123');
 		count({ quantity: '0' });
 		const [first] = shown().lines;
 		expect(first).toMatchObject({ counted: '0', expected: '10' });
@@ -494,12 +500,70 @@ describe('amounts', () => {
 		expect(first).toMatchObject({ expected: '12', counted: '12' });
 		expect(differenceOf(first!)).toBe(0);
 		expect(differs(first!)).toBe(true);
-		// Counting again starts from all rows that were counted.
+		// What was counted before is known as such, and a date is there once.
 		expect(
-			rowsToCount(stockOf('s1'), at, first, ['2027-02-01|']).map(
-				(r) => r.counted
-			)
+			rowsToCount(stockOf('s1'), at, first, [
+				'2027-02-01|',
+				'2027-01-05|',
+			]).map((r) => r.counted)
 		).toEqual(['0', '12', null, null]);
+	});
+});
+
+describe('a recount row by row', () => {
+	const january = { expiresOn: '2027-01-05', openedOn: null };
+	const march = { expiresOn: '2027-03-01', openedOn: null };
+	const undated = { expiresOn: null, openedOn: null };
+	const rows = [
+		{ ...january, counted: '5' },
+		{ ...march, counted: '3' },
+		{ ...undated, counted: null },
+	];
+
+	it('takes only what was typed now, and wants every row counted before', () => {
+		expect(typedRows(rows, new Map([['2027-03-01|', 4]]))).toEqual({
+			rows: [{ ...march, quantity: '4' }],
+			missing: [rows[0]],
+			valid: false,
+		});
+		// Emptied again is not typed.
+		const typed = new Map<string, number | null>([
+			['2027-01-05|', null],
+			['2027-03-01|', 4],
+		]);
+		expect(typedRows(rows, typed).missing).toEqual([rows[0]]);
+		// 0 is an amount; a row nobody counted yet may stay empty.
+		typed.set('2027-01-05|', 0);
+		expect(typedRows(rows, typed)).toEqual({
+			rows: [
+				{ ...january, quantity: '0' },
+				{ ...march, quantity: '4' },
+			],
+			missing: [],
+			valid: true,
+		});
+	});
+
+	it('is not valid without any amount or with one that is none', () => {
+		const open = [{ ...undated, counted: null }];
+		expect(typedRows(open, new Map()).valid).toBe(false);
+		expect(typedRows(open, new Map([['|', 1.2345]])).valid).toBe(false);
+		expect(typedRows(open, new Map([['|', 2]]), box)).toMatchObject({
+			rows: [{ quantity: '2' }],
+			valid: true,
+		});
+	});
+
+	it('shows the earlier amount in base units when the unit does not divide it', () => {
+		expect(lastCounted('24', 'Stück', 'de', box)).toBe(
+			'Zuletzt gezählt: 2 Karton'
+		);
+		expect(lastCounted('7', 'Stück', 'de', box)).toBe(
+			'Zuletzt gezählt: 7 Stück'
+		);
+		expect(lastCounted('0', 'Stück', 'de')).toBe(
+			'Zuletzt gezählt: 0 Stück'
+		);
 	});
 });
 
@@ -577,6 +641,19 @@ describe('sending', () => {
 		expect(list[0]!.lines).toHaveLength(1);
 	});
 
+	it('counts that do not load leave the stock up to date', async () => {
+		mode = 'up';
+		await syncSpace('s1');
+		const before = readableCopy('s1')!.counts;
+		onCounts = down;
+		await syncSpace('s1');
+		expect(readableCopy('s1')).toMatchObject({
+			failed: false,
+			syncing: false,
+			counts: before,
+		});
+	});
+
 	it('without a copy the loaded list gets the answer', async () => {
 		queryClient.setQueryData(countsKey('s2'), [session()]);
 		mode = 'up';
@@ -594,11 +671,16 @@ describe('sending', () => {
 		['COUNT_SUBMITTED', 'count.refused.submitted', true],
 		['COUNT_PLACE', 'count.refused.place', false],
 		['COUNT_MERGED', 'count.refused.merged', false],
+		// Deleted, for somebody who saw it; else the server does not tell.
 		['PRODUCT_GONE', 'count.refused.gone', false],
+		['NOT_FOUND', 'count.refused.notFound', false],
 	])('%s waits in „Prüfen“ with its reason', async (reason, text, again) => {
 		count();
 		await settle();
-		mode = { code: 'VALIDATION', reason };
+		mode =
+			reason === 'NOT_FOUND'
+				? { code: reason }
+				: { code: 'VALIDATION', reason };
 		await flush();
 		const { pending, failed } = queueState();
 		expect(pending).toEqual([]);
@@ -681,17 +763,39 @@ it('presets the place of a scanned product', () => {
 		line(productId, '1', '1', { location: { id, name: id } });
 	const lines = [at('l1', 'p1'), at('l1', 'p2'), at('l2', 'p2')];
 	const two = { ...session(), lines };
+	const none = undefined;
 	// The label of a place wins, also over the only place that has it.
-	expect(presetPlace(two, 'p1', 'l2')).toBe('l2');
-	expect(presetPlace(two, 'p1', 'l3')).toBe('l1');
-	expect(presetPlace(two, 'p1', undefined, 'l2')).toBe('l1');
-	expect(presetPlace(two, 'p2', undefined, 'l2')).toBe('l2');
-	expect(presetPlace(two, 'p2')).toBeUndefined();
-	expect(presetPlace(two, 'p9')).toBeUndefined();
-	expect(presetPlace(two, 'p9', undefined, 'l2')).toBe('l2');
+	expect(presetPlace(two, 'p1', { held: 'l2' })).toBe('l2');
+	expect(presetPlace(two, 'p1', { held: 'l3' })).toBe('l1');
+	expect(presetPlace(two, 'p1', { last: 'l1' })).toBe('l1');
+	// Counting elsewhere: only the person knows.
+	expect(presetPlace(two, 'p1', { last: 'l2' })).toBe(none);
+	expect(presetPlace(two, 'p2', { last: 'l2' })).toBe('l2');
+	expect(presetPlace(two, 'p2')).toBe(none);
+	expect(presetPlace(two, 'p9')).toBe(none);
+	expect(presetPlace(two, 'p9', { last: 'l2' })).toBe('l2');
 	expect(
 		presetPlace({ ...session({ locationIds: ['l1'] }), lines: [] }, 'p9')
 	).toBe('l1');
+});
+
+it('presets no place that lists the product when it is "not on the list"', () => {
+	const at = (id: string) =>
+		line('p1', '1', '1', { location: { id, name: id } });
+	const three = {
+		...session({ locationIds: ['l1', 'l2', 'l3'] }),
+		lines: [at('l1')],
+	};
+	const preset = (more: { held?: string; last?: string }) =>
+		presetPlace(three, 'p1', { ...more, unlisted: true });
+	expect(preset({})).toBeUndefined();
+	expect(preset({ last: 'l1' })).toBeUndefined();
+	expect(preset({ last: 'l2' })).toBe('l2');
+	expect(preset({ held: 'l1' })).toBeUndefined();
+	expect(preset({ held: 'l3', last: 'l2' })).toBe('l3');
+	// The only one left.
+	three.lines.push(at('l2'));
+	expect(preset({})).toBe('l3');
 });
 
 describe('a scan at the shelf', () => {

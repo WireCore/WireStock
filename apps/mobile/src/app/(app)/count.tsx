@@ -5,17 +5,17 @@ import {
 	IconButton,
 	Progress,
 	SearchField,
-	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
-import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { newMovementId } from '@wirestock/client';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import {
 	Check,
 	ClipboardList,
 	Keyboard,
 	ScanBarcode,
 } from 'lucide-react-native';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
 	KeyboardAvoidingView,
 	Pressable,
@@ -31,6 +31,8 @@ import {
 	CountSheet,
 	type CountTarget,
 } from '../../components/count/CountSheet';
+import { NoCount } from '../../components/count/NoCount';
+import { useCountRefresh } from '../../components/count/useCountRefresh';
 import { CodeEntry } from '../../components/scan/CodeEntry';
 import { ProductForm } from '../../components/scan/ProductForm';
 import { Scanner } from '../../components/scan/Scanner';
@@ -44,7 +46,6 @@ import {
 	linesByPlace,
 	presetPlace,
 	progressOf,
-	refreshCounts,
 	scanToCount,
 	useCounts,
 	useFoundProducts,
@@ -59,8 +60,6 @@ import { ofSpace, useQueue } from '../../lib/queue';
 import { codeGuard } from '../../lib/resolveCode';
 import { useLocations, useSpace } from '../../lib/spaces';
 
-/// Others count at the same time.
-const REFRESH_MS = 30_000;
 /// A scan that opens nothing feels different, as in the scan mode.
 const REFUSED = [0, 60, 80, 60];
 
@@ -99,16 +98,14 @@ export default function CountScreen() {
 	const success = useResolveClassNames('text-success').color as string;
 	const onAccent = useResolveClassNames('text-on-accent').color as string;
 
-	useFocusEffect(
-		useCallback(() => {
-			void refreshCounts(spaceId);
-			const timer = setInterval(
-				() => void refreshCounts(spaceId),
-				REFRESH_MS
-			);
-			return () => clearInterval(timer);
-		}, [spaceId])
-	);
+	const navigation = useNavigation();
+	// For the answer of a scan, which may come after a tap opened a sheet.
+	const sheetOpen = useRef(false);
+
+	useCountRefresh(spaceId);
+	useEffect(() => {
+		sheetOpen.current = !!target || !!unknown;
+	}, [target, unknown]);
 	useEffect(() => {
 		const timer = setTimeout(() => setDebounced(search), 300);
 		return () => clearTimeout(timer);
@@ -116,23 +113,11 @@ export default function CountScreen() {
 
 	if (!count)
 		return (
-			<View className="flex-1">
-				<PageHeader title={t('count.title')} />
-				{counts.data ? (
-					<EmptyState
-						className="flex-1 justify-center"
-						icon={ClipboardList}
-						headingLevel={2}
-						title={t('count.gone')}
-					/>
-				) : counts.isError ? (
-					<View className="p-4">
-						<Alert status="danger">{t('count.error')}</Alert>
-					</View>
-				) : (
-					<Spinner />
-				)}
-			</View>
+			<NoCount
+				title={t('count.title')}
+				spaceId={spaceId}
+				counts={counts}
+			/>
 		);
 
 	const writable = canCount(space, count);
@@ -160,11 +145,19 @@ export default function CountScreen() {
 			: [];
 
 	/// Opens the count of a product that was scanned or searched.
-	function open(product: CountTarget['product'], unitId?: string) {
+	function open(
+		product: CountTarget['product'],
+		{ unitId, unlisted }: { unitId?: string; unlisted?: boolean } = {}
+	) {
 		setTarget({
+			id: newMovementId(),
 			product,
 			unitId,
-			placeId: presetPlace(count!, product.id, held?.id, lastPlace),
+			placeId: presetPlace(count!, product.id, {
+				held: held?.id,
+				last: lastPlace,
+				unlisted,
+			}),
 			...(count!.locationIds.length > 1 && { choose: true }),
 		});
 	}
@@ -186,6 +179,8 @@ export default function CountScreen() {
 		);
 		working.current = false;
 		setBusy(false);
+		// The person went on by hand: not over what they do now.
+		if (sheetOpen.current || !navigation.isFocused()) return false;
 		if (outcome.kind === 'notice') {
 			Vibration.vibrate(REFUSED);
 			setNotice(outcome.notice);
@@ -194,7 +189,7 @@ export default function CountScreen() {
 		Vibration.vibrate(60);
 		if (outcome.kind === 'place') setHeld(outcome.place);
 		else if (outcome.kind === 'new') setUnknown(outcome);
-		else open(outcome.product, outcome.unit?.id);
+		else open(outcome.product, { unitId: outcome.unit?.id });
 		return true;
 	}
 
@@ -343,6 +338,7 @@ export default function CountScreen() {
 							writable
 								? () =>
 										setTarget({
+											id: newMovementId(),
 											product: item.product,
 											placeId: item.location.id,
 										})
@@ -396,7 +392,9 @@ export default function CountScreen() {
 										title={p.name}
 										subtitle={p.category ?? undefined}
 										imageUrl={p.imageUrl}
-										onPress={() => open(p)}
+										onPress={() =>
+											open(p, { unlisted: true })
+										}
 									/>
 								))}
 							</View>
@@ -467,6 +465,7 @@ export default function CountScreen() {
 			)}
 			{target && space && (
 				<CountSheet
+					key={target.id}
 					spaceId={spaceId}
 					space={space}
 					count={count}

@@ -1,6 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { graphql } from '@wirestock/api-types';
-import type { Unit } from '@wirestock/client';
+import {
+	formatQuantity,
+	formatUnits,
+	inUnit,
+	type Unit,
+} from '@wirestock/client';
 import { useMemo } from 'react';
 import { t, type TextKey } from '../i18n';
 import { gql, GqlError, gqlWithin } from './api';
@@ -175,9 +180,34 @@ export const canCount = (
 ) => canCreate(space) && count.status === 'running';
 
 /// The value of an amount field; 0 is a count, an empty field is none. Null
-/// also when the server would refuse it.
-export const readCount = (value: number | null, unit?: Unit) =>
-	value === 0 ? { quantity: '0', base: 0 } : readAmount(value, unit);
+/// also when the server would refuse it, or with more than 3 decimals.
+export function readCount(value: number | null, unit?: Unit) {
+	if (value === 0) return { quantity: '0', base: 0 };
+	const amount = readAmount(value, unit);
+	// A stepped 0.1 + 0.2 has no more decimals than 0.3.
+	const exact =
+		amount &&
+		Math.abs(Number(amount.quantity) - value!) <=
+			1e-12 * Math.max(1, value!);
+	return exact ? amount : null;
+}
+
+/// What was counted before, as a hint: in base units where the unit does not
+/// divide it.
+export function lastCounted(
+	base: string,
+	baseUnit: string,
+	locale: string,
+	unit?: Unit
+): string {
+	const quantity = unit ? inUnit(base, unit.factor) : null;
+	return t('count.last', {
+		amount:
+			quantity === null
+				? formatQuantity(Number(base), baseUnit, locale)
+				: formatUnits(quantity, unit!.name, locale),
+	});
+}
 
 /// The rows a product can be counted by at a place: what is in stock there now,
 /// what was counted before, and those something was typed for (by `rowKey`),
@@ -215,6 +245,36 @@ export function rowsToCount(
 					(a.expiresOn ?? '9').localeCompare(b.expiresOn ?? '9')
 			)
 	);
+}
+
+/// What was typed for the rows (by `rowKey`). A count replaces the whole one
+/// before, so the rows counted then are needed again (`missing`): their old
+/// amounts may be wrong by now and are never sent as counted now.
+export function typedRows<R extends RowKey & { counted: string | null }>(
+	rows: R[],
+	typed: ReadonlyMap<string, number | null>,
+	unit?: Unit
+) {
+	const valueOf = (r: R) => typed.get(rowKey(r)) ?? null;
+	const filled = rows.filter((r) => valueOf(r) !== null);
+	const missing = rows.filter(
+		(r) => r.counted !== null && valueOf(r) === null
+	);
+	const amounts = filled.flatMap((r) => {
+		const amount = readCount(valueOf(r), unit);
+		const { expiresOn, openedOn } = r;
+		return amount
+			? [{ expiresOn, openedOn, quantity: amount.quantity }]
+			: [];
+	});
+	return {
+		rows: amounts,
+		missing,
+		valid:
+			amounts.length > 0 &&
+			amounts.length === filled.length &&
+			!missing.length,
+	};
 }
 
 const rowsAt = (
@@ -317,25 +377,31 @@ export function countItem(c: Counted, stock: Row[], locale: string): void {
 	void flush();
 }
 
-/// The place a product is counted at when it was not tapped in the list: the one
-/// whose label was scanned; the only one that has it; the last one something was
-/// counted at, unless the product is known to be elsewhere; the only one there
-/// is. Undefined: the person has to choose.
+/// The place a product is counted at when it was not tapped in the list.
+/// `held`: the place whose label was scanned; `last`: where something was
+/// counted last; `unlisted`: picked as one that is not on the list, so only
+/// places that do not list it. Undefined: the person has to choose.
 export function presetPlace(
 	count: ShownCount,
 	productId: string,
-	scanned?: string,
-	last?: string
+	{
+		held,
+		last,
+		unlisted,
+	}: { held?: string; last?: string; unlisted?: boolean } = {}
 ): string | undefined {
-	const { locationIds } = count;
-	if (scanned && locationIds.includes(scanned)) return scanned;
 	const known = count.lines
 		.filter((l) => l.product.id === productId)
 		.map((l) => l.location.id);
-	if (known.length === 1) return known[0];
-	if (last && (known.length ? known : locationIds).includes(last))
-		return last;
-	return locationIds.length === 1 ? locationIds[0] : undefined;
+	const possible = unlisted
+		? count.locationIds.filter((l) => !known.includes(l))
+		: count.locationIds;
+	if (held && possible.includes(held)) return held;
+	if (possible.length === 1) return possible[0];
+	const likely = unlisted || !known.length ? possible : known;
+	// Known elsewhere than where the person counts: either can be right.
+	if (last) return likely.includes(last) ? last : undefined;
+	return likely.length === 1 ? likely[0] : undefined;
 }
 
 export type CountScan =
@@ -449,7 +515,10 @@ const REFUSALS = new Map<string | undefined, TextKey>([
 ]);
 
 export const countRefusal = (e: QueueEntry): TextKey | undefined =>
-	e.line && REFUSALS.get(e.lastError?.reason);
+	e.line &&
+	(e.lastError?.code === 'NOT_FOUND'
+		? 'count.refused.notFound'
+		: REFUSALS.get(e.lastError?.reason));
 
 /// Whether sending a refused count again can help: a submitted count takes it
 /// once a manager reopened it, the other refusals are final.
@@ -477,7 +546,9 @@ export function useOpenCounts(spaceId: string, enabled = true) {
 	);
 	return {
 		data,
-		isError: copy ? copy.failed && !copy.syncing : query.isError,
+		isError: copy
+			? !copy.syncing && (copy.failed || (copy.complete && !copy.counts))
+			: query.isError,
 		isRefetching: query.isRefetching,
 	};
 }
