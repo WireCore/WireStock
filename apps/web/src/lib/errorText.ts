@@ -13,6 +13,10 @@ export function errorText(error: unknown): string {
 	// A plan limit names what is full and the maximum.
 	if (code === 'WC-LIM' && limit && i18n.global.te(`errors.limits.${limit}`))
 		return i18n.global.t(`errors.limits.${limit}`, { max });
+	// With the count that is in the way, where the caller may know it.
+	const named = `errors.reasons.${reason}_NAMED`;
+	if (count && i18n.global.te(named))
+		return i18n.global.t(named, { name: count.name });
 	if (reason && i18n.global.te(`errors.reasons.${reason}`))
 		return i18n.global.t(`errors.reasons.${reason}`, {
 			name: count?.name,

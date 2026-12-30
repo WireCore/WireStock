@@ -13,7 +13,7 @@
 	import { gql } from '../../lib/graphql';
 	import { useEntryUnit } from '../../lib/units';
 
-	/// The fields to count one line; leaving a field stores it.
+	/// The fields to count one line; leaving them stores it.
 	const props = defineProps<{
 		countId: string;
 		line: CountLine;
@@ -86,63 +86,86 @@
 	);
 
 	const error = ref('');
-	const saving = ref(false);
+	const texts = () =>
+		single.value ? props.line.rows.map(textOf) : [sum.value];
 	/// The same content keeps its id, so sending it again counts once.
 	let sent = { content: '', id: '' };
-	async function save() {
-		if (saving.value || now.value === stored.value) return;
-		const texts = single.value ? props.line.rows.map(textOf) : [sum.value];
-		// Emptied: what was counted stays, there is nothing to store.
-		if (texts.every((text) => !text.trim())) return;
-		if (texts.some((text) => text.trim() && !parseQuantity(text))) {
-			error.value = t('stock.quantityInvalid');
-			return;
-		}
-		const content = now.value;
-		if (sent.content !== content) sent = { content, id: newMovementId() };
-		saving.value = true;
-		error.value = '';
-		try {
-			await gql(countLineMutation, {
-				input: {
-					id: sent.id,
-					countId: props.countId,
-					productId: props.line.product.id,
-					locationId: props.line.location.id,
-					...(single.value
-						? {
-								rows: props.line.rows.flatMap((r) => {
-									const quantity = parseQuantity(textOf(r));
-									const { expiresOn, openedOn } = r;
-									return quantity
-										? [{ expiresOn, openedOn, quantity }]
-										: [];
-								}),
-							}
-						: { quantity: parseQuantity(sum.value) }),
-					...entry.input.value,
-				},
-			});
+	/// Whether what is typed is stored now.
+	async function store(): Promise<boolean> {
+		// Also what was typed while the last one was on its way.
+		while (now.value !== stored.value) {
+			// Emptied: what was counted stays, there is nothing to store.
+			if (texts().every((text) => !text.trim())) return true;
+			if (texts().some((text) => text.trim() && !parseQuantity(text))) {
+				error.value = t('counts.invalid');
+				return false;
+			}
+			const content = now.value;
+			if (sent.content !== content)
+				sent = { content, id: newMovementId() };
+			try {
+				await gql(countLineMutation, {
+					input: {
+						id: sent.id,
+						countId: props.countId,
+						productId: props.line.product.id,
+						locationId: props.line.location.id,
+						...(single.value
+							? {
+									rows: props.line.rows.flatMap((r) => {
+										const quantity = parseQuantity(
+											textOf(r)
+										);
+										const { expiresOn, openedOn } = r;
+										return quantity
+											? [
+													{
+														expiresOn,
+														openedOn,
+														quantity,
+													},
+												]
+											: [];
+									}),
+								}
+							: { quantity: parseQuantity(sum.value) }),
+						...entry.input.value,
+					},
+				});
+			} catch (e) {
+				error.value = errorText(e);
+				return false;
+			}
 			stored.value = content;
 			emit('saved');
-		} catch (e) {
-			error.value = errorText(e);
-			return;
-		} finally {
-			saving.value = false;
 		}
-		// Changed again while it was on its way.
-		if (now.value !== content) await save();
+		// Only now: a line that moves up under the pointer loses the click.
+		error.value = '';
+		return true;
 	}
-	// A unit alone says nothing yet; beside an amount it changes the count.
-	watch(unitId, () => void save());
+	let running: Promise<boolean> | undefined;
+	const save = () =>
+		(running ??= store().finally(() => (running = undefined)));
+	defineExpose({ save, product: props.line.product.name });
+
+	// Amount and unit belong together: stored once both are left.
+	function left(event: FocusEvent) {
+		const line = event.currentTarget as HTMLElement;
+		if (!line.contains(event.relatedTarget as Node | null)) void save();
+	}
+	async function toggle() {
+		if (!(await save())) return;
+		single.value = !single.value;
+		// Nothing typed yet in the other fields.
+		stored.value = now.value;
+	}
 	const name = computed(() =>
 		t('counts.countedOf', { name: props.line.product.name })
 	);
 </script>
 
 <template>
-	<div class="flex min-w-0 flex-col gap-1.5">
+	<div class="flex min-w-0 flex-col gap-1.5" @focusout="left">
 		<div class="flex items-start gap-2">
 			<Input
 				v-if="!single"
@@ -156,7 +179,6 @@
 				:invalid="!!error"
 				:aria-label="name"
 				data-testid="count-quantity"
-				@change="save"
 				@keydown.enter="save"
 			/>
 			<NativeSelect
@@ -182,7 +204,6 @@
 					:invalid="!!error"
 					:aria-label="`${name}, ${rowText(row)}`"
 					data-testid="count-row"
-					@change="save"
 					@keydown.enter="save"
 				/>
 			</label>
@@ -193,7 +214,7 @@
 			size="sm"
 			class="self-start"
 			data-testid="count-single"
-			@click="single = !single"
+			@click="toggle"
 			>{{ t(single ? 'counts.asSum' : 'counts.byRow') }}</Button
 		>
 		<p v-if="error" role="alert" class="text-[13px] text-danger">

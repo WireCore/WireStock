@@ -4,6 +4,7 @@ import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { choose } from '@wirecore/wirelayer-vue';
 import { i18n } from '../../i18n';
+import { errorText } from '../../lib/errorText';
 import { operationName } from '../../lib/testGql';
 import ProductEditor from './ProductEditor.vue';
 
@@ -187,6 +188,12 @@ it('links a free name and takes the name only when ticked', async () => {
 	expect(at('link-confirm')).toBeNull();
 	expect(w.text()).toContain('4001');
 	expect(w.get('h2').text()).toBe('Whole milk 3.5 %');
+});
+
+it('names the stock count that is in the way of a merge', () => {
+	const count = { id: 'c1', name: 'Hall' };
+	expect(errorText({ reason: 'IN_COUNT', count })).toContain('“Hall”');
+	expect(errorText({ reason: 'IN_COUNT' })).toContain('in a stock count');
 });
 
 it('offers to merge when another item has the code', async () => {

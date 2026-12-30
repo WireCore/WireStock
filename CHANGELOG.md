@@ -56,7 +56,10 @@ All notable changes to WireStock. The format follows
   the moment of the count, and bookings that arrive late are allowed for.
   Closing books the differences as corrections, which the history shows as
   "Inventur" with a link; the result can be saved as a PDF. While a count is
-  open, its locations and counted products cannot be deleted.
+  open, its locations and counted products cannot be deleted, and products
+  counted in it cannot be merged.
+- API: `sentAt` when booking and counting, so that a wrong clock of a device does
+  no harm.
 - API: `countSessions`, `countSession`, `startCount`, `countLine`, `submitCount`,
   `reopenCount`, `closeCount`, `cancelCount`, `Movement.countSessionId` and
   `GET /api/v1/counts/:id/protocol.pdf`.

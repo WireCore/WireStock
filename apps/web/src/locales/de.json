@@ -138,7 +138,8 @@
 			"COUNT_RUNNING": "Es wird wieder gezählt. Gib die Zählung zuerst zur Prüfung.",
 			"COUNT_MERGED": "Der Artikel wurde nach dem Zählen mit einem anderen zusammengeführt. Bitte zähle ihn noch einmal.",
 			"COUNT_PLACE": "Dieser Ort gehört nicht zu der Inventur.",
-			"IN_COUNT": "Hier läuft eine Inventur. Schließe sie zuerst ab oder brich sie ab."
+			"IN_COUNT": "Das wird gerade in einer Inventur gezählt. Sie muss zuerst abgeschlossen oder abgebrochen werden.",
+			"IN_COUNT_NAMED": "Das wird gerade in der Inventur „{name}“ gezählt. Sie muss zuerst abgeschlossen oder abgebrochen werden."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -942,6 +943,8 @@
 		"byRow": "Einzeln zählen",
 		"asSum": "Als Summe zählen",
 		"retry": "Erneut versuchen",
+		"invalid": "Bitte eine Zahl mit bis zu 3 Nachkommastellen eingeben.",
+		"unstored": "Nicht gespeichert: {names}. Zähle dort noch einmal nach, sonst gilt die letzte gespeicherte Menge.",
 		"add": "Artikel hinzufügen",
 		"addText": "Für etwas, das dort liegt, aber nicht auf der Liste steht.",
 		"addSubmit": "Hinzufügen",

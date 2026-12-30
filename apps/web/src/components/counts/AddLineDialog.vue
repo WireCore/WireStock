@@ -68,20 +68,22 @@
 		props.listed.includes(`${locationId.value}:${product.value?.id}`)
 	);
 
-	// Reused on retry.
-	const id = newMovementId();
+	// The same content keeps its id, so sending it again counts once.
+	let sent = { content: '', id: '' };
 	const add = useMutation({
-		mutationFn: () =>
-			gql(countLineMutation, {
-				input: {
-					id,
-					countId: props.countId,
-					productId: product.value!.id,
-					locationId: locationId.value,
-					quantity: quantity.value,
-					...entry.input.value,
-				},
-			}),
+		mutationFn: () => {
+			const count = {
+				countId: props.countId,
+				productId: product.value!.id,
+				locationId: locationId.value,
+				quantity: quantity.value,
+				...entry.input.value,
+			};
+			const content = JSON.stringify(count);
+			if (sent.content !== content)
+				sent = { content, id: newMovementId() };
+			return gql(countLineMutation, { input: { id: sent.id, ...count } });
+		},
 		onSuccess: () => emit('done'),
 	});
 </script>

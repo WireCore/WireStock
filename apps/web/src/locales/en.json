@@ -138,7 +138,8 @@
 			"COUNT_RUNNING": "Counting goes on. Submit the count for review first.",
 			"COUNT_MERGED": "The product was merged with another one after it was counted. Please count it again.",
 			"COUNT_PLACE": "This location is not part of the stock count.",
-			"IN_COUNT": "A stock count is running here. Close or cancel it first."
+			"IN_COUNT": "This is being counted in a stock count. It has to be closed or cancelled first.",
+			"IN_COUNT_NAMED": "This is being counted in the stock count “{name}”. It has to be closed or cancelled first."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -942,6 +943,8 @@
 		"byRow": "Count one by one",
 		"asSum": "Count as a sum",
 		"retry": "Try again",
+		"invalid": "Please enter a number with up to 3 decimals.",
+		"unstored": "Not stored: {names}. Please count there again, otherwise the last stored amount applies.",
 		"add": "Add product",
 		"addText": "For something that is there but not on the list.",
 		"addSubmit": "Add",

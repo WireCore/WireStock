@@ -13,7 +13,8 @@ export class GqlError extends Error {
 		/// `extensions.limit` and `extensions.max` of a WC-LIM.
 		readonly limit?: string,
 		readonly max?: number,
-		/// `extensions.count` of COUNT_OVERLAP: the count that is in the way.
+		/// `extensions.count` of COUNT_OVERLAP and IN_COUNT: the count that is in
+		/// the way.
 		readonly count?: { id: string; name: string }
 	) {
 		super(message);

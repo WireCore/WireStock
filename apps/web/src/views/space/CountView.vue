@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, inject, ref } from 'vue';
+	import { computed, inject, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink, useRoute, useRouter } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
@@ -51,9 +51,11 @@
 	const { data, error: loadError } = useQuery({
 		queryKey: ['counts', space.id, id],
 		queryFn: () => gql(countSessionQuery, { id }),
-		// Others count at the same time.
+		// Others count at the same time, and late bookings move a check.
 		refetchInterval: (query) =>
-			query.state.data?.countSession.status === 'running'
+			['running', 'submitted'].includes(
+				query.state.data?.countSession.status ?? ''
+			)
 				? 15_000
 				: false,
 	});
@@ -103,7 +105,26 @@
 	});
 	const left = () =>
 		uncounted.value ? t('counts.left', uncounted.value) : '';
+	/// The fields of the lines, by line id.
+	type Fields = { save: () => Promise<boolean>; product: string };
+	const inputs = new Map<string, Fields>();
+	const unstored = ref('');
+	/// Stores what is typed; names what could not be stored.
+	async function storeAll() {
+		const names = await Promise.all(
+			[...inputs.values()].map(async (input) =>
+				(await input.save()) ? '' : input.product
+			)
+		);
+		unstored.value = [...new Set(names.filter(Boolean))].join(', ');
+	}
+	// Submitted or closed by somebody else: the fields are about to go.
+	watch(status, (_, before) => before === 'running' && storeAll());
 	async function submit() {
+		await storeAll();
+		if (unstored.value) return;
+		// With what was just stored.
+		await reload();
 		if (
 			!uncounted.value ||
 			(await confirm({
@@ -261,6 +282,13 @@
 				errorText(step.error.value)
 			}}</Alert>
 
+			<Alert
+				v-if="unstored"
+				status="danger"
+				data-testid="count-unstored"
+				>{{ t('counts.unstored', { names: unstored }) }}</Alert
+			>
+
 			<div
 				v-if="status === 'running'"
 				class="flex max-w-md flex-col gap-1.5"
@@ -343,10 +371,22 @@
 					</template>
 					<template #cell-count="{ row }">
 						<CountInput
+							:ref="
+								(el) =>
+									el
+										? inputs.set(
+												row.id,
+												el as unknown as Fields
+											)
+										: inputs.delete(row.id)
+							"
 							:count-id="id"
 							:line="row"
 							:units="units"
-							@saved="reload"
+							@saved="
+								unstored = '';
+								reload();
+							"
 						/>
 					</template>
 					<template #cell-state="{ row }">

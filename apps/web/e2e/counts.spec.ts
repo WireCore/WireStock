@@ -78,15 +78,22 @@ test('count a location while the stock goes on, and close it', async ({
 	for (const control of ['count-submit', 'count-add', 'count-pdf'])
 		expect(await height(page, control)).toBeGreaterThanOrEqual(44);
 	expect((await amount.boundingBox())!.height).toBeGreaterThanOrEqual(40);
-	await amount.fill('8');
+	await amount.fill('9');
 	await amount.press('Tab');
 	await expect(row('Dübel')).toContainText('Soll 10');
 	await expect(page.getByTestId('count-progress')).toHaveText(
 		'1 von 2 gezählt'
 	);
 
-	// Three are taken after the count: the difference stays 2.
-	await book('consume', '3', { productId: movement.product.id });
+	// Counted again: not submitted with an invalid amount, then without leaving
+	// the field first.
+	await amount.fill('8x');
+	await amount.press('Tab');
+	await expect(row('Dübel').getByTestId('count-retry')).toBeVisible();
+	await page.getByTestId('count-submit').click();
+	await expect(page.getByTestId('count-unstored')).toContainText('Dübel');
+	expect(await wide(page)).toBe(390);
+	await amount.fill('8');
 	await page.getByTestId('count-submit').click();
 	await expect(page.getByRole('alertdialog')).toContainText(
 		'1 Artikel ist nicht gezählt'
@@ -99,6 +106,9 @@ test('count a location while the stock goes on, and close it', async ({
 		'1 Differenz'
 	);
 	expect(await wide(page)).toBe(390);
+	// Three are taken after the count: the difference stays 2.
+	await book('consume', '3', { productId: movement.product.id });
+	await page.reload();
 	await page.setViewportSize({ width: 1280, height: 720 });
 	await expect(row('Dübel')).toContainText('\u22122');
 	await expect(row('Kreppband')).toContainText('nicht gezählt');

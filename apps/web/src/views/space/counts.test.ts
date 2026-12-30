@@ -1,5 +1,5 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { computed } from 'vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
@@ -19,6 +19,8 @@ type State = {
 	/// Answers the next mutation with this error.
 	error: object | null;
 	confirmed: boolean;
+	/// Answers mutations only then.
+	wait: Promise<void> | null;
 };
 const state = vi.hoisted((): State => ({
 	calls: [],
@@ -26,6 +28,7 @@ const state = vi.hoisted((): State => ({
 	sessions: [],
 	error: null,
 	confirmed: true,
+	wait: null,
 }));
 const confirm = vi.hoisted(() => vi.fn());
 vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
@@ -53,7 +56,7 @@ vi.mock('../../lib/graphql', () => ({
 			state.error = null;
 			return Promise.reject(failure);
 		}
-		return Promise.resolve({});
+		return (state.wait ?? Promise.resolve()).then(() => ({}));
 	}),
 }));
 
@@ -99,7 +102,11 @@ const counted = (quantity: string, difference: string, more: object = {}) => ({
 	...more,
 });
 
+let queryClient: QueryClient;
 async function open(component: typeof CountView, role = 'manager') {
+	queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
 	const stub = { template: '<i />' };
 	const router = createRouter({
 		history: createMemoryHistory(),
@@ -112,7 +119,7 @@ async function open(component: typeof CountView, role = 'manager') {
 	const wrapper = mount(component, {
 		attachTo: document.body,
 		global: {
-			plugins: [VueQueryPlugin, i18n, router],
+			plugins: [[VueQueryPlugin, { queryClient }], i18n, router],
 			provide: {
 				[spaceKey as symbol]: {
 					id: 's1',
@@ -138,8 +145,8 @@ const input = (name: string) =>
 const body = new DOMWrapper(document.body);
 async function type(w: Page, id: string, value: string, i = 0) {
 	const field = w.findAll<HTMLInputElement>(`[data-testid="${id}"]`).at(i)!;
-	// Fires `change` as well, like leaving the field.
 	await field.setValue(value);
+	await field.trigger('focusout');
 	await flushPromises();
 }
 
@@ -147,6 +154,7 @@ beforeEach(() => {
 	state.calls.length = 0;
 	state.error = null;
 	state.confirmed = true;
+	state.wait = null;
 	confirm.mockReset();
 	confirm.mockImplementation(() => Promise.resolve(state.confirmed));
 	state.session = {
@@ -214,7 +222,7 @@ it('stores a count when the field is left, and again with the same id', async ()
 	await type(wrapper, 'count-quantity', '', 1);
 	await type(wrapper, 'count-quantity', 'x', 1);
 	expect(input('CountLine')).toHaveLength(2);
-	expect(wrapper.text()).toContain(i18n.global.t('stock.quantityInvalid'));
+	expect(wrapper.text()).toContain(i18n.global.t('counts.invalid'));
 	await type(wrapper, 'count-quantity', '0', 1);
 	expect(input('CountLine')[2]).toMatchObject({ quantity: '0' });
 	expect(input('CountLine')[2]!.id).not.toBe(first!.id);
@@ -242,6 +250,13 @@ it('counts in a unit, with the factor on the screen', async () => {
 	expect(fields[1]!.element.value).toBe('2');
 	await wrapper.findAll('[data-testid="count-unit"]')[0]!.setValue('b');
 	await flushPromises();
+	// Amount and unit are stored together, once the line is left.
+	const amount = fields[0]!;
+	const unitField = wrapper.findAll('[data-testid="count-unit"]')[0]!;
+	await amount.setValue('240');
+	await amount.trigger('focusout', { relatedTarget: unitField.element });
+	await unitField.trigger('focusout', { relatedTarget: amount.element });
+	await flushPromises();
 	expect(input('CountLine')).toEqual([]);
 	await type(wrapper, 'count-quantity', '3');
 	expect(input('CountLine')).toMatchObject([
@@ -257,6 +272,7 @@ it('counts each date for itself', async () => {
 	];
 	const { wrapper } = await open(CountView);
 	await get(wrapper, 'count-single').trigger('click');
+	await flushPromises();
 	await type(wrapper, 'count-row', '4');
 	await type(wrapper, 'count-row', '5', 1);
 	expect(input('CountLine').map((i) => i.rows)).toEqual([
@@ -280,11 +296,26 @@ it('adds a product that is not on the list', async () => {
 	await flushPromises();
 	await body.get('[data-testid="pick-option"]').trigger('click');
 	await body.get('[data-testid="add-quantity"]').setValue('4');
-	await body.get('form').trigger('submit');
-	await flushPromises();
-	expect(input('CountLine')).toMatchObject([
-		{ productId: 'p9', locationId: 'l1', quantity: '4' },
-	]);
+	const submit = async () => {
+		await body.get('form').trigger('submit');
+		await flushPromises();
+	};
+	state.error = { code: 'INTERNAL' };
+	await submit();
+	state.error = { code: 'INTERNAL' };
+	await submit();
+	await body.get('[data-testid="add-quantity"]').setValue('5');
+	await submit();
+	const [first, again, other] = input('CountLine');
+	expect(first).toMatchObject({
+		productId: 'p9',
+		locationId: 'l1',
+		quantity: '4',
+	});
+	expect(again).toEqual(first);
+	// The first one may have arrived: another amount is another count.
+	expect(other).toMatchObject({ quantity: '5' });
+	expect(other!.id).not.toBe(first!.id);
 	expect(body.find('[data-testid="add-search"]').exists()).toBe(false);
 });
 
@@ -442,4 +473,67 @@ it('a new count sends the chosen places, what is below comes along', async () =>
 	expect(first).toMatchObject({ spaceId: 's1', locationIds: ['h'] });
 	expect(second).toEqual(first);
 	expect(wrapper.emitted('done')).toHaveLength(1);
+});
+
+it('submits only what is stored', async () => {
+	(state.session.lines as unknown[]).splice(0, 1);
+	const { wrapper } = await open(CountView);
+	const amount = get(wrapper, 'count-quantity');
+	const submit = async () => {
+		await get(wrapper, 'count-submit').trigger('click');
+		await flushPromises();
+	};
+	await amount.setValue('7x');
+	await submit();
+	expect(get(wrapper, 'count-unstored').text()).toContain('Nuts');
+	await amount.setValue('7');
+	state.error = { code: 'INTERNAL' };
+	await submit();
+	expect(get(wrapper, 'count-unstored').text()).toContain('Nuts');
+	expect(state.calls.map((c) => c.name)).toEqual(['CountLine']);
+
+	// Leaving the field by the button: the count first, then the submit.
+	let answer = () => {};
+	state.wait = new Promise((resolve) => (answer = resolve));
+	await amount.trigger('focusout');
+	await submit();
+	expect(state.calls.map((c) => c.name)).toEqual(['CountLine', 'CountLine']);
+	state.session.totalLines = 2;
+	answer();
+	await flushPromises();
+	expect(state.calls.at(-1)).toMatchObject({ name: 'SubmitCount' });
+	expect(has(wrapper, 'count-unstored')).toBe(false);
+});
+
+it('names what was typed when somebody else submits', async () => {
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-quantity').setValue('4');
+	state.session.status = 'submitted';
+	state.error = { code: 'VALIDATION', reason: 'COUNT_SUBMITTED' };
+	await queryClient.invalidateQueries({ queryKey: ['counts'] });
+	await flushPromises();
+	expect(has(wrapper, 'count-quantity')).toBe(false);
+	expect(get(wrapper, 'count-unstored').text()).toContain('Bolts');
+});
+
+it('shows the count of somebody else also after switching the fields', async () => {
+	state.session.lines = [
+		line('1', 'Milk', { rows: [row('4', null, '2027-01-05'), row('6')] }),
+	];
+	const { wrapper } = await open(CountView);
+	await get(wrapper, 'count-single').trigger('click');
+	await flushPromises();
+	state.session.lines = [
+		line('1', 'Milk', {
+			...counted('9', '-1', { entries: [entry('9', bob)] }),
+			rows: [row('4', '4', '2027-01-05'), row('6', '5')],
+		}),
+	];
+	await queryClient.invalidateQueries({ queryKey: ['counts'] });
+	await flushPromises();
+	expect(
+		wrapper
+			.findAll<HTMLInputElement>('[data-testid="count-row"]')
+			.map((f) => f.element.value)
+	).toEqual(['4', '5']);
 });
