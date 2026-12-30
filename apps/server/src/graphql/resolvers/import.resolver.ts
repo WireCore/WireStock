@@ -1,3 +1,4 @@
+import { assertRateLimit } from '../../lib/rateLimits.js';
 import * as ImportService from '../../services/ImportService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
@@ -25,13 +26,18 @@ export const importResolvers = {
 			_: unknown,
 			args: Parameters<typeof ImportService.importPreview>[1],
 			ctx: Context
-		) =>
-			withHttpErrors(
+		) => {
+			const user = await requireUser(ctx);
+			await withHttpErrors(
+				assertRateLimit(ctx.request, 'importPreview', user.id)
+			);
+			return withHttpErrors(
 				ImportService.importPreview(
 					await importer(ctx, args.spaceId),
 					args
 				)
-			),
+			);
+		},
 	},
 	Mutation: {
 		importRows: async (

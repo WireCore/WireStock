@@ -17,6 +17,7 @@ import { MAX_QUERY_TOKENS } from '../src/graphql/plugin.js';
 import { exportCsv } from '../src/services/ExportService.js';
 import { purgeImportLines } from '../src/services/ImportService.js';
 import { underBookingLocks } from '../src/services/MinStockService.js';
+import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -1226,4 +1227,26 @@ describe('our own exports', () => {
 			);
 		}
 	);
+});
+
+it('limits previews per person', async () => {
+	const { owner, spaceId, share, run } = await setup();
+	const member = await share('member');
+	const limited = async (who: Auth) =>
+		(
+			await gql(who, PREVIEW, {
+				spaceId,
+				rows: [{ line: 1, name: 'Milk' }],
+			})
+		).errors?.[0]?.extensions.code === 'RATE_LIMIT';
+	env.RATE_LIMITS = true;
+	try {
+		for (let i = 0; i < 20; i++) expect(await limited(owner)).toBe(false);
+		expect(await limited(owner)).toBe(true);
+		expect(await limited(member)).toBe(false);
+		// Importing goes on.
+		expect(await run([{ line: 1, name: 'Milk' }])).toHaveLength(1);
+	} finally {
+		env.RATE_LIMITS = false;
+	}
 });

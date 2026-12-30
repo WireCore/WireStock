@@ -1,6 +1,6 @@
 import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { GraphQLError, visit } from 'graphql';
+import { type DocumentNode, GraphQLError, Kind, visit } from 'graphql';
 import mercurius from 'mercurius';
 import { promisify } from 'node:util';
 import { gzip } from 'node:zlib';
@@ -34,6 +34,58 @@ async function largeBodyGuard(request: FastifyRequest, reply: FastifyReply) {
 		.status(413)
 		.header('connection', 'close')
 		.send({ code: ErrorCodes.VALIDATION, reason: 'SIZE' });
+}
+
+/// Root fields that read a whole space or work through thousands of lines, up
+/// to half a second each. Our apps ask for one per request; under aliases a
+/// small request could ask for 60 and stop the server for seconds.
+const LARGE_FIELDS = new Set([
+	'cancelCount',
+	'changes',
+	'closeCount',
+	'countSession',
+	'countSessions',
+	'importPreview',
+	'lowStock',
+	'reopenCount',
+	'shoppingList',
+	'stock',
+	'stockTotals',
+	'submitCount',
+]);
+const MAX_LARGE_FIELDS = 4;
+
+function assertFewLargeFields({ definitions }: DocumentNode) {
+	const fragments = new Map(
+		definitions.flatMap((d) =>
+			d.kind === Kind.FRAGMENT_DEFINITION
+				? [[d.name.value, d.selectionSet] as const]
+				: []
+		)
+	);
+	for (const d of definitions) {
+		if (d.kind !== Kind.OPERATION_DEFINITION) continue;
+		let found = 0;
+		// Each fragment once: used again it is the same field, and fragments of
+		// fragments could double without end.
+		const sets = new Set([d.selectionSet]);
+		for (const set of sets) {
+			for (const node of set.selections) {
+				if (node.kind === Kind.FIELD)
+					found += Number(LARGE_FIELDS.has(node.name.value));
+				else if (node.kind === Kind.INLINE_FRAGMENT)
+					sets.add(node.selectionSet);
+				else sets.add(fragments.get(node.name.value)!);
+			}
+		}
+		if (found > MAX_LARGE_FIELDS) {
+			throw gqlError(
+				ErrorCodes.VALIDATION,
+				`At most ${MAX_LARGE_FIELDS} of these in one request: ${[...LARGE_FIELDS].join(', ')}`,
+				'TOO_MANY'
+			);
+		}
+	}
 }
 
 const MIN_GZIP = 64 * 1024;
@@ -105,6 +157,9 @@ export function registerGraphql(app: FastifyInstance): void {
 			);
 		},
 	}).after(() => {
+		app.graphql.addHook('preExecution', (_schema, document) =>
+			assertFewLargeFields(document)
+		);
 		if (!production) return;
 		// Anonymous clients get no schema. Checked before execution, as
 		// mercurius skips validation for queries it has cached.

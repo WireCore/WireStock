@@ -46,6 +46,32 @@ describe('graphql', () => {
 		expect(opened).toBe(false);
 	});
 
+	it('reads whole spaces only a few times per request', async () => {
+		const stock = (n: number, from = 0) =>
+			Array.from(
+				{ length: n },
+				(_, i) => `a${from + i}: stock(spaceId: "x") { id }`
+			);
+		const refused = async (query: string) => {
+			const { errors } = (await gql(query)).json();
+			expect(errors[0].extensions.code).not.toBe('INTERNAL');
+			return errors[0].extensions.reason === 'TOO_MANY';
+		};
+		expect(await refused(`{ ${stock(4).join(' ')} }`)).toBe(false);
+		expect(await refused(`{ ${stock(5).join(' ')} }`)).toBe(true);
+		// Different ones count together, also in fragments.
+		expect(
+			await refused(`query { ...F ... on Query { ${stock(2, 3).join(' ')} } }
+				fragment F on Query { ${stock(2).join(' ')} lowStock(spaceId: "x") { onHand } }`)
+		).toBe(true);
+		// The same words below are other fields.
+		expect(
+			await refused(
+				`{ ${Array.from({ length: 3 }, (_, i) => `m${i}: mergePreview(spaceId: "x", keepId: "a", dropId: "b") { keep { stock } drop { stock } }`).join(' ')} }`
+			)
+		).toBe(false);
+	});
+
 	it('me with cookie returns the user and memberships', async () => {
 		const { cookie, userId } = await signUpAndSignIn(app, {
 			email: 'admin@example.com',

@@ -11,6 +11,9 @@ const LIMITS = {
 	invite: { max: 30, timeWindow: '1 hour' },
 	upload: { max: 30, timeWindow: '1 minute' },
 	export: { max: 20, timeWindow: '1 minute' },
+	/// A preview works through up to 5,000 lines; the web app asks for one per
+	/// check and one per start of an import.
+	importPreview: { max: 20, timeWindow: '1 minute' },
 	lookup: { max: 60, timeWindow: '1 minute' },
 	/// Opened labels, and the preview while ticking what to print.
 	label: { max: 120, timeWindow: '1 minute' },

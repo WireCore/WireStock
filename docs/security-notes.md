@@ -24,10 +24,15 @@ limit:
 - Rate limits (in memory, one counter per instance): sign-in, sign-up and
   password reset 10/min per address; invitations (`shareSpace`, admin and
   organisation invites) 30/h per user; uploads 30/min per user; `lookupCode`
-  60/min per user; CSV exports 20/min per user; connecting the app
+  60/min per user; CSV exports 20/min per user;
+  previews of a CSV import 20/min per user; connecting the app
   10/min (per user for the code, per address for the exchange); the public invitation lookup 20/min per
   address. Over the limit: 429 `RATE_LIMIT`. Several instances need a
   shared store (Redis) for `@fastify/rate-limit`.
+- One GraphQL request may ask for at most four of the fields that read a whole
+  space (`stock`, `changes`, `countSession` and the like), else `VALIDATION` /
+  `TOO_MANY`: under aliases a small request could otherwise stop the server for
+  seconds.
 - Chat clients ([chat.md](chat.md)): WireStock is an OAuth authorization server
   for `/mcp` only. Authorization code with PKCE, public clients that identify
   themselves with a metadata document (no dynamic registration), redirects only
