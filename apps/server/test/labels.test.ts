@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import * as mupdf from 'mupdf';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader';
 import prisma from '../src/database.js';
 import { env } from '../src/lib/env.js';
@@ -82,6 +82,28 @@ async function decode(doc: mupdf.Document, page = 0) {
 		.asPNG();
 	const found = await readBarcodes(png, { formats: ['QRCode'] });
 	return found.map((r) => r.text).sort();
+}
+
+/// The lines of a page as the eye sees them: letters from left to right.
+function seen(doc: mupdf.Document, page = 0): string[] {
+	const lines = new Map<number, { x: number; char: string }[]>();
+	doc.loadPage(page)
+		.toStructuredText('')
+		.walk({
+			onChar(char, [x, y]) {
+				const line = lines.get(Math.round(y)) ?? [];
+				lines.set(Math.round(y), [...line, { x, char }]);
+			},
+		});
+	return [...lines]
+		.sort(([a], [b]) => a - b)
+		.map(([, line]) =>
+			line
+				.sort((a, b) => a.x - b.x)
+				.map((l) => l.char)
+				.join('')
+				.replace(/ +/g, ' ')
+		);
 }
 
 const space = (ownerUserId: string, name: string) =>
@@ -248,7 +270,159 @@ describe('who may print', () => {
 	});
 });
 
+describe('a read-only space', () => {
+	const mode = (value: string) =>
+		((env as { AUTH_MODE: string }).AUTH_MODE = value);
+	afterEach(() => {
+		mode('local');
+	});
+
+	it('prints and opens the codes it has, but gets no new ones', async () => {
+		const s = await setup();
+		const milk = await product(s.owner.userId, 'Milk');
+		const tea = await product(s.owner.userId, 'Tea');
+		const viewer = await signUpAndSignIn(app, { email: 'v@example.com' });
+		await grant(s.home.id, viewer.userId, 'viewer');
+		await prisma.stockItem.createMany({
+			data: [milk, tea].map((p) => ({
+				spaceId: s.home.id,
+				locationId: s.hall.id,
+				productId: p.id,
+				quantity: '1',
+			})),
+		});
+		await prisma.user.update({
+			where: { id: s.owner.userId },
+			data: { privateAccess: true },
+		});
+		mode('wirecloud');
+		const ask = (kind: string, ids: string[]) =>
+			labels(viewer, { spaceId: s.home.id, kind, ids });
+		// Writable: a viewer's print makes the codes.
+		const has = (
+			await Promise.all([
+				ask('location', [s.hall.id]),
+				ask('product', [milk.id]),
+			])
+		).map((r) => r.data!.labels![0]!);
+		await prisma.suspension.create({
+			data: { ownerKey: `u:${s.owner.userId}` },
+		});
+		for (const [kind, old, fresh] of [
+			['location', has[0]!, s.attic.id],
+			['product', has[1]!, tea.id],
+		] as const) {
+			expect((await ask(kind, [old.id])).data!.labels).toEqual([old]);
+			expect(
+				(await target(viewer, kind, codeOf(old))).errors
+			).toBeUndefined();
+			const print = (ids: string[]) =>
+				pdf(viewer, s.home.id, { kind, ids, format: 'a4' });
+			expect((await print([old.id])).statusCode).toBe(200);
+			expect(
+				(await ask(kind, [old.id, fresh])).errors?.[0]?.extensions
+			).toMatchObject({ code: 'WC-SUS', reason: 'SUSPENDED' });
+			const refused = await print([old.id, fresh]);
+			expect(refused.statusCode).toBe(409);
+			expect(refused.json()).toEqual({
+				code: 'WC-SUS',
+				reason: 'SUSPENDED',
+			});
+		}
+		expect(
+			await prisma.location.count({ where: { code: { not: null } } })
+		).toBe(1);
+		expect(
+			await prisma.product.count({ where: { labelCode: { not: null } } })
+		).toBe(1);
+	});
+});
+
+describe('rate limits', () => {
+	afterEach(() => {
+		env.RATE_LIMITS = false;
+	});
+
+	it('count opened labels and previews together, and PDFs, per user', async () => {
+		const s = await setup();
+		const args = { kind: 'location', ids: [s.hall.id] };
+		const preview = (auth: Auth) =>
+			labels(auth, { ...args, spaceId: s.home.id });
+		env.RATE_LIMITS = true;
+		await preview(s.owner);
+		for (let i = 0; i < 119; i++)
+			await target(s.owner, 'location', 'zzzzzzzzzz');
+		for (const res of [
+			await target(s.owner, 'location', 'zzzzzzzzzz'),
+			await preview(s.owner),
+		])
+			expect(res.errors?.[0]?.extensions.code).toBe('RATE_LIMIT');
+		for (const res of [
+			await target(s.other, 'location', 'zzzzzzzzzz'),
+			await preview(s.other),
+		])
+			expect(res.errors?.[0]?.extensions.code).toBe('NOT_FOUND');
+		const print = () => pdf(s.owner, s.home.id, { ...args, format: 'a4' });
+		for (let i = 0; i < 20; i++)
+			expect((await print()).statusCode).toBe(200);
+		expect((await print()).statusCode).toBe(429);
+	});
+});
+
 describe('labels.pdf', () => {
+	it("is in the account's language unless another is asked for", async () => {
+		const s = await setup();
+		await prisma.user.update({
+			where: { id: s.owner.userId },
+			data: { locale: 'en' },
+		});
+		for (const [locale, name] of [
+			[undefined, 'Labels'],
+			['de', 'Etiketten'],
+		]) {
+			const res = await pdf(s.owner, s.home.id, {
+				kind: 'location',
+				ids: [s.hall.id],
+				format: 'a4',
+				locale,
+			});
+			expect(res.headers['content-disposition']).toBe(
+				`attachment; filename="${name}.pdf"`
+			);
+		}
+	});
+
+	it('sets right-to-left names from the right, on every line', async () => {
+		const label = (name: string) => ({
+			id: '',
+			name,
+			detail: '',
+			url: 'https://stock.example.com/q/l/abcdefghjk',
+		});
+		const doc = openPdf(
+			await labelsPdf(
+				[
+					'חלב טרי (3%)',
+					// The second line starts with the brand and still
+					// runs from the right.
+					'חלב טרי מהמשק Milka שוקולד',
+					'حليب طازج كامل Milka شوكولاتة',
+					// A Latin name stays from the left.
+					'Milka שוקולד',
+				].map(label),
+				'roll62',
+				'Labels',
+				'en'
+			)
+		);
+		expect(seen(doc, 0)).toEqual(['(3%) ירט בלח']);
+		expect(seen(doc, 1)).toEqual(['קשמהמ ירט בלח', 'דלוקוש Milka']);
+		expect(seen(doc, 2).find((l) => l.includes('Milka'))).toMatch(
+			/كوش Milka$/
+		);
+		expect(seen(doc, 3)).toEqual(['Milka דלוקוש']);
+	});
+
 	it('has 14 labels per A4 page or one per page of the roll, and its codes open them', async () => {
 		const s = await setup();
 		await prisma.location.createMany({
@@ -473,5 +647,15 @@ describe('labelTarget', () => {
 			).toEqual({ id: keep!.id, name: 'Oat drink' });
 		// The kept product keeps its own code.
 		expect(await at(keep!.id)).toBe(kept);
+		// None of them opens a kept product that is deleted.
+		await prisma.product.update({
+			where: { id: keep!.id },
+			data: { deletedAt: new Date() },
+		});
+		for (const code of [kept, dropped, oldest])
+			expect(
+				(await target(s.owner, 'product', code)).errors?.[0]?.extensions
+					.code
+			).toBe('NOT_FOUND');
 	});
 });

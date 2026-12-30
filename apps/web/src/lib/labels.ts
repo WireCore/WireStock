@@ -26,8 +26,8 @@ export const labelsMutation = graphql(`
 `);
 
 export const labelProductsQuery = graphql(`
-	query LabelProducts($spaceId: ID!, $search: String) {
-		products(spaceId: $spaceId, search: $search, take: 200) {
+	query LabelProducts($spaceId: ID!, $search: String, $skip: Int) {
+		products(spaceId: $spaceId, search: $search, take: 200, skip: $skip) {
 			id
 			name
 		}

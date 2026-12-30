@@ -878,6 +878,7 @@
 		"for": "Labels for",
 		"products": "Items",
 		"noLocations": "This space has no locations yet.",
+		"gone": "{n} item no longer exists and is no longer selected. | {n} items no longer exist and are no longer selected.",
 		"firstProducts": "The first 200 items. Search by name to find others.",
 		"print": "Create PDF",
 		"count": "{n} labels | {n} label | {n} labels",

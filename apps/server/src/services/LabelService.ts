@@ -11,6 +11,7 @@ import {
 } from '../graphql/policies/product.policy.js';
 import { assertSpaceRole } from '../graphql/policies/space.policy.js';
 import {
+	directionOf,
 	drawText,
 	mm,
 	newPdf,
@@ -19,6 +20,7 @@ import {
 	wrapText,
 } from '../lib/pdf.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { assertOwnerWritable } from '../wirecloud/writable.js';
 import { publicUrl } from './InviteService.js';
 import { listLocations } from './LocationService.js';
 import {
@@ -26,7 +28,6 @@ import {
 	keyOf,
 	lockCatalog,
 	ownerOfSpace,
-	withCodes,
 } from './ProductService.js';
 import { getSpace, lockSpace } from './SpaceService.js';
 
@@ -143,11 +144,13 @@ async function ensureCodes(
 				[...rows, ...made].map((r) => [r.id, r.code as string])
 			);
 		},
-		{ isolationLevel: 'ReadCommitted' }
+		// As the other work under these locks: a booking or a delete may hold it.
+		{ isolationLevel: 'ReadCommitted', timeout: 30_000 }
 	);
 }
 
-/// The labels to print, for a caller who may read the space.
+/// The labels to print, for a caller who may read the space. A read-only space
+/// gets no new codes, those it has still print.
 export async function labels(
 	ctx: PolicyContext,
 	spaceId: string,
@@ -161,6 +164,7 @@ export async function labels(
 	if (first < 0) throw new HttpError(400, ErrorCodes.VALIDATION);
 	const items = (await itemsOf(ctx, spaceId, kind, unique)).slice(0, first);
 	const missing = items.filter((i) => !i.code).map((i) => i.id);
+	if (missing.length) await assertOwnerWritable(ctx.prisma, spaceId);
 	const made = missing.length
 		? await ensureCodes(spaceId, kind, missing)
 		: new Map<string, string>();
@@ -190,22 +194,23 @@ export async function labelTarget(
 		await assertSpaceRole(ctx, location.spaceId, 'viewer');
 		return { kind, location, spaces: await spaces([location.spaceId]) };
 	}
-	const found = await prisma.product.findFirst({
-		where: {
-			OR: [
-				{ labelCode: code },
-				{ merged: { some: { labelCode: code } } },
-			],
-			deletedAt: null,
+	// By the code alone: with `idOrMerged`'s OR the database would read every
+	// product of the instance. A merge stays in one catalog, and is one step.
+	const found = await prisma.product.findUnique({
+		where: { labelCode: code },
+		select: {
+			id: true,
+			mergedIntoId: true,
+			ownerUserId: true,
+			organizationId: true,
 		},
-		include: withCodes,
 	});
 	if (!found) throw notFound();
 	const ownerKey = keyOf(found);
 	const readable = await readableSpaceIds(ctx, ownerKey);
 	const product = await findProduct(
 		await visibleProductFilter(ctx, ownerKey),
-		{ id: found.id }
+		{ id: found.mergedIntoId ?? found.id }
 	);
 	if (!product || !readable.length) throw notFound();
 	const holding = await prisma.stockItem.findMany({
@@ -282,7 +287,8 @@ function drawLabel(
 	layout: Layout,
 	[x, y, width, height]: [number, number, number, number]
 ) {
-	const { name, detail } = layout;
+	const name = { ...layout.name, direction: directionOf(label.name) };
+	const detail = { ...layout.detail, direction: directionOf(label.detail) };
 	const [padding, qr, gap] = [layout.padding, layout.qr, layout.gap].map(
 		mm
 	) as [number, number, number];

@@ -17,6 +17,16 @@ import { asHttp, requireUser } from './files.route.js';
 
 const isLocale = (v: unknown): v is ExportLocale => v === 'de' || v === 'en';
 
+/// The language of a file: the one asked for, else the account's.
+export function fileLocale(
+	user: object,
+	requested?: ExportLocale
+): ExportLocale {
+	const own = (user as { locale?: unknown }).locale;
+	// The instance locale is 'de' (InstanceService.describe).
+	return requested ?? (isLocale(own) ? own : 'de');
+}
+
 export function registerExportRoutes(app: FastifyInstance): void {
 	app.get<{
 		Params: { id: string; kind: string };
@@ -32,9 +42,7 @@ export function registerExportRoutes(app: FastifyInstance): void {
 		if (requested !== undefined && !isLocale(requested)) {
 			throw new HttpError(400, ErrorCodes.VALIDATION);
 		}
-		const own = (user as { locale?: unknown }).locale;
-		// The instance locale is 'de' (InstanceService.describe).
-		const locale = requested ?? (isLocale(own) ? own : 'de');
+		const locale = fileLocale(user, requested);
 		const { productWhere, name } = await asHttp(
 			(async () => {
 				const ownerKey = await assertCatalogRole(

@@ -45,7 +45,8 @@ export async function readOnlyReason(
 		: null;
 }
 
-/// The one guard of every write into a space (called by the space policies):
+/// The one guard of every write into a space (called by the space policies, and
+/// where a viewer's print has to make a label code):
 /// in `wirecloud` mode a personal space whose owner has no private access, and
 /// every space of a suspended owner, is read-only. Reads and the CSV export
 /// never call it; a no-op in local mode (the migration and the WireCloud

@@ -46,7 +46,11 @@
 	const tree = computed(() => locationTree(space.locations.value));
 	const search = ref('');
 	const term = useDebounced(search);
-	const { data: found, error: searchError } = useQuery({
+	const {
+		data: found,
+		error: searchError,
+		refetch,
+	} = useQuery({
 		queryKey: computed(() => ['products', space.id, 'labels', term.value]),
 		queryFn: () =>
 			gql(labelProductsQuery, {
@@ -83,9 +87,35 @@
 				if (n.depth <= tree.value.at(at)!.depth) break;
 				all.push(n.location.id);
 			}
+		gone.value = 0;
 		const rest = ticked.value[kind.value].filter((x) => !all.includes(x));
 		ticked.value[kind.value] = on ? [...rest, ...all] : rest;
 	}
+
+	/// Products that were deleted or merged since they were ticked. The server
+	/// does not say which ids it does not know, so after its NOT_FOUND this
+	/// looks through the catalog and takes the missing ones out.
+	const gone = ref(0);
+	async function dropGone(asked: string[]): Promise<boolean> {
+		const missing = new Set(asked);
+		for (let skip = 0; missing.size; skip += 200) {
+			const { products } = await gql(labelProductsQuery, {
+				spaceId: space.id,
+				skip,
+			});
+			for (const { id } of products) missing.delete(id);
+			if (products.length < 200) break;
+		}
+		if (!missing.size) return false;
+		ticked.value.product = ticked.value.product.filter(
+			(id) => !missing.has(id)
+		);
+		gone.value = missing.size;
+		void refetch();
+		return true;
+	}
+	const isGone = (e: unknown) =>
+		(e as { code?: string }).code === 'NOT_FOUND';
 
 	const tooMany = computed(() => ids.value.length > MAX_LABELS);
 	const first = computed(() => (format.value === 'a4' ? PER_SHEET : 1));
@@ -99,11 +129,15 @@
 			ids.value,
 		]),
 		queryFn: async () => {
+			const asked = { kind: kind.value, ids: ids.value };
 			const { labels } = await gql(labelsMutation, {
 				spaceId: space.id,
-				kind: kind.value,
-				ids: ids.value,
+				...asked,
 				first: first.value,
+			}).catch(async (e: unknown) => {
+				if (asked.kind === 'product' && isGone(e))
+					await dropGone(asked.ids);
+				throw e;
 			});
 			return Promise.all(
 				labels.map(async (label) => ({
@@ -135,16 +169,20 @@
 	async function print() {
 		busy.value = true;
 		error.value = '';
+		const asked = { kind: kind.value, ids: ids.value };
 		try {
 			const pdf = await labelsPdf(space.id, {
-				kind: kind.value,
-				ids: ids.value,
+				...asked,
 				format: format.value,
 				locale: locale.value,
 			});
 			download(`${t('labels.tab')} ${space.name.value}.pdf`, pdf);
 		} catch (e) {
-			error.value = errorText(e);
+			const dropped =
+				asked.kind === 'product' &&
+				isGone(e) &&
+				(await dropGone(asked.ids).catch(() => false));
+			if (!dropped) error.value = errorText(e);
 		} finally {
 			busy.value = false;
 		}
@@ -246,6 +284,12 @@
 			<Alert v-if="tooMany" status="warn">{{
 				t('errors.reasons.TOO_MANY_LABELS')
 			}}</Alert>
+			<Alert
+				v-if="gone && kind === 'product'"
+				status="warn"
+				data-testid="labels-gone"
+				>{{ t('labels.gone', gone) }}</Alert
+			>
 			<Alert v-if="error" status="danger">{{ error }}</Alert>
 			<div class="flex flex-wrap items-center gap-3.5">
 				<Button

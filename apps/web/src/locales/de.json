@@ -878,6 +878,7 @@
 		"for": "Etiketten für",
 		"products": "Artikel",
 		"noLocations": "In diesem Bereich gibt es noch keine Orte.",
+		"gone": "{n} Artikel gibt es nicht mehr. Er ist nicht mehr ausgewählt. | {n} Artikel gibt es nicht mehr. Sie sind nicht mehr ausgewählt.",
 		"firstProducts": "Die ersten 200 Artikel. Such nach dem Namen, um weitere zu finden.",
 		"print": "PDF erstellen",
 		"count": "{n} Etiketten | {n} Etikett | {n} Etiketten",

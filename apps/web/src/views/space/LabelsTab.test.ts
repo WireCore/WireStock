@@ -9,21 +9,33 @@ import { operationName } from '../../lib/testGql';
 import { spaceKey } from './context';
 import LabelsTab from './LabelsTab.vue';
 
-type Vars = { ids: string[]; first: number; kind: string };
+type Vars = { ids: string[]; first: number; kind: string; skip?: number };
 const state = vi.hoisted(() => ({
 	asked: [] as Vars[],
 	files: [] as { name: string; content: unknown }[],
+	/// The catalog, and what the server answers instead of labels.
+	products: [] as { id: string; name: string }[],
+	refuse: null as { code: string; reason?: string } | null,
 }));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode, vars: Vars) => {
 		if (operationName(document) === 'LabelProducts')
 			return Promise.resolve({
-				products: [
-					{ id: 'p1', name: 'Milk' },
-					{ id: 'p2', name: 'Tea' },
-				],
+				products: state.products.slice(
+					vars.skip ?? 0,
+					(vars.skip ?? 0) + 200
+				),
 			});
 		state.asked.push(vars);
+		const known = state.products.map((p) => p.id);
+		if (
+			vars.kind === 'product' &&
+			vars.ids.some((id) => !known.includes(id))
+		)
+			// eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- like GqlError
+			return Promise.reject({ code: 'NOT_FOUND' });
+		// eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors -- like GqlError
+		if (state.refuse) return Promise.reject(state.refuse);
 		return Promise.resolve({
 			labels: vars.ids.slice(0, vars.first).map((id) => ({
 				id,
@@ -92,6 +104,11 @@ const click = async (w: Page, name: string) => {
 
 beforeEach(() => {
 	state.asked.length = state.files.length = 0;
+	state.refuse = null;
+	state.products = [
+		{ id: 'p1', name: 'Milk' },
+		{ id: 'p2', name: 'Tea' },
+	];
 	vi.unstubAllGlobals();
 });
 
@@ -127,7 +144,10 @@ it('starts with what it was opened for and prints that', async () => {
 		() => Promise.resolve(new Response('%PDF', { status: 200 }))
 	);
 	vi.stubGlobal('fetch', fetch);
-	const w = await open({ kind: 'product', ids: ['p2', 'p9'] });
+	// Beyond the 200 of the list.
+	for (let i = 3; i < 250; i++)
+		state.products.push({ id: `p${i}`, name: `Item ${i}` });
+	const w = await open({ kind: 'product', ids: ['p2', 'p240'] });
 	expect(ticked(w)).toEqual(['Tea']);
 	expect(at(w, 'count').text()).toBe('2 labels on 1 sheet');
 	await at(w, 'format').setValue('roll62');
@@ -141,7 +161,7 @@ it('starts with what it was opened for and prints that', async () => {
 	expect(url).toBe('/api/v1/spaces/s1/labels.pdf');
 	expect(JSON.parse(init.body as string)).toEqual({
 		kind: 'product',
-		ids: ['p2', 'p9'],
+		ids: ['p2', 'p240'],
 		format: 'roll62',
 		locale: 'en',
 	});
@@ -167,4 +187,37 @@ it('says why a PDF failed, and stops above 500', async () => {
 	);
 	expect(full.text()).toContain('At most 500 labels');
 	expect(at(full, 'print').attributes('disabled')).toBeDefined();
+});
+
+it('takes out products that are gone, says how many, and goes on', async () => {
+	for (let i = 3; i < 250; i++)
+		state.products.push({ id: `p${i}`, name: `Item ${i}` });
+	const w = await open({
+		kind: 'product',
+		ids: ['p2', 'merged', 'p240', 'deleted'],
+	});
+	await flushPromises();
+	expect(at(w, 'gone').text()).toContain('2 items no longer exist');
+	expect(at(w, 'count').text()).toBe('2 labels on 1 sheet');
+	expect(state.asked.at(-1)!.ids).toEqual(['p2', 'p240']);
+	expect(at(w, 'preview').findAll('img')).toHaveLength(2);
+
+	// One more goes between the preview and the print.
+	state.products = state.products.filter((p) => p.id !== 'p240');
+	vi.stubGlobal('fetch', () =>
+		Promise.resolve(Response.json({ code: 'NOT_FOUND' }, { status: 404 }))
+	);
+	await at(w, 'print').trigger('click');
+	await flushPromises();
+	expect(at(w, 'gone').text()).toContain('1 item no longer exists');
+	expect(at(w, 'count').text()).toBe('1 label on 1 sheet');
+	expect(w.text()).not.toContain(i18n.global.t('errors.NOT_FOUND'));
+	await click(w, 'Milk');
+	expect(w.find('[data-testid="labels-gone"]').exists()).toBe(false);
+});
+
+it('says that a read-only space gets no new codes', async () => {
+	state.refuse = { code: 'WC-SUS', reason: 'SUSPENDED' };
+	const w = await open({ kind: 'location', ids: ['van'] });
+	expect(w.text()).toContain(i18n.global.t('errors.reasons.SUSPENDED'));
 });

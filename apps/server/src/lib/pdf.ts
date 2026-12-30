@@ -7,7 +7,13 @@ import PDFDocument from 'pdfkit';
 /// functions know one font at a time and no right-to-left text.
 
 export type Pdf = InstanceType<typeof PDFDocument>;
-export type TextStyle = { size: number; bold?: boolean };
+export type TextStyle = {
+	size: number;
+	bold?: boolean;
+	/// Of the whole text (`directionOf`), when it may take several lines;
+	/// otherwise each line goes by its own first letter.
+	direction?: 'ltr' | 'rtl';
+};
 
 /// Millimetres in PDF points.
 export const mm = (value: number) => (value * 72) / 25.4;
@@ -81,6 +87,13 @@ const graphemes = new Intl.Segmenter();
 const IGNORABLE = /\p{Default_Ignorable_Code_Point}/u;
 const NEUTRAL = /^[\s\p{P}]+$/u;
 
+/// The direction of a text by its first letter that has one.
+export const directionOf = (text: string): 'ltr' | 'rtl' =>
+	bidi.getEmbeddingLevels(text.replace(/[\s\p{Cc}]+/gu, ' ')).paragraphs[0]
+		?.level
+		? 'rtl'
+		: 'ltr';
+
 type Run = { text: string; font: string; level: number };
 
 const has = (name: string, char: string) =>
@@ -102,8 +115,11 @@ function fontFor(grapheme: string, main: string, previous?: string): string {
 }
 
 /// The text in pieces of one font and direction, from left to right.
-function runsOf(text: string, bold = false): Run[] {
-	const { levels } = bidi.getEmbeddingLevels(text);
+function runsOf(
+	text: string,
+	{ bold, direction }: Omit<TextStyle, 'size'>
+): Run[] {
+	const { levels } = bidi.getEmbeddingLevels(text, direction);
 	const runs: Run[] = [];
 	for (const { segment, index } of graphemes.segment(text)) {
 		const last = runs.at(-1);
@@ -152,7 +168,7 @@ const runWidth = (doc: Pdf, run: Run, size: number) =>
 	use(doc, run.font, size).widthOfString(run.text, optionsOf(run));
 
 export const textWidth = (doc: Pdf, text: string, style: TextStyle) =>
-	runsOf(text, style.bold).reduce(
+	runsOf(text, style).reduce(
 		(sum, run) => sum + runWidth(doc, run, style.size),
 		0
 	);
@@ -165,7 +181,7 @@ export function drawText(
 	baseline: number,
 	style: TextStyle
 ): void {
-	for (const run of runsOf(text, style.bold)) {
+	for (const run of runsOf(text, style)) {
 		const width = runWidth(doc, run, style.size);
 		doc.text(run.text, x, baseline, {
 			...optionsOf(run),

@@ -95,7 +95,9 @@ delete --yes <old id>`).
 
 The QR code of a printed label is a link that starts with `PUBLIC_URL`. When
 the address changes, redirect the old one (`/q/*`) to the new, or print the
-labels again.
+labels again. The A4 sheets carry dashed cut lines, which also print on
+ready-made label sheets; print at 100 %, not "fit to page", so that the labels
+keep their size.
 
 ### TRUST_PROXY
 

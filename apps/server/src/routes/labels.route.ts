@@ -7,6 +7,7 @@ import {
 	labels,
 	labelsPdf,
 } from '../services/LabelService.js';
+import { fileLocale } from './export.route.js';
 import { asHttp, requireUser } from './files.route.js';
 
 /// POST: 500 ids do not fit into a URL.
@@ -42,7 +43,8 @@ export function registerLabelRoutes(app: FastifyInstance): void {
 		async (request, reply) => {
 			const user = await requireUser(request);
 			await assertRateLimit(request, 'export', user.id);
-			const { kind, ids, format, locale = 'de' } = request.body;
+			const { kind, ids, format } = request.body;
+			const locale = fileLocale(user, request.body.locale);
 			const items = await asHttp(
 				labels({ user, prisma }, request.params.id, kind, ids)
 			);
