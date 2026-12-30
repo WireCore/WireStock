@@ -3,7 +3,7 @@ import { Pressable, Text, View } from 'react-native';
 
 /// One of a few choices: segments up to three, a select from four.
 /// Local: WireLayer's SegmentedControl items are 32 px high, the app needs
-/// 44 px touch targets (see WIRELAYER-LUECKEN.md).
+/// 44 px touch targets.
 export function Segments({
 	items,
 	value,

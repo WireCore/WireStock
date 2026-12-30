@@ -25,5 +25,5 @@ ALTER TABLE `ProductUnit` ADD CONSTRAINT `ProductUnit_productId_fkey` FOREIGN KE
 -- AddForeignKey
 ALTER TABLE `ProductCode` ADD CONSTRAINT `ProductCode_unitId_fkey` FOREIGN KEY (`unitId`) REFERENCES `ProductUnit`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
--- Units are on by default in business spaces (BAUPLAN 6.1); existing ones get them too.
+-- Units are on by default in business spaces; existing ones get them too.
 UPDATE `Space` SET `modules` = JSON_ARRAY_APPEND(`modules`, '$', 'units') WHERE `mode` = 'business' AND NOT JSON_CONTAINS(`modules`, '"units"');

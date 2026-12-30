@@ -42,5 +42,5 @@ ALTER TABLE `ShoppingSnooze` ADD CONSTRAINT `ShoppingSnooze_spaceId_fkey` FOREIG
 -- AddForeignKey
 ALTER TABLE `ShoppingSnooze` ADD CONSTRAINT `ShoppingSnooze_productId_fkey` FOREIGN KEY (`productId`) REFERENCES `Product`(`id`) ON DELETE CASCADE ON UPDATE CASCADE;
 
--- Minimum stock is on by default in business spaces (BAUPLAN 6.1); existing ones get it too.
+-- Minimum stock is on by default in business spaces; existing ones get it too.
 UPDATE `Space` SET `modules` = JSON_ARRAY_APPEND(`modules`, '$', 'minStock') WHERE `mode` = 'business' AND NOT JSON_CONTAINS(`modules`, '"minStock"');
