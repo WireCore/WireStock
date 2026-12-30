@@ -138,6 +138,16 @@ export function CountSheet({
 			.filter(Boolean)
 			.join(', ');
 
+	const missing = (
+		[
+			['count.rowsMissing', entered.missing.filter((r) => !r.added)],
+			['count.addedMissing', entered.missing.filter((r) => r.added)],
+		] as const
+	)
+		.filter(([, of]) => of.length)
+		.map(([key, of]) => t(key, { rows: of.map(rowText).join('; ') }))
+		.join('. ');
+
 	/// What is under the field of a row: the last count, and what a typed amount
 	/// in a unit makes.
 	function rowHelp(key: string, counted: string | null) {
@@ -330,13 +340,7 @@ export function CountSheet({
 						<Text variant="muted">{t('count.rowsHelp')}</Text>
 						{touched && !entered.valid && (
 							<Alert status="danger" variant="simple">
-								{entered.missing.length
-									? t('count.rowsMissing', {
-											rows: entered.missing
-												.map(rowText)
-												.join('; '),
-										})
-									: t('count.rowsInvalid')}
+								{missing || t('count.rowsInvalid')}
 							</Alert>
 						)}
 					</>

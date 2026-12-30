@@ -217,17 +217,17 @@ export function rowsToCount(
 	place: { productId: string; locationId: string },
 	counted?: CountLine,
 	typed: string[] = []
-): (RowKey & { counted: string | null })[] {
+) {
 	const before = new Map(
 		counted?.rows
 			.filter((r) => r.counted != null)
 			.map((r) => [rowKey(r), r.counted!])
 	);
-	const keys = new Set([
+	const known = new Set([
 		...rowsAt(stock, place).map(rowKey),
 		...before.keys(),
-		...typed,
 	]);
+	const keys = new Set([...known, ...typed]);
 	return (
 		[...keys]
 			.map((key) => {
@@ -236,6 +236,7 @@ export function rowsToCount(
 					expiresOn: expiresOn || null,
 					openedOn: openedOn || null,
 					counted: before.get(key) ?? null,
+					...(!known.has(key) && { added: true }),
 				};
 			})
 			// Opened ones first, then by date, as bookings take them.
@@ -249,16 +250,15 @@ export function rowsToCount(
 
 /// What was typed for the rows (by `rowKey`). A count replaces the whole one
 /// before, so the rows counted then are needed again (`missing`): their old
-/// amounts may be wrong by now and are never sent as counted now.
-export function typedRows<R extends RowKey & { counted: string | null }>(
-	rows: R[],
-	typed: ReadonlyMap<string, number | null>,
-	unit?: Unit
-) {
+/// amounts may be wrong by now and are never sent as counted now. Neither is a
+/// date dropped that somebody added.
+export function typedRows<
+	R extends RowKey & { counted: string | null; added?: boolean },
+>(rows: R[], typed: ReadonlyMap<string, number | null>, unit?: Unit) {
 	const valueOf = (r: R) => typed.get(rowKey(r)) ?? null;
 	const filled = rows.filter((r) => valueOf(r) !== null);
 	const missing = rows.filter(
-		(r) => r.counted !== null && valueOf(r) === null
+		(r) => (r.counted !== null || r.added) && valueOf(r) === null
 	);
 	const amounts = filled.flatMap((r) => {
 		const amount = readCount(valueOf(r), unit);

@@ -422,6 +422,8 @@ export const de = {
 	'count.otherDate': 'Anderes MHD',
 	'count.dateThere': 'Dieses MHD steht schon oben.',
 	'count.rowsMissing': 'Bitte auch zählen, was schon gezählt war: {rows}',
+	'count.addedMissing':
+		'Für ein zusätzliches MHD fehlt die Menge (0 heißt: Es ist nichts da): {rows}',
 	'count.mode': 'Zählweise',
 	'count.asSum': 'Als Summe',
 	'count.byRow': 'Einzeln',

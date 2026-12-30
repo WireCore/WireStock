@@ -408,6 +408,8 @@ export const en: Record<keyof typeof de, string> = {
 	'count.otherDate': 'Other best-before date',
 	'count.dateThere': 'This date is already listed above.',
 	'count.rowsMissing': 'Please also count what was counted before: {rows}',
+	'count.addedMissing':
+		'An added best-before date has no quantity yet (0 means there is nothing): {rows}',
 	'count.mode': 'Way of counting',
 	'count.asSum': 'As a sum',
 	'count.byRow': 'One by one',

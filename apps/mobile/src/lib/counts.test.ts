@@ -507,6 +507,12 @@ describe('amounts', () => {
 				'2027-01-05|',
 			]).map((r) => r.counted)
 		).toEqual(['0', '12', null, null]);
+		// Only what is there because of what was typed counts as added.
+		expect(
+			rowsToCount(stockOf('s1'), at, first, ['2027-02-01|', '|'])
+				.filter((r) => r.added)
+				.map((r) => r.expiresOn)
+		).toEqual(['2027-02-01']);
 	});
 });
 
@@ -539,6 +545,23 @@ describe('a recount row by row', () => {
 				{ ...january, quantity: '0' },
 				{ ...march, quantity: '4' },
 			],
+			missing: [],
+			valid: true,
+		});
+	});
+
+	it('wants an amount for a date somebody added', () => {
+		const added = { ...march, counted: null, added: true };
+		const open = [{ ...undated, counted: null }, added];
+		const typed = new Map<string, number | null>([
+			['|', 2],
+			['2027-03-01|', null],
+		]);
+		expect(typedRows(open, typed)).toMatchObject({
+			missing: [added],
+			valid: false,
+		});
+		expect(typedRows(open, typed.set('2027-03-01|', 0))).toMatchObject({
 			missing: [],
 			valid: true,
 		});
