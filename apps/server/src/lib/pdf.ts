@@ -70,11 +70,14 @@ export function newPdf(options: {
 	size: [number, number];
 	title: string;
 	lang: string;
+	/// Keeps the pages, to write on them at the end (`switchToPage`).
+	bufferPages?: boolean;
 }): Pdf {
 	return new PDFDocument({
 		size: options.size,
 		margin: 0,
 		autoFirstPage: false,
+		bufferPages: options.bufferPages ?? false,
 		lang: options.lang,
 		info: { Title: options.title, Creator: 'WireStock' },
 		font: font(FILES.regular) as unknown as string,

@@ -47,7 +47,7 @@ export async function readableSpaceIds(ctx: PolicyContext, ownerKey: OwnerKey) {
 
 /// The products of `ownerKey` the caller may see, live and deleted (the
 /// callers add `deletedAt`): the whole catalog, or else those with stock,
-/// movements or settings in a space the caller can read.
+/// movements, settings or counts in a space the caller can read.
 export async function visibleProductFilter(
 	ctx: PolicyContext,
 	ownerKey: OwnerKey
@@ -63,6 +63,7 @@ export async function visibleProductFilter(
 					{ stockItems: { some: inSpaces } },
 					{ movements: { some: inSpaces } },
 					{ settings: { some: inSpaces } },
+					{ countEntries: { some: { session: inSpaces } } },
 				],
 			},
 		],

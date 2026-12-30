@@ -1,0 +1,702 @@
+import prisma from '../database.js';
+import {
+	type CountSession,
+	Prisma,
+	type Product,
+} from '../generated/prisma/client.js';
+import { conflictError } from '../graphql/errors.js';
+import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import {
+	closedLines,
+	type CountedRow,
+	dayText,
+	differs,
+	type Line,
+	OPEN_COUNT,
+	openLines,
+	rowKey,
+	type StoredRow,
+} from './CountState.js';
+import type { ExportLocale } from './ExportService.js';
+import { subtreeIds } from './LocationService.js';
+import { syncMinStock, underBookingLocks } from './MinStockService.js';
+import { idOrMerged, toBase, withCodes } from './ProductService.js';
+import { correctRow, hashOf, ofProductOrMerged } from './StockService.js';
+
+type Tx = Prisma.TransactionClient;
+const { Decimal } = Prisma;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/// Rows of one line that can be counted one by one.
+const MAX_ROWS = 200;
+
+function invalid(
+	message: string,
+	reason?: string,
+	extra?: Record<string, unknown>
+): never {
+	throw Object.assign(
+		new HttpError(400, ErrorCodes.VALIDATION, reason, extra),
+		{ message }
+	);
+}
+
+const withPlaces = {
+	places: true,
+	space: { select: { name: true, timezone: true } },
+} satisfies Prisma.CountSessionInclude;
+type Session = Prisma.CountSessionGetPayload<{ include: typeof withPlaces }>;
+
+export const findCount = (id: string) =>
+	prisma.countSession.findUnique({ where: { id } });
+
+/// All places of the space, deleted ones too: old counts still name them.
+const placesOf = (tx: Tx, spaceId: string) =>
+	tx.location.findMany({ where: { spaceId } });
+type Places = Awaited<ReturnType<typeof placesOf>>;
+
+/// "Halle / Regal 1".
+export function pathOf(places: Places, id: string): string[] {
+	const path: string[] = [];
+	for (
+		let at = places.find((l) => l.id === id);
+		at && path.length < places.length;
+		at = places.find((l) => l.id === at?.parentId)
+	)
+		path.unshift(at.name);
+	return path;
+}
+
+/// A count is called after its places: "Halle / Regal 1 und Regal 2".
+function nameOf(session: Session, places: Places, locale: ExportLocale) {
+	const de = locale === 'de';
+	const { name } = session.space;
+	if (session.wholeSpace) return de ? `${name} komplett` : `All of ${name}`;
+	const paths = session.places
+		.filter((p) => p.root)
+		.map((p) => pathOf(places, p.locationId))
+		.sort((a, b) =>
+			a.join().localeCompare(b.join(), locale, { numeric: true })
+		);
+	const above = (path: string[]) => path.slice(0, -1).join(' / ');
+	const parent = above(paths[0] ?? []);
+	const together = parent && paths.every((p) => above(p) === parent);
+	const names = paths.map((p) => (together ? p.at(-1)! : p.join(' / ')));
+	const more = names.length - 3;
+	if (more > 1)
+		names.splice(3, more, de ? `${more} weitere` : `${more} more`);
+	const list = new Intl.ListFormat(locale).format(names);
+	return together ? `${parent} / ${list}` : list;
+}
+
+/// The lines by place and product, with both.
+async function shownLines(tx: Tx, session: Session, places: Places) {
+	const lines = await (session.status === 'closed'
+		? closedLines(tx, session.id)
+		: openLines(tx, session));
+	const ids = [...new Set(lines.map((l) => l.productId))];
+	const products = new Map<
+		string,
+		Prisma.ProductGetPayload<{ include: typeof withCodes }>
+	>();
+	for (let i = 0; i < ids.length; i += 1000)
+		for (const p of await tx.product.findMany({
+			where: { id: { in: ids.slice(i, i + 1000) } },
+			include: withCodes,
+		}))
+			products.set(p.id, p);
+	const paths = new Map(
+		places.map((l) => [l.id, pathOf(places, l.id).join(' / ')])
+	);
+	const byName = new Intl.Collator('de', { numeric: true }).compare;
+	return lines
+		.map((line) => ({
+			...line,
+			id: `${session.id}:${line.locationId}:${line.productId}`,
+			difference: line.counted?.minus(line.expected ?? 0) ?? null,
+			product: products.get(line.productId)!,
+			location: places.find((l) => l.id === line.locationId)!,
+			path: paths.get(line.locationId)!,
+		}))
+		.sort(
+			(a, b) =>
+				byName(a.path, b.path) || byName(a.product.name, b.product.name)
+		);
+}
+export type ShownLine = Awaited<ReturnType<typeof shownLines>>[number];
+
+/// The session as the API shows it. The amounts of an open one are worked out
+/// now, those of a closed one were stored by closing.
+async function shown(
+	tx: Tx,
+	session: Session,
+	locale: ExportLocale,
+	places: Places
+) {
+	const open = OPEN_COUNT.some((s) => s === session.status);
+	const lines = open ? await shownLines(tx, session, places) : null;
+	const people = await tx.countEntry.findMany({
+		where: { sessionId: session.id },
+		distinct: ['userId'],
+		select: { userId: true },
+		orderBy: { seq: 'asc' },
+	});
+	return {
+		...session,
+		name: nameOf(session, places, locale),
+		locations: session.places
+			.filter((p) => p.root)
+			.map((p) => places.find((l) => l.id === p.locationId)!),
+		locationIds: session.places.map((p) => p.locationId),
+		countedLines:
+			lines?.filter((l) => l.counted).length ?? session.countedLines ?? 0,
+		totalLines: lines?.length ?? session.totalLines ?? 0,
+		differences: lines?.filter(differs).length ?? session.differences ?? 0,
+		countedByIds: people.map((p) => p.userId),
+		/// A cancelled count has no lines any more.
+		lines: async () =>
+			lines ??
+			(session.status === 'closed'
+				? shownLines(prisma, session, places)
+				: []),
+	};
+}
+export type ShownCount = Awaited<ReturnType<typeof shown>>;
+
+async function show(tx: Tx, id: string, locale: ExportLocale) {
+	const session = await tx.countSession.findUniqueOrThrow({
+		where: { id },
+		include: withPlaces,
+	});
+	return shown(tx, session, locale, await placesOf(tx, session.spaceId));
+}
+
+export const getCount = (id: string, locale: ExportLocale) =>
+	show(prisma, id, locale);
+
+/// Open ones first, then the newest.
+export async function listCounts(
+	spaceId: string,
+	openOnly: boolean,
+	locale: ExportLocale
+) {
+	// shortcut: all counts of the space at once, page them when spaces have
+	// hundreds.
+	const sessions = await prisma.countSession.findMany({
+		where: {
+			spaceId,
+			...(openOnly && { status: { in: [...OPEN_COUNT] } }),
+		},
+		include: withPlaces,
+		orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
+	});
+	const isOpen = (s: CountSession) =>
+		Number(OPEN_COUNT.some((o) => o === s.status));
+	const places = await placesOf(prisma, spaceId);
+	const list: ShownCount[] = [];
+	for (const s of sessions.sort((a, b) => isOpen(b) - isOpen(a)))
+		list.push(await shown(prisma, s, locale, places));
+	return list;
+}
+
+export async function startCount(
+	userId: string,
+	input: { id: string; spaceId: string; locationIds: string[] },
+	locale: ExportLocale
+) {
+	const { id, spaceId } = input;
+	if (!UUID.test(id)) invalid('Invalid id');
+	const wanted = [...new Set(input.locationIds)];
+	return underBookingLocks(spaceId, async (tx) => {
+		const live = await tx.location.findMany({
+			where: { spaceId, deletedAt: null },
+		});
+		// A place below another chosen one says nothing new.
+		const inside = new Set(
+			wanted.flatMap((l) => subtreeIds(live, l).slice(1))
+		);
+		const roots = wanted.filter((l) => !inside.has(l));
+		const known = await tx.countSession.findUnique({
+			where: { id },
+			include: { places: true },
+		});
+		if (known) {
+			const same =
+				known.spaceId === spaceId &&
+				known.startedById === userId &&
+				wanted.every((l) =>
+					known.places.some((p) => p.locationId === l)
+				) &&
+				known.places.every(
+					(p) => !p.root || wanted.includes(p.locationId)
+				);
+			if (!same) invalid('Id already used for another count');
+			return show(tx, id, locale);
+		}
+		const { modules } = await tx.space.findUniqueOrThrow({
+			where: { id: spaceId },
+			select: { modules: true },
+		});
+		if (!(modules as string[]).includes('inventory')) {
+			invalid('Stock counts are off', 'COUNT_MODULE_OFF');
+		}
+		if (!roots.length || roots.some((r) => !live.some((l) => l.id === r))) {
+			invalid('Invalid locationIds');
+		}
+		const all = [
+			...new Set(roots.flatMap((root) => subtreeIds(live, root))),
+		];
+		const other = await tx.countSession.findFirst({
+			where: {
+				spaceId,
+				status: { in: [...OPEN_COUNT] },
+				places: { some: { locationId: { in: all } } },
+			},
+			include: withPlaces,
+			orderBy: { startedAt: 'asc' },
+		});
+		if (other) {
+			const name = nameOf(other, await placesOf(tx, spaceId), locale);
+			invalid(
+				`These places are being counted already: ${name}`,
+				'COUNT_OVERLAP',
+				{ count: { id: other.id, name } }
+			);
+		}
+		await tx.countSession.create({
+			data: {
+				id,
+				spaceId,
+				startedById: userId,
+				startedAt: new Date(),
+				wholeSpace: all.length === live.length,
+				places: {
+					create: all.map((locationId) => ({
+						locationId,
+						root: roots.includes(locationId),
+					})),
+				},
+			},
+		});
+		return show(tx, id, locale);
+	});
+}
+
+export type CountInput = {
+	id: string;
+	countId: string;
+	productId: string;
+	locationId: string;
+	quantity?: string | null;
+	rows?:
+		| {
+				expiresOn?: Date | null;
+				openedOn?: Date | null;
+				quantity: string;
+		  }[]
+		| null;
+	unitId?: string | null;
+	unitFactor?: string | null;
+	countedAt?: Date | null;
+	expectedSeen?: string | null;
+};
+
+const notNegative = (value: string) => {
+	const q = new Decimal(value);
+	return q.gte(0) ? q : invalid('Invalid quantity');
+};
+
+/// The counted amounts in base units; row by row when `rows` is given.
+async function amounts(tx: Tx, productId: string, input: CountInput) {
+	const { unitId, unitFactor } = input;
+	const entered = input.rows
+		? input.rows.map((r) => notNegative(r.quantity))
+		: [notNegative(input.quantity!)];
+	const sum = (values: Prisma.Decimal[]) =>
+		values.reduce((a, b) => a.plus(b), new Decimal(0));
+	if (unitId == null) return { base: entered, quantity: sum(entered) };
+	const unit = await tx.productUnit.findFirst({
+		where: ofProductOrMerged(productId, unitId),
+	});
+	// With the factor the person saw a count whose unit is gone still arrives.
+	const factor = unitFactor ?? unit?.factor ?? invalid('Invalid unit');
+	const base = entered.map((q) => toBase(q, factor));
+	return {
+		base,
+		quantity: sum(base),
+		...(unit && {
+			unitName: unit.name,
+			unitFactor: factor,
+			unitQuantity: sum(entered),
+		}),
+	};
+}
+
+function checkedCount(input: CountInput) {
+	const { rows, unitId, unitFactor } = input;
+	if (!UUID.test(input.id)) invalid('Invalid id');
+	if ((input.quantity == null) === (rows == null)) {
+		invalid('Either quantity or rows');
+	}
+	if (rows && (!rows.length || rows.length > MAX_ROWS)) {
+		invalid('Invalid rows');
+	}
+	const keys = rows?.map((r) => ({
+		expiresOn: dayText(r.expiresOn ?? null),
+		openedOn: dayText(r.openedOn ?? null),
+	}));
+	if (keys && new Set(keys.map(rowKey)).size < keys.length) {
+		invalid('Invalid rows');
+	}
+	if (
+		unitFactor != null &&
+		(unitId == null || !new Decimal(unitFactor).gt(0))
+	) {
+		invalid('Invalid unitFactor');
+	}
+	return keys;
+}
+
+/// Stores what somebody counted. Idempotent on `id`; of several counts of a
+/// line the latest `countedAt` counts, whatever arrives first.
+export async function countLine(
+	userId: string,
+	spaceId: string,
+	input: CountInput
+): Promise<ShownLine> {
+	const keys = checkedCount(input);
+	// Without the times: a phone may send a queued count with other ones.
+	const payloadHash = hashOf(userId, [
+		input.countId,
+		input.productId,
+		input.locationId,
+		input.quantity == null ? null : new Decimal(input.quantity).toString(),
+		input.rows?.map((r, i) => [
+			// eslint-disable-next-line security/detect-object-injection -- array index
+			rowKey(keys![i]!),
+			new Decimal(r.quantity).toString(),
+		]) ?? null,
+		input.unitId ?? null,
+		input.unitFactor == null
+			? null
+			: new Decimal(input.unitFactor).toString(),
+	]);
+	return underBookingLocks(spaceId, async (tx) => {
+		const session = await tx.countSession.findUniqueOrThrow({
+			where: { id: input.countId },
+			include: withPlaces,
+		});
+		const answer = async (productId: string) => {
+			const places = await placesOf(tx, spaceId);
+			const lines = await shownLines(tx, session, places);
+			return (
+				lines.find(
+					(l) =>
+						l.productId === productId &&
+						l.locationId === input.locationId
+				) ?? invalid('The count was cancelled', 'COUNT_CANCELLED')
+			);
+		};
+		const done = await tx.countEntry.findUnique({
+			where: { id: input.id },
+		});
+		if (done) {
+			if (done.payloadHash !== payloadHash) {
+				invalid('Id already used for another count');
+			}
+			return answer(done.productId);
+		}
+		const now = new Date();
+		const at = new Date(
+			Math.max(
+				Math.min(input.countedAt?.getTime() ?? Infinity, +now),
+				+session.startedAt
+			)
+		);
+		if (session.status === 'closed') {
+			invalid('The count is closed', 'COUNT_CLOSED');
+		}
+		if (session.status === 'cancelled') {
+			invalid('The count was cancelled', 'COUNT_CANCELLED');
+		}
+		const submitted = session.status === 'submitted';
+		if (submitted && at > session.submittedAt!) {
+			invalid('The count waits for its check', 'COUNT_SUBMITTED');
+		}
+		if (!session.places.some((p) => p.locationId === input.locationId)) {
+			invalid('Not a place of this count', 'COUNT_PLACE');
+		}
+		const product =
+			(await tx.product.findFirst({
+				where: { ...idOrMerged(input.productId), deletedAt: null },
+			})) ?? invalid('Product is gone', 'PRODUCT_GONE');
+		await assertNotMergedSince(tx, product, at);
+		const { base, ...sums } = await amounts(tx, product.id, input);
+		await tx.countEntry.create({
+			data: {
+				id: input.id,
+				sessionId: session.id,
+				productId: product.id,
+				locationId: input.locationId,
+				...sums,
+				rows: keys?.map((key, i): CountedRow => ({
+					...key,
+					quantity: base.at(i)!.toString(),
+				})),
+				expectedSeen: input.expectedSeen,
+				userId,
+				countedAt: at,
+				payloadHash,
+			},
+		});
+		// The manager checks other amounts than they saw: `closeCount` refuses.
+		if (submitted) {
+			await tx.countSession.updateMany({
+				where: { id: session.id },
+				data: { revision: { increment: 1 } },
+			});
+		}
+		return answer(product.id);
+	});
+}
+
+/// Somebody who counted before two products became one counted only one of
+/// them; as a count of both it would take the other's stock away.
+async function assertNotMergedSince(tx: Tx, product: Product, at: Date) {
+	const merged = await tx.product.count({
+		where: { mergedIntoId: product.id, deletedAt: { gt: at } },
+	});
+	if (merged) invalid('Merged since it was counted', 'COUNT_MERGED');
+}
+
+type Step = {
+	from: CountSession['status'][];
+	/// Where the step has been done already: a retry changes nothing.
+	done: CountSession['status'][];
+	data: (now: Date) => Prisma.CountSessionUpdateManyMutationInput;
+};
+
+/// Changes the status for somebody who saw the current revision.
+async function step(
+	{ id, spaceId }: CountSession,
+	revision: number,
+	{ from, done, data }: Step,
+	locale: ExportLocale,
+	work?: (tx: Tx, session: Session, now: Date) => Promise<object>
+) {
+	return underBookingLocks(spaceId, async (tx) => {
+		const session = await tx.countSession.findUniqueOrThrow({
+			where: { id },
+			include: withPlaces,
+		});
+		const { status } = session;
+		if (!done.includes(status)) {
+			if (!from.includes(status)) {
+				invalid(
+					`The count is ${status}`,
+					`COUNT_${status.toUpperCase()}`
+				);
+			}
+			if (session.revision !== revision) {
+				throw conflictError({
+					id,
+					status,
+					revision: session.revision,
+				});
+			}
+			const now = new Date();
+			const result = await work?.(tx, session, now);
+			await tx.countSession.updateMany({
+				where: { id },
+				data: {
+					...data(now),
+					...result,
+					revision: { increment: 1 },
+				},
+			});
+		}
+		return show(tx, id, locale);
+	});
+}
+
+export const submitCount = (
+	userId: string,
+	session: CountSession,
+	revision: number,
+	locale: ExportLocale
+) =>
+	step(
+		session,
+		revision,
+		{
+			from: ['running'],
+			done: ['submitted', 'closed'],
+			data: (now) => ({
+				status: 'submitted',
+				submittedById: userId,
+				submittedAt: now,
+			}),
+		},
+		locale
+	);
+
+export const reopenCount = (
+	session: CountSession,
+	revision: number,
+	locale: ExportLocale
+) =>
+	step(
+		session,
+		revision,
+		{
+			from: ['submitted'],
+			done: ['running'],
+			data: () => ({
+				status: 'running',
+				submittedById: null,
+				submittedAt: null,
+			}),
+		},
+		locale
+	);
+
+export const cancelCount = (
+	userId: string,
+	session: CountSession,
+	revision: number,
+	locale: ExportLocale
+) =>
+	step(
+		session,
+		revision,
+		{
+			from: ['running', 'submitted'],
+			done: ['cancelled'],
+			data: (now) => ({
+				status: 'cancelled',
+				closedById: userId,
+				closedAt: now,
+			}),
+		},
+		locale
+	);
+
+/// Books the corrections and stores every line as it is now.
+export const closeCount = (
+	userId: string,
+	session: CountSession,
+	revision: number,
+	locale: ExportLocale
+) =>
+	step(
+		session,
+		revision,
+		{
+			from: ['submitted'],
+			done: ['closed'],
+			data: (now) => ({
+				status: 'closed',
+				closedById: userId,
+				closedAt: now,
+			}),
+		},
+		locale,
+		async (tx, open, now) => {
+			const lines = await openLines(tx, open);
+			for (const line of lines)
+				await correctLine(tx, userId, open, line, now);
+			await clearMarks(tx, open, lines);
+			const booked = lines
+				.filter((l) => l.rows.some((r) => !r.correction.isZero()))
+				.map((l) => l.productId);
+			if (booked.length) {
+				await syncMinStock(tx, userId, open.spaceId, [
+					...new Set(booked),
+				]);
+			}
+			await tx.countLine.createMany({
+				data: lines.map((line) => ({
+					sessionId: open.id,
+					productId: line.productId,
+					locationId: line.locationId,
+					// What was in stock where nobody counted is not a result.
+					expected: line.counted && line.expected,
+					counted: line.counted,
+					correction: line.correction,
+					skipped: line.skipped,
+					rows: line.counted
+						? line.rows.map((r): StoredRow => ({
+								expiresOn: r.expiresOn,
+								openedOn: r.openedOn,
+								expected: r.expected.toString(),
+								counted: r.counted?.toString() ?? null,
+								correction: r.correction.toString(),
+							}))
+						: [],
+				})),
+			});
+			return {
+				countedLines: lines.filter((l) => l.counted).length,
+				totalLines: lines.length,
+				differences: lines.filter(differs).length,
+			};
+		}
+	);
+
+async function correctLine(
+	tx: Tx,
+	userId: string,
+	session: Session,
+	line: Line,
+	occurredAt: Date
+) {
+	const { productId, locationId } = line;
+	for (const row of line.rows) {
+		if (row.correction.isZero()) continue;
+		const { expiresOn, openedOn } = row;
+		await correctRow(tx, {
+			userId,
+			session,
+			productId,
+			change: {
+				locationId,
+				expiresOn,
+				openedOn,
+				delta: row.correction.toString(),
+			},
+			occurredAt,
+		});
+	}
+}
+
+/// A counted row has nothing left to check, also where nothing was wrong.
+async function clearMarks(tx: Tx, session: Session, lines: Line[]) {
+	const marked = await tx.stockItem.findMany({
+		where: {
+			spaceId: session.spaceId,
+			locationId: { in: session.places.map((p) => p.locationId) },
+			needsReview: true,
+			quantity: { gte: 0 },
+		},
+	});
+	const counted = marked.filter((item) => {
+		const line = lines.find(
+			(l) =>
+				l.productId === item.productId &&
+				l.locationId === item.locationId
+		);
+		const key = rowKey({
+			expiresOn: dayText(item.expiresOn),
+			openedOn: dayText(item.openedOn),
+		});
+		return (
+			line?.counted &&
+			(!line.entries[0]?.rows ||
+				line.rows.some((r) => r.counted && rowKey(r) === key))
+		);
+	});
+	await tx.stockItem.updateMany({
+		where: { id: { in: counted.map((r) => r.id) } },
+		data: { needsReview: false },
+	});
+}

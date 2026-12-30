@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import prisma from '../database.js';
 import {
 	type Location,
@@ -7,6 +7,12 @@ import {
 	type StockItem,
 } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import {
+	alreadyCounted,
+	dayDate,
+	dayText,
+	type RowChange,
+} from './CountState.js';
 import { assertWithinLimit } from './LimitService.js';
 import * as LocationService from './LocationService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
@@ -236,9 +242,24 @@ function split(rows: StockItem[], quantity: Decimal, short = rows.at(-1)) {
 	return [...parts.values()];
 }
 
+const changeOf = (row: StockItem, delta: Decimal): RowChange => ({
+	locationId: row.locationId,
+	expiresOn: dayText(row.expiresOn),
+	openedOn: dayText(row.openedOn),
+	delta: delta.toString(),
+});
+
 /// Adds `delta`; a negative result marks the row for review. A count
-/// (`counted`) sets the quantity and clears the mark.
-const change = (tx: Tx, row: StockItem, delta: Decimal, counted = false) => {
+/// (`counted`) sets the quantity and clears the mark. `changes` is what the
+/// movement keeps of it.
+const change = (
+	tx: Tx,
+	row: StockItem,
+	delta: Decimal,
+	changes: RowChange[],
+	counted = false
+) => {
+	changes.push({ ...changeOf(row, delta), ...(counted && { set: true }) });
 	const quantity = row.quantity.plus(delta);
 	return tx.stockItem.update({
 		where: { id: row.id },
@@ -248,6 +269,53 @@ const change = (tx: Tx, row: StockItem, delta: Decimal, counted = false) => {
 		},
 	});
 };
+
+/// Books what a stock count corrects on a row (created if missing). Only a
+/// row that stays negative keeps the mark for review.
+export async function correctRow(
+	tx: Tx,
+	input: {
+		userId: string;
+		session: { id: string; spaceId: string };
+		productId: string;
+		change: RowChange;
+		occurredAt: Date;
+	}
+) {
+	const { userId, session, productId, occurredAt } = input;
+	const { locationId, expiresOn, openedOn } = input.change;
+	const row = await rowFor(
+		tx,
+		session.spaceId,
+		productId,
+		locationId,
+		dayDate(expiresOn),
+		dayDate(openedOn)
+	);
+	const delta = new Decimal(input.change.delta);
+	const quantity = row.quantity.plus(delta);
+	await tx.stockItem.updateMany({
+		where: { id: row.id },
+		data: { quantity, needsReview: quantity.isNeg() },
+	});
+	await tx.movement.create({
+		data: {
+			id: randomUUID(),
+			spaceId: session.spaceId,
+			type: 'adjust',
+			productId,
+			stockItemId: row.id,
+			quantity: delta,
+			toLocationId: locationId,
+			expiresOn: row.expiresOn,
+			userId,
+			occurredAt,
+			payloadHash: '',
+			countSessionId: session.id,
+			rowChanges: [changeOf(row, delta)],
+		},
+	});
+}
 
 const setJoined = (tx: Tx, id: string, joinedQuantity: Decimal) =>
 	tx.stockItem.updateMany({ where: { id }, data: { joinedQuantity } });
@@ -397,7 +465,7 @@ function checked(input: BookingInput) {
 
 /// The unit by id; one of a merged product too: a merge leaves a unit behind
 /// that the kept product already had.
-const ofProductOrMerged = (productId: string, unitId: string) => ({
+export const ofProductOrMerged = (productId: string, unitId: string) => ({
 	id: unitId,
 	product: { OR: [{ id: productId }, { mergedIntoId: productId }] },
 });
@@ -468,6 +536,7 @@ export async function bookIn(
 	let expiresOn = picked ? picked.expiresOn : (input.expiresOn ?? null);
 	let delta = q;
 	let first: StockItem | undefined;
+	const changes: RowChange[] = [];
 	switch (input.type) {
 		case 'receive':
 		case 'migration':
@@ -488,7 +557,13 @@ export async function bookIn(
 					? new Decimal(0).minus(atMostLeft(first, joined.minus(q)))
 					: q.minus(first.quantity);
 			}
-			await change(tx, first, delta, input.type === 'adjust' && !joined);
+			await change(
+				tx,
+				first,
+				delta,
+				changes,
+				input.type === 'adjust' && !joined
+			);
 			break;
 		}
 		case 'empty': {
@@ -501,7 +576,7 @@ export async function bookIn(
 			for (const row of rows) {
 				const gone = joined ? atMostLeft(row, joined) : row.quantity;
 				delta = delta.minus(gone);
-				await change(tx, row, gone.neg(), !joined);
+				await change(tx, row, gone.neg(), changes, !joined);
 			}
 			break;
 		}
@@ -518,7 +593,7 @@ export async function bookIn(
 				product.openedLifeDays
 			);
 			({ expiresOn } = opened);
-			await change(tx, first, q.neg());
+			await change(tx, first, q.neg(), changes);
 			const target = await rowFor(
 				tx,
 				spaceId,
@@ -527,7 +602,7 @@ export async function bookIn(
 				expiresOn,
 				opened.openedOn
 			);
-			await change(tx, target, q);
+			await change(tx, target, q, changes);
 			break;
 		}
 		case 'consume':
@@ -554,7 +629,7 @@ export async function bookIn(
 			const parts = split(rows, q, picked ?? undefined);
 			first = picked ?? parts[0]?.row;
 			for (const { row, take } of parts) {
-				await change(tx, row, take.neg());
+				await change(tx, row, take.neg(), changes);
 				if (to) {
 					const target = await rowFor(
 						tx,
@@ -564,7 +639,7 @@ export async function bookIn(
 						row.expiresOn,
 						row.openedOn
 					);
-					await change(tx, target, take);
+					await change(tx, target, take, changes);
 				}
 			}
 			if (input.type === 'consume') delta = q.neg();
@@ -599,8 +674,29 @@ export async function bookIn(
 			userId,
 			occurredAt: input.occurredAt ?? new Date(),
 			payloadHash,
+			rowChanges: changes,
 		},
 	});
+	if (input.occurredAt) {
+		// Same moment as the booking, so a count made later sees neither.
+		for (const { change: seen, sessionId } of await alreadyCounted(
+			tx,
+			input.productId ?? product.id,
+			input.occurredAt,
+			changes
+		)) {
+			await correctRow(tx, {
+				userId,
+				session: { id: sessionId, spaceId },
+				productId: product.id,
+				change: {
+					...seen,
+					delta: new Decimal(seen.delta).neg().toString(),
+				},
+				occurredAt: input.occurredAt,
+			});
+		}
+	}
 	await link?.onBooked(tx, movement);
 	// Opening leaves the stock as it is, and so the shopping list.
 	if (input.type !== 'open' && sync) {
@@ -739,7 +835,8 @@ export async function moveStock(
 					joined ?? row.quantity
 				);
 				if (quantity.lte(0) || row.locationId === to.id) continue;
-				await change(tx, row, quantity.neg());
+				const changes: RowChange[] = [];
+				await change(tx, row, quantity.neg(), changes);
 				const target = await rowFor(
 					tx,
 					spaceId,
@@ -748,7 +845,7 @@ export async function moveStock(
 					row.expiresOn,
 					row.openedOn
 				);
-				await change(tx, target, quantity);
+				await change(tx, target, quantity, changes);
 				if (joined)
 					await setJoined(tx, stockItemId, joined.minus(quantity));
 				await tx.movement.create({
@@ -765,6 +862,7 @@ export async function moveStock(
 						userId,
 						occurredAt: new Date(),
 						payloadHash: hashes.get(movementId)!,
+						rowChanges: changes,
 					},
 				});
 			}

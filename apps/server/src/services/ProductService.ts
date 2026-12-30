@@ -1,6 +1,7 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
+import { OPEN_COUNT } from './CountState.js';
 import { createFile, imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertWithinLimit } from './LimitService.js';
@@ -598,6 +599,14 @@ export async function deleteProduct(
 				where: { productId: product.id, quantity: { not: 0 } },
 			});
 			if (stock) invalid('Product has stock', 'HAS_STOCK');
+			// Closing the count may still book it in.
+			const counted = await tx.countEntry.count({
+				where: {
+					productId: product.id,
+					session: { status: { in: [...OPEN_COUNT] } },
+				},
+			});
+			if (counted) invalid('Product is being counted', 'IN_COUNT');
 			const { count } = await tx.product.updateMany({
 				where: { id: product.id, revision, deletedAt: null },
 				data: { deletedAt: new Date(), revision: { increment: 1 } },

@@ -5,6 +5,7 @@ import type {
 	Prisma,
 } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
+import { OPEN_COUNT } from './CountState.js';
 import { imageUrl } from './FileService.js';
 import { lockSpace } from './SpaceService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
@@ -135,7 +136,7 @@ export function subtreeIds(all: Location[], rootId: string): string[] {
 }
 
 /// Soft delete of the location and its sub-locations; refused while any holds
-/// stock. Under the space lock, so no booking adds stock meanwhile.
+/// stock or is part of an open stock count. Under the space lock, so no booking adds stock meanwhile.
 export async function deleteLocation(location: Location, revision: number) {
 	if (location.revision !== revision) {
 		throw conflictError(view(location));
@@ -151,6 +152,13 @@ export async function deleteLocation(location: Location, revision: number) {
 				where: { locationId: { in: ids }, quantity: { not: 0 } },
 			});
 			if (stock) invalid('Location holds stock', 'HAS_STOCK');
+			const counts = await tx.countPlace.count({
+				where: {
+					locationId: { in: ids },
+					session: { status: { in: [...OPEN_COUNT] } },
+				},
+			});
+			if (counts) invalid('Location is being counted', 'IN_COUNT');
 			const { count } = await tx.location.updateMany({
 				where: { id: location.id, revision, deletedAt: null },
 				data: { deletedAt: new Date(), revision: { increment: 1 } },

@@ -1,6 +1,7 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { mergeCounts } from './CountState.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
 import {
 	findProduct,
@@ -89,6 +90,7 @@ async function spacesOf(db: Tx, ownerKey: OwnerKey, productId: string) {
 				{ shoppingItems: some },
 				{ productSettings: some },
 				{ shoppingSnoozes: some },
+				{ countSessions: { some: { entries: some } } },
 			],
 		},
 		select: { id: true },
@@ -167,7 +169,9 @@ async function merge(
 	});
 	await tx.shoppingSnooze.deleteMany({ where: ofDrop });
 
+	const joinCounts = await mergeCounts(tx, keepId, dropId);
 	await moveStockRows(tx, keepId, dropId);
+	await joinCounts();
 	await tx.movement.updateMany({
 		where: ofDrop,
 		data: { ...toKeep, mergedAt: new Date() },

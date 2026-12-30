@@ -266,6 +266,7 @@ model Space {
   productSettings ProductSpaceSetting[]
   shoppingSnoozes ShoppingSnooze[]
   importLines     ImportLine[]
+  countSessions   CountSession[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -322,28 +323,31 @@ enum LocationType {
 /// A place in a space; a tree via `parentId`. A movable one is a container
 /// (case, box) that moves with its content.
 model Location {
-  id          String                @id @default(uuid())
-  spaceId     String
-  space       Space                 @relation(fields: [spaceId], references: [id], onDelete: Cascade)
-  parentId    String?
-  parent      Location?             @relation("LocationTree", fields: [parentId], references: [id], onDelete: Restrict)
-  children    Location[]            @relation("LocationTree")
-  name        String                @db.VarChar(255)
-  type        LocationType
-  movable     Boolean               @default(false)
+  id           String                @id @default(uuid())
+  spaceId      String
+  space        Space                 @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  parentId     String?
+  parent       Location?             @relation("LocationTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children     Location[]            @relation("LocationTree")
+  name         String                @db.VarChar(255)
+  type         LocationType
+  movable      Boolean               @default(false)
   /// In the QR label's link (`LabelService`): made when first needed, never
   /// changed, unique per instance.
-  code        String?               @unique @db.VarChar(64)
-  imageFileId String?               @db.VarChar(64)
-  revision    Int                   @default(1)
-  deletedAt   DateTime?
-  createdAt   DateTime              @default(now())
-  updatedAt   DateTime              @updatedAt
-  stockItems  StockItem[]
-  movedFrom   Movement[]            @relation("MovementFrom")
-  movedTo     Movement[]            @relation("MovementTo")
-  moves       Movement[]            @relation("MovementMoved")
-  defaultFor  ProductSpaceSetting[]
+  code         String?               @unique @db.VarChar(64)
+  imageFileId  String?               @db.VarChar(64)
+  revision     Int                   @default(1)
+  deletedAt    DateTime?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  stockItems   StockItem[]
+  movedFrom    Movement[]            @relation("MovementFrom")
+  movedTo      Movement[]            @relation("MovementTo")
+  moves        Movement[]            @relation("MovementMoved")
+  defaultFor   ProductSpaceSetting[]
+  countPlaces  CountPlace[]
+  countEntries CountEntry[]
+  countLines   CountLine[]
 
   @@index([spaceId, parentId])
 }
@@ -390,6 +394,8 @@ model Product {
   shoppingItems      ShoppingItem[]
   settings           ProductSpaceSetting[]
   snoozes            ShoppingSnooze[]
+  countEntries       CountEntry[]
+  countLines         CountLine[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -507,38 +513,45 @@ enum MovementType {
 /// A booking, append-only. The id comes from the client (UUIDv7), so a retry
 /// books once; `seq` orders the movements for sync.
 model Movement {
-  id              String       @id @db.VarChar(36)
-  seq             BigInt       @unique @default(autoincrement())
+  id              String        @id @db.VarChar(36)
+  seq             BigInt        @unique @default(autoincrement())
   spaceId         String
-  space           Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  space           Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   type            MovementType
   productId       String?
-  product         Product?     @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product         Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
   /// The (first) stock item the booking changed.
   stockItemId     String?
   /// The delta (negative for consume and empty); for move and open the amount.
-  quantity        Decimal?     @db.Decimal(18, 3)
+  quantity        Decimal?      @db.Decimal(18, 3)
   fromLocationId  String?
-  fromLocation    Location?    @relation("MovementFrom", fields: [fromLocationId], references: [id], onDelete: Cascade)
+  fromLocation    Location?     @relation("MovementFrom", fields: [fromLocationId], references: [id], onDelete: Cascade)
   toLocationId    String?
-  toLocation      Location?    @relation("MovementTo", fields: [toLocationId], references: [id], onDelete: Cascade)
+  toLocation      Location?     @relation("MovementTo", fields: [toLocationId], references: [id], onDelete: Cascade)
   /// The container of a `container_move`.
   movedLocationId String?
-  movedLocation   Location?    @relation("MovementMoved", fields: [movedLocationId], references: [id], onDelete: Cascade)
-  expiresOn       DateTime?    @db.Date
-  note            String?      @db.VarChar(1000)
+  movedLocation   Location?     @relation("MovementMoved", fields: [movedLocationId], references: [id], onDelete: Cascade)
+  expiresOn       DateTime?     @db.Date
+  note            String?       @db.VarChar(1000)
   /// Set when booked in a unit: its name and the amount as entered.
-  unitName        String?      @db.VarChar(32)
-  unitQuantity    Decimal?     @db.Decimal(18, 3)
-  userId          String       @db.VarChar(64)
+  unitName        String?       @db.VarChar(32)
+  unitQuantity    Decimal?      @db.Decimal(18, 3)
+  userId          String        @db.VarChar(64)
   occurredAt      DateTime
-  createdAt       DateTime     @default(now())
+  createdAt       DateTime      @default(now())
   /// sha256 of the normalised input: a retry must send the same booking.
-  payloadHash     String       @db.VarChar(64)
+  payloadHash     String        @db.VarChar(64)
   /// When a merge gave the booking its product, so sync sends it again.
   mergedAt        DateTime?
+  /// Every stock row the booking changed (`RowChange[]` of `CountState`), so
+  /// a stock count can tell what a row held at an earlier moment.
+  rowChanges      Json?
+  /// A correction booked by this stock count.
+  countSessionId  String?       @db.VarChar(36)
+  countSession    CountSession? @relation(fields: [countSessionId], references: [id], onDelete: SetNull)
 
   @@index([spaceId, seq])
+  @@index([spaceId, createdAt])
   @@index([spaceId, mergedAt])
   @@index([spaceId, userId])
 }
@@ -607,6 +620,114 @@ model ImportLine {
   @@id([importId, line])
   @@index([createdAt])
   @@index([spaceId])
+}
+
+enum CountStatus {
+  running
+  submitted
+  closed
+  cancelled
+}
+
+/// A stock count of some places. The id comes from the client. Open ones
+/// (running, submitted) of a space never share a place.
+model CountSession {
+  id            String       @id @db.VarChar(36)
+  spaceId       String
+  space         Space        @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  status        CountStatus  @default(running)
+  /// Started for every place the space had.
+  wholeSpace    Boolean
+  /// Goes up with every change of `status`, and with counts that arrive after
+  /// `submitted`; not with other counts, so a phone offline can still submit.
+  revision      Int          @default(1)
+  startedById   String       @db.VarChar(64)
+  startedAt     DateTime     @default(now())
+  submittedById String?      @db.VarChar(64)
+  submittedAt   DateTime?
+  /// Closed or cancelled.
+  closedById    String?      @db.VarChar(64)
+  closedAt      DateTime?
+  /// The result, set by closing.
+  countedLines  Int?
+  totalLines    Int?
+  differences   Int?
+  places        CountPlace[]
+  entries       CountEntry[]
+  lines         CountLine[]
+  corrections   Movement[]
+
+  @@index([spaceId, status])
+}
+
+/// A place a count covers: a chosen one (`root`) or one that was below it when
+/// the count started.
+model CountPlace {
+  sessionId  String       @db.VarChar(36)
+  session    CountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  locationId String
+  location   Location     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  root       Boolean
+
+  @@id([sessionId, locationId])
+  @@index([locationId])
+}
+
+/// What a person counted of a product at a place, append-only; the latest
+/// `countedAt` (then `seq`) of a line counts. The id comes from the client.
+model CountEntry {
+  id           String       @id @db.VarChar(36)
+  seq          BigInt       @unique @default(autoincrement())
+  sessionId    String       @db.VarChar(36)
+  session      CountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  locationId   String
+  location     Location     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  /// In base units, all rows together.
+  quantity     Decimal      @db.Decimal(18, 3)
+  /// Counted row by row (`CountedRow[]` of `CountState`); null: as a sum.
+  rows         Json?
+  /// Set when counted in a unit: its name, factor and the amount as entered.
+  unitName     String?      @db.VarChar(32)
+  unitFactor   Decimal?     @db.Decimal(18, 3)
+  unitQuantity Decimal?     @db.Decimal(18, 3)
+  /// The expected amount the person had in front of them; only for display.
+  expectedSeen Decimal?     @db.Decimal(18, 3)
+  userId       String       @db.VarChar(64)
+  countedAt    DateTime
+  createdAt    DateTime     @default(now())
+  payloadHash  String       @db.VarChar(64)
+
+  @@index([sessionId])
+  @@index([productId, locationId, countedAt])
+}
+
+enum CountSkip {
+  /// The row would have become negative.
+  NEGATIVE
+  /// The row was counted by hand (adjust, empty) after this count.
+  COUNTED_LATER
+}
+
+/// The result of a line, written once by closing. While a count is open its
+/// lines are computed (`CountState`), so late bookings still move `expected`.
+model CountLine {
+  sessionId  String       @db.VarChar(36)
+  session    CountSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  productId  String
+  product    Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  locationId String
+  location   Location     @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  /// The stock when it was counted; null (all of them) when nobody counted it.
+  expected   Decimal?     @db.Decimal(18, 3)
+  counted    Decimal?     @db.Decimal(18, 3)
+  /// What closing booked, and why it is not the whole difference.
+  correction Decimal?     @db.Decimal(18, 3)
+  skipped    CountSkip?
+  rows       Json
+
+  @@id([sessionId, productId, locationId])
 }
 
 /// Reminder settings; no row means the defaults. The language is `User.locale`.

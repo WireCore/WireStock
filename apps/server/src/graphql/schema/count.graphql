@@ -1,0 +1,144 @@
+enum CountStatus {
+	running
+	"Waits for a manager to check it."
+	submitted
+	closed
+	cancelled
+}
+
+enum CountSkip {
+	"The stock is less than what the correction takes away; it became 0."
+	NEGATIVE
+	"The stock was counted by hand (adjust, empty) after this count, which holds."
+	COUNTED_LATER
+}
+
+"A stock count of some locations."
+type CountSession {
+	id: ID!
+	spaceId: ID!
+	"From its locations, in the caller's language."
+	name: String!
+	status: CountStatus!
+	"Pass it to submitCount, reopenCount, closeCount and cancelCount. Goes up with every change of status and with late counts of a submitted session, not with other counts."
+	revision: Int!
+	wholeSpace: Boolean!
+	"The chosen locations."
+	locations: [Location!]!
+	"All locations it covers: the chosen ones and what was below them at the start, containers too."
+	locationIds: [ID!]!
+	startedBy: MovementUser!
+	startedAt: DateTime!
+	submittedBy: MovementUser
+	submittedAt: DateTime
+	"Who closed or cancelled it."
+	closedBy: MovementUser
+	closedAt: DateTime
+	"Who counted, in the order of their first count."
+	countedBy: [MovementUser!]!
+	countedLines: Int!
+	totalLines: Int!
+	"Counted lines with a difference."
+	differences: Int!
+	"By location, then product. Open: everything in stock at the locations and everything counted. Closed: as it was when closed. Cancelled: none."
+	lines: [CountLine!]!
+}
+
+"A product at a location. Amounts are in base units."
+type CountLine {
+	id: ID!
+	product: Product!
+	location: Location!
+	"Counted: the stock at the moment of the count, with bookings that arrived later but were made before. Not counted: the stock now; null in a closed session."
+	expected: Decimal
+	"Null: not counted."
+	counted: Decimal
+	"counted - expected."
+	difference: Decimal
+	"What closing books (closed: has booked). Less than the difference when skipped is set."
+	correction: Decimal
+	skipped: CountSkip
+	"One per best-before date and opening day."
+	rows: [CountRow!]!
+	"What was counted; the first one counts, the others were counted earlier."
+	entries: [CountEntry!]!
+}
+
+type CountRow {
+	expiresOn: Date
+	openedOn: Date
+	expected: Decimal!
+	"Null: not counted by itself."
+	counted: Decimal
+	correction: Decimal!
+}
+
+type CountEntry {
+	id: ID!
+	"In base units, all rows together."
+	quantity: Decimal!
+	"Set when counted in a unit."
+	unitName: String
+	unitFactor: Decimal
+	unitQuantity: Decimal
+	user: MovementUser!
+	countedAt: DateTime!
+	"When the server got it."
+	createdAt: DateTime!
+	expectedSeen: Decimal
+}
+
+input CountRowInput {
+	expiresOn: Date
+	openedOn: Date
+	quantity: Decimal!
+}
+
+"""
+Either quantity (all rows of the product at the location together) or rows (one
+by one; a count replaces the whole earlier one of the line, so send every row
+that was counted; rows left out stay as they are). 0 is a count too. The product
+needs no stock there.
+"""
+input CountLineInput {
+	"Client-generated UUID; a retry with the same id counts once."
+	id: ID!
+	countId: ID!
+	productId: ID!
+	locationId: ID!
+	quantity: Decimal
+	rows: [CountRowInput!]
+	"The unit of quantity or of all rows; unitFactor is the factor the person saw, as in BookingInput."
+	unitId: ID
+	unitFactor: Decimal
+	"When it was counted on the device; default now. Never before the start of the session or in the future. A client that queues counts must send it."
+	countedAt: DateTime
+	"The expected amount on the screen of the person; kept to look at, not used."
+	expectedSeen: Decimal
+}
+
+extend type Query {
+	"Viewer. Open sessions first, then the newest. openOnly: running and submitted ones."
+	countSessions(spaceId: ID!, openOnly: Boolean = false): [CountSession!]!
+	"Viewer. PDF: GET /api/v1/counts/:id/protocol.pdf."
+	countSession(id: ID!): CountSession!
+}
+
+extend type Mutation {
+	"Manager. VALIDATION with reason COUNT_OVERLAP and count { id name } when an open session has one of the locations."
+	startCount(id: ID!, spaceId: ID!, locationIds: [ID!]!): CountSession!
+	"""
+	Member. Reasons: COUNT_CLOSED, COUNT_CANCELLED, COUNT_SUBMITTED (counts made
+	before the submit still arrive), COUNT_PLACE, COUNT_MERGED (the product was
+	merged after it was counted: count again), PRODUCT_GONE.
+	"""
+	countLine(input: CountLineInput!): CountLine!
+	"Member. The four below answer CONFLICT for an old revision, and change nothing when the session has the status already."
+	submitCount(id: ID!, revision: Int!): CountSession!
+	"Manager. Back to running."
+	reopenCount(id: ID!, revision: Int!): CountSession!
+	"Manager. Books the corrections as adjust movements; only from submitted, final."
+	closeCount(id: ID!, revision: Int!): CountSession!
+	"Manager. Books nothing."
+	cancelCount(id: ID!, revision: Int!): CountSession!
+}

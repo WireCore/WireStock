@@ -8,6 +8,7 @@ import { originGuard } from './lib/originGuard.js';
 import { registerRateLimits } from './lib/rateLimits.js';
 import { registerAdminRoutes } from './routes/admin.route.js';
 import { registerAuthRoutes } from './routes/auth.route.js';
+import { registerCountRoutes } from './routes/counts.route.js';
 import { registerExportRoutes } from './routes/export.route.js';
 import { registerFileRoutes } from './routes/files.route.js';
 import { registerInstanceRoutes } from './routes/instance.route.js';
@@ -84,6 +85,7 @@ export function buildServer(
 	registerFileRoutes(app);
 	registerExportRoutes(app);
 	registerLabelRoutes(app);
+	registerCountRoutes(app);
 	registerMobileRoutes(app);
 	registerSessionRoutes(app);
 	registerWireCloudRoutes(app);

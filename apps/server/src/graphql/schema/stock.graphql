@@ -69,6 +69,8 @@ type Movement {
 	user: MovementUser!
 	occurredAt: DateTime!
 	createdAt: DateTime!
+	"An adjust that corrects what this stock count found; one with an earlier occurredAt than the count takes back a late booking the count had already seen."
+	countSessionId: ID
 }
 
 type StockTotal {

@@ -223,6 +223,11 @@ describe('a personal space of a person without private access', () => {
 			}),
 		],
 		[
+			'startCount',
+			`mutation ($id: ID!, $s: ID!) { startCount(id: $id, spaceId: $s, locationIds: [$id]) { id } }`,
+			({ s }) => ({ id: uuidv7(), s }),
+		],
+		[
 			'createLocation',
 			`mutation ($i: CreateLocationInput!) { createLocation(input: $i) { id } }`,
 			({ s }) => ({
