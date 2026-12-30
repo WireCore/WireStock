@@ -81,6 +81,14 @@ All notable changes to WireStock. The format follows
   with products, places, stock and small pictures: search, scan and look things
   up without a network. "Offline-Kopie" in the settings shows the state and the
   storage used, and adds or removes spaces. Signing out deletes the copy.
+- App: managers can edit a product (name, category, shelf life, days after
+  opening, minimum stock in the space), also without a network. When someone else
+  changed the product meanwhile, both changes are merged field by field; only for
+  a field changed differently on both sides the app asks which value applies, and
+  says who changed it and when. An edit of a product that was deleted or merged
+  waits under "Prüfen" and is never dropped silently.
+- API: `productChanges`, for managers: who gave the fields of a product their
+  values and when, and the product a merged one went into.
 - API: `occurredAt` and `sentAt` in the receipt of a check-off, and
   `ShoppingItem.bookedStockItems` in its answer: a check-off that arrives late is
   allowed for in a stock count.

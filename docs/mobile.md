@@ -181,7 +181,8 @@ false)`: at the start, when the app comes to the foreground, when the network
   for 20 s, no network, `RATE_LIMIT` or a server error keeps the entry and
   stops; it is sent again with the same id (the server books it once) after
   5 s, 15 s, 60 s, then every 5 min.
-- `VALIDATION`, `NOT_FOUND`, `A-FORBIDDEN`, `WC-SUS`, `WC-LIM` and `CONFLICT`,
+- `VALIDATION`, `NOT_FOUND`, `A-FORBIDDEN`, `WC-SUS`, `WC-LIM` and `CONFLICT` (for
+  edits see "Editing products"),
   and the fifth server error (`INTERNAL`, also a proxy's 5xx page) move the
   entry to „Prüfen“ on the space and product screens with the reason: send
   again (same id) or discard. The entries after it are still sent. No network,
@@ -197,6 +198,32 @@ false)`: at the start, when the app comes to the foreground, when the network
   still unsent (pending or „Prüfen“) it asks before signing out or changing
   the server ("Noch nicht gesendet: N").
 - A stored queue that cannot be read counts as empty and is replaced.
+
+## Editing products
+
+- The pencil on the product page shows for managers of a writable space, whom the
+  server lets change the product and its setting in the space. The page has name,
+  category, shelf life, days after opening (module for best-before dates) and
+  minimum stock (module "Mindestbestand").
+- An edit goes into the queue with the changed fields, their values before and the
+  revision it is based on (`src/lib/productEdit.ts`, `enqueueEdit` in
+  `queue.ts`). The product and its setting are two entries, as each has a
+  revision of its own. Another edit of the same product joins the one that
+  waits; one made while a request is on its way becomes the next entry and goes
+  out with the revision of the answer. The app shows the new values at once.
+- `CONFLICT` brings the product as the server has it, and every field is compared:
+  changed only here is sent again, the same on both sides is done (also an edit
+  whose answer got lost), changed differently on both sides goes to „Prüfen“.
+  There "Abgleichen" opens a page with both values per field; nothing is chosen in
+  advance. Until the decision the server's value shows.
+- Who changed a field and when comes from `productChanges`, which follows the rules
+  of the change log for names. Without a network or an entry the page says "Auf
+  dem Server".
+- For a deleted or merged product, or without the rights, the edit stays in
+  „Prüfen“ with its values and the reason; after a merge a button opens the kept
+  product.
+- An edit without an answer does not hold up the sync as a booking does: it sets a
+  value, so nothing can count twice.
 
 ## Best-before reminders
 
