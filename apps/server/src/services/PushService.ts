@@ -265,6 +265,11 @@ export async function registerToken(sessionId: string, token: string) {
 	return true;
 }
 
+export async function unregisterToken(sessionId: string) {
+	await prisma.pushToken.deleteMany({ where: { sessionId } });
+	return true;
+}
+
 /// Deletes the tokens of expired sessions; an instance that sends nothing
 /// keeps none at all.
 export async function purgeTokens(now: Date) {

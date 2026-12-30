@@ -186,6 +186,7 @@ vi.mock('expo-notifications', () => ({
 	getPresentedNotificationsAsync: async () => [],
 	dismissNotificationAsync: async () => undefined,
 	getLastNotificationResponse: () => null,
+	clearLastNotificationResponse: () => undefined,
 }));
 
 /// Test hook: the permission the fake system reports.

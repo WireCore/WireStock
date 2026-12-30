@@ -29,7 +29,13 @@ import { openCopy } from '../lib/copy';
 import { instanceQuery, serverTooNew, serverTooOld } from '../lib/config';
 import { useMe } from '../lib/me';
 import { useOnline, useSync } from '../lib/network';
-import { openedByTap, tapTarget, usePush } from '../lib/push';
+import {
+	openedByTap,
+	showsNow,
+	tapHandled,
+	tapTarget,
+	usePush,
+} from '../lib/push';
 import { persistFor, queryClient } from '../lib/queryClient';
 import { setChannels } from '../lib/reminders';
 import { useReminders } from '../lib/remindersSync';
@@ -41,11 +47,11 @@ globalThis.crypto ??= { getRandomValues } as unknown as Crypto;
 // WireLayer's own labels (close, clear, increase); English is built in.
 registerLocale('de', de);
 
-// A reminder also shows while the app is open.
+// Reminders and wanted server messages also show while the app is open.
 Notifications.setNotificationHandler({
-	handleNotification: async () => ({
-		shouldShowBanner: true,
-		shouldShowList: true,
+	handleNotification: async ({ request }) => ({
+		shouldShowBanner: showsNow(request),
+		shouldShowList: showsNow(request),
 		shouldPlaySound: false,
 		shouldSetBadge: false,
 	}),
@@ -105,16 +111,16 @@ function Root() {
 		!!instance.data && !serverTooOld(instance.data.apiRevision)
 	);
 
-	usePush(session?.account ?? null, !!instance.data?.push);
+	usePush(session?.account ?? null, !!instance.data?.push, online);
 	const tap = Notifications.useLastNotificationResponse();
 	useEffect(() => {
 		if (!tap) return;
 		openedByTap();
 		let current = true;
-		void tapTarget(tap.notification.request.content.data).then((target) => {
+		void tapTarget(tap.notification.request).then((target) => {
 			// Null: not a server message, or it waits for the sign-in.
 			if (!current || !target) return;
-			Notifications.clearLastNotificationResponse();
+			tapHandled(tap.notification.request.identifier);
 			if (target === '/') router.dismissTo('/');
 			// The stock below it, so Back does not leave the space.
 			else router.navigate(target, { withAnchor: true });

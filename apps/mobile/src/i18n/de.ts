@@ -45,7 +45,9 @@ export const de = {
 		'Der Server ist nicht erreichbar. Diese Einstellungen gehen nur mit Verbindung.',
 	'push.failed':
 		'Das hat nicht geklappt. Prüfe die Verbindung und versuche es noch einmal.',
-	'push.account': 'Gilt für dein Konto auf allen Geräten.',
+	'push.device': 'Nachrichten auf diesem Gerät',
+	'push.deviceText': 'Deine anderen Geräte bleiben, wie sie sind',
+	'push.account': 'Für dein Konto, auf allen Geräten',
 	'push.shopping': 'Einkaufsliste geändert',
 	'push.shoppingText': 'Wenn andere etwas eintragen oder abhaken',
 	'push.minStock': 'Mindestbestand unterschritten',
@@ -57,6 +59,8 @@ export const de = {
 	'lowStock.of': 'Mindestens {min}',
 	'lowStock.none': 'Nichts unter dem Mindestbestand',
 	'lowStock.noneText': 'Es ist von allem wieder genug da.',
+	'lowStock.off': 'Mindestbestand ist ausgeschaltet',
+	'lowStock.offText': 'In diesem Bereich wird er gerade nicht geprüft.',
 	'lowStock.error': 'Die Liste konnte nicht geladen werden.',
 	'reminders.askTitle': 'Erinnerungen',
 	'reminders.askText':

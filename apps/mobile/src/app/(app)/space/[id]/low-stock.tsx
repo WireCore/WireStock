@@ -72,13 +72,21 @@ export default function LowStockScreen() {
 						})}
 					</View>
 				)}
-				{low.data?.length === 0 && (
+				{low.data?.length === 0 && !space && online && <Spinner />}
+				{low.data?.length === 0 && space && (
 					<EmptyState
 						className="flex-1 justify-center"
 						icon={Package}
 						headingLevel={2}
-						title={t('lowStock.none')}
-						description={t('lowStock.noneText')}
+						{...(space.modules.includes('minStock')
+							? {
+									title: t('lowStock.none'),
+									description: t('lowStock.noneText'),
+								}
+							: {
+									title: t('lowStock.off'),
+									description: t('lowStock.offText'),
+								})}
 					/>
 				)}
 				{!low.data &&

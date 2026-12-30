@@ -46,7 +46,9 @@ export const en: Record<keyof typeof de, string> = {
 	'push.unknown':
 		'The server cannot be reached. These settings need a connection.',
 	'push.failed': 'That did not work. Check the connection and try again.',
-	'push.account': 'Applies to your account on all devices.',
+	'push.device': 'Messages on this device',
+	'push.deviceText': 'Your other devices stay as they are',
+	'push.account': 'For your account, on all devices',
 	'push.shopping': 'Shopping list changed',
 	'push.shoppingText': 'When others add something or check it off',
 	'push.minStock': 'Below minimum stock',
@@ -58,6 +60,8 @@ export const en: Record<keyof typeof de, string> = {
 	'lowStock.of': 'At least {min}',
 	'lowStock.none': 'Nothing below its minimum',
 	'lowStock.noneText': 'There is enough of everything again.',
+	'lowStock.off': 'Minimum stock is switched off',
+	'lowStock.offText': 'It is not checked in this space right now.',
 	'lowStock.error': 'The list could not be loaded.',
 	'reminders.askTitle': 'Reminders',
 	'reminders.askText':

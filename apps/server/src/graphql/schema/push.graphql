@@ -25,4 +25,9 @@ extend type Mutation {
 	(nothing stored) while the instance sends no push messages.
 	"""
 	registerPushToken(token: String!): Boolean!
+	"""
+	Removes the token of the session of this request, so that this device gets no
+	more messages. Other devices and the preferences stay; true also without one.
+	"""
+	unregisterPushToken: Boolean!
 }

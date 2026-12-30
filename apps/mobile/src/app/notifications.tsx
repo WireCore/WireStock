@@ -18,12 +18,14 @@ import { loadLastSpace } from '../lib/context';
 import { useOnline } from '../lib/network';
 import {
 	canPush,
-	pushOn,
 	serverPart,
-	switchPush,
+	switchDevice,
+	switchKind,
 	testMessage,
+	usePushHere,
 	usePushPreferences,
 	type PushKind,
+	type Switched,
 } from '../lib/push';
 import {
 	cancelReminders,
@@ -63,6 +65,7 @@ export default function NotificationsScreen() {
 	const preferences = usePushPreferences(
 		signedIn && canPush() && !!instance.data?.push
 	);
+	const here = usePushHere();
 	const part = serverPart(instance, preferences, online);
 
 	// Again when the person comes back from the system settings.
@@ -120,9 +123,9 @@ export default function NotificationsScreen() {
 			await (on ? syncReminders() : cancelReminders());
 		});
 
-	const onPush = (kind: PushKind, on: boolean) =>
+	const onPush = (work: () => Promise<Switched>) =>
 		change(async () => {
-			const result = await switchPush(kind, on);
+			const result = await work();
 			return result === 'done' ? undefined : result;
 		});
 
@@ -174,6 +177,21 @@ export default function NotificationsScreen() {
 				)}
 				{part === 'ready' && (
 					<>
+						<View className="min-h-11 border-b border-line py-2.5">
+							<Switch
+								checked={granted && here}
+								disabled={busy}
+								onCheckedChange={(on) =>
+									void onPush(() => switchDevice(on))
+								}
+								description={t('push.deviceText')}
+							>
+								{t('push.device')}
+							</Switch>
+						</View>
+						<Text variant="muted" role="heading" className="pt-3">
+							{t('push.account')}
+						</Text>
 						{KINDS.map((kind) => (
 							<View
 								key={kind}
@@ -181,14 +199,12 @@ export default function NotificationsScreen() {
 							>
 								<Switch
 									checked={
-										granted &&
-										pushOn() &&
 										// eslint-disable-next-line security/detect-object-injection -- own kinds
 										!!preferences.data?.[kind]
 									}
 									disabled={busy}
 									onCheckedChange={(on) =>
-										void onPush(kind, on)
+										void onPush(() => switchKind(kind, on))
 									}
 									description={t(`push.${kind}Text`)}
 								>
@@ -196,7 +212,6 @@ export default function NotificationsScreen() {
 								</Switch>
 							</View>
 						))}
-						<Text variant="muted">{t('push.account')}</Text>
 					</>
 				)}
 			</Section>

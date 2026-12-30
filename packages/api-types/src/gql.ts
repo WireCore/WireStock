@@ -36,6 +36,7 @@ type Documents = {
     "\n\tquery AppPushPreferences {\n\t\tmyPushPreferences {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n": typeof types.AppPushPreferencesDocument,
     "\n\tmutation AppUpdatePush($input: UpdatePushPreferencesInput!) {\n\t\tupdatePushPreferences(input: $input) {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n": typeof types.AppUpdatePushDocument,
     "\n\tmutation AppRegisterPush($token: String!) {\n\t\tregisterPushToken(token: $token)\n\t}\n": typeof types.AppRegisterPushDocument,
+    "\n\tmutation AppUnregisterPush {\n\t\tunregisterPushToken\n\t}\n": typeof types.AppUnregisterPushDocument,
     "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppSpacesDocument,
     "\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\ttimezone\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppSpaceDocument,
     "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": typeof types.AppLocationsDocument,
@@ -144,6 +145,7 @@ const documents: Documents = {
     "\n\tquery AppPushPreferences {\n\t\tmyPushPreferences {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n": types.AppPushPreferencesDocument,
     "\n\tmutation AppUpdatePush($input: UpdatePushPreferencesInput!) {\n\t\tupdatePushPreferences(input: $input) {\n\t\t\tshopping\n\t\t\tminStock\n\t\t}\n\t}\n": types.AppUpdatePushDocument,
     "\n\tmutation AppRegisterPush($token: String!) {\n\t\tregisterPushToken(token: $token)\n\t}\n": types.AppRegisterPushDocument,
+    "\n\tmutation AppUnregisterPush {\n\t\tunregisterPushToken\n\t}\n": types.AppUnregisterPushDocument,
     "\n\tquery AppSpaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.AppSpacesDocument,
     "\n\tquery AppSpace($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\ttimezone\n\t\t\tmode\n\t\t\tmodules\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t}\n\t}\n": types.AppSpaceDocument,
     "\n\tquery AppLocations($spaceId: ID!) {\n\t\tlocations(spaceId: $spaceId) {\n\t\t\tid\n\t\t\tname\n\t\t\tparent {\n\t\t\t\tid\n\t\t\t}\n\t\t}\n\t}\n": types.AppLocationsDocument,
@@ -332,6 +334,10 @@ export function graphql(source: "\n\tmutation AppUpdatePush($input: UpdatePushPr
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
 export function graphql(source: "\n\tmutation AppRegisterPush($token: String!) {\n\t\tregisterPushToken(token: $token)\n\t}\n"): (typeof documents)["\n\tmutation AppRegisterPush($token: String!) {\n\t\tregisterPushToken(token: $token)\n\t}\n"];
+/**
+ * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
+ */
+export function graphql(source: "\n\tmutation AppUnregisterPush {\n\t\tunregisterPushToken\n\t}\n"): (typeof documents)["\n\tmutation AppUnregisterPush {\n\t\tunregisterPushToken\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

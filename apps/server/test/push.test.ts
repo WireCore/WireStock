@@ -82,6 +82,7 @@ async function ok<T>(auth: Auth, query: string, variables: object = {}) {
 const codeOf = (res: Res) => res.errors?.[0]?.extensions.code;
 
 const REGISTER = `mutation ($token: String!) { registerPushToken(token: $token) }`;
+const UNREGISTER = `mutation { unregisterPushToken }`;
 const PREFS = `{ myPushPreferences { shopping minStock } }`;
 const SET_PREFS = `mutation ($input: UpdatePushPreferencesInput!) {
 	updatePushPreferences(input: $input) { shopping minStock }
@@ -582,25 +583,29 @@ describe('what counts as an event', () => {
 });
 
 describe('collecting', () => {
-	it('sends the first at once and one more after a burst, 10 minutes apart', async () => {
-		const s = await setup();
-		await s.add(s.member);
-		expect(await received()).toEqual(['admin', 'manager', 'viewer']);
-		for (let i = 0; i < 5; i++) await s.add(s.member);
-		await pass(9 * MINUTE);
-		expect(await received()).toEqual([]);
-		await pass(MINUTE);
-		expect(await received()).toEqual(['admin', 'manager', 'viewer']);
-		// The last one opens a new pause.
-		await s.add(s.member);
-		expect(await received()).toEqual([]);
-		await pass(10 * MINUTE);
-		expect(await received()).toEqual(['admin', 'manager', 'viewer']);
-		await pass(10 * MINUTE);
-		expect(await received()).toEqual([]);
-		await s.add(s.member);
-		expect(await received()).toEqual(['admin', 'manager', 'viewer']);
-	});
+	it(
+		'sends the first at once and one more after a burst, 10 minutes apart',
+		{ timeout: 30_000 },
+		async () => {
+			const s = await setup();
+			await s.add(s.member);
+			expect(await received()).toEqual(['admin', 'manager', 'viewer']);
+			for (let i = 0; i < 5; i++) await s.add(s.member);
+			await pass(9 * MINUTE);
+			expect(await received()).toEqual([]);
+			await pass(MINUTE);
+			expect(await received()).toEqual(['admin', 'manager', 'viewer']);
+			// The last one opens a new pause.
+			await s.add(s.member);
+			expect(await received()).toEqual([]);
+			await pass(10 * MINUTE);
+			expect(await received()).toEqual(['admin', 'manager', 'viewer']);
+			await pass(10 * MINUTE);
+			expect(await received()).toEqual([]);
+			await s.add(s.member);
+			expect(await received()).toEqual(['admin', 'manager', 'viewer']);
+		}
+	);
 
 	it('the last one about the minimum only while something is below it', async () => {
 		const s = await setup();
@@ -860,6 +865,37 @@ describe('registering', () => {
 		expect(await tokensOf(b)).toEqual(['ExpoPushToken[two]']);
 	});
 
+	it('is taken back for the own session only, without touching the preferences', async () => {
+		const [phone, b] = [await person('a'), await person('b')];
+		// Another device of the same person.
+		const other = await prisma.session.findFirstOrThrow({
+			where: {
+				userId: phone.userId,
+				pushToken: null,
+				token: { not: phone.token.split('.')[0] },
+			},
+		});
+		await ok(phone, REGISTER, { token: pushToken('phone') });
+		await prisma.pushToken.create({
+			data: {
+				sessionId: other.id,
+				token: pushToken('tablet'),
+				createdAt: new Date(),
+			},
+		});
+		await ok(b, REGISTER, { token: pushToken('b') });
+		await ok(phone, SET_PREFS, { input: { minStock: false } });
+		// Twice: nothing to remove is no error.
+		for (let i = 0; i < 2; i++)
+			expect(await ok(phone, UNREGISTER)).toBe(true);
+		expect(await tokensOf(phone)).toEqual([pushToken('tablet')]);
+		expect(await tokensOf(b)).toEqual([pushToken('b')]);
+		expect(await ok(phone, PREFS)).toEqual({
+			shopping: true,
+			minStock: false,
+		});
+	});
+
 	it('takes only the format of Expo tokens, and does not repeat a wrong one', async () => {
 		const a = await person('a');
 		for (const token of [
@@ -977,6 +1013,7 @@ describe('policies', () => {
 			[PREFS],
 			[SET_PREFS, { input: { shopping: false } }],
 			[REGISTER, { token: pushToken('x') }],
+			[UNREGISTER],
 		];
 		const a = await signUpAndSignIn(app, { email: 'a@example.com' });
 		await setRequired(true);

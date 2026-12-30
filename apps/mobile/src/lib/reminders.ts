@@ -147,12 +147,15 @@ export async function requestReminderPermission(): Promise<boolean> {
 	return status === Notifications.PermissionStatus.GRANTED;
 }
 
+/// Everything else the app shows comes from the server.
+export const isReminder = (identifier: string) => identifier.startsWith(PREFIX);
+
 /// Cancels all notifications of ours.
 export async function cancelReminders(): Promise<void> {
 	const all = await Notifications.getAllScheduledNotificationsAsync();
 	await Promise.all(
 		all
-			.filter((n) => n.identifier.startsWith(PREFIX))
+			.filter((n) => isReminder(n.identifier))
 			.map((n) =>
 				Notifications.cancelScheduledNotificationAsync(n.identifier)
 			)

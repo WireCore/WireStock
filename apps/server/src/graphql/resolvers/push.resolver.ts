@@ -2,6 +2,7 @@ import {
 	preferencesOf,
 	registerToken,
 	setPreferences,
+	unregisterToken,
 } from '../../services/PushService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
@@ -24,6 +25,10 @@ export const pushResolvers = {
 		) => {
 			await requireUser(ctx);
 			return withHttpErrors(registerToken(ctx.session!.id, token));
+		},
+		unregisterPushToken: async (_: unknown, __: unknown, ctx: Context) => {
+			await requireUser(ctx);
+			return unregisterToken(ctx.session!.id);
 		},
 	},
 };
