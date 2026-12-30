@@ -205,3 +205,7 @@ Please report security vulnerabilities privately as described in
 
 [AGPL-3.0-only](LICENSE). Whoever runs a modified version of WireStock for
 others has to offer them its source code.
+
+The fonts in `apps/server/src/fonts` (for printed labels) are third-party work:
+Noto Sans and Nanum Gothic under the [SIL Open Font License 1.1](apps/server/src/fonts/OFL.txt),
+Droid Sans Fallback under the [Apache License 2.0](apps/server/src/fonts/APACHE-2.0.txt).

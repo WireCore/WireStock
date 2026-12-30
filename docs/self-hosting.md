@@ -57,7 +57,7 @@ Compose passes these from `.env` (see `.env.example`):
 | Variable                                                            | Meaning                                                                                                                                     |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `WIRESTOCK_VERSION`                                                 | Image tag, `latest` or a release such as `1.2.3`.                                                                                           |
-| `PUBLIC_URL`                                                        | Required. The `https` address users open; links in mails and the allowed origin.                                                            |
+| `PUBLIC_URL`                                                        | Required. The `https` address users open; links in mails and labels, allowed origin.                                                        |
 | `WIRESTOCK_PORT`                                                    | Port on `127.0.0.1` for the reverse proxy, default `8090`.                                                                                  |
 | `TRUST_PROXY`                                                       | Default `1`. See below.                                                                                                                     |
 | `REGISTRATION`                                                      | `invite` (default) or `open`.                                                                                                               |
@@ -90,6 +90,12 @@ new `S3_ACCESS_KEY` id together with a new `S3_SECRET_KEY` and run `up -d`;
 changing only the secret of a known id has no effect in Garage. Then delete the
 old key (`docker compose -f docker-compose.prod.yml exec garage /garage key
 delete --yes <old id>`).
+
+### PUBLIC_URL and printed labels
+
+The QR code of a printed label is a link that starts with `PUBLIC_URL`. When
+the address changes, redirect the old one (`/q/*`) to the new, or print the
+labels again.
 
 ### TRUST_PROXY
 

@@ -72,7 +72,7 @@ export const idOrMerged = (id: string) =>
 		OR: [{ id }, { merged: { some: { id } } }],
 	}) satisfies Prisma.ProductWhereInput;
 
-const keyOf = (p: {
+export const keyOf = (p: {
 	ownerUserId: string | null;
 	organizationId: string | null;
 }) => (p.organizationId ? `o:${p.organizationId}` : `u:${p.ownerUserId}`);

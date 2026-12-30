@@ -38,6 +38,14 @@ describe('web app from WEB_DIST', () => {
 		expect(res.body).toContain('<div id="app">');
 	});
 
+	it('answers the link of a label with index.html', async () => {
+		for (const url of ['/q/l/abcdefghjk', '/q/p/abcdefghjk']) {
+			const res = await app.inject({ url, headers: HTML });
+			expect(res.statusCode).toBe(200);
+			expect(res.body).toContain('<div id="app">');
+		}
+	});
+
 	it('answers HEAD for a deep link like GET', async () => {
 		const res = await app.inject({
 			method: 'HEAD',

@@ -1,0 +1,46 @@
+enum LabelKind {
+	location
+	product
+}
+
+"What a printed label says. PDF: POST /api/v1/spaces/:id/labels.pdf."
+type Label {
+	"The location or product."
+	id: ID!
+	name: String!
+	"The parent location (the space at the top level), or category and manufacturer; can be empty."
+	detail: String!
+	"The content of the QR code: <instance>/q/l/<code> or <instance>/q/p/<code>."
+	url: String!
+}
+
+"What the code of a label stands for."
+type LabelTarget {
+	kind: LabelKind!
+	"Set for a location."
+	location: Location
+	"Set for a product; for the label of a merged one the product that was kept."
+	product: Product
+	"""
+	Never empty. A location: its space. A product: the caller's spaces with stock
+	of it, or all their spaces of its catalog while none has any.
+	"""
+	spaces: [Space!]!
+}
+
+extend type Query {
+	"""
+	code is the last part of a label's link. NOT_FOUND for an unknown code and for
+	one the caller may not see alike.
+	"""
+	labelTarget(kind: LabelKind!, code: String!): LabelTarget!
+}
+
+extend type Mutation {
+	"""
+	Viewer. The labels for these locations of the space, or visible products of its
+	catalog (at most 500), in the order of the print: the tree of locations,
+	products by name. first limits the answer. A missing code is made on the way.
+	"""
+	labels(spaceId: ID!, kind: LabelKind!, ids: [ID!]!, first: Int): [Label!]!
+}

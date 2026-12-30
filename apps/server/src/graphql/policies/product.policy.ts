@@ -35,7 +35,7 @@ async function seesWholeCatalog(ctx: PolicyContext, ownerKey: OwnerKey) {
 }
 
 /// The spaces of `ownerKey` the caller can read.
-async function readableSpaceIds(ctx: PolicyContext, ownerKey: OwnerKey) {
+export async function readableSpaceIds(ctx: PolicyContext, ownerKey: OwnerKey) {
 	const userId = ctx.user?.id;
 	if (!userId) return [];
 	const spaces = await ctx.prisma.space.findMany({

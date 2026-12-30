@@ -12,6 +12,8 @@ const LIMITS = {
 	upload: { max: 30, timeWindow: '1 minute' },
 	export: { max: 20, timeWindow: '1 minute' },
 	lookup: { max: 60, timeWindow: '1 minute' },
+	/// Opened labels, and the preview while ticking what to print.
+	label: { max: 120, timeWindow: '1 minute' },
 	/// While typing, and up to six pictures per result list.
 	wcpdSearch: { max: 120, timeWindow: '1 minute' },
 	wcpdImage: { max: 300, timeWindow: '1 minute' },

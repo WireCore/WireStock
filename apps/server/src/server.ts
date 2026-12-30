@@ -12,6 +12,7 @@ import { registerExportRoutes } from './routes/export.route.js';
 import { registerFileRoutes } from './routes/files.route.js';
 import { registerInstanceRoutes } from './routes/instance.route.js';
 import { registerInviteRoutes } from './routes/invites.route.js';
+import { registerLabelRoutes } from './routes/labels.route.js';
 import { registerMobileRoutes } from './routes/mobile.route.js';
 import { registerSessionRoutes } from './routes/sessions.route.js';
 import { registerWireCloudRoutes } from './routes/wirecloud.route.js';
@@ -82,6 +83,7 @@ export function buildServer(
 	registerAdminRoutes(app);
 	registerFileRoutes(app);
 	registerExportRoutes(app);
+	registerLabelRoutes(app);
 	registerMobileRoutes(app);
 	registerSessionRoutes(app);
 	registerWireCloudRoutes(app);
