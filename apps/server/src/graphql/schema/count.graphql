@@ -11,6 +11,8 @@ enum CountSkip {
 	NEGATIVE
 	"The stock was counted by hand (adjust, empty) after this count, which holds."
 	COUNTED_LATER
+	"A counted device is still in stock at another location: count it there too, or move it. Nothing was booked for it."
+	SERIAL_ELSEWHERE
 }
 
 "A stock count of some locations."
@@ -58,7 +60,7 @@ type CountLine {
 	"What closing books (closed: has booked). Less than the difference when skipped is set."
 	correction: Decimal
 	skipped: CountSkip
-	"One per best-before date and opening day."
+	"One per best-before date, opening day and lot."
 	rows: [CountRow!]!
 	"What was counted; the first one counts, the others were counted earlier."
 	entries: [CountEntry!]!
@@ -67,6 +69,8 @@ type CountLine {
 type CountRow {
 	expiresOn: Date
 	openedOn: Date
+	"Null: of no known lot."
+	lot: Lot
 	expected: Decimal!
 	"Null: not counted by itself."
 	counted: Decimal
@@ -91,6 +95,12 @@ type CountEntry {
 input CountRowInput {
 	expiresOn: Date
 	openedOn: Date
+	"""
+	null: the row without a lot. Left out in all rows (a client that knows no lots):
+	all rows with these dates together; what is there beyond the known lots goes to
+	the row without one. A device is counted as 0 or 1 (SERIAL_COUNT).
+	"""
+	lotId: ID
 	quantity: Decimal!
 }
 
@@ -98,7 +108,8 @@ input CountRowInput {
 Either quantity (all rows of the product at the location together) or rows (one
 by one; a count replaces the whole earlier one of the line, so send every row
 that was counted; rows left out stay as they are). 0 is a count too. The product
-needs no stock there.
+needs no stock there. More than expected, counted as a sum, goes to the row
+without a lot.
 """
 input CountLineInput {
 	"Client-generated UUID; a retry with the same id counts once."

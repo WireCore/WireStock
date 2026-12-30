@@ -47,7 +47,7 @@ describe('instance and admin', () => {
 			locale: 'de',
 			push: false,
 			apiVersion: 1,
-			apiRevision: 3,
+			apiRevision: 4,
 		});
 		await signUp(app, 'admin@example.com');
 		const then = await app.inject({

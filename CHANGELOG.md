@@ -13,6 +13,14 @@ All notable changes to WireStock. The format follows
   a module the plan loses is inactive and comes back with the plan.
 - API: `Space.lockedModules` and `Space.pausedModules`; `updateSpace` takes
   `pausedModules`.
+- API: batches and serial numbers in the stock (no pages yet). `Product.tracking`
+  says what a receipt asks for; `BookingInput` takes `lotCode`, `lotCodes` and
+  `lotId`, stock rows, bookings, counts and `changes` carry the lot, and
+  `withdrawalPlan` shows what a withdrawal would take from which batch.
+  `lookupCode` finds serial numbers. A receipt without its number (older apps) is
+  accepted and marked for review. `apiRevision` is 4.
+- Exports of stock and bookings get the columns batch and serial number once there
+  are any. Chat clients see them with the stock.
 
 ### Changed
 

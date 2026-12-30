@@ -1,5 +1,5 @@
 import prisma from '../database.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import type { Lot, Prisma } from '../generated/prisma/client.js';
 import type { User } from '../graphql/context.js';
 import { createLoaders } from '../graphql/dataloader/index.js';
 import { gqlError } from '../graphql/errors.js';
@@ -97,7 +97,10 @@ export function toolsFor(user: User) {
 				...args,
 				includeSublocations: true,
 			});
-			return items.map((item) => ({
+			const lots = await loaders.lots.loadMany(
+				items.map((i) => i.lotId ?? '')
+			);
+			return items.map((item, i) => ({
 				productId: item.productId,
 				product: item.product.name,
 				location: pathOf(places, item.locationId).join(' / '),
@@ -105,6 +108,7 @@ export function toolsFor(user: User) {
 				unit: item.product.baseUnit,
 				expiresOn: item.expiresOn?.toISOString().slice(0, 10) ?? null,
 				opened: item.openedOn !== null,
+				...lotOf(lots.at(i)),
 			}));
 		});
 
@@ -312,6 +316,12 @@ export function toolsFor(user: User) {
 		},
 	};
 }
+
+/// The batch or serial number, only on rows that have one.
+const lotOf = (lot: Lot | Error | null | undefined) =>
+	lot && !(lot instanceof Error)
+		? { [lot.kind === 'batch' ? 'batch' : 'serialNumber']: lot.code }
+		: {};
 
 type Total = {
 	spaceId: string;

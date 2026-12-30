@@ -1529,7 +1529,6 @@ describe('reading', () => {
 				{
 					...own,
 					imageFileId: 'image',
-					tracking: false,
 					labelCode: false,
 					searchText: false,
 					mergedIntoId: false,

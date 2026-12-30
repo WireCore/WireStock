@@ -9,6 +9,7 @@ import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import {
 	assertCatalogRole,
+	assertProductRole,
 	readableSpaceIds,
 	visibleProducts,
 } from '../policies/product.policy.js';
@@ -17,8 +18,18 @@ import { assertBookingRole } from '../policies/stock.policy.js';
 
 type InSpace = { spaceId: string };
 
+const lot = (
+	of: { lotId?: string | null },
+	_: unknown,
+	ctx: Pick<Context, 'loaders'>
+) => (of.lotId ? ctx.loaders.lots.load(of.lotId) : null);
+
 export const stockResolvers = {
+	StockItem: { lot },
+	StockPart: { lot },
 	Movement: {
+		lot,
+		parts: StockService.partsOf,
 		user: (m: { userId: string }, _: unknown, ctx: Context) =>
 			ctx.loaders.userNames.load(m.userId),
 	},
@@ -40,6 +51,23 @@ export const stockResolvers = {
 			await requireUser(ctx);
 			await assertSpaceRole(ctx, spaceId, 'viewer');
 			return StockService.stockTotals(spaceId, search);
+		},
+		withdrawalPlan: async (
+			_: unknown,
+			args: Parameters<typeof StockService.withdrawalPlan>[0],
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			const { id: productId } = await assertProductRole(
+				ctx,
+				args.spaceId,
+				args.productId,
+				'viewer',
+				true
+			);
+			return withHttpErrors(
+				StockService.withdrawalPlan({ ...args, productId })
+			);
 		},
 		lowStock: async (_: unknown, { spaceId }: InSpace, ctx: Context) => {
 			await requireUser(ctx);

@@ -16,10 +16,15 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-function invalid(message: string, reason?: string): never {
-	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION, reason), {
-		message,
-	});
+function invalid(
+	message: string,
+	reason?: string,
+	extra?: Record<string, unknown>
+): never {
+	throw Object.assign(
+		new HttpError(400, ErrorCodes.VALIDATION, reason, extra),
+		{ message }
+	);
 }
 
 /// `mayRead`: for which spaces a refusal may name what is in the way.
@@ -30,7 +35,8 @@ type Caller = {
 	mayRead: (spaceId: string) => Promise<boolean>;
 };
 
-/// Both products of a merge: live, of this catalog, with the same base unit.
+/// Both products of a merge: live, of this catalog, with the same base unit and
+/// tracking.
 async function pairOf(
 	db: Tx,
 	ownerKey: OwnerKey,
@@ -52,7 +58,29 @@ async function pairOf(
 	if (!sameName(keep.baseUnit, drop.baseUnit)) {
 		invalid('The products have different base units', 'BASE_UNIT');
 	}
+	if (keep.tracking !== drop.tracking) {
+		invalid('The products are tracked differently', 'TRACKING');
+	}
 	return { keep, drop };
+}
+
+/// The batches both products have, as the database compares codes. Two devices
+/// with the same serial number cannot become one: refused with the numbers.
+async function sharedLots(db: Tx, keepId: string, dropId: string) {
+	const pairs = await db.$queryRaw<
+		{ fromId: string; toId: string; code: string; serial: unknown }[]
+	>`
+		SELECT d.id AS fromId, k.id AS toId, k.code AS code,
+			(d.kind = 'serial' OR k.kind = 'serial') AS serial
+		FROM Lot d JOIN Lot k ON k.productId = ${keepId} AND k.code = d.code
+		WHERE d.productId = ${dropId} ORDER BY k.code`;
+	const codes = pairs.filter((p) => Number(p.serial)).map((p) => p.code);
+	if (codes.length) {
+		invalid('Both products have these serial numbers', 'SERIALS_COLLIDE', {
+			codes,
+		});
+	}
+	return pairs;
 }
 
 /// What a merge would bring together, over all spaces of the catalog.
@@ -63,6 +91,7 @@ export async function mergePreview(
 	dropId: string
 ) {
 	const { keep, drop } = await pairOf(prisma, ownerKey, keepId, dropId);
+	await sharedLots(prisma, keepId, dropId);
 	await assertNotInCount(prisma, [keepId, dropId], mayRead, locale);
 	const usage = async (product: typeof keep) => {
 		const where = { productId: product.id };
@@ -182,6 +211,7 @@ async function merge(
 	});
 	await tx.shoppingSnooze.deleteMany({ where: ofDrop });
 
+	await moveLots(tx, keepId, dropId);
 	await moveStockRows(tx, keepId, dropId);
 	await tx.movement.updateMany({
 		where: ofDrop,
@@ -262,7 +292,46 @@ async function moveUnits(
 	}
 }
 
-/// Rows the kept product has too (location, best-before date, opening day) are
+/// A batch the kept product has too takes over the rows and bookings and stays
+/// behind, so late bookings still find it. The kept date wins; rows with another
+/// one keep theirs. The other lots move.
+/// shortcut: reads the product's history once per shared batch, join the
+/// updates once products share hundreds.
+async function moveLots(tx: Tx, keepId: string, dropId: string) {
+	const shared = await sharedLots(tx, keepId, dropId);
+	for (const { fromId, toId } of shared) {
+		const ofFrom = { lotId: fromId };
+		const { expiresOn } = await tx.lot.findUniqueOrThrow({
+			where: { id: fromId },
+		});
+		await tx.lot.updateMany({
+			where: { id: toId, expiresOn: null },
+			data: { expiresOn },
+		});
+		await tx.stockItem.updateMany({
+			where: ofFrom,
+			data: { lotId: toId },
+		});
+		await tx.movement.updateMany({
+			where: ofFrom,
+			data: { lotId: toId },
+		});
+		// The keys of stored rows: late bookings are compared with old counts.
+		await tx.$executeRaw`UPDATE Movement SET rowChanges = REPLACE(rowChanges, ${fromId}, ${toId})
+			WHERE productId = ${dropId} AND rowChanges LIKE ${`%${fromId}%`}`;
+		await tx.$executeRaw`UPDATE CountEntry SET \`rows\` = REPLACE(\`rows\`, ${fromId}, ${toId})
+			WHERE productId = ${dropId} AND \`rows\` LIKE ${`%${fromId}%`}`;
+	}
+	await tx.lot.updateMany({
+		where: {
+			productId: dropId,
+			id: { notIn: shared.map((p) => p.fromId) },
+		},
+		data: { productId: keepId },
+	});
+}
+
+/// Rows the kept product has too (location, dates, lot) are
 /// added up there; the emptied row stays behind, so sync tells phones and late
 /// bookings still find it. The others move as they are.
 async function moveStockRows(tx: Tx, keepId: string, dropId: string) {
@@ -270,7 +339,14 @@ async function moveStockRows(tx: Tx, keepId: string, dropId: string) {
 		locationId: string;
 		expiresOn: Date | null;
 		openedOn: Date | null;
-	}) => [r.locationId, r.expiresOn?.getTime(), r.openedOn?.getTime()].join();
+		lotId: string | null;
+	}) =>
+		[
+			r.locationId,
+			r.expiresOn?.getTime(),
+			r.openedOn?.getTime(),
+			r.lotId,
+		].join();
 	const kept = new Map(
 		(await tx.stockItem.findMany({ where: { productId: keepId } })).map(
 			(r) => [keyOf(r), r]

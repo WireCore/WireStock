@@ -3,7 +3,9 @@ import {
 	normalizeCode,
 	ownerWhere,
 	unitsQuery,
+	withCodes,
 } from '../../services/ProductService.js';
+import { stockInclude } from '../../services/StockService.js';
 import { assertRateLimit } from '../../lib/rateLimits.js';
 import {
 	searchByGtin,
@@ -14,6 +16,7 @@ import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import {
 	assertCatalogRole,
+	readableSpaceIds,
 	visibleProductFilter,
 } from '../policies/product.policy.js';
 
@@ -24,6 +27,44 @@ const suggestionOf = (hit: WcpdHit) => ({
 	wcpdProductId: hit.id,
 	imageUrl: hit.imageId && `/api/v1/wcpd/images/${hit.imageId}`,
 });
+
+/// The device with this serial number, of a product the caller sees; first the
+/// one that is in stock in this space, then in another one they can read.
+async function deviceOf(
+	ctx: Context,
+	ownerKey: string,
+	spaceId: string,
+	code: string
+) {
+	const lots = await ctx.prisma.lot.findMany({
+		where: {
+			kind: 'serial',
+			code: code.trim(),
+			product: {
+				AND: [
+					await visibleProductFilter(ctx, ownerKey),
+					{ deletedAt: null },
+				],
+			},
+		},
+		include: {
+			product: { include: withCodes },
+			stockItems: {
+				where: {
+					quantity: { gt: 0 },
+					spaceId: { in: await readableSpaceIds(ctx, ownerKey) },
+				},
+				include: stockInclude,
+			},
+		},
+		orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+	});
+	const lot =
+		lots.find((l) => l.stockItems.some((s) => s.spaceId === spaceId)) ??
+		lots.find((l) => l.stockItems.length) ??
+		lots[0];
+	return lot && { lot, product: lot.product, stockItem: lot.stockItems[0] };
+}
 
 export const lookupResolvers = {
 	Query: {
@@ -75,6 +116,9 @@ export const lookupResolvers = {
 					existsInCatalog: true,
 				};
 			}
+			const device = await deviceOf(ctx, ownerKey, spaceId, code);
+			if (device)
+				return { ...device, suggestion: null, existsInCatalog: true };
 			const [hit] = await searchByGtin(clean);
 			return {
 				product: null,

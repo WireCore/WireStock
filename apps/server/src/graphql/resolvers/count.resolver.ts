@@ -25,6 +25,10 @@ export const countResolvers = {
 		countedBy: (s: Session, _: unknown, ctx: Context) =>
 			ctx.loaders.userNames.loadMany(s.countedByIds),
 	},
+	CountRow: {
+		lot: (r: { lotId?: string | null }, _: unknown, ctx: Context) =>
+			r.lotId ? ctx.loaders.lots.load(r.lotId) : null,
+	},
 	CountEntry: {
 		user: (e: CountEntry, _: unknown, ctx: Context) =>
 			person(e.userId, ctx),

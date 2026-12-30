@@ -85,6 +85,7 @@ type Item = {
 	id?: string;
 	name: string;
 	baseUnit: string;
+	tracking: string;
 	category: string | null;
 	manufacturer: string | null;
 	manufacturerNumber: string | null;
@@ -220,11 +221,11 @@ type State = {
 	byName: Map<string, Item[]>;
 	places: Map<string, Place[]>;
 	fallback: Place | null;
-	/// By `stockKey`.
+	/// By `stockKey`; without the rows of lots, which no line names.
 	stock: Map<string, Decimal>;
 	/// The rows an earlier line has set.
 	counted: Set<string>;
-	/// Dated and opened rows together, by product and place.
+	/// Dated and opened rows and those of lots together, by product and place.
 	others: Map<string, Decimal>;
 	left: number | null;
 	manager: boolean;
@@ -337,6 +338,7 @@ async function load(
 			id: p.id,
 			name: p.name,
 			baseUnit: p.baseUnit,
+			tracking: p.tracking,
 			category: p.category,
 			manufacturer: p.manufacturer,
 			manufacturerNumber: p.manufacturerNumber,
@@ -382,17 +384,20 @@ async function load(
 			locationId: true,
 			expiresOn: true,
 			openedOn: true,
+			lotId: true,
 			quantity: true,
 		},
 	})) {
 		const item = items.get(s.productId)!;
 		const at = place(s.locationId);
 		if (!at) continue;
-		stock.set(
-			stockKey(item.key, at.key, s.expiresOn, s.openedOn),
-			s.quantity
-		);
-		if (s.openedOn || s.expiresOn) {
+		if (!s.lotId) {
+			stock.set(
+				stockKey(item.key, at.key, s.expiresOn, s.openedOn),
+				s.quantity
+			);
+		}
+		if (s.openedOn || s.expiresOn || s.lotId) {
 			const key = stockKey(item.key, at.key, null, null);
 			others.set(key, s.quantity.plus(others.get(key) ?? 0));
 		}
@@ -493,6 +498,7 @@ function plan(s: State, row: ImportRow) {
 		key: `new:${lower(name)}`,
 		name,
 		baseUnit: unitName || 'Stück',
+		tracking: 'none',
 		category: null,
 		manufacturer: null,
 		manufacturerNumber: null,
@@ -635,6 +641,9 @@ function plan(s: State, row: ImportRow) {
 			fail('QUANTITY', 'quantity');
 		}
 	}
+	// Devices are whole.
+	if (item.tracking === 'serial' && quantity && !quantity.isInteger())
+		fail('QUANTITY', 'quantity');
 
 	const path = row.location?.trim() ?? '';
 	const at = path ? placeAt(s, path) : null;

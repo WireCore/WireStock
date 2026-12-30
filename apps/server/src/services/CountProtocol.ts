@@ -33,10 +33,12 @@ const TEXTS = {
 		noDate: 'ohne MHD',
 		until: 'MHD',
 		opened: 'geöffnet',
+		lot: { batch: 'Charge', serial: 'Seriennummer' },
 		booked: 'gebucht',
 		skipped: {
 			NEGATIVE: 'mehr ist nicht mehr da',
 			COUNTED_LATER: 'danach von Hand gezählt',
+			SERIAL_ELSEWHERE: 'an einem anderen Ort im Bestand',
 		},
 		page: (n: number, all: number) => `Seite ${n} von ${all}`,
 	},
@@ -58,10 +60,12 @@ const TEXTS = {
 		noDate: 'no best-before date',
 		until: 'best before',
 		opened: 'opened',
+		lot: { batch: 'Batch', serial: 'Serial number' },
 		booked: 'booked',
 		skipped: {
 			NEGATIVE: 'there is no more left',
 			COUNTED_LATER: 'counted by hand afterwards',
+			SERIAL_ELSEWHERE: 'in stock at another location',
 		},
 		page: (n: number, all: number) => `Page ${n} of ${all}`,
 	},
@@ -116,6 +120,16 @@ export async function protocolPdf(
 	const when = (at: Date, by: string | null) =>
 		[time.format(at), people.get(by ?? '')].filter(Boolean).join(', ');
 	const lines = await session.lines();
+	const lotIds = lines.flatMap((l) =>
+		l.rows.flatMap((r) => (r.counted && r.lotId) || [])
+	);
+	const lots = new Map(
+		(
+			await prisma.lot.findMany({
+				where: { id: { in: [...new Set(lotIds)] } },
+			})
+		).map((l) => [l.id, `${t.lot[l.kind]} ${l.code}`])
+	);
 
 	const doc = newPdf({
 		size: PAGE,
@@ -236,6 +250,7 @@ export async function protocolPdf(
 
 	const rowName = (r: ShownLine['rows'][number]) =>
 		[
+			...(r.lotId ? [lots.get(r.lotId)] : []),
 			r.expiresOn
 				? `${t.until} ${date.format(new Date(r.expiresOn))}`
 				: t.noDate,

@@ -25,7 +25,24 @@ enum StockSort {
 	EXPIRES_ON
 }
 
-"The quantity of a product at a location, one row per best-before date and opening day."
+enum LotKind {
+	batch
+	"One device; it is in stock at most once in the whole catalog."
+	serial
+}
+
+"A batch or a serial number of a product."
+type Lot {
+	id: ID!
+	productId: ID!
+	kind: LotKind!
+	"As entered first; case does not matter."
+	code: String!
+	"The best-before date of the lot; opened packs may have an earlier one."
+	expiresOn: Date
+}
+
+"The quantity of a product at a location, one row per best-before date, opening day and lot."
 type StockItem {
 	id: ID!
 	spaceId: ID!
@@ -34,8 +51,11 @@ type StockItem {
 	expiresOn: Date
 	"The day this amount was opened, null while unopened."
 	openedOn: Date
+	lotId: ID
+	"Null: of no known lot."
+	lot: Lot
 	quantity: Decimal!
-	"A booking left the quantity negative; a count (adjust, empty) clears it."
+	"A booking left the quantity negative or received a tracked product without its lot; a count (adjust, empty) clears it."
 	needsReview: Boolean!
 	updatedAt: DateTime!
 }
@@ -46,6 +66,15 @@ type MovementUser {
 	name: String!
 }
 
+"A part of an amount: of one stock row."
+type StockPart {
+	"Null: of no known lot."
+	lot: Lot
+	expiresOn: Date
+	openedOn: Date
+	quantity: Decimal!
+}
+
 "A booking, append-only."
 type Movement {
 	id: ID!
@@ -54,6 +83,10 @@ type Movement {
 	product: Product
 	"The delta (negative for consume and empty); for move and open the amount."
 	quantity: Decimal
+	"The (first) lot."
+	lot: Lot
+	"What consume, move, open and empty took from which row, else what the rows got (adjust: the difference). Empty for bookings of before 0.3."
+	parts: [StockPart!]!
 	fromLocation: Location
 	toLocation: Location
 	"The container of a container_move."
@@ -96,6 +129,8 @@ type BookingResult {
 	movement: Movement!
 	"The product's stock items at the locations of the booking."
 	stockItems: [StockItem!]!
+	"A receipt of a tracked product without lotCode, lotCodes or lotId: it lies in the row without a lot, marked needsReview."
+	lotMissing: Boolean!
 }
 
 type Changes {
@@ -108,6 +143,8 @@ type Changes {
 	"Also known ones again when a merge gave them another product."
 	movements: [Movement!]!
 	stockItems: [StockItem!]!
+	"The lots of the space's rows."
+	lots: [Lot!]!
 	settings: [ProductSpaceSetting!]!
 	locations: [Location!]!
 	products: [Product!]!
@@ -146,6 +183,18 @@ stockItemId (not for receive): exactly that row instead, which must be of the
 product at locationId. If an unopened row holds less than consume or move takes,
 the missing part comes from the opened rows of the product there (its packs may
 have been opened meanwhile), and only then the row becomes negative.
+Lots: a receipt of a product with tracking batch or serial names its lot by
+lotCode (a new one is created; reason MODULE_OFF while the space lacks the
+module), lotCodes or lotId. Without any (a client that knows no lots) it is
+booked without a lot, see BookingResult.lotMissing. For the other types lotId
+limits the booking to that lot; without it opened amounts go first, then the
+earliest date over all lots, in one movement (Movement.parts, withdrawalPlan).
+expiresOn of a receipt belongs to the lot: the first one sets it, another one is
+refused with LOT_DATE and the known date in expiresOn.
+Serial numbers: quantity is whole (WHOLE_NUMBER, in base units) and one per
+device (SERIAL_COUNT). Refused with codes: SERIAL_IN_STOCK (somewhere in the
+catalog), SERIAL_NOT_IN_STOCK (not here). NOT_TRACKED: a code for a product that
+is not tracked, or tracked otherwise.
 Known limit: empty and adjust change the named row only, so what was opened from
 it in the meantime stays in stock until it is counted too.
 """
@@ -160,6 +209,12 @@ input BookingInput {
 	locationId: ID
 	toLocationId: ID
 	stockItemId: ID
+	"A lot of the product that this space has or had; with stockItemId the lot of that row."
+	lotId: ID
+	"Only for receive, 1 to 64 characters."
+	lotCode: String
+	"Only for receive with tracking serial, instead of lotCode: 1 to 200 serial numbers, as many as quantity. All or none."
+	lotCodes: [String!]
 	quantity: Decimal
 	unitId: ID
 	unitFactor: Decimal
@@ -205,6 +260,18 @@ extend type Query {
 	): [StockItem!]!
 	"Per product across the space's locations."
 	stockTotals(spaceId: ID!, search: String): [StockTotal!]!
+	"""
+	What a consume or move of this quantity (in base units) would take from which
+	row, as book does it; books nothing. More than there is comes from the row that
+	would become negative.
+	"""
+	withdrawalPlan(
+		spaceId: ID!
+		productId: ID!
+		locationId: ID!
+		quantity: Decimal!
+		lotId: ID
+	): [StockPart!]!
 	"By product name; empty while the module minStock is off."
 	lowStock(spaceId: ID!): [LowStock!]!
 	"Newest first; before is a movement id."

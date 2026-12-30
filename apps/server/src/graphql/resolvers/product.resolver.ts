@@ -18,11 +18,13 @@ import { assertFileAttachable } from '../policies/file.policy.js';
 import {
 	assertCatalogRole,
 	assertProductRole,
+	assertTrackingModule,
 	visibleProductFilter,
 } from '../policies/product.policy.js';
 import { canReadSpace } from '../policies/space.policy.js';
 
 type InSpace = { spaceId: string; id: string };
+type Tracking = 'none' | 'batch' | 'serial';
 
 /// The product for a unit change; its units are read again afterwards.
 async function managed(ctx: Context, spaceId: string, productId: string) {
@@ -180,12 +182,18 @@ export const productResolvers = {
 				input,
 			}: {
 				spaceId: string;
-				input: ProductInput & { name: string; codes?: string[] | null };
+				input: ProductInput & {
+					name: string;
+					codes?: string[] | null;
+					tracking?: Tracking | null;
+				};
 			},
 			ctx: Context
 		) => {
 			const user = await requireUser(ctx);
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'member');
+			if (input.tracking && input.tracking !== 'none')
+				await assertTrackingModule(ctx, ownerKey, input.tracking);
 			const product = await withHttpErrors(
 				withinLimit(ownerKey, { key: 'products' }, (tx) =>
 					ProductService.addProduct(
@@ -211,7 +219,12 @@ export const productResolvers = {
 				spaceId,
 				id,
 				input,
-			}: InSpace & { input: ProductInput & { revision: number } },
+			}: InSpace & {
+				input: ProductInput & {
+					revision: number;
+					tracking?: Tracking | null;
+				};
+			},
 			ctx: Context
 		) => {
 			const user = await requireUser(ctx);
@@ -221,6 +234,18 @@ export const productResolvers = {
 				id,
 				'manager'
 			);
+			const { tracking } = input;
+			// Staying as it is works without the module.
+			if (
+				tracking &&
+				tracking !== 'none' &&
+				tracking !== product.tracking
+			)
+				await assertTrackingModule(
+					ctx,
+					await ownerOfSpace(spaceId),
+					tracking
+				);
 			return withHttpErrors(
 				ProductService.updateProduct(
 					{ userId: user.id, spaceId },

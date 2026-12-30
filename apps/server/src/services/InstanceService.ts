@@ -30,11 +30,11 @@ export const registrationScope = new AsyncLocalStorage<Registration>();
 /// `apiVersion` goes up when the API changes in a way older apps break on,
 /// `apiRevision` when it gains something newer apps rely on (2: shopping
 /// items with a unit, server 0.2.0; 3: product units and
-/// opened packs, server 0.3.0).
+/// opened packs, server 0.3.0; 4: lots, server 0.4.0).
 export async function describe() {
 	return {
 		apiVersion: 1,
-		apiRevision: 3,
+		apiRevision: 4,
 		registration:
 			(await prisma.user.count()) === 0 ? 'first' : env.REGISTRATION,
 		smtp: Boolean(env.SMTP_HOST),

@@ -91,7 +91,7 @@ type ImportPreviewRow {
 	stockAfter: Decimal
 	"Equal for lines of this answer that book on the same row."
 	stockKey: String
-	"Stock of the product there in other rows (dated or opened); null if none."
+	"Stock of the product there in other rows (dated, opened or of a lot); null if none."
 	otherStock: Decimal
 	"Fields that stay as they are although the line has another value."
 	kept: [String!]!

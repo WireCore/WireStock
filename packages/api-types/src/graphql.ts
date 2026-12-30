@@ -77,6 +77,18 @@ export type AuditFilter = {
  * product at locationId. If an unopened row holds less than consume or move takes,
  * the missing part comes from the opened rows of the product there (its packs may
  * have been opened meanwhile), and only then the row becomes negative.
+ * Lots: a receipt of a product with tracking batch or serial names its lot by
+ * lotCode (a new one is created; reason MODULE_OFF while the space lacks the
+ * module), lotCodes or lotId. Without any (a client that knows no lots) it is
+ * booked without a lot, see BookingResult.lotMissing. For the other types lotId
+ * limits the booking to that lot; without it opened amounts go first, then the
+ * earliest date over all lots, in one movement (Movement.parts, withdrawalPlan).
+ * expiresOn of a receipt belongs to the lot: the first one sets it, another one is
+ * refused with LOT_DATE and the known date in expiresOn.
+ * Serial numbers: quantity is whole (WHOLE_NUMBER, in base units) and one per
+ * device (SERIAL_COUNT). Refused with codes: SERIAL_IN_STOCK (somewhere in the
+ * catalog), SERIAL_NOT_IN_STOCK (not here). NOT_TRACKED: a code for a product that
+ * is not tracked, or tracked otherwise.
  * Known limit: empty and adjust change the named row only, so what was opened from
  * it in the meantime stays in stock until it is counted too.
  */
@@ -84,6 +96,12 @@ export type BookingInput = {
   code?: string | null | undefined;
   expiresOn?: string | null | undefined;
   locationId?: string | number | null | undefined;
+  /** Only for receive, 1 to 64 characters. */
+  lotCode?: string | null | undefined;
+  /** Only for receive with tracking serial, instead of lotCode: 1 to 200 serial numbers, as many as quantity. All or none. */
+  lotCodes?: Array<string> | null | undefined;
+  /** A lot of the product that this space has or had; with stockItemId the lot of that row. */
+  lotId?: string | number | null | undefined;
   /** Client-generated UUID (v7); a retry with the same id books once. */
   movementId: string | number;
   note?: string | null | undefined;
@@ -122,7 +140,8 @@ export type CheckShoppingItemInput = {
  * Either quantity (all rows of the product at the location together) or rows (one
  * by one; a count replaces the whole earlier one of the line, so send every row
  * that was counted; rows left out stay as they are). 0 is a count too. The product
- * needs no stock there.
+ * needs no stock there. More than expected, counted as a sum, goes to the row
+ * without a lot.
  */
 export type CountLineInput = {
   countId: string | number;
@@ -145,6 +164,12 @@ export type CountLineInput = {
 
 export type CountRowInput = {
   expiresOn?: string | null | undefined;
+  /**
+   * null: the row without a lot. Left out in all rows (a client that knows no lots):
+   * all rows with these dates together; what is there beyond the known lots goes to
+   * the row without one. A device is counted as 0 or 1 (SERIAL_COUNT).
+   */
+  lotId?: string | number | null | undefined;
   openedOn?: string | null | undefined;
   quantity: string;
 };
@@ -153,7 +178,9 @@ export type CountSkip =
   /** The stock was counted by hand (adjust, empty) after this count, which holds. */
   | 'COUNTED_LATER'
   /** The stock is less than what the correction takes away; it became 0. */
-  | 'NEGATIVE';
+  | 'NEGATIVE'
+  /** A counted device is still in stock at another location: count it there too, or move it. Nothing was booked for it. */
+  | 'SERIAL_ELSEWHERE';
 
 export type CountStatus =
   | 'cancelled'
@@ -182,6 +209,8 @@ export type CreateProductInput = {
   openedLifeDays?: number | null | undefined;
   shelfLifeDays?: number | null | undefined;
   tags?: Array<string> | null | undefined;
+  /** Default none; see UpdateProductInput. */
+  tracking?: Tracking | null | undefined;
   wcpdProductId?: string | number | null | undefined;
 };
 
@@ -361,6 +390,9 @@ export type ShareSpaceInput = {
 export type ShoppingReceiveInput = {
   expiresOn?: string | null | undefined;
   locationId: string | number;
+  /** The batch or serial number of a tracked product (see BookingInput). */
+  lotCode?: string | null | undefined;
+  lotCodes?: Array<string> | null | undefined;
   /** Client-generated UUID (v7); a retry with the same id books once. */
   movementId: string | number;
   /** When the person confirmed it, by the device's clock; default now (see BookingInput). */
@@ -397,6 +429,14 @@ export type StockSort =
   /** Product name, then best-before date. */
   | 'NAME';
 
+/** What a receipt asks for. */
+export type Tracking =
+  /** The batch number. */
+  | 'batch'
+  | 'none'
+  /** A serial number for each device. */
+  | 'serial';
+
 export type UpdateLocationInput = {
   movable?: boolean | null | undefined;
   name?: string | null | undefined;
@@ -424,6 +464,12 @@ export type UpdateProductInput = {
   revision: number;
   shelfLifeDays?: number | null | undefined;
   tags?: Array<string> | null | undefined;
+  /**
+   * batch and serial need the module batches or serials in a space of this catalog
+   * that the caller manages (reason MODULE_OFF). Present stock stays without a lot.
+   * Away from serial only while no device is in stock (SERIALS_IN_STOCK).
+   */
+  tracking?: Tracking | null | undefined;
   wcpdProductId?: string | number | null | undefined;
 };
 

@@ -1,6 +1,8 @@
 import { Readable } from 'node:stream';
 import type { MovementType, Prisma } from '../generated/prisma/client.js';
 import prisma from '../database.js';
+import { ownerOfSpace, ownerWhere } from './ProductService.js';
+import { partsOf } from './StockService.js';
 
 export type ExportKind = 'products' | 'stock' | 'movements';
 export type ExportLocale = 'de' | 'en';
@@ -115,6 +117,10 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 	},
 };
 
+/// Two more columns of `stock` and `movements`, once the owner has lots.
+const lotHeaders = (locale: ExportLocale) =>
+	locale === 'de' ? ['Charge', 'Seriennummer'] : ['Batch', 'Serial number'];
+
 /// A formatted quantity: a number, so a leading minus is not a formula.
 class Num {
 	constructor(readonly text: string) {}
@@ -227,8 +233,44 @@ export async function exportCsv(args: {
 		return names.reverse().join(' / ');
 	};
 
+	const withLots =
+		kind !== 'products' &&
+		(await prisma.lot.count({
+			where: { product: ownerWhere(await ownerOfSpace(spaceId)) },
+			take: 1,
+		})) > 0;
+	const lotsById = async (ids: (string | null | undefined)[]) =>
+		new Map(
+			(withLots
+				? await prisma.lot.findMany({
+						where: { id: { in: ids.filter((id) => id != null) } },
+					})
+				: []
+			).map((l) => [l.id, l])
+		);
+	/// The codes of batches and of devices, each once.
+	const lotCells = (
+		ids: (string | null | undefined)[],
+		lots: Awaited<ReturnType<typeof lotsById>>
+	) =>
+		withLots
+			? (['batch', 'serial'] as const).map((kind) =>
+					[...new Set(ids)]
+						.flatMap((id) => lots.get(id ?? '') ?? [])
+						.filter((l) => l.kind === kind)
+						.map((l) => l.code)
+						.join(', ')
+				)
+			: [];
+
 	async function* rows(): AsyncGenerator<string> {
-		yield BOM + line(HEADERS[locale][kind]);
+		yield (
+			BOM +
+			line([
+				...HEADERS[locale][kind],
+				...(withLots ? lotHeaders(locale) : []),
+			])
+		);
 		if (kind === 'products') {
 			const where = { AND: [productWhere, { deletedAt: null }] };
 			for await (const batch of pages((cursor) =>
@@ -279,6 +321,7 @@ export async function exportCsv(args: {
 					...(cursor && { cursor, skip: 1 }),
 				})
 			)) {
+				const lots = await lotsById(batch.map((s) => s.lotId));
 				for (const s of batch) {
 					yield line([
 						s.product.name,
@@ -288,6 +331,7 @@ export async function exportCsv(args: {
 						f.date(s.expiresOn),
 						s.needsReview ? (locale === 'de' ? 'ja' : 'yes') : '',
 						f.date(s.openedOn),
+						...lotCells([s.lotId], lots),
 					]);
 				}
 			}
@@ -310,6 +354,10 @@ export async function exportCsv(args: {
 					select: { id: true, name: true },
 				});
 				for (const u of users) names.set(u.id, u.name);
+				const lotIds = new Map(
+					batch.map((m) => [m.id, partsOf(m).map((p) => p.lotId)])
+				);
+				const lots = await lotsById([...lotIds.values()].flat());
 				for (const m of batch) {
 					yield line([
 						f.time(m.occurredAt),
@@ -323,6 +371,7 @@ export async function exportCsv(args: {
 						m.note,
 						m.unitName,
 						f.num(m.unitQuantity),
+						...lotCells(lotIds.get(m.id)!, lots),
 					]);
 				}
 			}

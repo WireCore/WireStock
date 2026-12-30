@@ -106,6 +106,7 @@ const TEXTS: Record<
 			manufacturerNumber: 'Herstellernummer',
 			shelfLifeDays: 'Haltbarkeit',
 			openedLifeDays: 'Haltbarkeit nach dem Öffnen',
+			tracking: 'Verfolgung',
 			unit: 'Einheit',
 			code: 'Code',
 			minQuantity: 'Mindestbestand',
@@ -151,6 +152,11 @@ const TEXTS: Record<
 				owner: 'Eigentümer',
 			},
 			mode: { household: 'Haushalt', business: 'Betrieb' },
+			tracking: {
+				none: 'keine',
+				batch: 'nach Charge',
+				serial: 'nach Seriennummer',
+			},
 			type: {
 				room: 'Raum',
 				fridge: 'Kühlschrank',
@@ -233,6 +239,7 @@ const TEXTS: Record<
 			manufacturerNumber: 'Manufacturer number',
 			shelfLifeDays: 'Shelf life',
 			openedLifeDays: 'Shelf life after opening',
+			tracking: 'Tracking',
 			unit: 'Unit',
 			code: 'Code',
 			minQuantity: 'Minimum stock',
@@ -278,6 +285,11 @@ const TEXTS: Record<
 				owner: 'owner',
 			},
 			mode: { household: 'Household', business: 'Business' },
+			tracking: {
+				none: 'none',
+				batch: 'by batch',
+				serial: 'by serial number',
+			},
 			type: {
 				room: 'Room',
 				fridge: 'Fridge',

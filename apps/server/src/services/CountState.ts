@@ -21,8 +21,13 @@ const ZERO = new Decimal(0);
 
 export const OPEN_COUNT = ['running', 'submitted'] as const;
 
-/// Calendar dates; both null: no best-before date, unopened.
-export type RowKey = { expiresOn: string | null; openedOn: string | null };
+/// Calendar dates; both null: no best-before date, unopened. Without `lotId`
+/// (also in everything stored before there were lots) a row of no lot.
+export type RowKey = {
+	expiresOn: string | null;
+	openedOn: string | null;
+	lotId?: string | null;
+};
 /// An entry of `Movement.rowChanges`. `set`: the row was counted by hand.
 export type RowChange = RowKey & {
 	locationId: string;
@@ -30,13 +35,22 @@ export type RowChange = RowKey & {
 	set?: true;
 };
 /// An entry of `CountEntry.rows`, in base units.
-export type CountedRow = RowKey & { quantity: string };
+export type CountedRow = RowKey & {
+	quantity: string;
+	/// Counted by an app that knows no lots: all rows with these dates together.
+	allLots?: true;
+	/// The lot is a device.
+	serial?: true;
+};
 
 export const dayText = (day: Date | null) =>
 	day?.toISOString().slice(0, 10) ?? null;
 export const dayDate = (day: string | null) =>
 	day ? new Date(`${day}T00:00:00Z`) : null;
-export const rowKey = (r: RowKey) => `${r.expiresOn ?? ''}|${r.openedOn ?? ''}`;
+const datesKey = (r: RowKey) => `${r.expiresOn ?? ''}|${r.openedOn ?? ''}`;
+/// Without a lot as before there were lots: payload hashes contain it.
+export const rowKey = (r: RowKey) =>
+	datesKey(r) + (r.lotId ? `|${r.lotId}` : '');
 
 export type LineRow = RowKey & {
 	expected: Decimal;
@@ -44,6 +58,8 @@ export type LineRow = RowKey & {
 	counted: Decimal | null;
 	/// What closing books for the row.
 	correction: Decimal;
+	/// Of an open line: the lot is a device, so the row holds 0 or 1.
+	serial?: boolean;
 };
 export type Line = {
 	productId: string;
@@ -87,6 +103,7 @@ function grouped<T>(items: T[], keyOf: (item: T) => string) {
 type Only = { productId: string; locationId: string };
 
 type State = RowKey & {
+	serial: boolean;
 	now: Decimal;
 	/// At the moment asked for.
 	expected: Decimal;
@@ -106,6 +123,8 @@ async function stockSince(
 	const stock = grouped(
 		await tx.stockItem.findMany({
 			where: { spaceId, locationId: { in: locationIds }, ...only },
+			include: { lot: { select: { kind: true } } },
+			orderBy: { id: 'asc' },
 		}),
 		placeKey
 	);
@@ -152,9 +171,11 @@ async function stockSince(
 				const row = {
 					expiresOn: dayText(r.expiresOn),
 					openedOn: dayText(r.openedOn),
+					lotId: r.lotId,
 				};
 				rows.set(rowKey(row), {
 					...row,
+					serial: r.lot?.kind === 'serial',
 					now: r.quantity,
 					expected: r.quantity,
 					later: false,
@@ -183,9 +204,11 @@ const fefo = <R extends RowKey>(rows: R[]) =>
 			(a.expiresOn ?? '9').localeCompare(b.expiresOn ?? '9')
 	);
 
-const newRow = (key: RowKey): State => ({
+const newRow = (key: RowKey, serial = false): State => ({
 	expiresOn: key.expiresOn,
 	openedOn: key.openedOn,
+	lotId: key.lotId ?? null,
+	serial,
 	now: ZERO,
 	expected: ZERO,
 	later: false,
@@ -195,28 +218,56 @@ const newRow = (key: RowKey): State => ({
 const total = (values: Decimal[]) => values.reduce((a, b) => a.plus(b), ZERO);
 
 /// Takes `amount` from what the corrections leave in the rows, in the order of
-/// bookings; the answer is what they do not have.
+/// bookings, known devices last and only whole; the answer is what they do not
+/// have.
 function takeFrom(rows: (LineRow & State)[], amount: Decimal) {
 	let rest = amount;
-	for (const row of fefo(rows)) {
+	const order = fefo(rows).sort(
+		(a, b) => Number(a.serial) - Number(b.serial)
+	);
+	for (const row of order) {
 		const left = Decimal.max(row.now.plus(row.correction), 0);
-		const take = Decimal.min(left, rest);
+		let take = Decimal.min(left, rest);
+		if (row.serial) take = take.floor();
 		row.correction = row.correction.minus(take);
 		rest = rest.minus(take);
 	}
 	return rest;
 }
 
+/// The rows of a count by an app that knows no lots: it shows those with the
+/// same dates as one. The known lots get what they should have as far as it
+/// goes, the row without a lot gets the rest.
+function spread(states: State[], row: CountedRow): CountedRow[] {
+	if (!row.allLots) return [row];
+	const { expiresOn, openedOn } = row;
+	let rest = new Decimal(row.quantity);
+	const same = states.filter((r) => datesKey(r) === datesKey(row));
+	const lots = same
+		.filter((r) => r.lotId && !(r.expected.isZero() && r.now.isZero()))
+		.map(({ lotId, serial, expected }): CountedRow => {
+			let take = Decimal.min(Decimal.max(expected, 0), rest);
+			if (serial) take = take.floor();
+			rest = rest.minus(take);
+			return { expiresOn, openedOn, lotId, quantity: take.toString() };
+		});
+	if (lots.length && rest.isZero() && same.every((r) => r.lotId)) return lots;
+	return [...lots, { expiresOn, openedOn, quantity: rest.toString() }];
+}
+
 /// What a count means for the rows. A row counted by hand after it already has
 /// the right amount and stays; no row becomes negative through a correction.
 function result(states: State[], entry: CountEntry) {
-	const counts = entry.rows as CountedRow[] | null;
+	const counts = (entry.rows as CountedRow[] | null)?.flatMap((r) =>
+		spread(states, r)
+	);
 	const counted = new Map(
 		counts?.map((r) => [rowKey(r), new Decimal(r.quantity)])
 	);
 	const all = [...states];
 	for (const row of counts ?? [])
-		if (!all.some((r) => rowKey(r) === rowKey(row))) all.push(newRow(row));
+		if (!all.some((r) => rowKey(r) === rowKey(row)))
+			all.push(newRow(row, row.serial));
 	const rows = all
 		.filter(
 			(r) =>
@@ -244,11 +295,14 @@ function result(states: State[], entry: CountEntry) {
 				continue;
 			}
 			row.correction = Decimal.max(wanted, Decimal.max(row.now, 0).neg());
-			short = short.plus(row.correction).minus(wanted);
+			const lacks = row.correction.minus(wanted);
+			// No other device stands in for one that is gone.
+			if (!row.serial) short = short.plus(lacks);
+			else if (!lacks.isZero()) skipped = 'NEGATIVE';
 		}
 		// Bookings took from a row what the shelf no longer had there: it came
 		// from the other ones.
-		const others = rows.filter((r) => r.counted && !r.later);
+		const others = rows.filter((r) => r.counted && !r.later && !r.serial);
 		if (!takeFrom(others, short).isZero()) skipped = 'NEGATIVE';
 		const named = rows.filter((r) => r.counted);
 		return {
@@ -293,9 +347,18 @@ function result(states: State[], entry: CountEntry) {
 		}
 		if (rest.gt(0)) {
 			// To the earliest date of the unopened: never a promise too long.
+			// Nobody said which lot it is, so to the row without one.
 			const order = fefo(open);
-			const row = order.find((r) => !r.openedOn) ?? order[0]!;
-			row.correction = row.correction.plus(rest);
+			const { expiresOn, openedOn } =
+				order.find((r) => !r.openedOn) ?? order[0]!;
+			const key = { expiresOn, openedOn };
+			let row = rows.find((r) => rowKey(r) === rowKey(key));
+			if (!row) {
+				row = { ...newRow(key), counted: null, correction: ZERO };
+				rows.push(row);
+			}
+			if (row.later) skipped = 'COUNTED_LATER';
+			else row.correction = row.correction.plus(rest);
 		} else if (!takeFrom(open, rest.neg()).isZero()) skipped = 'NEGATIVE';
 	}
 	return { rows, skipped, expected, counted: entry.quantity };
@@ -340,7 +403,7 @@ export async function openLines(
 			{ productId, locationId },
 		])
 	);
-	return [...lines].map(([key, line]) => {
+	const all = [...lines].map(([key, line]): Line => {
 		const own = entries.get(key) ?? [];
 		if (!own[0]) {
 			const rows = state
@@ -369,6 +432,45 @@ export async function openLines(
 			entries: own,
 		};
 	});
+	// Another line of the count may free the device: then all are needed.
+	if ((await skipDevicesElsewhere(tx, all)) && only)
+		return (await openLines(tx, session)).filter(
+			(l) => placeKey(l) === placeKey(only)
+		);
+	return all;
+}
+
+/// A device counted at one place while another one still has it is not booked:
+/// it would be in stock twice. Whether there were counted devices to book.
+async function skipDevicesElsewhere(tx: Tx, lines: Line[]) {
+	const devices = lines.flatMap((line) =>
+		line.rows
+			.filter((r) => r.serial && !r.correction.isZero())
+			.map((row) => ({ line, row, lotId: row.lotId! }))
+	);
+	const found = devices.filter(({ row }) => row.correction.gt(0));
+	if (!found.length) return false;
+	const held = new Map(
+		(
+			await tx.stockItem.groupBy({
+				by: ['lotId'],
+				where: { lotId: { in: found.map((f) => f.lotId) } },
+				_sum: { quantity: true },
+			})
+		).map((s) => [s.lotId!, s._sum.quantity ?? ZERO])
+	);
+	const add = (lotId: string, delta: Decimal) =>
+		held.set(lotId, delta.plus(held.get(lotId) ?? 0));
+	for (const { row, lotId } of devices)
+		if (row.correction.isNeg()) add(lotId, row.correction);
+	for (const { line, row, lotId } of found) {
+		if (held.get(lotId)?.gt(0)) {
+			row.correction = ZERO;
+			line.skipped = 'SERIAL_ELSEWHERE';
+			line.correction = total(line.rows.map((r) => r.correction));
+		} else add(lotId, row.correction);
+	}
+	return true;
 }
 
 /// Rows of closed lines as stored in `CountLine.rows`.
@@ -409,7 +511,8 @@ export async function closedLines(
 /// made before the count, so its goods were on the shelf (or gone from it) when
 /// somebody counted. `namedId` is the product the booking names, `productId`
 /// the one it was merged into since: a count of that one says something about
-/// the other only if it was made after the merge.
+/// the other only if it was made after the merge. `named`: the count named this
+/// row, it did not count several as a sum.
 ///
 /// shortcut: after two merges in a row (A into B, then B into C) A only knows
 /// C and the time of its own merge, so counts of B, or of C between the two, are
@@ -421,7 +524,7 @@ export async function alreadyCounted(
 	productId: string,
 	at: Date,
 	changes: RowChange[]
-): Promise<{ change: RowChange; sessionId: string }[]> {
+): Promise<{ change: RowChange; sessionId: string; named: boolean }[]> {
 	const named =
 		namedId === productId
 			? null
@@ -451,8 +554,10 @@ export async function alreadyCounted(
 		const count = counts.find(
 			(c) =>
 				c.locationId === change.locationId &&
-				(c.rows as CountedRow[] | null)?.some(
-					(r) => rowKey(r) === rowKey(change)
+				(c.rows as CountedRow[] | null)?.some((r) =>
+					r.allLots
+						? datesKey(r) === datesKey(change)
+						: rowKey(r) === rowKey(change)
 				) !== false
 		);
 		return count ? [{ change, count }] : [];
@@ -464,11 +569,47 @@ export async function alreadyCounted(
 				.filter((f) => f.count.id === countId)
 				.map((f) => new Decimal(f.change.delta))
 		);
-	return found
-		.filter(
-			({ change, count }) =>
-				!new Decimal(change.delta).isZero() &&
-				(count.rows || !net(count.id).isZero())
-		)
-		.map(({ change, count }) => ({ change, sessionId: count.sessionId }));
+	const late = found.filter(
+		({ change, count }) =>
+			!new Decimal(change.delta).isZero() &&
+			(count.rows || !net(count.id).isZero())
+	);
+	const missed = await Promise.all(
+		late.map(({ change, count }) => leftOut(tx, count, change))
+	);
+	return late
+		.filter((_, i) => !missed.at(i))
+		.map(({ change, count }) => ({
+			change,
+			sessionId: count.sessionId,
+			named: !!(count.rows as CountedRow[] | null)?.some(
+				(r) => !r.allLots && rowKey(r) === rowKey(change)
+			),
+		}));
+}
+
+/// Whether the change is the one closing could not book, as the device was
+/// still in stock elsewhere: now that it arrived, nothing is to be taken back.
+async function leftOut(tx: Tx, count: CountEntry, change: RowChange) {
+	if (!change.lotId) return false;
+	const { sessionId, productId, locationId } = count;
+	const line = await tx.countLine.findUnique({
+		where: {
+			sessionId_productId_locationId: {
+				sessionId,
+				productId,
+				locationId,
+			},
+		},
+	});
+	const row =
+		line?.skipped === 'SERIAL_ELSEWHERE' &&
+		(line.rows as StoredRow[]).find((r) => rowKey(r) === rowKey(change));
+	return (
+		!!row &&
+		new Decimal(row.counted ?? 0)
+			.minus(row.expected ?? 0)
+			.minus(row.correction)
+			.eq(change.delta)
+	);
 }

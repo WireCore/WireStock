@@ -29,6 +29,7 @@ export type ProductInput = {
 	shelfLifeDays?: number | null;
 	openedLifeDays?: number | null;
 	wcpdProductId?: string | null;
+	tracking?: string | null;
 };
 
 export const withCodes = {
@@ -93,6 +94,7 @@ export const view = (p: ProductWithCodes) => ({
 	codes: p.codes.map((c) => c.code),
 	imageUrl: imageUrl(p.imageFileId),
 	wcpdProductId: p.wcpdProductId,
+	tracking: p.tracking,
 	labelCode: p.labelCode,
 	revision: p.revision,
 });
@@ -153,6 +155,7 @@ type Columns = Partial<
 		| 'shelfLifeDays'
 		| 'openedLifeDays'
 		| 'wcpdProductId'
+		| 'tracking'
 	> & { tags: string[] }
 >;
 
@@ -175,6 +178,8 @@ function columns(input: ProductInput): Columns {
 	if (input.tags != null) {
 		data.tags = tagsOf(input.tags.map((t) => text(t, 'tag', 64)));
 	}
+	// One of the enum `Tracking` of the API.
+	if (input.tracking != null) data.tracking = input.tracking;
 	if (input.category !== undefined)
 		data.category = optionalText(input.category, 'category', 255);
 	if (input.manufacturer !== undefined)
@@ -441,9 +446,11 @@ export async function updateProduct(
 	const data = columns(input);
 	const { count } = await prisma.$transaction(
 		async (tx) => {
-			// The catalog lock: no unit of the same name may appear meanwhile.
-			if (data.baseUnit) {
+			// The catalog lock: no unit of the same name may appear meanwhile,
+			// and every booking sees one tracking.
+			if (data.baseUnit || data.tracking)
 				await lockCatalog(tx, keyOf(product));
+			if (data.baseUnit) {
 				const units = await tx.productUnit.findMany({
 					where: { productId: product.id },
 				});
@@ -464,6 +471,20 @@ export async function updateProduct(
 			const now = await tx.product.findUniqueOrThrow({
 				where: { id: product.id },
 			});
+			if (
+				now.tracking === 'serial' &&
+				data.tracking &&
+				data.tracking !== 'serial' &&
+				(await tx.stockItem.count({
+					where: {
+						productId: product.id,
+						lot: { kind: 'serial' },
+						quantity: { not: 0 },
+					},
+				}))
+			) {
+				invalid('Devices are in stock', 'SERIALS_IN_STOCK');
+			}
 			await tx.product.updateMany({
 				where: { id: product.id },
 				data: {

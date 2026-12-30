@@ -280,6 +280,8 @@ export async function check(
 		unitId?: string | null;
 		unitFactor?: string | null;
 		expiresOn?: Date | null;
+		lotCode?: string | null;
+		lotCodes?: string[] | null;
 		occurredAt?: Date | null;
 		sentAt?: Date | null;
 	} | null
@@ -327,6 +329,8 @@ export async function check(
 			unitId: receive.unitId,
 			unitFactor: receive.unitFactor,
 			expiresOn: receive.expiresOn,
+			lotCode: receive.lotCode,
+			lotCodes: receive.lotCodes,
 			occurredAt: receive.occurredAt,
 			sentAt: receive.sentAt,
 		},

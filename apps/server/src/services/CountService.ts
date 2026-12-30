@@ -24,8 +24,10 @@ import { syncMinStock, underBookingLocks } from './MinStockService.js';
 import { activeModules } from './modules.js';
 import { idOrMerged, toBase, withCodes } from './ProductService.js';
 import {
+	assertDevices,
 	correctRows,
 	hashOf,
+	lotOf,
 	ofProductOrMerged,
 	serverTime,
 } from './StockService.js';
@@ -367,6 +369,9 @@ export type CountInput = {
 		| {
 				expiresOn?: Date | null;
 				openedOn?: Date | null;
+				/// Null: the row without a lot. Absent (an app that knows no
+				/// lots): all rows with these dates together.
+				lotId?: string | null;
 				quantity: string;
 		  }[]
 		| null;
@@ -423,7 +428,13 @@ function checkedCount(input: CountInput) {
 	const keys = rows?.map((r) => ({
 		expiresOn: dayText(r.expiresOn ?? null),
 		openedOn: dayText(r.openedOn ?? null),
+		...(r.lotId === undefined
+			? { allLots: true as const }
+			: { lotId: r.lotId }),
 	}));
+	if (rows?.some((r) => r.lotId) && keys?.some((k) => 'allLots' in k)) {
+		invalid('Invalid rows');
+	}
 	if (keys && new Set(keys.map(rowKey)).size < keys.length) {
 		invalid('Invalid rows');
 	}
@@ -509,6 +520,19 @@ export async function countLine(
 			})) ?? invalid('Product is gone', 'PRODUCT_GONE');
 		await assertNotMergedSince(tx, product, at);
 		const { base, ...sums } = await amounts(tx, product.id, input);
+		const counted: CountedRow[] = [];
+		for (const [i, key] of (keys ?? []).entries()) {
+			const lotId = 'lotId' in key && key.lotId;
+			const lot = lotId ? await lotOf(tx, product.id, lotId) : null;
+			assertDevices(product, base.at(i)!, lot);
+			counted.push({
+				...key,
+				...(lot && { lotId: lot.id }),
+				...(lot?.kind === 'serial' && { serial: true }),
+				quantity: base.at(i)!.toString(),
+			});
+		}
+		if (!keys) assertDevices(product, sums.quantity);
 		await tx.countEntry.create({
 			data: {
 				id: input.id,
@@ -516,10 +540,7 @@ export async function countLine(
 				productId: product.id,
 				locationId: input.locationId,
 				...sums,
-				rows: keys?.map((key, i): CountedRow => ({
-					...key,
-					quantity: base.at(i)!.toString(),
-				})),
+				rows: keys && counted,
 				expectedSeen: input.expectedSeen,
 				userId,
 				countedAt: at,
@@ -694,11 +715,12 @@ export const closeCount = (
 				corrections: lines.flatMap(({ productId, locationId, rows }) =>
 					rows
 						.filter((r) => !r.correction.isZero())
-						.map(({ expiresOn, openedOn, correction }) => ({
+						.map(({ expiresOn, openedOn, lotId, correction }) => ({
 							productId,
 							locationId,
 							expiresOn,
 							openedOn,
+							lotId,
 							delta: correction.toString(),
 						}))
 				),
@@ -727,6 +749,7 @@ export const closeCount = (
 						? line.rows.map((r): StoredRow => ({
 								expiresOn: r.expiresOn,
 								openedOn: r.openedOn,
+								...(r.lotId && { lotId: r.lotId }),
 								expected: r.expected.toString(),
 								counted: r.counted?.toString() ?? null,
 								correction: r.correction.toString(),
@@ -761,6 +784,7 @@ async function clearMarks(tx: Tx, session: Session, lines: Line[]) {
 		const key = rowKey({
 			expiresOn: dayText(item.expiresOn),
 			openedOn: dayText(item.openedOn),
+			lotId: item.lotId,
 		});
 		return (
 			line?.counted &&

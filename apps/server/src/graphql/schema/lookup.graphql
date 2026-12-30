@@ -9,7 +9,7 @@ type WcpdSuggestion {
 }
 
 """
-What a scanned code is: a product of the catalog, a WCPD suggestion, or
+What a scanned code is: a product of the catalog, a serial number, a WCPD suggestion, or
 unknown. `existsInCatalog` is true when the code belongs to a product the
 caller cannot see; booking by code still resolves it, so do not create it again.
 """
@@ -21,6 +21,10 @@ type CodeLookup {
 	then only this code is listed).
 	"""
 	unit: ProductUnit
+	"Set when the code is no product code but a serial number of the product."
+	lot: Lot
+	"Where that device is; null when it is not in stock in a space the caller can read."
+	stockItem: StockItem
 	suggestion: WcpdSuggestion
 	existsInCatalog: Boolean!
 }

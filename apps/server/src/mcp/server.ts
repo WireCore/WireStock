@@ -28,6 +28,8 @@ const stockItem = z.object({
 	unit: z.string(),
 	expiresOn: z.string().nullable().describe('Best before, YYYY-MM-DD'),
 	opened: z.boolean().describe('An opened pack'),
+	batch: z.string().optional().describe('Batch number, where known'),
+	serialNumber: z.string().optional().describe('Of a single device'),
 });
 
 type ToolName = keyof ReturnType<typeof toolsFor>;

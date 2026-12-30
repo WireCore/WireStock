@@ -386,6 +386,7 @@ model Product {
   baseUnit           String                @default("Stück") @db.VarChar(32)
   manufacturer       String?               @db.VarChar(255)
   manufacturerNumber String?               @db.VarChar(255)
+  /// `none`, `batch` or `serial`: what a receipt asks for (`Lot`).
   tracking           String                @default("none") @db.VarChar(16)
   shelfLifeDays      Int?
   /// Days it keeps after opening.
@@ -415,9 +416,38 @@ model Product {
   snoozes            ShoppingSnooze[]
   countEntries       CountEntry[]
   countLines         CountLine[]
+  lots               Lot[]
 
   @@index([ownerUserId])
   @@index([organizationId])
+}
+
+enum LotKind {
+  batch
+  serial
+}
+
+/// A batch or a device (serial number) of a product. A device is in stock at
+/// most once in the whole catalog (`assertSerials`, under the catalog lock).
+/// A merge leaves a batch behind that the kept product already had; late
+/// bookings find the kept one by its code.
+model Lot {
+  id         String      @id @default(uuid())
+  productId  String
+  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+  kind       LotKind
+  /// Trimmed. The migration gives it a collation that ignores case, but not
+  /// accents.
+  code       String      @db.VarChar(64)
+  /// The best-before date of the batch; an opened pack may have an earlier one.
+  expiresOn  DateTime?   @db.Date
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  stockItems StockItem[]
+  movements  Movement[]
+
+  @@unique([productId, code])
+  @@index([code])
 }
 
 /// A further unit of a product: one of it is `factor` base units. Stock and
@@ -492,7 +522,7 @@ model File {
 }
 
 /// The current quantity of a product at a location, one row per best-before
-/// date and opening day. No unique index: MariaDB counts NULLs as distinct, so
+/// date, opening day and lot. No unique index: MariaDB counts NULLs as distinct, so
 /// the bookings find the row under the space lock. Written in the same
 /// transaction as the movement that changes it.
 model StockItem {
@@ -506,8 +536,12 @@ model StockItem {
   expiresOn      DateTime? @db.Date
   /// Set: this amount was opened on that day.
   openedOn       DateTime? @db.Date
+  /// Null: of no known lot ("ohne Charge").
+  lotId          String?
+  lot            Lot?      @relation(fields: [lotId], references: [id], onDelete: Restrict)
   quantity       Decimal   @db.Decimal(18, 3)
-  /// Set when a booking left the quantity negative; a count (adjust, empty) clears it.
+  /// Set when a booking left the quantity negative, or received a tracked
+  /// product without its lot; a count (adjust, empty) clears it.
   needsReview    Boolean   @default(false)
   /// Only on a row that a merge joined into the same row of the kept product
   /// (it stays here with quantity 0): its share there, for late counts.
@@ -516,6 +550,7 @@ model StockItem {
 
   @@index([spaceId, updatedAt])
   @@index([locationId, productId])
+  @@index([productId, lotId])
 }
 
 enum MovementType {
@@ -541,6 +576,9 @@ model Movement {
   product         Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
   /// The (first) stock item the booking changed.
   stockItemId     String?
+  /// The lot of that stock item; `rowChanges` has all of them.
+  lotId           String?
+  lot             Lot?          @relation(fields: [lotId], references: [id], onDelete: Restrict)
   /// The delta (negative for consume and empty); for move and open the amount.
   quantity        Decimal?      @db.Decimal(18, 3)
   fromLocationId  String?
@@ -728,6 +766,8 @@ enum CountSkip {
   NEGATIVE
   /// The row was counted by hand (adjust, empty) after this count.
   COUNTED_LATER
+  /// The device is in stock at another place, which nobody counted without it.
+  SERIAL_ELSEWHERE
 }
 
 /// The result of a line, written once by closing. While a count is open its

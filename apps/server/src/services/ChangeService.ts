@@ -48,7 +48,7 @@ const cursorOf = (seq: bigint, at: Date, sight: string) =>
 
 /// What changed in the space since the cursor: movements by seq (at most 500,
 /// `hasMore` beyond), before them known ones that a merge gave another product,
-/// stock items, settings, locations and the `visible`
+/// stock items with their lots, settings, locations and the `visible`
 /// products by updatedAt, plus the products of the returned rows and those that
 /// stock, settings or counts of the caller's spaces may just have made visible.
 /// Without movements the cursor skips them all, so there is one page only.
@@ -114,6 +114,15 @@ export async function changes(
 			const locations = await tx.location.findMany({
 				where: { spaceId, ...changed },
 			});
+			// Those the space has or had: also an older one with its first row.
+			const lots = await tx.lot.findMany({
+				where: {
+					OR: [
+						{ ...changed, stockItems: { some: { spaceId } } },
+						{ stockItems: { some: { spaceId, ...changed } } },
+					],
+				},
+			});
 			const settings = await tx.productSpaceSetting.findMany({
 				where: { spaceId, ...changed, product: { deletedAt: null } },
 			});
@@ -175,6 +184,7 @@ export async function changes(
 				reload: before !== undefined && before !== sight,
 				movements,
 				stockItems,
+				lots,
 				settings,
 				locations: locations.filter((l) => !l.deletedAt),
 				deletedLocationIds: locations

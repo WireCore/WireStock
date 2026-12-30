@@ -1,3 +1,12 @@
+"What a receipt asks for."
+enum Tracking {
+	none
+	"The batch number."
+	batch
+	"A serial number for each device."
+	serial
+}
+
 "A further unit of a product: one of it is factor base units."
 type ProductUnit {
 	id: ID!
@@ -37,6 +46,7 @@ type Product {
 	openedLifeDays: Int
 	"GTINs and private aliases, unique in the catalog."
 	codes: [String!]!
+	tracking: Tracking!
 	"At most 20."
 	units: [ProductUnit!]!
 	imageUrl: String
@@ -59,6 +69,8 @@ input CreateProductInput {
 	openedLifeDays: Int
 	wcpdProductId: ID
 	codes: [String!]
+	"Default none; see UpdateProductInput."
+	tracking: Tracking
 }
 
 "Absent fields stay; null clears an optional field."
@@ -73,6 +85,12 @@ input UpdateProductInput {
 	"0 to 36500."
 	openedLifeDays: Int
 	wcpdProductId: ID
+	"""
+	batch and serial need the module batches or serials in a space of this catalog
+	that the caller manages (reason MODULE_OFF). Present stock stays without a lot.
+	Away from serial only while no device is in stock (SERIALS_IN_STOCK).
+	"""
+	tracking: Tracking
 	"The revision the client saw; a stale one gives CONFLICT."
 	revision: Int!
 }
@@ -188,11 +206,13 @@ extend type Mutation {
 	"""
 	Manager. Moves codes, units, stock, bookings, shopping lines and settings of
 	dropId to keepId in all spaces and deletes dropId; cannot be undone. Both need
-	the same base unit (reason BASE_UNIT), and neither may have been counted in an
+	the same base unit (reason BASE_UNIT) and tracking (TRACKING); a batch of the
+	same number becomes one, a serial number both have is refused (SERIALS_COLLIDE,
+	with codes). Neither may have been counted in an
 	open stock count (reason IN_COUNT, with count { id name } where the caller may
 	read its space). Of the fields only an empty picture and
 	empty openedLifeDays are filled. Stock rows of the same location, best-before
-	date and opening day become one; a unit of the same name and factor too, with
+	date, opening day and lot become one; a unit of the same name and factor too, with
 	another factor it gets a number: "Karton (2)". Later requests that name dropId
 	in book, addShoppingItem and markAlmostEmpty act on keepId, also with its old
 	stock rows and units.

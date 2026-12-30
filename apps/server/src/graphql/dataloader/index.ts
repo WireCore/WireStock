@@ -99,6 +99,14 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 			},
 			{ cache: false }
 		),
+		/// Lots by id; whoever sees the row or booking sees its lot.
+		lots: new DataLoader(async (ids: readonly string[]) => {
+			const rows = await prisma.lot.findMany({
+				where: { id: { in: [...ids] } },
+			});
+			const lots = new Map(rows.map((l) => [l.id, l]));
+			return ids.map((id) => lots.get(id) ?? null);
+		}),
 		/// Id and name of users, for the history (never the e-mail).
 		userNames: new DataLoader(async (ids: readonly string[]) => {
 			const rows = await prisma.user.findMany({

@@ -6,6 +6,7 @@ import {
 	ownerOfSpace,
 	ownerWhere,
 } from '../../services/ProductService.js';
+import { moduleSelect, withModules } from '../../services/modules.js';
 import { ErrorCodes } from '../../utils/ErrorCodes.js';
 import type { Context } from '../context.js';
 import { gqlError } from '../errors.js';
@@ -129,6 +130,25 @@ export async function assertProductRole(
 	);
 	if (!product) throw gqlError(ErrorCodes.NOT_FOUND);
 	return product;
+}
+
+/// Tracking belongs to the catalog, the module to a space: it can be switched on
+/// while one space of the owner that the caller manages has the module.
+export async function assertTrackingModule(
+	ctx: PolicyContext,
+	ownerKey: OwnerKey,
+	tracking: 'batch' | 'serial'
+) {
+	const userId = ctx.user!.id;
+	const spaces = await ctx.prisma.space.findMany({
+		where: ownerWhere(ownerKey),
+		select: { ...moduleSelect, ...roleSelect(userId) },
+	});
+	const module = tracking === 'batch' ? 'batches' : 'serials';
+	const managed = spaces.filter((s) => roleOf(s, userId) === 'manager');
+	const views = await withModules(ctx.prisma, managed);
+	if (!views.some((s) => s.modules.includes(module)))
+		throw gqlError(ErrorCodes.VALIDATION, undefined, 'MODULE_OFF');
 }
 
 /// For a count, which is queued on phones: a member who saw the product before
