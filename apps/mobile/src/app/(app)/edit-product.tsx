@@ -6,10 +6,11 @@ import {
 	NumberInput,
 	Spinner,
 } from '@wirecore/wirelayer-native';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { t, useLocale } from '../../i18n';
 import type { CopyProduct } from '../../lib/copy';
 import { useOnline } from '../../lib/network';
@@ -43,8 +44,8 @@ export default function EditProduct() {
 	const ready =
 		space && (!minStock || setting.data || setting.isError || !online);
 	return (
-		<View className="flex-1">
-			<Stack.Screen options={{ title: t('product.editTitle') }} />
+		<KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+			<PageHeader title={t('product.editTitle')} />
 			{space && !canEdit(space) ? (
 				<View className="p-4">
 					<Alert status="warn">{t('product.noEdit')}</Alert>
@@ -65,7 +66,7 @@ export default function EditProduct() {
 					<Spinner />
 				</View>
 			)}
-		</View>
+		</KeyboardAvoidingView>
 	);
 }
 
@@ -112,7 +113,7 @@ function EditFields({
 	}
 
 	return (
-		<KeyboardAvoidingView behavior="padding" className="flex-1">
+		<>
 			<ScrollView
 				className="flex-1"
 				contentContainerClassName="gap-4 p-4"
@@ -212,6 +213,6 @@ function EditFields({
 					{t('settings.save')}
 				</Button>
 			</View>
-		</KeyboardAvoidingView>
+		</>
 	);
 }

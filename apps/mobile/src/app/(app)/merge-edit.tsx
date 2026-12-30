@@ -6,11 +6,12 @@ import {
 	RadioGroup,
 	Text,
 } from '@wirecore/wirelayer-native';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { Cloud, Smartphone } from 'lucide-react-native';
 import { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PageHeader } from '../../components/ui/PageHeader';
 import { t, useLocale } from '../../i18n';
 import { gql } from '../../lib/api';
 import {
@@ -73,7 +74,7 @@ export default function MergeEdit() {
 
 	return (
 		<View className="flex-1">
-			<Stack.Screen options={{ title: t('merge.title') }} />
+			<PageHeader title={t('merge.title')} />
 			<ScrollView
 				className="flex-1"
 				contentContainerClassName="gap-4 p-4"
