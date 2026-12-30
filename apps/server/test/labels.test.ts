@@ -135,7 +135,6 @@ async function setup() {
 describe('codes', () => {
 	it('are made once, in tree order, and never change', async () => {
 		const s = await setup();
-		const before = await prisma.location.findMany();
 		const args = {
 			spaceId: s.home.id,
 			kind: 'location',
@@ -154,11 +153,9 @@ describe('codes', () => {
 			);
 		expect(new Set(first.map(codeOf)).size).toBe(4);
 		expect((await labels(s.owner, args)).data!.labels).toEqual(first);
-		// Phones do not load the locations again because of it.
+		// Nobody's open form conflicts with it.
 		const after = await prisma.location.findMany();
-		expect(after.map((l) => l.updatedAt)).toEqual(
-			before.map((l) => l.updatedAt)
-		);
+		expect(after.map((l) => l.revision)).toEqual([1, 1, 1, 1]);
 	});
 
 	it('first limits the answer and what gets a code', async () => {

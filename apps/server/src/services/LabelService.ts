@@ -133,9 +133,9 @@ async function ensureCodes(
 					kind === 'location'
 						? [Prisma.sql`Location`, Prisma.sql`code`]
 						: [Prisma.sql`Product`, Prisma.sql`labelCode`];
-				// Raw: a new code must not touch `updatedAt`, or every phone
-				// would load the rows again.
-				await tx.$executeRaw`UPDATE ${table} SET ${column} = CASE id ${Prisma.join(
+				// `updatedAt` takes the codes to the phones, which open labels
+				// offline; `revision` stays, nobody edited anything.
+				await tx.$executeRaw`UPDATE ${table} SET updatedAt = ${new Date()}, ${column} = CASE id ${Prisma.join(
 					made.map((m) => Prisma.sql`WHEN ${m.id} THEN ${m.code}`),
 					' '
 				)} END WHERE id IN (${Prisma.join(made.map((m) => m.id))})`;

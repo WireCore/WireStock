@@ -20,6 +20,8 @@ type Location {
 	"A movable location is a container that moves with its content."
 	movable: Boolean!
 	imageUrl: String
+	"In the link of its QR label; null until one was made. Gives no access."
+	labelCode: String
 	revision: Int!
 	"The ancestors from the root down to the parent."
 	path: [Location!]!

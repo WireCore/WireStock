@@ -167,6 +167,71 @@ describe('changes', () => {
 		expect(bad.errors?.[0]?.extensions.code).toBe('VALIDATION');
 	});
 
+	it('brings the codes of labels once they are made', async () => {
+		const { alice, spaceId, kitchen, fridge, receive } = await setup();
+		await receive('Milch');
+		await receive('Brot');
+		const { cursor } = await changes(alice, spaceId, null);
+		await age();
+		const milk = await prisma.product.findFirstOrThrow({
+			where: { name: 'Milch' },
+		});
+		const print = async (kind: string, id: string) =>
+			(
+				(
+					await ok(
+						alice,
+						`mutation ($spaceId: ID!, $kind: LabelKind!, $ids: [ID!]!) {
+							labels(spaceId: $spaceId, kind: $kind, ids: $ids) { url }
+						}`,
+						{ spaceId, kind, ids: [id] }
+					)
+				).labels as { url: string }[]
+			)[0]!.url
+				.split('/')
+				.at(-1);
+		const place = await print('location', fridge);
+		const product = await print('product', milk.id);
+		// Exactly the rows that got a code.
+		const codes = `query ($spaceId: ID!, $since: String) {
+			changes(spaceId: $spaceId, since: $since, movements: false) {
+				locations { id labelCode } products { id labelCode }
+			}
+		}`;
+		expect(await ok(alice, codes, { spaceId, since: cursor })).toEqual({
+			changes: {
+				locations: [{ id: fridge, labelCode: place }],
+				products: [{ id: milk.id, labelCode: product }],
+			},
+		});
+		// The database's clock may be in another time zone.
+		const { updatedAt } = await prisma.location.findUniqueOrThrow({
+			where: { id: fridge },
+		});
+		expect(Math.abs(Date.now() - updatedAt.getTime())).toBeLessThan(60_000);
+		// Printed again they stay as they are.
+		await age();
+		await print('location', fridge);
+		await print('product', milk.id);
+		expect(await ok(alice, codes, { spaceId, since: cursor })).toEqual({
+			changes: { locations: [], products: [] },
+		});
+		// One without a label says so; strangers get nothing.
+		const all = await ok(alice, codes, { spaceId, since: null });
+		expect(
+			(
+				all.changes as {
+					locations: { id: string; labelCode: string | null }[];
+				}
+			).locations.find((l) => l.id === kitchen)?.labelCode
+		).toBeNull();
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		expect(
+			(await gql(bob, codes, { spaceId, since: null })).errors?.[0]
+				?.extensions.code
+		).toBe('NOT_FOUND');
+	});
+
 	it('deleted locations appear in deletedLocationIds', async () => {
 		const { alice, spaceId, kitchen, fridge } = await setup();
 		const { cursor } = await changes(alice, spaceId, null);

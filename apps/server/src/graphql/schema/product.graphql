@@ -41,6 +41,8 @@ type Product {
 	units: [ProductUnit!]!
 	imageUrl: String
 	wcpdProductId: ID
+	"In the link of its QR label; null until one was made. Gives no access."
+	labelCode: String
 	revision: Int!
 }
 

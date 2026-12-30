@@ -93,6 +93,7 @@ export const view = (p: ProductWithCodes) => ({
 	codes: p.codes.map((c) => c.code),
 	imageUrl: imageUrl(p.imageFileId),
 	wcpdProductId: p.wcpdProductId,
+	labelCode: p.labelCode,
 	revision: p.revision,
 });
 

@@ -14,6 +14,7 @@ type Id = { id: string };
 export const locationResolvers = {
 	Location: {
 		imageUrl: (l: Location) => imageUrl(l.imageFileId),
+		labelCode: (l: Location) => l.code,
 		parent: async (l: Location, _: unknown, ctx: Context) =>
 			l.parentId
 				? ((await ctx.loaders.locationsBySpace.load(l.spaceId)).find(
