@@ -12,6 +12,8 @@ import {
 	dayDate,
 	dayText,
 	type RowChange,
+	rowKey,
+	type RowKey,
 } from './CountState.js';
 import { assertWithinLimit } from './LimitService.js';
 import * as LocationService from './LocationService.js';
@@ -255,7 +257,10 @@ function split(rows: StockItem[], quantity: Decimal, short = rows.at(-1)) {
 	return [...parts.values()];
 }
 
-const changeOf = (row: StockItem, delta: Decimal): RowChange => ({
+const changeOf = (
+	row: Pick<StockItem, 'locationId' | 'expiresOn' | 'openedOn'>,
+	delta: Decimal
+): RowChange => ({
 	locationId: row.locationId,
 	expiresOn: dayText(row.expiresOn),
 	openedOn: dayText(row.openedOn),
@@ -284,52 +289,92 @@ const change = (
 	});
 };
 
-/// Books what a stock count corrects on a row (created if missing). Only a
-/// row that stays negative keeps the mark for review.
-export async function correctRow(
+const keyOf = (r: RowKey & { productId: string; locationId: string }) =>
+	`${r.productId}:${r.locationId}:${rowKey(r)}`;
+const stockKey = (
+	row: Pick<StockItem, 'productId' | 'locationId' | 'expiresOn' | 'openedOn'>
+) =>
+	keyOf({
+		...row,
+		expiresOn: dayText(row.expiresOn),
+		openedOn: dayText(row.openedOn),
+	});
+
+/// Of one statement of `correctRows`.
+const CORRECTIONS = 1000;
+
+/// Books what a stock count corrects, each row once (created if missing). Only
+/// a row that stays negative keeps the mark for review. A few statements for
+/// all: a big count has thousands of corrections, and every booking in the
+/// space waits meanwhile.
+export async function correctRows(
 	tx: Tx,
 	input: {
 		userId: string;
 		session: { id: string; spaceId: string };
-		productId: string;
-		change: RowChange;
+		corrections: (RowChange & { productId: string })[];
 		occurredAt: Date;
 	}
 ) {
-	const { userId, session, productId, occurredAt } = input;
-	const { locationId, expiresOn, openedOn } = input.change;
-	const row = await rowFor(
-		tx,
-		session.spaceId,
-		productId,
-		locationId,
-		dayDate(expiresOn),
-		dayDate(openedOn)
-	);
-	const delta = new Decimal(input.change.delta);
-	const quantity = row.quantity.plus(delta);
-	noteChange(tx, row, delta);
-	await tx.stockItem.updateMany({
-		where: { id: row.id },
-		data: { quantity, needsReview: quantity.isNeg() },
-	});
-	await tx.movement.create({
-		data: {
-			id: randomUUID(),
-			spaceId: session.spaceId,
-			type: 'adjust',
-			productId,
-			stockItemId: row.id,
-			quantity: delta,
-			toLocationId: locationId,
-			expiresOn: row.expiresOn,
-			userId,
-			occurredAt,
-			payloadHash: '',
-			countSessionId: session.id,
-			rowChanges: [changeOf(row, delta)],
-		},
-	});
+	const { userId, session, occurredAt, corrections } = input;
+	const { spaceId } = session;
+	for (let i = 0; i < corrections.length; i += CORRECTIONS) {
+		const part = corrections.slice(i, i + CORRECTIONS);
+		const stock = new Map(
+			(
+				await tx.stockItem.findMany({
+					where: {
+						spaceId,
+						productId: { in: part.map((c) => c.productId) },
+						locationId: { in: part.map((c) => c.locationId) },
+					},
+				})
+			).map((row) => [stockKey(row), row])
+		);
+		const missing = part
+			.filter((c) => !stock.has(keyOf(c)))
+			.map((c) => ({
+				id: randomUUID(),
+				spaceId,
+				productId: c.productId,
+				locationId: c.locationId,
+				expiresOn: dayDate(c.expiresOn),
+				openedOn: dayDate(c.openedOn),
+				quantity: new Decimal(0),
+			}));
+		if (missing.length) await tx.stockItem.createMany({ data: missing });
+		const created = new Map(missing.map((row) => [stockKey(row), row]));
+		const changes = part.map((c) => {
+			const row = (stock.get(keyOf(c)) ?? created.get(keyOf(c)))!;
+			const delta = new Decimal(c.delta);
+			noteChange(tx, row, delta);
+			return { row, delta, quantity: row.quantity.plus(delta) };
+		});
+		// MariaDB assigns from left to right: `needsReview` sees the new quantity.
+		await tx.$executeRaw`UPDATE StockItem SET updatedAt = ${new Date()}, quantity = CASE id ${Prisma.join(
+			changes.map(
+				(c) => Prisma.sql`WHEN ${c.row.id} THEN ${c.quantity.toFixed()}`
+			),
+			' '
+		)} END, needsReview = quantity < 0 WHERE id IN (${Prisma.join(changes.map((c) => c.row.id))})`;
+		await tx.movement.createMany({
+			data: changes.map(({ row, delta }) => ({
+				id: randomUUID(),
+				spaceId,
+				type: 'adjust' as const,
+				productId: row.productId,
+				stockItemId: row.id,
+				quantity: delta,
+				toLocationId: row.locationId,
+				expiresOn: row.expiresOn,
+				userId,
+				occurredAt,
+				payloadHash: '',
+				countSessionId: session.id,
+				rowChanges: [changeOf(row, delta)],
+			})),
+		});
+	}
 }
 
 const setJoined = (tx: Tx, id: string, joinedQuantity: Decimal) =>
@@ -728,14 +773,16 @@ export async function bookIn(
 			input.occurredAt,
 			changes
 		)) {
-			await correctRow(tx, {
+			await correctRows(tx, {
 				userId,
 				session: { id: sessionId, spaceId },
-				productId: product.id,
-				change: {
-					...seen,
-					delta: new Decimal(seen.delta).neg().toString(),
-				},
+				corrections: [
+					{
+						...seen,
+						productId: product.id,
+						delta: new Decimal(seen.delta).neg().toString(),
+					},
+				],
 				occurredAt: input.occurredAt,
 			});
 		}

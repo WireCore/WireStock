@@ -23,7 +23,7 @@ import { subtreeIds } from './LocationService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
 import { idOrMerged, toBase, withCodes } from './ProductService.js';
 import {
-	correctRow,
+	correctRows,
 	hashOf,
 	ofProductOrMerged,
 	serverTime,
@@ -691,8 +691,22 @@ export const closeCount = (
 		locale,
 		async (tx, open, now) => {
 			const lines = await openLines(tx, open);
-			for (const line of lines)
-				await correctLine(tx, userId, open, line, now);
+			await correctRows(tx, {
+				userId,
+				session: open,
+				corrections: lines.flatMap(({ productId, locationId, rows }) =>
+					rows
+						.filter((r) => !r.correction.isZero())
+						.map(({ expiresOn, openedOn, correction }) => ({
+							productId,
+							locationId,
+							expiresOn,
+							openedOn,
+							delta: correction.toString(),
+						}))
+				),
+				occurredAt: now,
+			});
 			await clearMarks(tx, open, lines);
 			const booked = lines
 				.filter((l) => l.rows.some((r) => !r.correction.isZero()))
@@ -730,32 +744,6 @@ export const closeCount = (
 			};
 		}
 	);
-
-async function correctLine(
-	tx: Tx,
-	userId: string,
-	session: Session,
-	line: Line,
-	occurredAt: Date
-) {
-	const { productId, locationId } = line;
-	for (const row of line.rows) {
-		if (row.correction.isZero()) continue;
-		const { expiresOn, openedOn } = row;
-		await correctRow(tx, {
-			userId,
-			session,
-			productId,
-			change: {
-				locationId,
-				expiresOn,
-				openedOn,
-				delta: row.correction.toString(),
-			},
-			occurredAt,
-		});
-	}
-}
 
 /// A counted row has nothing left to check, also where nothing was wrong.
 async function clearMarks(tx: Tx, session: Session, lines: Line[]) {

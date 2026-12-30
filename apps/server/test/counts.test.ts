@@ -1,13 +1,17 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import * as mupdf from 'mupdf';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/database.js';
 import { buildServer } from '../src/server.js';
 import { underBookingLocks } from '../src/services/MinStockService.js';
+import { correctRows } from '../src/services/StockService.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
 import { uuidv7 } from './helpers/uuid.js';
+
+// Some send dozens of requests.
+vi.setConfig({ testTimeout: 30_000 });
 
 const app = buildServer();
 beforeEach(resetDb);
@@ -1777,4 +1781,72 @@ it('the migration switches inventory on for business spaces only', async () => {
 		['inventory'],
 		['expiry'],
 	]);
+});
+
+it('books more corrections than fit into one statement', async () => {
+	const t = await setup();
+	const day = '2027-01-05';
+	const products = Array.from({ length: 1002 }, (_, i) => ({
+		id: randomUUID(),
+		ownerUserId: t.owner.userId,
+		name: `Teil ${i}`,
+		searchText: `teil ${i}`,
+	}));
+	await prisma.product.createMany({ data: products });
+	// The first is new at the shelf, the last stays below zero.
+	const last = products.at(-1)!.id;
+	await prisma.stockItem.createMany({
+		data: products.slice(1).map(({ id }) => ({
+			spaceId: t.spaceId,
+			productId: id,
+			locationId: t.shelf,
+			expiresOn: new Date(day),
+			quantity: id === last ? -5 : 3,
+			needsReview: true,
+			updatedAt: new Date(0),
+		})),
+	});
+	const { id } = await t.start();
+	await underBookingLocks(t.spaceId, (tx) =>
+		correctRows(tx, {
+			userId: t.owner.userId,
+			session: { id, spaceId: t.spaceId },
+			corrections: products.map(({ id: productId }) => ({
+				productId,
+				locationId: t.shelf,
+				expiresOn: day,
+				openedOn: null,
+				delta: '1.125',
+			})),
+			occurredAt: new Date(),
+		})
+	);
+	const rows = await prisma.stockItem.findMany();
+	const of = (productId: string) =>
+		rows
+			.filter((r) => r.productId === productId)
+			.map((r) => [r.quantity.toString(), r.needsReview]);
+	expect(rows).toHaveLength(1002);
+	expect(of(products[0]!.id)).toEqual([['1.125', false]]);
+	expect(of(products[1]!.id)).toEqual([['4.125', false]]);
+	expect(of(products[1000]!.id)).toEqual([['4.125', false]]);
+	expect(of(last)).toEqual([['-3.875', true]]);
+	// The phones get them.
+	expect(rows.every((r) => Date.now() - +r.updatedAt < 60_000)).toBe(true);
+	const booked = await prisma.movement.findMany({ orderBy: { seq: 'asc' } });
+	expect(booked.map((m) => m.productId)).toEqual(products.map((p) => p.id));
+	expect(booked[0]).toMatchObject({
+		type: 'adjust',
+		countSessionId: id,
+		toLocationId: t.shelf,
+		stockItemId: rows.find((r) => r.productId === products[0]!.id)!.id,
+		rowChanges: [
+			{
+				locationId: t.shelf,
+				expiresOn: day,
+				openedOn: null,
+				delta: '1.125',
+			},
+		],
+	});
 });
