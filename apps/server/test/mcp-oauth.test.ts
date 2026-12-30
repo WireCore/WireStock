@@ -181,6 +181,25 @@ describe('authorize', () => {
 		expect(await prisma.oauthClient.count()).toBe(0);
 	});
 
+	it('fetches and stores nothing for a stranger at the token endpoint', async () => {
+		for (const [path, fields] of [
+			['token', { grant_type: 'authorization_code', code: 'x' }],
+			['token', { grant_type: 'refresh_token', refresh_token: 'x' }],
+			['revoke', { token: 'x' }],
+		] as const) {
+			for (const client of ['', CLAUDE]) {
+				const res = await form(app, path, {
+					...fields,
+					client_id: client,
+				});
+				expect(res.statusCode).toBe(401);
+				expect(res.json()).toMatchObject({ error: 'invalid_client' });
+			}
+		}
+		expect(fetched).toEqual([]);
+		expect(await prisma.oauthClient.count()).toBe(0);
+	});
+
 	it('refuses an unknown client and one that is no URL', async () => {
 		for (const client_id of [
 			'https://unknown.example/client.json',
@@ -406,6 +425,7 @@ describe('token', () => {
 		expect(json.statusCode).toBeGreaterThanOrEqual(400);
 		const big = await form(app, 'token', { code: 'x'.repeat(20_000) });
 		expect(big.statusCode).toBe(413);
+		await authorize(app, cookie, pkce().challenge);
 		const other = await form(app, 'token', {
 			grant_type: 'client_credentials',
 			client_id: CLAUDE,

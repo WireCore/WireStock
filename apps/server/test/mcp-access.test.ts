@@ -230,6 +230,12 @@ describe('the settings page', () => {
 			});
 		expect((await name(CLAUDE)).json()).toEqual({ name: 'Claude' });
 		expect((await name(CLAUDE.toUpperCase())).statusCode).toBe(404);
+		await prisma.oauthClient.updateMany({
+			data: { name: `Cla\u202Eude\n${'x'.repeat(200)}` },
+		});
+		expect((await name(CLAUDE)).json()).toEqual({
+			name: `Cla ude ${'x'.repeat(52)}`,
+		});
 	});
 
 	it('forgets calls after 30 days and expired tokens', async () => {

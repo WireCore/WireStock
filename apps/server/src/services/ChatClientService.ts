@@ -15,6 +15,14 @@ const DAYS_KEPT = 30;
 const hashOf = (token: string) =>
 	createHash('sha256').update(token).digest('base64url');
 
+/// A client names itself: short, and without invisible characters, which can
+/// turn the text around it.
+const shown = (name: string | null) =>
+	(name ?? '')
+		.replace(/\p{C}+/gu, ' ')
+		.trim()
+		.slice(0, 60);
+
 const listOf = (json: string | null) =>
 	JSON.parse(json ?? '[]') as string[] | null;
 
@@ -49,7 +57,7 @@ export async function checkChatToken(token: string) {
 		consent && {
 			user: row.user as User,
 			clientId: row.clientId,
-			clientName: row.client.name ?? '',
+			clientName: shown(row.client.name),
 			consentId: consent.id,
 			scopes: listOf(row.scopes) ?? [],
 		}
@@ -79,7 +87,7 @@ export async function recordCall(caller: ChatCaller, tool: string) {
 	await prisma.chatCall.create({
 		data: {
 			userId: caller.user.id,
-			clientName: caller.clientName.slice(0, 255),
+			clientName: caller.clientName,
 			tool,
 			createdAt: now,
 		},
@@ -96,7 +104,7 @@ export async function clientName(clientId: string) {
 		where: { clientId },
 		select: { name: true },
 	});
-	return client && (client.name ?? '');
+	return client && shown(client.name);
 }
 
 const daysAgo = (now: Date) => new Date(now.getTime() - DAYS_KEPT * 86_400_000);
@@ -138,7 +146,7 @@ export async function chatClientsOf(userId: string) {
 	return {
 		clients: consents.map((c) => ({
 			id: c.id,
-			name: c.client.name ?? '',
+			name: shown(c.client.name),
 			host: URL.parse(c.clientId)?.host ?? '',
 			createdAt: c.createdAt,
 			lastUsedAt: c.lastUsedAt,

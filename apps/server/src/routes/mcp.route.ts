@@ -179,6 +179,14 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 				if (typeof request.body !== 'string') {
 					throw new HttpError(415, ErrorCodes.VALIDATION);
 				}
+				// Only a client a person was asked about: better-auth would
+				// fetch and store any other, for anyone.
+				const ids = new URLSearchParams(request.body).getAll(
+					'client_id'
+				);
+				if (ids.length !== 1 || (await clientName(ids[0]!)) === null) {
+					return reply.status(401).send({ error: 'invalid_client' });
+				}
 				delete request.headers.cookie;
 				return relay(
 					reply,
