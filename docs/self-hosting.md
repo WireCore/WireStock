@@ -54,27 +54,33 @@ commands below.
 
 Compose passes these from `.env` (see `.env.example`):
 
-| Variable                                                            | Meaning                                                                                                                                     |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `WIRESTOCK_VERSION`                                                 | Image tag, `latest` or a release such as `1.2.3`.                                                                                           |
-| `PUBLIC_URL`                                                        | Required. The `https` address users open; links in mails and labels, allowed origin.                                                        |
-| `WIRESTOCK_PORT`                                                    | Port on `127.0.0.1` for the reverse proxy, default `8090`.                                                                                  |
-| `TRUST_PROXY`                                                       | Default `1`. See below.                                                                                                                     |
-| `REGISTRATION`                                                      | `invite` (default) or `open`.                                                                                                               |
-| `BETTER_AUTH_SECRET`                                                | Required, at least 32 characters. Changing it signs everyone out.                                                                           |
-| `DB_PASSWORD`                                                       | Required, hex. Password of the database user `wirestock`.                                                                                   |
-| `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN`                           | Required. Garage's internal secrets.                                                                                                        |
-| `S3_ACCESS_KEY`, `S3_SECRET_KEY`                                    | Required. The key WireStock uses; `garage-init` imports it into Garage.                                                                     |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional. Without `SMTP_HOST` no mails go out: no e-mail verification, invitations show a link to copy. Port 465 uses TLS, others STARTTLS. |
-| `WCPD_URL`                                                          | Optional product database: barcode lookups, name search and pictures.                                                                       |
-| `MCP`                                                               | `off` removes the read access for chat clients such as Claude. See [chat.md](chat.md).                                                      |
-| `EXPO_PUSH`, `EXPO_ACCESS_TOKEN`                                    | `on` sends push messages to the app through Expo; off by default. See [Push messages](#push-messages).                                      |
-| `REMINDERS`                                                         | `off` switches the best-before digest off (not in `docker-compose.prod.yml`; add it to `environment` if needed).                            |
+| Variable                                                            | Meaning                                                                                                                                              |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WIRESTOCK_VERSION`                                                 | Image tag, `latest` or a release such as `1.2.3`.                                                                                                    |
+| `PUBLIC_URL`                                                        | Required. The `https` address users open; links in mails and labels, allowed origin.                                                                 |
+| `WIRESTOCK_PORT`                                                    | Port on `127.0.0.1` for the reverse proxy, default `8090`.                                                                                           |
+| `TRUST_PROXY`                                                       | Default `1`. See below.                                                                                                                              |
+| `REGISTRATION`                                                      | `invite` (default) or `open`.                                                                                                                        |
+| `BETTER_AUTH_SECRET`                                                | Required, at least 32 characters. Changing it signs everyone out.                                                                                    |
+| `DB_PASSWORD`                                                       | Required, hex. Password of the database user `wirestock`.                                                                                            |
+| `GARAGE_RPC_SECRET`, `GARAGE_ADMIN_TOKEN`                           | Required. Garage's internal secrets.                                                                                                                 |
+| `S3_ACCESS_KEY`, `S3_SECRET_KEY`                                    | Required. The key WireStock uses; `garage-init` imports it into Garage.                                                                              |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional. Without `SMTP_HOST` no mails go out: no e-mail verification, invitations show a link to copy. Port 465 uses TLS, others STARTTLS.          |
+| `WCPD_URL`                                                          | Optional product database: barcode lookups, name search and pictures.                                                                                |
+| `MCP`                                                               | `off` removes the read access for chat clients such as Claude. See [chat.md](chat.md).                                                               |
+| `EXPO_PUSH`, `EXPO_ACCESS_TOKEN`                                    | `on` sends push messages to the app through Expo; off by default. See [Push messages](#push-messages).                                               |
+| `REMINDERS`                                                         | `off` switches the best-before digest and the hourly clean-ups off, see below (not in `docker-compose.prod.yml`; add it to `environment` if needed). |
 
 With SMTP, the server checks every hour (first 30 s after the start) and mails
 each member or manager of a space with the expiry module one best-before
 digest a day: from 7 o'clock in the time zone of their first such space, with
 the rows that expire within their chosen days (default 3).
+
+The same hourly run cleans up, with or without SMTP: removed automatic shopping
+entries and remembered import lines after 90 days, the names of deleted accounts
+in the change log, old records and expired access of chat clients, and the push
+tokens of expired sign-ins. `REMINDERS=off` stops all of it; only the push tokens
+are then still cleaned up at every start.
 
 ### Secrets from files
 

@@ -58,8 +58,8 @@ All notable changes to WireStock. The format follows
   known codes.
 - Stock counts (module "Inventur", new tab): a manager starts a count for some
   locations, members count together at the desk, in base units or a unit, as a
-  sum or per best-before date, and a manager checks the differences and closes
-  it. Stock can be booked meanwhile: a difference is taken against the stock at
+  sum or per best-before date, also for a date that is not in stock, and a
+  manager checks the differences and closes it. Stock can be booked meanwhile: a difference is taken against the stock at
   the moment of the count, and bookings that arrive late are allowed for.
   Closing books the differences as corrections, which the history shows as
   "Inventur" with a link; the result can be saved as a PDF. While a count is
@@ -176,6 +176,14 @@ All notable changes to WireStock. The format follows
 
 - Several sign-ins through WireCloud at the same moment, of one person or of
   people of one company, no longer end in an error.
+- Two people who change or delete the same thing in a space at the same moment
+  get "changed meanwhile" or "not found" instead of an internal error.
+- `/graphql` no longer accepts WebSocket connections: nothing used them, and they
+  had neither the sign-in nor the limits of the other requests.
+- App: the answer to a scan no longer opens a product after you left the scan
+  page.
+- Web: the buttons of the confirm dialogs are large enough for fingers on
+  phones, and German texts say "Artikel" throughout.
 
 ## [0.2.4] - 2026-12-29
 
