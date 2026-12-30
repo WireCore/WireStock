@@ -76,10 +76,10 @@ app out at the old one. `EXPO_PUBLIC_SERVER_URL` is not validated: a release
 build must set an `https://` address.
 
 `GET /api/v1/instance` carries `apiVersion` (now 1) and `apiRevision` (now
-2). The app knows the highest version it speaks (`API_VERSION` in
+3). The app knows the highest version it speaks (`API_VERSION` in
 `apps/mobile/src/lib/config.ts`) and shows "Bitte aktualisiere die App" when
 the server answers a higher one. It also needs at least `MIN_API_REVISION`
-(2: shopping items with a unit, server 0.2.0) and shows "Der Server ist zu
+(3: the offline copy and the times of bookings, server 0.3.0) and shows "Der Server ist zu
 alt" below that; a server without `apiRevision` (0.2.1 and older) counts as 1.
 From either notice only the settings (other server, sign-out) stay
 reachable.
@@ -95,12 +95,14 @@ reachable.
 - Sign-out in the settings ends the app's own session on the server
   (`GET /api/v1/sessions` → `DELETE /api/v1/sessions/:id` of the `current`
   one; best effort, also offline) and then forgets the token and the cache.
-- The React Query cache of selected queries (`me`, spaces, stock, products, shopping
-  list, settings) is kept in the kv-store for 7 days; its buster is the account
+- The React Query cache of selected queries (`me`, spaces, shopping list,
+  settings) is kept in the kv-store for 7 days; its buster is the account
   id plus `API_VERSION`, so another account never sees it. The persisted cache
   (including name and e-mail from `me`) lives unencrypted in the app's
   kv-store for up to 7 days; sign-out removes it, and a write still pending
   from the throttle is dropped.
+- Sign-out, another account and another server also delete the offline copy with
+  its thumbnails (see "Offline copy").
 - Sign-out waits at most 5 s for the server, then signs out locally anyway.
 - The language follows the account (`me.locale`), else the device; German
   otherwise.
@@ -128,12 +130,43 @@ reachable.
   m; "Keine Einheit" by default); the list shows "Mandarinen 1,5 kg".
 - Light and dark mode follow the device; every screen background is themed.
 
+## Offline copy
+
+The app keeps a copy of whole spaces in its own SQLite database
+(`src/lib/copy.ts`): products with codes and units, locations, stock and the
+settings of the products. Opening a space keeps it; the page "Offline-Kopie" in
+the settings adds others and removes them. A space removed there stays away
+until it is switched on again.
+
+- **Reading.** Once a space arrived completely, the app reads stock, places,
+  products and codes from the copy, also online. Until then it asks the server.
+  The shown stock (`src/lib/shownStock.ts`) is the copy plus the bookings that
+  still wait; those in „Prüfen“ do not count. The search covers the same fields
+  as the server's and ignores case and accents.
+- **Sync** (`src/lib/copySync.ts`) through `changes(spaceId, since, movements:
+false)`: at the start, when the app comes to the foreground, when the network
+  is back, after sending the queue, when a space opens, with "Jetzt abgleichen"
+  and every 5 minutes while the app is open. The rows of a page and its cursor
+  are written in one transaction. Once a week, and when the server answers
+  `reload`, a space is loaded from the start and swapped in one step.
+- **Lost access.** `NOT_FOUND` and `A-FORBIDDEN` for a space delete its copy at
+  once; no network, `RATE_LIMIT`, server errors and `WC-SUS` never do.
+- **Pictures** (`src/lib/thumbs.ts`): the thumbnails of the kept spaces, up to
+  100 MB; over that the oldest go. The image component itself only caches what
+  was on screen.
+- **Backups.** The copy is not encrypted. Android backs up nothing of the app
+  (`allowBackup: false`); on iOS the copy lies in the caches directory, which
+  iCloud leaves out and which the system may empty: then it loads again.
+- **Changing the tables** means raising `VERSION` in `copy.ts`: a copy of another
+  version is dropped and loaded again.
+
 ## Bookings and the offline queue
 
 - Every booking (Zugang, Verbrauch, Umlagern, „Ist leer“) gets a movement id
   when its sheet opens and goes into a queue in the kv-store
   (`src/lib/queue.ts`), bound to the account, the server and the space. The
-  cached stock shows it at once; after sending, the stock is loaded again.
+  shown stock has it at once; the rows of the server's answer replace it in the
+  step that removes the entry, so the amount does not jump.
 - Shopping list changes (add an item, check one off, optionally with
   „Einbuchen“) go through the same queue with a client id; the list shows them
   at once, and after sending the list and the stock are loaded again.
@@ -148,8 +181,10 @@ reachable.
   entry to „Prüfen“ on the space and product screens with the reason: send
   again (same id) or discard. The entries after it are still sent. No network,
   timeouts and `RATE_LIMIT` never move an entry there.
-- The sheet fixes movement id and booking time when it opens; a second submit
-  of the same booking is ignored.
+- The sheet fixes the movement id when it opens; a second submit of the same
+  booking is ignored. The booking time (`occurredAt`) is the moment of
+  confirming and is stored with the entry. `sentAt` is the phone's clock at each
+  attempt, so the server can correct a wrong one.
 - A refused token (401) keeps the entries; only the account that queued them
   sends them, on the same server. Sign-out and a server change keep them too,
   but hide them: online the app sends the queue first, and if entries are
@@ -166,8 +201,9 @@ reachable.
   count.
 - The app asks once after sign-in (with an explanation); the setting
   "Erinnerungen auf diesem Gerät" switches them on or off. Sign-out cancels
-  them. They are planned again when the app starts or comes to the foreground
-  and after bookings.
+  them. They are planned from the offline copy, for spaces without one from
+  the server, again when the app starts or comes to the foreground and after
+  bookings and syncs.
 - A reminder also shows while the app is open (notification handler in the
   root layout).
 

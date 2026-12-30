@@ -77,6 +77,12 @@ All notable changes to WireStock. The format follows
   below its minimum stock, for people who may book there. At most one message per
   person, space and kind every 10 minutes, without product, amount, space or
   person. The app does not register for them yet. See `docs/self-hosting.md`.
+- App: offline copy. The app keeps the spaces you open completely on the device,
+  with products, places, stock and small pictures: search, scan and look things
+  up without a network. "Offline-Kopie" in the settings shows the state and the
+  storage used, and adds or removes spaces. Signing out deletes the copy.
+- API: `changes(movements: false)` leaves the history out, and `reload` tells that
+  the visible catalog differs from the last call.
 - API: `registerPushToken`, `myPushPreferences`, `updatePushPreferences` and
   `push` in `GET /api/v1/instance`.
 - API: `auditLog` and `GET /api/v1/spaces/:id/changes.csv`.
@@ -106,6 +112,10 @@ All notable changes to WireStock. The format follows
 - `/graphql` accepts requests up to 4 MB from signed-in callers, for the import;
   others stay at 1 MB and have to announce the size. A query text may have at most
   1,000 tokens.
+- App: needs a server of version 0.3.0 or newer.
+- App: a booking counts from the moment it is confirmed, not from opening the
+  sheet, and a wrong clock of the phone is corrected.
+- App: Android no longer puts the data of the app into cloud backups.
 - The last manager grant of a space can no longer be removed or downgraded,
   except by the space's owner; the server enforces it (`LAST_MANAGER`).
 - Existing business spaces get the modules for units, minimum stock and stock
