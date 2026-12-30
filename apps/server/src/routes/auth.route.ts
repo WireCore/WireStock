@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { auth, sessionOf } from '../lib/auth.js';
 import { env } from '../lib/env.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
+import { inOrgChange, ORG_CHANGE } from '../services/AccessAudit.js';
 import { inRegistration } from '../services/InstanceService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { loginWithError, ssoAttempt } from '../wirecloud/provider.js';
@@ -96,7 +97,15 @@ export function registerAuthRoutes(app: FastifyInstance): void {
 					request.log.warn({ code }, 'wirecloud sign-in refused')
 				);
 			} else {
-				response = await auth.handler(req);
+				const session =
+					request.method === 'POST' &&
+					ORG_CHANGE.test(path) &&
+					(await sessionOf(headers));
+				response = session
+					? await inOrgChange(request.body, session, () =>
+							auth.handler(req)
+						)
+					: await auth.handler(req);
 			}
 
 			reply.status(response.status);

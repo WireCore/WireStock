@@ -4,6 +4,7 @@ import type { Prisma, SpaceRole } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { logMailError, sendTemplatedMail, toLocale } from '../lib/mails.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { record, spaceScope } from './AuditService.js';
 
 const TTL_MS = 7 * 24 * 3_600_000;
 
@@ -42,6 +43,27 @@ export async function createInvite(createdById: string, email?: string) {
 	return { id: invite.id, link };
 }
 
+/// An invitation in the log: the address and the role, never the token.
+export const recordInvite = (
+	tx: Prisma.TransactionClient,
+	userId: string,
+	invite: { id: string; spaceId: string; email: string; role: SpaceRole },
+	action: 'invite' | 'revoke'
+) =>
+	record(
+		tx,
+		spaceScope(invite.spaceId),
+		{ userId },
+		{
+			area: 'access',
+			kind: 'invite',
+			id: invite.id,
+			name: invite.email,
+			action,
+			after: { role: invite.role },
+		}
+	);
+
 /// Shares a space with an e-mail that has no account yet. The invitation also
 /// allows the sign-up. With SMTP it is mailed, without the link is returned.
 export async function createSpaceInvite(
@@ -51,15 +73,19 @@ export async function createSpaceInvite(
 	createdById: string
 ) {
 	const token = randomBytes(32).toString('base64url');
-	const invite = await prisma.spaceInvite.create({
-		data: {
-			token: hashToken(token),
-			spaceId: space.id,
-			email,
-			role,
-			createdById,
-			expiresAt: new Date(Date.now() + TTL_MS),
-		},
+	const invite = await prisma.$transaction(async (tx) => {
+		const created = await tx.spaceInvite.create({
+			data: {
+				token: hashToken(token),
+				spaceId: space.id,
+				email,
+				role,
+				createdById,
+				expiresAt: new Date(Date.now() + TTL_MS),
+			},
+		});
+		await recordInvite(tx, createdById, created, 'invite');
+		return created;
 	});
 	const link = publicUrl(`/register?invite=${token}`);
 	if (!env.SMTP_HOST) return { ...invite, link };
@@ -82,7 +108,7 @@ export async function createSpaceInvite(
 
 /// What an invitation gives the account it creates.
 export type InviteGrant =
-	| { spaceId: string; role: SpaceRole }
+	| { inviteId: string; spaceId: string; role: SpaceRole }
 	| { organizationId: string; role: string };
 
 /// The one check of a token that allows a sign-up: it must belong to an
@@ -116,10 +142,11 @@ export async function useInvite(
 			data,
 		});
 		if (usedSpace.count === 1) {
-			return tx.spaceInvite.findUniqueOrThrow({
-				where: { token: where.token },
-				select: { spaceId: true, role: true },
-			});
+			const { id, spaceId, role } =
+				await tx.spaceInvite.findUniqueOrThrow({
+					where: { token: where.token },
+				});
+			return { inviteId: id, spaceId, role };
 		}
 		// better-auth's id is the secret of its link (`/org-invite/:id`).
 		const usedOrg = await tx.invitation.updateMany({

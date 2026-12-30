@@ -7,7 +7,8 @@ import type {
 import { roleOf, roleSelect } from '../graphql/policies/space.policy.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { env } from '../lib/env.js';
-import { createSpaceInvite } from './InviteService.js';
+import { changed, record, spaceScope } from './AuditService.js';
+import { createSpaceInvite, recordInvite } from './InviteService.js';
 import { withinLimit } from './LimitService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
 
@@ -120,6 +121,23 @@ function checkName(name: string): string {
 	return trimmed;
 }
 
+const recordSpace = (
+	tx: Prisma.TransactionClient,
+	userId: string,
+	{ id, name }: { id: string; name: string },
+	change: {
+		action: string;
+		before?: Record<string, unknown>;
+		after?: Record<string, unknown>;
+	}
+) =>
+	record(
+		tx,
+		spaceScope(id),
+		{ userId },
+		{ area: 'settings', kind: 'space', id, name, ...change }
+	);
+
 /// Exactly one owner: the organization when given (the caller checked it is
 /// an owner/admin there), otherwise the user.
 export async function createSpace(
@@ -136,7 +154,11 @@ export async function createSpace(
 			? { organizationId: input.organizationId }
 			: { ownerUserId: userId }),
 	};
-	const create = (db: Prisma.TransactionClient) => db.space.create({ data });
+	const create = async (tx: Prisma.TransactionClient) => {
+		const created = await tx.space.create({ data });
+		await recordSpace(tx, userId, created, { action: 'create' });
+		return created;
+	};
 	const space = limited
 		? await withinLimit(
 				input.organizationId
@@ -145,7 +167,7 @@ export async function createSpace(
 				{ key: 'spaces' },
 				create
 			)
-		: await create(prisma);
+		: await prisma.$transaction(create);
 	return (await getSpace(userId, space.id)) as SpaceView;
 }
 
@@ -159,7 +181,12 @@ export async function updateSpace(
 		timezone?: string | null;
 	}
 ) {
-	const data: Prisma.SpaceUpdateInput = {};
+	const data: {
+		name?: string;
+		mode?: SpaceMode;
+		modules?: string[];
+		timezone?: string;
+	} = {};
 	if (input.name != null) data.name = checkName(input.name);
 	if (input.mode != null) data.mode = input.mode;
 	if (input.modules != null) {
@@ -176,19 +203,28 @@ export async function updateSpace(
 		}
 		data.timezone = input.timezone;
 	}
+	const write = async (tx: Prisma.TransactionClient) => {
+		const before = await tx.space.findUniqueOrThrow({ where: { id } });
+		const now = await tx.space.update({ where: { id }, data });
+		const diff = changed(before, data);
+		if (diff) {
+			await recordSpace(tx, userId, now, { action: 'update', ...diff });
+		}
+	};
 	if (data.modules) {
 		// The switch decides about the automatic shopping entries too.
 		await underBookingLocks(id, async (tx) => {
-			await tx.space.update({ where: { id }, data });
+			await write(tx);
 			await syncMinStock(tx, userId, id);
 		});
 	} else {
-		await prisma.space.update({ where: { id }, data });
+		await underSpaceLock(id, write);
 	}
 	return (await getSpace(userId, id)) as SpaceView;
 }
 
-/// Grants, invitations, locations, stock and movements go with it (cascade).
+/// Grants, invitations, locations, stock and movements go with it (cascade),
+/// and its recorded changes.
 /// Under the space lock first, like bookings, so the two cannot deadlock.
 export async function deleteSpace(id: string) {
 	await prisma.$transaction(
@@ -200,6 +236,9 @@ export async function deleteSpace(id: string) {
 				data: { parentId: null },
 			});
 			await tx.space.delete({ where: { id } });
+			await tx.auditEvent.deleteMany({
+				where: { scope: spaceScope(id) },
+			});
 		},
 		// The cascade over a long history can outlast the 5 s default.
 		{ timeout: 60_000 }
@@ -268,7 +307,13 @@ export async function shareSpace(
 			if (role !== 'manager') {
 				await assertKeepsManager(tx, actorId, spaceId, who);
 			}
-			return upsert(tx);
+			const before = await tx.spaceGrant.findFirst({
+				where: { spaceId, ...who },
+				select: { role: true },
+			});
+			const grant = await upsert(tx);
+			await recordGrant(tx, actorId, grant, before?.role, role);
+			return grant;
 		};
 		return limited
 			? withinLimit(
@@ -346,6 +391,33 @@ export async function shareSpace(
 
 type Grant = Prisma.SpaceGrantGetPayload<{ include: typeof grantInclude }>;
 
+/// Without `before` access was given, without `after` it was taken.
+async function recordGrant(
+	tx: Prisma.TransactionClient,
+	userId: string,
+	{ spaceId, user, team }: Grant,
+	before: SpaceRole | undefined,
+	after: SpaceRole | undefined
+) {
+	const target = user ?? team;
+	if (!target || before === after) return;
+	await record(
+		tx,
+		spaceScope(spaceId),
+		{ userId },
+		{
+			area: 'access',
+			kind: user ? 'user' : 'team',
+			id: target.id,
+			name: target.name,
+			aboutUserId: user?.id,
+			action: before ? (after ? 'update' : 'remove') : 'add',
+			before: before && { role: before },
+			after: after && { role: after },
+		}
+	);
+}
+
 /// Refuses to remove or downgrade the space's only manager grant (user or
 /// team). The owner keeps access anyway and is not held back. The caller
 /// holds the space lock.
@@ -395,11 +467,14 @@ export const updateGrant = (
 		if (role !== 'manager') {
 			await assertKeepsManager(tx, actorId, spaceId, { id });
 		}
-		return tx.spaceGrant.update({
+		const before = await tx.spaceGrant.findUnique({ where: { id } });
+		const grant = await tx.spaceGrant.update({
 			where: { id },
 			data: { role },
 			include: grantInclude,
 		});
+		await recordGrant(tx, actorId, grant, before?.role, role);
+		return grant;
 	});
 
 export async function revokeGrant(
@@ -409,13 +484,21 @@ export async function revokeGrant(
 ) {
 	await underSpaceLock(spaceId, async (tx) => {
 		await assertKeepsManager(tx, actorId, spaceId, { id });
-		await tx.spaceGrant.delete({ where: { id } });
+		const grant = await tx.spaceGrant.delete({
+			where: { id },
+			include: grantInclude,
+		});
+		await recordGrant(tx, actorId, grant, grant.role, undefined);
 	});
 	return true;
 }
 
-export async function revokeInvite(id: string) {
-	await prisma.spaceInvite.delete({ where: { id } });
+export async function revokeInvite(actorId: string, id: string) {
+	await prisma.$transaction(async (tx) => {
+		const invite = await tx.spaceInvite.delete({ where: { id } });
+		// An accepted one has become access already.
+		if (!invite.usedAt) await recordInvite(tx, actorId, invite, 'revoke');
+	});
 	return true;
 }
 

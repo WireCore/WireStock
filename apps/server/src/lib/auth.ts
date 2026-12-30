@@ -5,6 +5,7 @@ import { prismaAdapter } from 'better-auth/adapters/prisma';
 import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { bearer, organization, twoFactor } from 'better-auth/plugins';
 import prisma from '../database.js';
+import { orgScope } from '../services/AccessAudit.js';
 import {
 	grantInvitation,
 	registrationScope,
@@ -16,11 +17,15 @@ import { env } from './env.js';
 import { logMailError, sendTemplatedMail, toLocale } from './mails.js';
 
 /// The client better-auth talks to: during a sign-up the transaction of
-/// `inRegistration` (which holds the registration lock), otherwise the plain
-/// client, so the role decision and the account land in one commit.
+/// `inRegistration` (which holds the registration lock), so the role decision
+/// and the account land in one commit; during a change of an organization's
+/// people that of `inOrgChange`; otherwise the plain client.
 const scopedClient = new Proxy(prisma, {
 	get(target, property): unknown {
-		const client = registrationScope.getStore()?.tx ?? target;
+		const client =
+			registrationScope.getStore()?.tx ??
+			orgScope.getStore()?.tx ??
+			target;
 		const value = Reflect.get(client, property) as unknown;
 		return typeof value === 'function'
 			? (value as (...args: unknown[]) => unknown).bind(client)
@@ -262,6 +267,9 @@ export const auth = betterAuth({
 						}),
 						prisma.file.deleteMany({
 							where: { ownerKey: `o:${organization.id}` },
+						}),
+						prisma.auditEvent.deleteMany({
+							where: { scope: `o:${organization.id}` },
 						}),
 					]);
 				},

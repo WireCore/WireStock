@@ -86,7 +86,7 @@ export async function assertWithinLimit(
 }
 
 /// Runs `work` (the create) under the catalog lock with the limit checked in
-/// the same transaction; without plan limits it just runs. With `spaceId` the
+/// the same transaction; without plan limits just in a transaction. With `spaceId` the
 /// space is locked first (lock order space -> catalog): the create has a key
 /// to that space row, which a booking holding the space lock would block.
 export function withinLimit<T>(
@@ -96,7 +96,9 @@ export function withinLimit<T>(
 	spaceId?: string
 ): Promise<T> {
 	if (env.AUTH_MODE !== 'wirecloud' || !env.WIRECLOUD_PLAN_LIMITS) {
-		return spaceId ? underSpaceLock(spaceId, work) : work(prisma);
+		return spaceId
+			? underSpaceLock(spaceId, work)
+			: prisma.$transaction(work);
 	}
 	return prisma.$transaction(
 		async (tx) => {

@@ -6,6 +6,7 @@ import {
 } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { record, spaceScope } from './AuditService.js';
 import {
 	closedLines,
 	type CountedRow,
@@ -94,6 +95,37 @@ function nameOf(session: Session, places: Places, locale: ExportLocale) {
 		names.splice(3, more, de ? `${more} weitere` : `${more} more`);
 	const list = new Intl.ListFormat(locale).format(names);
 	return together ? `${parent} / ${list}` : list;
+}
+
+/// A count is recorded under the names of its places (the space's, for all).
+async function recordCount(
+	tx: Tx,
+	userId: string,
+	id: string,
+	action: 'start' | 'reopen' | 'close' | 'cancel'
+) {
+	const session = await tx.countSession.findUniqueOrThrow({
+		where: { id },
+		include: withPlaces,
+	});
+	const { spaceId, space, wholeSpace } = session;
+	const places = await placesOf(tx, spaceId);
+	const names = session.places
+		.filter((p) => p.root)
+		.map((p) => pathOf(places, p.locationId).join(' / '))
+		.sort();
+	await record(
+		tx,
+		spaceScope(spaceId),
+		{ userId },
+		{
+			area: 'locations',
+			kind: 'count',
+			id,
+			name: wholeSpace ? space.name : names.join(', '),
+			action,
+		}
+	);
 }
 
 /// Refuses (`IN_COUNT`) while an open count of any space has a count of one of
@@ -318,6 +350,7 @@ export async function startCount(
 				},
 			},
 		});
+		await recordCount(tx, userId, id, 'start');
 		return show(tx, id, locale);
 	});
 }
@@ -516,13 +549,15 @@ type Step = {
 	/// Where the step has been done already: a retry changes nothing.
 	done: CountSession['status'][];
 	data: (now: Date) => Prisma.CountSessionUpdateManyMutationInput;
+	/// Recorded as a change (`submitCount` is not: a step of the counting).
+	records?: { userId: string; action: 'reopen' | 'close' | 'cancel' };
 };
 
 /// Changes the status for somebody who saw the current revision.
 async function step(
 	{ id, spaceId }: CountSession,
 	revision: number,
-	{ from, done, data }: Step,
+	{ from, done, data, records }: Step,
 	locale: ExportLocale,
 	work?: (tx: Tx, session: Session, now: Date) => Promise<object>
 ) {
@@ -556,6 +591,8 @@ async function step(
 					revision: { increment: 1 },
 				},
 			});
+			if (records)
+				await recordCount(tx, records.userId, id, records.action);
 		}
 		return show(tx, id, locale);
 	});
@@ -583,6 +620,7 @@ export const submitCount = (
 	);
 
 export const reopenCount = (
+	userId: string,
 	session: CountSession,
 	revision: number,
 	locale: ExportLocale
@@ -598,6 +636,7 @@ export const reopenCount = (
 				submittedById: null,
 				submittedAt: null,
 			}),
+			records: { userId, action: 'reopen' },
 		},
 		locale
 	);
@@ -619,6 +658,7 @@ export const cancelCount = (
 				closedById: userId,
 				closedAt: now,
 			}),
+			records: { userId, action: 'cancel' },
 		},
 		locale
 	);
@@ -641,6 +681,7 @@ export const closeCount = (
 				closedById: userId,
 				closedAt: now,
 			}),
+			records: { userId, action: 'close' },
 		},
 		locale,
 		async (tx, open, now) => {

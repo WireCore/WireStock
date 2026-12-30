@@ -260,6 +260,22 @@ describe('sign-in through wirecloud', () => {
 		});
 		expect(user.privateAccess).toBe(true);
 		expect(user.role).toBeNull();
+		// In the change log by WireCloud, and not again with the next sign-in.
+		const events = () =>
+			prisma.auditEvent.findMany({
+				where: { targetUserId: user.id },
+				orderBy: { targetKind: 'asc' },
+				select: { personId: true, targetKind: true, action: true },
+			});
+		const added = [
+			{ personId: null, targetKind: 'member', action: 'add' },
+			{ personId: null, targetKind: 'teamMember', action: 'add' },
+		];
+		expect(await events()).toEqual(added);
+		await signInThroughWireCloud({
+			wc: contract({ private_access: true }),
+		});
+		expect(await events()).toEqual(added);
 		expect(await membersOf(user.id)).toEqual([
 			{ role: 'admin', organization: { name: 'Acme GmbH' } },
 		]);

@@ -21,7 +21,7 @@ import {
 	underBookingLocks,
 } from './MinStockService.js';
 import {
-	createProduct,
+	addProduct,
 	findOrCreateByName,
 	idOrMerged,
 	lockCatalog,
@@ -367,7 +367,8 @@ async function liveLocation(tx: Tx, spaceId: string, id: string) {
 /// The product of the booking, under the catalog lock (product creation and
 /// deletion take it too). A code is resolved in the whole catalog of the
 /// owner (not only what the caller sees), so a scan never duplicates a code.
-async function productOf(tx: Tx, input: BookingInput) {
+async function productOf(tx: Tx, userId: string, input: BookingInput) {
+	const by = { userId, spaceId: input.spaceId };
 	const ownerKey = await ownerOfSpace(input.spaceId, tx);
 	await lockCatalog(tx, ownerKey);
 	if (input.productId) {
@@ -392,7 +393,8 @@ async function productOf(tx: Tx, input: BookingInput) {
 		if (product) return product;
 		if (!input.productName) invalid('Unknown code');
 		await assertWithinLimit(tx, ownerKey, { key: 'products' });
-		return createProduct(
+		return addProduct(
+			by,
 			ownerKey,
 			{
 				name: input.productName,
@@ -403,6 +405,7 @@ async function productOf(tx: Tx, input: BookingInput) {
 		);
 	}
 	return findOrCreateByName(
+		by,
 		ownerKey,
 		input.productName ?? '',
 		tx,
@@ -547,7 +550,7 @@ export async function bookIn(
 	const to = input.toLocationId
 		? await liveLocation(tx, spaceId, input.toLocationId)
 		: null;
-	const product = await productOf(tx, input);
+	const product = await productOf(tx, userId, input);
 	const { q, ...unit } =
 		unitId == null
 			? { q: entered }
@@ -937,6 +940,7 @@ export async function moveContainer(
 		async (tx) => {
 			const { from, moved } = await LocationService.moveContainer(
 				tx,
+				userId,
 				location,
 				toParentId
 			);

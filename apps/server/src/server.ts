@@ -7,6 +7,7 @@ import { env } from './lib/env.js';
 import { originGuard } from './lib/originGuard.js';
 import { registerRateLimits } from './lib/rateLimits.js';
 import { registerAdminRoutes } from './routes/admin.route.js';
+import { registerAuditRoutes } from './routes/audit.route.js';
 import { registerAuthRoutes } from './routes/auth.route.js';
 import { registerCountRoutes } from './routes/counts.route.js';
 import { registerExportRoutes } from './routes/export.route.js';
@@ -84,6 +85,7 @@ export function buildServer(
 	registerAdminRoutes(app);
 	registerFileRoutes(app);
 	registerExportRoutes(app);
+	registerAuditRoutes(app);
 	registerLabelRoutes(app);
 	registerCountRoutes(app);
 	registerMobileRoutes(app);

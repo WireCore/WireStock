@@ -384,6 +384,15 @@ describe('lookupCode', () => {
 			name: 'Nutella',
 			manufacturer: 'Meiner',
 		});
+		// The change log has each link with what it changed.
+		expect(
+			(
+				await prisma.auditEvent.findMany({
+					where: { targetId: plain.id, action: 'update' },
+					orderBy: { id: 'asc' },
+				})
+			).map((e) => Object.keys(e.after as object).sort())
+		).toEqual([['code', 'manufacturer', 'wcpdProductId'], ['name']]);
 		expect(await prisma.file.count()).toBe(1);
 		expect(
 			await prisma.product.findUnique({ where: { id: plain.id } })

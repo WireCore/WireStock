@@ -24,14 +24,15 @@ type InSpace = { spaceId: string; id: string };
 
 /// The product for a unit change; its units are read again afterwards.
 async function managed(ctx: Context, spaceId: string, productId: string) {
-	await requireUser(ctx);
+	const { id: userId } = await requireUser(ctx);
 	const product = await assertProductRole(ctx, spaceId, productId, 'manager');
 	ctx.loaders.unitsByProduct.clear(product.id);
-	return product;
+	return { product, by: { userId, spaceId } };
 }
 
-const mergedBy = (ctx: Context, user: { id: string }) => ({
+const mergedBy = (ctx: Context, user: { id: string }, spaceId: string) => ({
 	userId: user.id,
+	spaceId,
 	locale: fileLocale(user),
 	mayRead: (spaceId: string) => canReadSpace(ctx, spaceId),
 });
@@ -95,7 +96,7 @@ export const productResolvers = {
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'manager');
 			return withHttpErrors(
 				MergeService.mergePreview(
-					mergedBy(ctx, user),
+					mergedBy(ctx, user, spaceId),
 					ownerKey,
 					keepId,
 					dropId
@@ -151,8 +152,13 @@ export const productResolvers = {
 			const user = await requireUser(ctx);
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'member');
 			const product = await withHttpErrors(
-				withinLimit(ownerKey, { key: 'products' }, (db) =>
-					ProductService.createProduct(ownerKey, input, db)
+				withinLimit(ownerKey, { key: 'products' }, (tx) =>
+					ProductService.addProduct(
+						{ userId: user.id, spaceId },
+						ownerKey,
+						input,
+						tx
+					)
 				)
 			);
 			const code = product.codes[0]?.code;
@@ -173,14 +179,20 @@ export const productResolvers = {
 			}: InSpace & { input: ProductInput & { revision: number } },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const product = await assertProductRole(
 				ctx,
 				spaceId,
 				id,
 				'manager'
 			);
-			return withHttpErrors(ProductService.updateProduct(product, input));
+			return withHttpErrors(
+				ProductService.updateProduct(
+					{ userId: user.id, spaceId },
+					product,
+					input
+				)
+			);
 		},
 		updateProducts: async (
 			_: unknown,
@@ -191,14 +203,19 @@ export const productResolvers = {
 			}: {
 				spaceId: string;
 				ids: string[];
-				input: Parameters<typeof ProductService.updateProducts>[2];
+				input: Parameters<typeof ProductService.updateProducts>[3];
 			},
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'manager');
 			return withHttpErrors(
-				ProductService.updateProducts(ownerKey, ids, input)
+				ProductService.updateProducts(
+					{ userId: user.id, spaceId },
+					ownerKey,
+					ids,
+					input
+				)
 			);
 		},
 		mergeProducts: async (
@@ -211,7 +228,7 @@ export const productResolvers = {
 			ctx.loaders.unitsByProduct.clear(keepId);
 			return withHttpErrors(
 				MergeService.mergeProducts(
-					mergedBy(ctx, user),
+					mergedBy(ctx, user, spaceId),
 					ownerKey,
 					keepId,
 					dropId
@@ -240,7 +257,11 @@ export const productResolvers = {
 				assertRateLimit(ctx.request, 'lookup', user.id)
 			);
 			return withHttpErrors(
-				ProductService.linkToWcpd(product, user.id, input)
+				ProductService.linkToWcpd(
+					{ userId: user.id, spaceId },
+					product,
+					input
+				)
 			);
 		},
 		deleteProduct: async (
@@ -248,7 +269,7 @@ export const productResolvers = {
 			{ spaceId, id, revision }: InSpace & { revision: number },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const product = await assertProductRole(
 				ctx,
 				spaceId,
@@ -256,7 +277,11 @@ export const productResolvers = {
 				'manager'
 			);
 			return withHttpErrors(
-				ProductService.deleteProduct(product, revision)
+				ProductService.deleteProduct(
+					{ userId: user.id, spaceId },
+					product,
+					revision
+				)
 			);
 		},
 		setProductImage: async (
@@ -264,7 +289,7 @@ export const productResolvers = {
 			{ spaceId, id, fileId }: InSpace & { fileId: string },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const product = await assertProductRole(
 				ctx,
 				spaceId,
@@ -277,7 +302,11 @@ export const productResolvers = {
 				fileId
 			);
 			// shortcut: the replaced object stays in S3, delete it with a cleanup job.
-			return ProductService.setImage(product, fileId);
+			return ProductService.setImage(
+				{ userId: user.id, spaceId },
+				product,
+				fileId
+			);
 		},
 		addProductCode: async (
 			_: unknown,
@@ -289,7 +318,7 @@ export const productResolvers = {
 			}: InSpace & { code: string; unitId?: string | null },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const product = await assertProductRole(
 				ctx,
 				spaceId,
@@ -298,7 +327,12 @@ export const productResolvers = {
 			);
 			ctx.loaders.unitsByProduct.clear(product.id);
 			return withHttpErrors(
-				ProductService.addCode(product, code, unitId)
+				ProductService.addCode(
+					{ userId: user.id, spaceId },
+					product,
+					code,
+					unitId
+				)
 			);
 		},
 		removeProductCode: async (
@@ -306,7 +340,7 @@ export const productResolvers = {
 			{ spaceId, id, code }: InSpace & { code: string },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const product = await assertProductRole(
 				ctx,
 				spaceId,
@@ -314,7 +348,13 @@ export const productResolvers = {
 				'manager'
 			);
 			ctx.loaders.unitsByProduct.clear(product.id);
-			return withHttpErrors(ProductService.removeCode(product, code));
+			return withHttpErrors(
+				ProductService.removeCode(
+					{ userId: user.id, spaceId },
+					product,
+					code
+				)
+			);
 		},
 		addProductUnit: async (
 			_: unknown,
@@ -323,12 +363,12 @@ export const productResolvers = {
 				productId,
 				input,
 			}: OfProduct & {
-				input: Parameters<typeof ProductService.addUnit>[1];
+				input: Parameters<typeof ProductService.addUnit>[2];
 			},
 			ctx: Context
 		) => {
-			const product = await managed(ctx, spaceId, productId);
-			return withHttpErrors(ProductService.addUnit(product, input));
+			const { product, by } = await managed(ctx, spaceId, productId);
+			return withHttpErrors(ProductService.addUnit(by, product, input));
 		},
 		updateProductUnit: async (
 			_: unknown,
@@ -339,13 +379,13 @@ export const productResolvers = {
 				input,
 			}: OfProduct & {
 				unitId: string;
-				input: Parameters<typeof ProductService.updateUnit>[2];
+				input: Parameters<typeof ProductService.updateUnit>[3];
 			},
 			ctx: Context
 		) => {
-			const product = await managed(ctx, spaceId, productId);
+			const { product, by } = await managed(ctx, spaceId, productId);
 			return withHttpErrors(
-				ProductService.updateUnit(product, unitId, input)
+				ProductService.updateUnit(by, product, unitId, input)
 			);
 		},
 		removeProductUnit: async (
@@ -353,8 +393,10 @@ export const productResolvers = {
 			{ spaceId, productId, unitId }: OfProduct & { unitId: string },
 			ctx: Context
 		) => {
-			const product = await managed(ctx, spaceId, productId);
-			return withHttpErrors(ProductService.removeUnit(product, unitId));
+			const { product, by } = await managed(ctx, spaceId, productId);
+			return withHttpErrors(
+				ProductService.removeUnit(by, product, unitId)
+			);
 		},
 	},
 };

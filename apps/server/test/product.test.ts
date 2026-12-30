@@ -473,14 +473,19 @@ describe('products', () => {
 		const home = await privateSpace(alice);
 		const apples = await create(alice, home, { name: 'Äpfel' });
 		const key = `u:${alice.userId}`;
+		const by = { userId: alice.userId, spaceId: home };
+		const find = (ownerKey: string, name: string) =>
+			prisma.$transaction((tx) =>
+				findOrCreateByName(by, ownerKey, name, tx)
+			);
 		for (const name of ['äpfel', 'ÄPFEL', ' Äpfel ']) {
-			expect((await findOrCreateByName(key, name)).id).toBe(apples.id);
+			expect((await find(key, name)).id).toBe(apples.id);
 		}
-		const other = await findOrCreateByName(key, 'Apfel');
+		const other = await find(key, 'Apfel');
 		expect(other.id).not.toBe(apples.id);
-		expect((await findOrCreateByName(key, 'apfel')).id).toBe(other.id);
+		expect((await find(key, 'apfel')).id).toBe(other.id);
 		const eve = await user('eve@example.com');
-		const evesApples = await findOrCreateByName(`u:${eve.userId}`, 'Äpfel');
+		const evesApples = await find(`u:${eve.userId}`, 'Äpfel');
 		expect(evesApples.id).not.toBe(apples.id);
 	});
 

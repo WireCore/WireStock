@@ -5,8 +5,10 @@ import type {
 	Prisma,
 } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
+import { changed, record, spaceScope } from './AuditService.js';
 import { OPEN_COUNT } from './CountState.js';
 import { imageUrl } from './FileService.js';
+import { imageChange } from './ProductService.js';
 import { lockSpace } from './SpaceService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 
@@ -59,13 +61,33 @@ async function parentIn(
 	return parent;
 }
 
-export async function createLocation(input: {
-	spaceId: string;
-	parentId?: string | null;
-	name: string;
-	type: LocationType;
-	movable?: boolean | null;
-}) {
+const recordLocation = (
+	tx: Prisma.TransactionClient,
+	userId: string,
+	{ id, name, spaceId }: Location,
+	change: {
+		action: string;
+		before?: Record<string, unknown>;
+		after?: Record<string, unknown>;
+	}
+) =>
+	record(
+		tx,
+		spaceScope(spaceId),
+		{ userId },
+		{ area: 'locations', kind: 'location', id, name, ...change }
+	);
+
+export async function createLocation(
+	userId: string,
+	input: {
+		spaceId: string;
+		parentId?: string | null;
+		name: string;
+		type: LocationType;
+		movable?: boolean | null;
+	}
+) {
 	const name = cleanName(input.name);
 	// Under the space lock, so the parent is not deleted meanwhile.
 	return prisma.$transaction(
@@ -73,7 +95,7 @@ export async function createLocation(input: {
 			await lockSpace(tx, input.spaceId);
 			if (input.parentId)
 				await parentIn(tx, input.spaceId, input.parentId);
-			return tx.location.create({
+			const location = await tx.location.create({
 				data: {
 					spaceId: input.spaceId,
 					parentId: input.parentId ?? null,
@@ -82,28 +104,51 @@ export async function createLocation(input: {
 					movable: input.movable ?? false,
 				},
 			});
+			await recordLocation(tx, userId, location, { action: 'create' });
+			return location;
 		},
 		{ isolationLevel: 'ReadCommitted' }
 	);
 }
 
-/// Applies `data` when the caller saw the current revision, else CONFLICT.
-async function writeWithRevision(
-	location: Location,
-	revision: number,
-	data: Parameters<typeof prisma.location.updateMany>[0]['data']
-) {
-	const { count } = await prisma.location.updateMany({
-		where: { id: location.id, revision, deletedAt: null },
-		data: { ...data, revision: { increment: 1 } },
-	});
-	const current = await findLocation(location.id);
-	if (!current) invalid('Location is gone');
-	if (!count) throw conflictError(view(current));
-	return current;
-}
+/// Applies `data` and records what it changes. Null when the location is gone
+/// or not at `revision`.
+const write = (
+	userId: string,
+	id: string,
+	revision: number | undefined,
+	data: Partial<Pick<Location, 'name' | 'type' | 'movable' | 'imageFileId'>>
+) =>
+	prisma.$transaction(
+		async (tx) => {
+			// Locks the row: what is read then is what `data` replaces.
+			const { count } = await tx.location.updateMany({
+				where: { id, revision, deletedAt: null },
+				data: { revision: { increment: 1 } },
+			});
+			if (!count) return null;
+			const where = { id };
+			const before = await tx.location.findUniqueOrThrow({ where });
+			await tx.location.updateMany({ where, data });
+			const now = await tx.location.findUniqueOrThrow({ where });
+			const { name, type, movable, imageFileId } = now;
+			const diff = changed(before, { name, type, movable });
+			const image = imageChange(before.imageFileId, imageFileId);
+			if (diff ?? image) {
+				await recordLocation(tx, userId, now, {
+					action: 'update',
+					before: { ...diff?.before, ...image?.before },
+					after: { ...diff?.after, ...image?.after },
+				});
+			}
+			return now;
+		},
+		{ isolationLevel: 'ReadCommitted' }
+	);
 
+/// Applies `input` when the caller saw the current revision, else CONFLICT.
 export async function updateLocation(
+	userId: string,
 	location: Location,
 	input: {
 		name?: string | null;
@@ -112,19 +157,25 @@ export async function updateLocation(
 		revision: number;
 	}
 ) {
-	return writeWithRevision(location, input.revision, {
+	const written = await write(userId, location.id, input.revision, {
 		...(input.name != null && { name: cleanName(input.name) }),
 		...(input.type != null && { type: input.type }),
 		...(input.movable != null && { movable: input.movable }),
 	});
+	if (written) return written;
+	const current = await findLocation(location.id);
+	if (!current) invalid('Location is gone');
+	throw conflictError(view(current));
 }
 
 /// Sets the image (a file of this owner, checked by the policy).
-export const setImage = (location: Location, fileId: string | null) =>
-	prisma.location.update({
-		where: { id: location.id },
-		data: { imageFileId: fileId, revision: { increment: 1 } },
-	});
+export const setImage = async (
+	userId: string,
+	location: Location,
+	fileId: string | null
+) =>
+	(await write(userId, location.id, undefined, { imageFileId: fileId })) ??
+	invalid('Location is gone');
 
 /// The location with all its descendants' ids.
 export function subtreeIds(all: Location[], rootId: string): string[] {
@@ -137,7 +188,11 @@ export function subtreeIds(all: Location[], rootId: string): string[] {
 
 /// Soft delete of the location and its sub-locations; refused while any holds
 /// stock or is part of an open stock count. Under the space lock, so no booking adds stock meanwhile.
-export async function deleteLocation(location: Location, revision: number) {
+export async function deleteLocation(
+	userId: string,
+	location: Location,
+	revision: number
+) {
 	if (location.revision !== revision) {
 		throw conflictError(view(location));
 	}
@@ -172,6 +227,12 @@ export async function deleteLocation(location: Location, revision: number) {
 				where: { defaultLocationId: { in: ids } },
 				data: { defaultLocationId: null, revision: { increment: 1 } },
 			});
+			await recordLocation(tx, userId, location, {
+				action: 'delete',
+				...(ids.length > 1 && {
+					after: { sublocations: ids.length - 1 },
+				}),
+			});
 		},
 		{ isolationLevel: 'ReadCommitted' }
 	);
@@ -183,6 +244,7 @@ export async function deleteLocation(location: Location, revision: number) {
 /// transaction of `StockService.moveContainer`, which holds the space lock.
 export async function moveContainer(
 	tx: Prisma.TransactionClient,
+	userId: string,
 	location: Location,
 	toParentId: string | null
 ) {
@@ -202,6 +264,15 @@ export async function moveContainer(
 		where: { id: live.id, deletedAt: null },
 		data: { parentId: toParentId, revision: { increment: 1 } },
 	});
+	const nameOf = (id: string | null) =>
+		all.find((l) => l.id === id)?.name ?? null;
+	if (live.parentId !== toParentId) {
+		await recordLocation(tx, userId, moved, {
+			action: 'move',
+			before: { parent: nameOf(live.parentId) },
+			after: { parent: nameOf(toParentId) },
+		});
+	}
 	return { from: live.parentId, moved };
 }
 

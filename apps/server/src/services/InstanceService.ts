@@ -4,6 +4,7 @@ import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { HttpError } from '../utils/ErrorCodes.js';
+import { record, spaceScope } from './AuditService.js';
 import { type InviteGrant, useInvite } from './InviteService.js';
 import { isRequired } from './TwoFactorPolicyService.js';
 
@@ -78,14 +79,42 @@ export async function grantInvitation(userId: string): Promise<void> {
 	const scope = registrationScope.getStore();
 	const grant = scope?.grant;
 	if (!scope || !grant) return;
+	const { tx } = scope;
+	const { name } = await tx.user.findUniqueOrThrow({ where: { id: userId } });
+	const joined = {
+		area: 'access',
+		id: userId,
+		name,
+		aboutUserId: userId,
+		action: 'join',
+		after: { role: grant.role },
+	} as const;
 	if ('spaceId' in grant) {
-		await scope.tx.spaceGrant.create({ data: { ...grant, userId } });
+		const { inviteId, spaceId, role } = grant;
+		await tx.spaceGrant.create({ data: { spaceId, role, userId } });
+		await record(
+			tx,
+			spaceScope(spaceId),
+			{ userId },
+			{ ...joined, kind: 'user' }
+		);
+		// The address is this account's now and goes with it.
+		await tx.auditEvent.updateMany({
+			where: { targetId: inviteId, targetKind: 'invite' },
+			data: { targetUserId: userId },
+		});
 	} else {
 		// shortcut: better-auth's membershipLimit and accept-invitation hooks
 		// are skipped (none configured); revisit once one is configured.
-		await scope.tx.member.create({
+		await tx.member.create({
 			data: { id: randomUUID(), ...grant, userId, createdAt: new Date() },
 		});
+		await record(
+			tx,
+			`o:${grant.organizationId}`,
+			{ userId },
+			{ ...joined, kind: 'member' }
+		);
 	}
 }
 

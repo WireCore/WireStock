@@ -304,22 +304,24 @@ describe('product units', () => {
 	});
 
 	it('keeps image writes and parallel unit and code changes apart', async () => {
-		const { p, addUnit } = await setup();
+		const { p, addUnit, owner, spaceId } = await setup();
+		const by = { userId: owner.userId, spaceId };
 		await addUnit('Karton', '120');
 		const product = (await findProduct({ id: p.id }))!;
 		// One image write after the other (they collide among themselves),
 		// all of them against parallel unit and code changes.
 		const images = async () => {
-			for (let i = 0; i < 40; i++) await setImage(product, `file${i}`);
+			for (let i = 0; i < 40; i++)
+				await setImage(by, product, `file${i}`);
 		};
 		const work: Promise<unknown>[] = [images()];
 		for (let i = 0; i < 15; i++) {
 			work.push(
-				addCode(product, `7${i}`),
-				addCode(product, `8${i}`).then(() =>
-					removeCode(product, `8${i}`)
+				addCode(by, product, `7${i}`),
+				addCode(by, product, `8${i}`).then(() =>
+					removeCode(by, product, `8${i}`)
 				),
-				createUnit(product, { name: `U${i}`, factor: '2' })
+				createUnit(by, product, { name: `U${i}`, factor: '2' })
 			);
 		}
 		const failed = (await Promise.allSettled(work)).flatMap((r) =>

@@ -1,4 +1,5 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { Readable } from 'node:stream';
 import prisma from '../database.js';
 import {
 	assertCatalogRole,
@@ -26,6 +27,21 @@ export function fileLocale(
 	// The instance locale is 'de' (InstanceService.describe).
 	return requested ?? (isLocale(own) ? own : 'de');
 }
+
+export const sendCsv = (
+	reply: FastifyReply,
+	filename: string,
+	stream: Readable
+) =>
+	reply
+		.header('Content-Type', 'text/csv; charset=utf-8')
+		.header(
+			'Content-Disposition',
+			`attachment; filename="${filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename)}`
+		)
+		.header('Cache-Control', 'private, no-store')
+		.header('X-Content-Type-Options', 'nosniff')
+		.send(stream);
 
 export function registerExportRoutes(app: FastifyInstance): void {
 	app.get<{
@@ -75,13 +91,6 @@ export function registerExportRoutes(app: FastifyInstance): void {
 			locale,
 			productWhere,
 		});
-		reply.header('Content-Type', 'text/csv; charset=utf-8');
-		reply.header(
-			'Content-Disposition',
-			`attachment; filename="${filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename)}`
-		);
-		reply.header('Cache-Control', 'private, no-store');
-		reply.header('X-Content-Type-Options', 'nosniff');
-		return reply.send(stream);
+		return sendCsv(reply, filename, stream);
 	});
 }

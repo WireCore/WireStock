@@ -1,0 +1,438 @@
+import type { AuditEntry } from './AuditService.js';
+import type { ExportLocale } from './ExportService.js';
+
+type Fields = Record<string, unknown>;
+type Words = Record<string, string>;
+type Entry = Pick<
+	AuditEntry,
+	| 'personId'
+	| 'personName'
+	| 'hidden'
+	| 'targetKind'
+	| 'targetName'
+	| 'action'
+	| 'before'
+	| 'after'
+>;
+
+/// The change log in words. `{x}` is the name of the target, `{role}`, `{team}`
+/// and `{merged}` are values of the change.
+const TEXTS: Record<
+	ExportLocale,
+	{
+		quotes: [string, string];
+		yes: string;
+		no: string;
+		days: [string, string];
+		top: string;
+		goneAccount: string;
+		otherPerson: string;
+		on: string;
+		off: string;
+		/// The column "changed" where it is not the name of the target.
+		subjects: Words;
+		areas: Words;
+		/// By kind and action; without one the changed fields are listed.
+		actions: Words;
+		fields: Words;
+		/// Of a field that comes or goes as a whole.
+		added: Words;
+		removed: Words;
+		image: [added: string, replaced: string, removed: string];
+		linked: [added: string, replaced: string, removed: string];
+		codeUnit: string;
+		sublocations: [string, string];
+		counts: Record<string, [string, string]>;
+		/// Values with a fixed set of words, by field.
+		values: Record<string, Words>;
+		modules: Words;
+	}
+> = {
+	de: {
+		quotes: ['„', '“'],
+		yes: 'ja',
+		no: 'nein',
+		days: ['Tag', 'Tage'],
+		top: 'oberste Ebene',
+		goneAccount: 'Gelöschtes Konto',
+		otherPerson: 'Andere Person',
+		on: '{x} eingeschaltet',
+		off: '{x} ausgeschaltet',
+		subjects: {
+			access: 'Zugriff',
+			import: 'CSV-Import',
+			modules: 'Module',
+			space: 'Einstellungen',
+		},
+		areas: {
+			catalog: 'Stammdaten',
+			locations: 'Orte',
+			access: 'Rechte',
+			settings: 'Einstellungen',
+		},
+		actions: {
+			'product.create': 'Produkt angelegt',
+			'product.delete': 'Produkt gelöscht',
+			'product.merge': 'Mit {merged} zusammengeführt',
+			'location.create': 'Ort angelegt',
+			'location.delete': 'Ort gelöscht',
+			'count.start': 'Inventur gestartet',
+			'count.reopen': 'Inventur wieder geöffnet',
+			'count.close': 'Inventur abgeschlossen',
+			'count.cancel': 'Inventur abgebrochen',
+			'user.add': '{x} als {role} hinzugefügt',
+			'user.join': '{x} hat die Einladung als {role} angenommen',
+			'user.remove': '{x}: Zugriff entzogen',
+			'team.add': 'Team {x} als {role} hinzugefügt',
+			'team.remove': 'Team {x}: Zugriff entzogen',
+			'invite.invite': '{x} als {role} eingeladen',
+			'invite.revoke': 'Einladung für {x} zurückgezogen',
+			'member.add': '{x} als {role} in die Organisation aufgenommen',
+			'member.join':
+				'{x} hat die Einladung in die Organisation als {role} angenommen',
+			'member.remove': '{x} aus der Organisation entfernt',
+			'teamMember.add': '{x} in das Team {team} aufgenommen',
+			'teamMember.remove': '{x} aus dem Team {team} entfernt',
+			'space.create': 'Bereich angelegt',
+		},
+		fields: {
+			name: 'Name',
+			category: 'Kategorie',
+			tags: 'Tags',
+			baseUnit: 'Basiseinheit',
+			manufacturer: 'Hersteller',
+			manufacturerNumber: 'Herstellernummer',
+			shelfLifeDays: 'Haltbarkeit',
+			openedLifeDays: 'Haltbarkeit nach dem Öffnen',
+			unit: 'Einheit',
+			code: 'Code',
+			minQuantity: 'Mindestbestand',
+			reorderQuantity: 'Bestellmenge',
+			defaultLocation: 'Standard-Ort',
+			type: 'Art',
+			movable: 'Beweglich',
+			parent: 'Liegt in',
+			mode: 'Modus',
+			timezone: 'Zeitzone',
+			'user.role': '{x}',
+			'team.role': 'Team {x}',
+			'member.role': '{x} in der Organisation',
+		},
+		added: { code: 'Code hinzugefügt', unit: 'Einheit hinzugefügt' },
+		removed: { code: 'Code entfernt', unit: 'Einheit entfernt' },
+		image: ['Bild hinzugefügt', 'Bild ersetzt', 'Bild entfernt'],
+		linked: [
+			'Mit der Produktdatenbank verknüpft',
+			'Mit einem anderen Eintrag der Produktdatenbank verknüpft',
+			'Verknüpfung mit der Produktdatenbank entfernt',
+		],
+		codeUnit: 'Einheit des Codes {x}',
+		sublocations: ['mit 1 Unterort', 'mit {n} Unterorten'],
+		counts: {
+			created: ['1 Produkt angelegt', '{n} Produkte angelegt'],
+			added: ['1 Zeile hinzugefügt', '{n} Zeilen hinzugefügt'],
+			set: ['1 Bestand gesetzt', '{n} Bestände gesetzt'],
+			locations: ['1 Ort angelegt', '{n} Orte angelegt'],
+		},
+		values: {
+			role: {
+				viewer: 'Betrachter',
+				member: 'Mitglied',
+				manager: 'Verwalter',
+				admin: 'Admin',
+				owner: 'Eigentümer',
+			},
+			mode: { household: 'Haushalt', business: 'Betrieb' },
+			type: {
+				room: 'Raum',
+				fridge: 'Kühlschrank',
+				freezer: 'Gefrierschrank',
+				shelf: 'Regal',
+				bin: 'Kiste',
+				vehicle: 'Fahrzeug',
+				warehouse: 'Lager',
+				container: 'Behälter',
+				other: 'Sonstiges',
+			},
+		},
+		modules: {
+			expiry: 'MHD und Erinnerungen',
+			shopping: 'Einkaufsliste',
+			minStock: 'Mindestbestand',
+			units: 'Einheiten mit Umrechnung',
+			inventory: 'Inventur',
+		},
+	},
+	en: {
+		quotes: ['“', '”'],
+		yes: 'yes',
+		no: 'no',
+		days: ['day', 'days'],
+		top: 'top level',
+		goneAccount: 'Deleted account',
+		otherPerson: 'Someone else',
+		on: '{x} switched on',
+		off: '{x} switched off',
+		subjects: {
+			access: 'Access',
+			import: 'CSV import',
+			modules: 'Modules',
+			space: 'Settings',
+		},
+		areas: {
+			catalog: 'Master data',
+			locations: 'Locations',
+			access: 'Permissions',
+			settings: 'Settings',
+		},
+		actions: {
+			'product.create': 'Product created',
+			'product.delete': 'Product deleted',
+			'product.merge': 'Merged with {merged}',
+			'location.create': 'Location created',
+			'location.delete': 'Location deleted',
+			'count.start': 'Stock count started',
+			'count.reopen': 'Stock count reopened',
+			'count.close': 'Stock count closed',
+			'count.cancel': 'Stock count cancelled',
+			'user.add': '{x} added as {role}',
+			'user.join': '{x} accepted the invitation as {role}',
+			'user.remove': '{x}: access removed',
+			'team.add': 'Team {x} added as {role}',
+			'team.remove': 'Team {x}: access removed',
+			'invite.invite': '{x} invited as {role}',
+			'invite.revoke': 'Invitation for {x} withdrawn',
+			'member.add': '{x} added to the organization as {role}',
+			'member.join':
+				'{x} accepted the invitation to the organization as {role}',
+			'member.remove': '{x} removed from the organization',
+			'teamMember.add': '{x} added to the team {team}',
+			'teamMember.remove': '{x} removed from the team {team}',
+			'space.create': 'Space created',
+		},
+		fields: {
+			name: 'Name',
+			category: 'Category',
+			tags: 'Tags',
+			baseUnit: 'Base unit',
+			manufacturer: 'Manufacturer',
+			manufacturerNumber: 'Manufacturer number',
+			shelfLifeDays: 'Shelf life',
+			openedLifeDays: 'Shelf life after opening',
+			unit: 'Unit',
+			code: 'Code',
+			minQuantity: 'Minimum stock',
+			reorderQuantity: 'Reorder quantity',
+			defaultLocation: 'Default location',
+			type: 'Type',
+			movable: 'Movable',
+			parent: 'Is in',
+			mode: 'Mode',
+			timezone: 'Time zone',
+			'user.role': '{x}',
+			'team.role': 'Team {x}',
+			'member.role': '{x} in the organization',
+		},
+		added: { code: 'Code added', unit: 'Unit added' },
+		removed: { code: 'Code removed', unit: 'Unit removed' },
+		image: ['Picture added', 'Picture replaced', 'Picture removed'],
+		linked: [
+			'Linked to the product database',
+			'Linked to another entry of the product database',
+			'Link to the product database removed',
+		],
+		codeUnit: 'Unit of the code {x}',
+		sublocations: ['with 1 sub-location', 'with {n} sub-locations'],
+		counts: {
+			created: ['1 product created', '{n} products created'],
+			added: ['1 line added', '{n} lines added'],
+			set: ['1 stock amount set', '{n} stock amounts set'],
+			locations: ['1 location created', '{n} locations created'],
+		},
+		values: {
+			role: {
+				viewer: 'viewer',
+				member: 'member',
+				manager: 'manager',
+				admin: 'admin',
+				owner: 'owner',
+			},
+			mode: { household: 'Household', business: 'Business' },
+			type: {
+				room: 'Room',
+				fridge: 'Fridge',
+				freezer: 'Freezer',
+				shelf: 'Shelf',
+				bin: 'Bin',
+				vehicle: 'Vehicle',
+				warehouse: 'Warehouse',
+				container: 'Container',
+				other: 'Other',
+			},
+		},
+		modules: {
+			expiry: 'Best-before dates and reminders',
+			shopping: 'Shopping list',
+			minStock: 'Minimum stock',
+			units: 'Units with conversion',
+			inventory: 'Stock counts',
+		},
+	},
+};
+
+/// An own entry only: a field may be called like something every object has.
+const word = (words: Words | undefined, key: string) =>
+	// eslint-disable-next-line security/detect-object-injection -- own entry
+	words && Object.hasOwn(words, key) ? words[key] : undefined;
+
+const isFields = (v: unknown): v is Fields =>
+	typeof v === 'object' && v !== null && !Array.isArray(v);
+/// `{amount, unit}`, for a unit of a product also with its `name`.
+type Amount = { amount: string; unit: string; name?: string };
+const isAmount = (v: unknown): v is Amount =>
+	isFields(v) && 'amount' in v && 'unit' in v;
+
+export const areaWord = (area: string, locale: ExportLocale) =>
+	// eslint-disable-next-line security/detect-object-injection -- closed union
+	word(TEXTS[locale].areas, area) ?? area;
+
+/// Who made the change, what was changed, and how, in the caller's language.
+/// Fields and actions without words are shown as they are stored.
+export function auditWords(entry: Entry, locale: ExportLocale) {
+	// eslint-disable-next-line security/detect-object-injection -- closed union
+	const w = TEXTS[locale];
+	const { targetKind: kind, action } = entry;
+	// Without a prototype: only what was stored is a field.
+	const own = (v: unknown) =>
+		Object.assign(Object.create(null) as Fields, v ?? {});
+	const [before, after] = [own(entry.before), own(entry.after)];
+	const fields = [
+		...new Set([...Object.keys(before), ...Object.keys(after)]),
+	];
+	const quote = (text: string) => w.quotes.join(text);
+	const number = (n: unknown) =>
+		new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(
+			Number(n)
+		);
+	const plural = ([one, many]: [string, string], n: unknown) =>
+		n === 1 ? one : many.replace('{n}', number(n));
+	const name = entry.targetName || w.goneAccount;
+
+	function value(field: string, v: unknown): string {
+		if (v == null || (Array.isArray(v) && !v.length))
+			return field === 'parent' ? w.top : '–';
+		if (typeof v === 'boolean') return v ? w.yes : w.no;
+		if (typeof v === 'number') {
+			return field.endsWith('LifeDays')
+				? `${number(v)} ${v === 1 ? w.days[0] : w.days[1]}`
+				: number(v);
+		}
+		if (typeof v === 'string') {
+			const fixed = Object.hasOwn(w.values, field);
+			// eslint-disable-next-line security/detect-object-injection -- own entry
+			return fixed ? (word(w.values[field], v) ?? v) : quote(v);
+		}
+		if (Array.isArray(v)) return v.map((x) => value(field, x)).join(', ');
+		if (isAmount(v)) {
+			const amount = `${number(v.amount)} ${v.unit}`;
+			return v.name === undefined ? amount : `${v.name} = ${amount}`;
+		}
+		return JSON.stringify(v);
+	}
+	const fill = (text: string) =>
+		text.replace(/\{(\w+)\}/g, (_, key: string) => {
+			if (key === 'x') return name;
+			// eslint-disable-next-line security/detect-object-injection -- our own texts
+			const v = after[key] ?? before[key];
+			return key === 'team' ? String(v) : value(key, v);
+		});
+
+	function change(field: string): string[] {
+		// eslint-disable-next-line security/detect-object-injection -- own keys
+		const [old, now] = [before[field], after[field]];
+		const step = (words: [string, string, string]) =>
+			words[old ? (now ? 1 : 2) : 0];
+		if (field === 'image') return [step(w.image)];
+		if (field === 'wcpdProductId') return [step(w.linked)];
+		if (field === 'modules') {
+			const [had, has] = [old, now].map((v) => (v ?? []) as string[]);
+			const say = (text: string, m: string) =>
+				text.replace('{x}', () => word(w.modules, m) ?? m);
+			return [
+				...has!
+					.filter((m) => !had!.includes(m))
+					.map((m) => say(w.on, m)),
+				...had!
+					.filter((m) => !has!.includes(m))
+					.map((m) => say(w.off, m)),
+			];
+		}
+		if (field === 'codeUnit') {
+			const unit = (v: unknown) => value('', (v as Fields)?.unit);
+			const code = String(((now ?? old) as Fields).code);
+			return [
+				`${w.codeUnit.replace('{x}', () => code)}: ${unit(old)} → ${unit(now)}`,
+			];
+		}
+		const whole = old === undefined ? w.added : w.removed;
+		if (old === undefined || now === undefined) {
+			const label = word(whole, field);
+			const v = now ?? old;
+			if (label) {
+				return [
+					`${label}: ${typeof v === 'string' ? v : value(field, v)}`,
+				];
+			}
+		}
+		const label =
+			word(w.fields, `${kind}.${field}`) ?? word(w.fields, field);
+		// "20 → 30 Stück": the unit once, if it is the same.
+		const from =
+			isAmount(old) &&
+			isAmount(now) &&
+			!('name' in now) &&
+			old.unit === now.unit
+				? number(old.amount)
+				: value(field, old);
+		return [
+			`${label ? fill(label) : field}: ${from} → ${value(field, now)}`,
+		];
+	}
+
+	const what: string[] = [];
+	const sentence = word(w.actions, `${kind}.${action}`);
+	if (kind === 'import' && action === 'import') {
+		for (const [key, forms] of Object.entries(w.counts)) {
+			// eslint-disable-next-line security/detect-object-injection -- our own keys
+			const n = after[key];
+			if (typeof n === 'number' && n > 0) what.push(plural(forms, n));
+		}
+	} else if (sentence) {
+		const { sublocations } = after;
+		what.push(
+			fill(sentence) +
+				(sublocations
+					? `, ${plural(w.sublocations, sublocations)}`
+					: '')
+		);
+	} else {
+		if (!['update', 'move'].includes(action)) what.push(action);
+		what.push(...fields.flatMap(change));
+	}
+
+	const access = ['user', 'team', 'invite', 'member', 'teamMember'];
+	const subject = access.includes(kind)
+		? 'access'
+		: kind === 'space' && fields.join() === 'modules'
+			? 'modules'
+			: kind;
+	return {
+		person: entry.hidden
+			? w.otherPerson
+			: entry.personId === null
+				? 'WireCloud'
+				: entry.personName || w.goneAccount,
+		changed: word(w.subjects, subject) ?? name,
+		what,
+	};
+}

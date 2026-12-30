@@ -9,6 +9,7 @@ import {
 	MAX_UNITS,
 	type OwnerKey,
 	ownerWhere,
+	recordProduct,
 	sameName,
 	withCodes,
 } from './ProductService.js';
@@ -24,6 +25,7 @@ function invalid(message: string, reason?: string): never {
 /// `mayRead`: for which spaces a refusal may name what is in the way.
 type Caller = {
 	userId: string;
+	spaceId: string;
 	locale: ExportLocale;
 	mayRead: (spaceId: string) => Promise<boolean>;
 };
@@ -146,7 +148,7 @@ async function merge(
 	ownerKey: OwnerKey,
 	keepId: string,
 	dropId: string,
-	{ mayRead, locale }: Caller
+	{ mayRead, locale, userId, spaceId }: Caller
 ) {
 	const done = await tx.product.count({
 		where: { id: dropId, mergedIntoId: keepId, ...ownerWhere(ownerKey) },
@@ -210,6 +212,10 @@ async function merge(
 	await tx.product.updateMany({
 		where: { id: dropId },
 		data: { deletedAt: new Date() },
+	});
+	await recordProduct(tx, { userId, spaceId }, keep, {
+		action: 'merge',
+		after: { merged: drop.name },
 	});
 }
 

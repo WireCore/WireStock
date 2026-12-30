@@ -34,7 +34,7 @@ const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
 };
 
 const BATCH = 500;
-const BOM = '﻿';
+export const BOM = '﻿';
 
 const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 	en: {
@@ -131,6 +131,12 @@ export function cell(value: Cell, sep: string): string {
 		: text;
 }
 
+/// A line of a file, separated as spreadsheets of the language expect.
+export function csvLine(cells: Cell[], locale: ExportLocale) {
+	const sep = locale === 'de' ? ';' : ',';
+	return cells.map((c) => cell(c, sep)).join(sep) + '\r\n';
+}
+
 /// In the units column (`Karton=12;Pack=6`) a `;`, `=` or backslash of a name
 /// follows a backslash; `parseUnits` of the import reads it.
 const escapeUnit = (name: string) => name.replace(/[\\;=]/g, '\\$&');
@@ -147,7 +153,7 @@ export function exportFilename(space: string, kind: string, day: string) {
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-function formats(locale: ExportLocale, timezone: string) {
+export function formats(locale: ExportLocale, timezone: string) {
 	const de = locale === 'de';
 	const num = (v: { toString(): string } | null) =>
 		new Num(
@@ -200,14 +206,12 @@ export async function exportCsv(args: {
 	productWhere: Prisma.ProductWhereInput;
 }): Promise<Readable> {
 	const { spaceId, kind, locale, productWhere } = args;
-	const sep = locale === 'de' ? ';' : ',';
 	const space = await prisma.space.findUniqueOrThrow({
 		where: { id: spaceId },
 		select: { timezone: true },
 	});
 	const f = formats(locale, space.timezone);
-	const line = (cells: Cell[]) =>
-		cells.map((c) => cell(c, sep)).join(sep) + '\r\n';
+	const line = (cells: Cell[]) => csvLine(cells, locale);
 
 	const locations = await prisma.location.findMany({
 		where: { spaceId },

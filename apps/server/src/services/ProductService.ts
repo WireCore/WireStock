@@ -2,6 +2,7 @@ import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
 import { OPEN_COUNT } from './CountState.js';
+import { type By, changed, record } from './AuditService.js';
 import { createFile, imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertWithinLimit } from './LimitService.js';
@@ -285,6 +286,46 @@ export const findProduct = (...filters: Prisma.ProductWhereInput[]) =>
 		include: withCodes,
 	});
 
+/// Creates a product for a person: with its event, so `tx` is a transaction.
+export async function addProduct(
+	by: By,
+	ownerKey: OwnerKey,
+	input: Parameters<typeof createProduct>[1],
+	tx: Prisma.TransactionClient
+) {
+	const product = await createProduct(ownerKey, input, tx);
+	await recordProduct(tx, by, product, { action: 'create' });
+	return product;
+}
+
+/// An event about a product; managers of all spaces of its owner see it.
+export const recordProduct = (
+	tx: Prisma.TransactionClient,
+	by: By,
+	product: Pick<
+		ProductWithCodes,
+		'id' | 'name' | 'ownerUserId' | 'organizationId'
+	>,
+	...changes: {
+		action: string;
+		before?: Record<string, unknown>;
+		after?: Record<string, unknown>;
+	}[]
+) =>
+	record(
+		tx,
+		keyOf(product),
+		{ userId: by.userId, viaSpaceId: by.spaceId },
+		...changes.map((c) => ({
+			area: 'catalog' as const,
+			kind: 'product' as const,
+			id: product.id,
+			name: product.name,
+			...c,
+		}))
+	);
+
+/// The import calls it directly: it has one event for all its lines.
 export async function createProduct(
 	ownerKey: OwnerKey,
 	input: ProductInput & { name: string; codes?: string[] | null },
@@ -392,6 +433,7 @@ export const sameName = (a: string, b: string) =>
 
 /// Applies `input` when the caller saw the current revision, else CONFLICT.
 export async function updateProduct(
+	by: By,
 	product: ProductWithCodes,
 	input: ProductInput & { revision: number }
 ) {
@@ -408,18 +450,36 @@ export async function updateProduct(
 					invalid('A unit of the product has this name');
 				}
 			}
-			return tx.product.updateMany({
+			// Locks the row: what is read then is what the edit replaces.
+			const seen = await tx.product.updateMany({
 				where: {
 					id: product.id,
 					revision: input.revision,
 					deletedAt: null,
 				},
+				data: { revision: { increment: 1 } },
+			});
+			if (!seen.count) return seen;
+			const now = await tx.product.findUniqueOrThrow({
+				where: { id: product.id },
+			});
+			await tx.product.updateMany({
+				where: { id: product.id },
 				data: {
 					...data,
-					searchText: searchTextOf({ ...product, ...data }),
-					revision: { increment: 1 },
+					searchText: searchTextOf({ ...now, ...data }),
 				},
 			});
+			const diff = changed(now, data);
+			if (diff) {
+				await recordProduct(
+					tx,
+					by,
+					{ ...now, ...data },
+					{ action: 'update', ...diff }
+				);
+			}
+			return seen;
 		},
 		{ isolationLevel: 'ReadCommitted' }
 	);
@@ -434,6 +494,7 @@ export const MAX_BULK = 200;
 /// Sets category and manufacturer and adds tags for products of one catalog:
 /// all of them or none. Empty fields stay as they are.
 export async function updateProducts(
+	by: By,
 	ownerKey: OwnerKey,
 	ids: string[],
 	input: {
@@ -475,6 +536,12 @@ export async function updateProducts(
 						searchText: searchTextOf({ ...p, ...data, tags }),
 					},
 				});
+				const diff = changed(p, { ...data, tags });
+				if (diff)
+					await recordProduct(tx, by, p, {
+						action: 'update',
+						...diff,
+					});
 			}
 			return tx.product.findMany({
 				where,
@@ -534,8 +601,8 @@ export async function completeProduct(
 /// picture where there is none; the name only with `takeName`, another link only
 /// with `replace`. The caller waits for the picture at most two seconds.
 export async function linkToWcpd(
+	by: By,
 	product: ProductWithCodes,
-	userId: string,
 	input: {
 		gtin: string;
 		wcpdProductId: string;
@@ -548,7 +615,7 @@ export async function linkToWcpd(
 		(await searchByGtin(code)).find((h) => h.id === input.wcpdProductId) ??
 		invalid('Not in the product database', 'WCPD_GONE');
 	const ownerKey = keyOf(product);
-	const linked = await changeUnits(product, async (tx) => {
+	const linked = await changeProduct(by, product, async (tx) => {
 		const existing = await tx.productCode.findUnique({
 			where: { ownerKey_code: { ownerKey, code } },
 		});
@@ -578,9 +645,13 @@ export async function linkToWcpd(
 			where: { id: product.id },
 			data: { ...data, searchText: searchTextOf({ ...now, ...data }) },
 		});
+		return changed(now, {
+			...data,
+			...(!existing && { code }),
+		});
 	});
 	await atMostTwoSeconds(
-		takeWcpdImage(ownerKey, userId, linked, hit.imageId)
+		takeWcpdImage(ownerKey, by.userId, linked, hit.imageId)
 	);
 	return (await findProduct({ id: product.id })) ?? linked;
 }
@@ -589,6 +660,7 @@ export async function linkToWcpd(
 /// Refused while it has stock anywhere: it could no longer be booked off.
 /// Under the catalog lock, which every booking takes too.
 export async function deleteProduct(
+	by: By,
 	product: ProductWithCodes,
 	revision: number
 ) {
@@ -617,6 +689,7 @@ export async function deleteProduct(
 			await tx.productCode.deleteMany({
 				where: { productId: product.id },
 			});
+			await recordProduct(tx, by, product, { action: 'delete' });
 			// Nothing keeps ordering it; lines a person wrote stay. So do the
 			// settings: who saw the product through one must learn it is gone.
 			const ofProduct = { productId: product.id };
@@ -628,15 +701,23 @@ export async function deleteProduct(
 	return true;
 }
 
+/// A unit in an event: "Karton = 12 Stück".
+const unitText = (
+	{ name, factor }: { name: string; factor: Prisma.Decimal },
+	{ baseUnit }: { baseUnit: string }
+) => ({ name, amount: factor.toString(), unit: baseUnit });
+
 export async function addCode(
+	by: By,
 	product: ProductWithCodes,
 	code: string,
 	unitId?: string | null
 ) {
 	const clean = normalizeCode(code);
 	const ownerKey = keyOf(product);
-	return changeUnits(product, async (tx) => {
-		if (unitId != null) await unitOf(tx, product.id, unitId);
+	return changeProduct(by, product, async (tx) => {
+		const unit =
+			unitId != null ? await unitOf(tx, product.id, unitId) : null;
 		const existing = await tx.productCode.findUnique({
 			where: { ownerKey_code: { ownerKey, code: clean } },
 		});
@@ -646,6 +727,14 @@ export async function addCode(
 				where: { id: existing.id },
 				data: { unitId: unitId ?? null },
 			});
+			if (existing.unitId === (unitId ?? null)) return null;
+			const old = existing.unitId
+				? await unitOf(tx, product.id, existing.unitId)
+				: null;
+			return {
+				before: { codeUnit: { code: clean, unit: old?.name ?? null } },
+				after: { codeUnit: { code: clean, unit: unit?.name ?? null } },
+			};
 		} else {
 			await tx.productCode.create({
 				data: {
@@ -655,6 +744,7 @@ export async function addCode(
 					ownerKey,
 				},
 			});
+			return { after: { code: clean } };
 		}
 	});
 }
@@ -662,10 +752,15 @@ export async function addCode(
 export const MAX_UNITS = 20;
 
 /// Runs `work` under the catalog lock, bumps the product's revision (so sync
-/// sees the change) and returns the product.
-async function changeUnits(
+/// sees the change), records what `work` says it changed (null: nothing) and
+/// returns the product.
+async function changeProduct(
+	by: By,
 	product: ProductWithCodes,
-	work: (tx: Prisma.TransactionClient) => Promise<void>
+	work: (tx: Prisma.TransactionClient) => Promise<{
+		before?: Record<string, unknown>;
+		after?: Record<string, unknown>;
+	} | null>
 ) {
 	return codesUnique(
 		prisma.$transaction(
@@ -676,11 +771,18 @@ async function changeUnits(
 					data: { revision: { increment: 1 } },
 				});
 				if (!count) invalid('Product is gone');
-				await work(tx);
-				return tx.product.findUniqueOrThrow({
+				const change = await work(tx);
+				const now = await tx.product.findUniqueOrThrow({
 					where: { id: product.id },
 					include: withCodes,
 				});
+				if (change) {
+					await recordProduct(tx, by, now, {
+						action: 'update',
+						...change,
+					});
+				}
+				return now;
 			},
 			{ isolationLevel: 'ReadCommitted' }
 		)
@@ -745,11 +847,12 @@ async function unitColumns(
 }
 
 export async function addUnit(
+	by: By,
 	product: ProductWithCodes,
 	input: { name: string; factor: string; code?: string | null }
 ) {
 	const code = input.code?.trim() ? normalizeCode(input.code) : null;
-	return changeUnits(product, async (tx) => {
+	return changeProduct(by, product, async (tx) => {
 		const { name, factor } = await unitColumns(tx, product.id, input);
 		const count = await tx.productUnit.count({
 			where: { productId: product.id },
@@ -771,19 +874,34 @@ export async function addUnit(
 				}),
 			},
 		});
+		const unit = unitText({ name: name!, factor: factor! }, product);
+		return { after: { unit, ...(code && { code }) } };
 	});
 }
 
 export function updateUnit(
+	by: By,
 	product: ProductWithCodes,
 	unitId: string,
 	input: { name?: string | null; factor?: string | null }
 ) {
-	return changeUnits(product, async (tx) => {
-		await unitOf(tx, product.id, unitId);
+	return changeProduct(by, product, async (tx) => {
+		const old = await unitOf(tx, product.id, unitId);
 		const data = await unitColumns(tx, product.id, input, unitId);
 		await tx.productUnit.update({ where: { id: unitId }, data });
-		if (!data.factor) return;
+		const diff = changed(
+			{ unit: unitText(old, product) },
+			{
+				unit: unitText(
+					{
+						name: data.name ?? old.name,
+						factor: data.factor ?? old.factor,
+					},
+					product
+				),
+			}
+		);
+		if (!data.factor) return diff;
 		// The suggested amounts follow; creating nothing, the catalog lock is
 		// enough.
 		for (const { spaceId, reorderQuantity } of await reordersIn(
@@ -793,17 +911,22 @@ export function updateUnit(
 			if (reorderQuantity) toBase(reorderQuantity, data.factor);
 			await syncMinStock(tx, null, spaceId, [product.id]);
 		}
+		return diff;
 	});
 }
 
 /// Removing a unit the product does not have changes nothing; its codes go
 /// with it, reorder amounts in it become base units.
-export async function removeUnit(product: ProductWithCodes, unitId: string) {
+export async function removeUnit(
+	by: By,
+	product: ProductWithCodes,
+	unitId: string
+) {
 	const where = { id: unitId, productId: product.id };
 	if (!(await prisma.productUnit.count({ where }))) return product;
-	return changeUnits(product, async (tx) => {
+	return changeProduct(by, product, async (tx) => {
 		const unit = await tx.productUnit.findFirst({ where });
-		if (!unit) return;
+		if (!unit) return null;
 		for (const { spaceId, reorderQuantity } of await reordersIn(
 			tx,
 			unitId
@@ -820,16 +943,25 @@ export async function removeUnit(product: ProductWithCodes, unitId: string) {
 			await syncMinStock(tx, null, spaceId, [product.id]);
 		}
 		await tx.productUnit.deleteMany({ where });
+		return { before: { unit: unitText(unit, product) } };
 	});
 }
 
 /// Sets the image (a file of this catalog, checked by the policy).
-export async function setImage(product: ProductWithCodes, fileId: string) {
-	// updateMany is one statement: `update` reads first, and MariaDB refuses
-	// (1020) when the row changed in between.
-	await prisma.product.updateMany({
-		where: { id: product.id },
-		data: { imageFileId: fileId, revision: { increment: 1 } },
+export async function setImage(
+	by: By,
+	product: ProductWithCodes,
+	fileId: string
+) {
+	await changeProduct(by, product, async (tx) => {
+		const { imageFileId } = await tx.product.findUniqueOrThrow({
+			where: { id: product.id },
+		});
+		await tx.product.updateMany({
+			where: { id: product.id },
+			data: { imageFileId: fileId },
+		});
+		return imageChange(imageFileId, fileId);
 	});
 	return findProduct({ id: product.id }).then(
 		(p) => p ?? invalid('Product is gone')
@@ -837,21 +969,33 @@ export async function setImage(product: ProductWithCodes, fileId: string) {
 }
 
 /// Removing a code the product does not have changes nothing.
-export async function removeCode(product: ProductWithCodes, code: string) {
+export async function removeCode(
+	by: By,
+	product: ProductWithCodes,
+	code: string
+) {
 	const where = { productId: product.id, code: normalizeCode(code) };
 	if (!(await prisma.productCode.count({ where }))) return product;
-	return changeUnits(product, async (tx) => {
-		await tx.productCode.deleteMany({ where });
+	return changeProduct(by, product, async (tx) => {
+		const { count } = await tx.productCode.deleteMany({ where });
+		return count ? { before: { code: where.code } } : null;
 	});
 }
+
+/// Of a picture an event only says whether there was and is one.
+export const imageChange = (before: string | null, after: string | null) =>
+	before === after
+		? null
+		: { before: { image: !!before }, after: { image: !!after } };
 
 /// The live product of the catalog with this name (case-insensitive, accents
 /// count), else a new one. Bookings use it for free-text articles, inside a
 /// transaction that holds `lockCatalog`, so parallel bookings create it once.
 export async function findOrCreateByName(
+	by: By,
 	ownerKey: OwnerKey,
 	name: string,
-	db: Prisma.TransactionClient = prisma,
+	db: Prisma.TransactionClient,
 	baseUnit?: string | null
 ) {
 	const clean = text(name, 'name', 255);
@@ -865,7 +1009,7 @@ export async function findOrCreateByName(
 	const found = candidates.find((p) => p.name.toLowerCase() === lower);
 	if (found) return found;
 	await assertWithinLimit(db, ownerKey, { key: 'products' });
-	return createProduct(ownerKey, { name: clean, baseUnit }, db);
+	return addProduct(by, ownerKey, { name: clean, baseUnit }, db);
 }
 
 /// Locks the catalog owner's row until the transaction ends: product creation

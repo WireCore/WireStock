@@ -3,6 +3,7 @@ import prisma from '../database.js';
 import { Prisma, type Product } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { changed, record, spaceScope } from './AuditService.js';
 import {
 	idOrMerged,
 	lockCatalog,
@@ -307,10 +308,10 @@ export async function setSetting(
 	input: SettingInput
 ) {
 	return underBookingLocks(key.spaceId, async (tx) => {
-		const live = await tx.product.count({
-			where: { id: key.productId, deletedAt: null },
-		});
-		if (!live) invalid('Product is gone');
+		const product =
+			(await tx.product.findFirst({
+				where: { id: key.productId, deletedAt: null },
+			})) ?? invalid('Product is gone');
 		const current = await getSetting(key, tx);
 		if (current.revision !== input.revision) throw conflictError(current);
 		const reorderQuantity = amount(
@@ -351,10 +352,60 @@ export async function setSetting(
 			});
 			if (!location) invalid('Invalid defaultLocationId');
 		}
+		const diff = changed(
+			await settingWords(tx, product.baseUnit, current),
+			await settingWords(tx, product.baseUnit, data)
+		);
 		await writeSetting(tx, key, data);
+		if (diff) {
+			await record(
+				tx,
+				spaceScope(key.spaceId),
+				{ userId },
+				{
+					area: 'catalog',
+					kind: 'product',
+					id: product.id,
+					name: product.name,
+					action: 'update',
+					...diff,
+				}
+			);
+		}
 		await syncMinStock(tx, userId, key.spaceId, [key.productId]);
 		return getSetting(key, tx);
 	});
+}
+
+/// A setting with the names of its unit and location, for an event.
+async function settingWords(
+	tx: Tx,
+	baseUnit: string,
+	s: Pick<
+		Awaited<ReturnType<typeof getSetting>>,
+		| 'minQuantity'
+		| 'reorderQuantity'
+		| 'reorderUnitId'
+		| 'defaultLocationId'
+	>
+) {
+	const unit =
+		s.reorderUnitId &&
+		(await tx.productUnit.findUnique({ where: { id: s.reorderUnitId } }));
+	const location =
+		s.defaultLocationId &&
+		(await tx.location.findUnique({ where: { id: s.defaultLocationId } }));
+	return {
+		minQuantity: s.minQuantity && {
+			amount: s.minQuantity.toString(),
+			unit: baseUnit,
+		},
+		reorderQuantity: s.reorderQuantity && {
+			amount: s.reorderQuantity.toString(),
+			unit: unit ? unit.name : baseUnit,
+		},
+		defaultLocation: location ? location.name : null,
+	};
 }
 
 /// Writes the row whose new `revision` is one above the stored one.

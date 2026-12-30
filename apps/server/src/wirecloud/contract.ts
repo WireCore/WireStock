@@ -3,6 +3,7 @@ import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { ErrorCodes } from '../utils/ErrorCodes.js';
+import { recordingAccess } from '../services/AccessAudit.js';
 import { removeAccess, removeTeamMembers } from './access.js';
 
 /// The contract claim `wc` of WireCloud's ID token (`VERTRAG.md` 6.2, 10.4):
@@ -420,7 +421,11 @@ export async function applyContract(
 ): Promise<void> {
 	for (let attempt = 0; ; attempt += 1) {
 		try {
-			await prisma.$transaction((tx) => apply(tx, user, contract));
+			await prisma.$transaction((tx) =>
+				recordingAccess(tx, { userId: user.id }, null, () =>
+					apply(tx, user, contract)
+				)
+			);
 			return;
 		} catch (error) {
 			if (attempt < 2 && (error as { code?: string }).code === 'P2002')

@@ -2,6 +2,7 @@ import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { uuidv7 } from '../utils/uuid.js';
+import { recordImport } from './AuditService.js';
 import { productsLeft } from './LimitService.js';
 import { assertMovementId } from './LocationService.js';
 import {
@@ -922,6 +923,7 @@ export async function importRows(
 		const stored: Prisma.ImportLineCreateManyInput[] = [];
 		/// Whether stock was added, by product.
 		const touched = new Map<string, boolean>();
+		let locations = 0;
 
 		const run = async (row: ImportRow): Promise<Result> => {
 			const { line, mode } = row;
@@ -961,6 +963,7 @@ export async function importRows(
 				return { line, outcome: 'failed', reason: 'FAILED' };
 			}
 			commit(state, p);
+			locations += p.fresh.length;
 			const result: Result = {
 				line,
 				outcome: p.isNew
@@ -996,6 +999,15 @@ export async function importRows(
 		for (const row of rows) results.push(await run(row));
 
 		await tx.importLine.createMany({ data: stored });
+		const count = (outcome: Result['outcome']) =>
+			stored.filter((l) => (l.result as Stored).outcome === outcome)
+				.length;
+		await recordImport(tx, { userId: who.userId, spaceId }, importId, {
+			created: count('created'),
+			added: count('added'),
+			set: count('set'),
+			locations,
+		});
 		for (const added of [true, false]) {
 			const ids = [...touched.keys()].filter(
 				(id) => touched.get(id) === added

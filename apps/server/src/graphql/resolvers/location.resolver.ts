@@ -54,12 +54,14 @@ export const locationResolvers = {
 			_: unknown,
 			{
 				input,
-			}: { input: Parameters<typeof LocationService.createLocation>[0] },
+			}: { input: Parameters<typeof LocationService.createLocation>[1] },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			await assertSpaceRole(ctx, input.spaceId, 'manager');
-			return withHttpErrors(LocationService.createLocation(input));
+			return withHttpErrors(
+				LocationService.createLocation(user.id, input)
+			);
 		},
 		updateLocation: async (
 			_: unknown,
@@ -77,10 +79,10 @@ export const locationResolvers = {
 			},
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const location = await assertLocationRole(ctx, id, 'manager');
 			return withHttpErrors(
-				LocationService.updateLocation(location, input)
+				LocationService.updateLocation(user.id, location, input)
 			);
 		},
 		deleteLocation: async (
@@ -88,10 +90,10 @@ export const locationResolvers = {
 			{ id, revision }: Id & { revision: number },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const location = await assertLocationRole(ctx, id, 'manager');
 			return withHttpErrors(
-				LocationService.deleteLocation(location, revision)
+				LocationService.deleteLocation(user.id, location, revision)
 			);
 		},
 		setLocationImage: async (
@@ -99,7 +101,7 @@ export const locationResolvers = {
 			{ id, fileId }: Id & { fileId?: string | null },
 			ctx: Context
 		) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			const location = await assertLocationRole(ctx, id, 'manager');
 			// Null removes the photo.
 			if (fileId != null) {
@@ -110,7 +112,7 @@ export const locationResolvers = {
 				);
 			}
 			// shortcut: the replaced object stays in S3, delete it with a cleanup job.
-			return LocationService.setImage(location, fileId ?? null);
+			return LocationService.setImage(user.id, location, fileId ?? null);
 		},
 		moveLocation: async (
 			_: unknown,

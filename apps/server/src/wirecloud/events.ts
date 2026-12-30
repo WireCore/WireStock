@@ -1,6 +1,7 @@
 import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
+import { recordingAccess } from '../services/AccessAudit.js';
 import { removeAccess, removeTeamMembers } from './access.js';
 import {
 	addTeamMember,
@@ -169,6 +170,15 @@ async function teamIn(tx: Tx, company: unknown, team: unknown) {
 		select: { id: true },
 	});
 	return local?.id;
+}
+
+/// Whose access the event can change: a person's, a company's, or anybody's.
+async function concerns(tx: Tx, event: ContractEventInput) {
+	if (event.type === 'membership.snapshot') return {};
+	if (event.account)
+		return { userId: (await localId(tx, 'user', event.account)) ?? '' };
+	const id = await localId(tx, 'company', event.company);
+	return { organizationIds: id ? [id] : [] };
 }
 
 async function apply(tx: Tx, event: ContractEventInput): Promise<void> {
@@ -442,7 +452,14 @@ export async function applyEvents(
 					return 'ignored';
 				}
 				const ok = wellFormed(event);
-				if (ok) await apply(tx, event);
+				if (ok) {
+					await recordingAccess(
+						tx,
+						await concerns(tx, event),
+						null,
+						() => apply(tx, event)
+					);
+				}
 				await tx.contractEvent.create({
 					data: {
 						issuer: toolIssuer,

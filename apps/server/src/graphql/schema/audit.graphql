@@ -1,0 +1,54 @@
+enum AuditArea {
+	"Products, codes, units, minimum stock, CSV imports."
+	catalog
+	"Locations and stock counts."
+	locations
+	"Who may use the space; invitations."
+	access
+	"Name, mode, modules and time zone of the space."
+	settings
+}
+
+"A change in words, in the caller's language."
+type AuditEntry {
+	id: ID!
+	at: DateTime!
+	area: AuditArea!
+	"Null for WireCloud and for a person the caller may not know; `person` says which."
+	personId: ID
+	person: String!
+	"What was changed: the name it had after the change, or e.g. Access."
+	changed: String!
+	"One line per change, e.g. Minimum stock: 20 → 30 Stück."
+	what: [String!]!
+}
+
+type AuditPage {
+	"Newest first, at most 50."
+	entries: [AuditEntry!]!
+	"For the next page; null on the last one."
+	cursor: String
+	"Since when changes are recorded here."
+	since: DateTime!
+	"The people the filter can name."
+	people: [MovementUser!]!
+}
+
+input AuditFilter {
+	area: AuditArea
+	personId: ID
+	"Included."
+	from: DateTime
+	"Not included."
+	to: DateTime
+}
+
+extend type Query {
+	"""
+	Manager, also in a read-only space. The changes of this space, and those of the
+	catalog it shares with the other spaces of its owner. Owners and admins of its
+	organization also see who joined or left it and its teams. Stock changes are in
+	movements. CSV: GET /api/v1/spaces/:id/changes.csv.
+	"""
+	auditLog(spaceId: ID!, filter: AuditFilter, cursor: String): AuditPage!
+}

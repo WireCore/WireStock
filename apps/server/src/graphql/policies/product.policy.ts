@@ -15,7 +15,7 @@ type PolicyContext = Pick<Context, 'user' | 'prisma'>;
 
 /// Whether the caller sees an owner's whole catalog: they manage a space of
 /// that owner or are a member of the owning organization.
-async function seesWholeCatalog(ctx: PolicyContext, ownerKey: OwnerKey) {
+export async function seesWholeCatalog(ctx: PolicyContext, ownerKey: OwnerKey) {
 	const userId = ctx.user?.id;
 	if (!userId) return false;
 	const { ownerUserId, organizationId } = ownerWhere(ownerKey);

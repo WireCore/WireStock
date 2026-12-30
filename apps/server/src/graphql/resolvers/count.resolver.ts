@@ -111,7 +111,12 @@ export const countResolvers = {
 			const user = await requireUser(ctx);
 			const session = await assertCountRole(ctx, id, 'manager');
 			return withHttpErrors(
-				CountService.reopenCount(session, revision, fileLocale(user))
+				CountService.reopenCount(
+					user.id,
+					session,
+					revision,
+					fileLocale(user)
+				)
 			);
 		},
 		closeCount: async (

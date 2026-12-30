@@ -749,6 +749,48 @@ model ReminderLog {
   @@id([userId, day])
 }
 
+enum AuditArea {
+  catalog
+  locations
+  access
+  settings
+}
+
+/// A change by a person or by WireCloud, written in its transaction
+/// (`AuditService`). Kept without a limit; stock changes are in `Movement`.
+model AuditEvent {
+  id           BigInt    @id @default(autoincrement())
+  /// Who may see it: `s:<spaceId>` for a change of one space, or the owner
+  /// (`u:<userId>`, `o:<organizationId>`) for one of the catalog or of the
+  /// organization's people. No foreign keys: an insert would wait for the locks
+  /// of bookings, which wait for the changed row.
+  scope        String    @db.VarChar(200)
+  at           DateTime  @default(now())
+  /// Null: WireCloud.
+  personId     String?   @db.VarChar(191)
+  /// At that time; emptied when the account is gone.
+  personName   String    @db.VarChar(255)
+  /// The space it was done in, for a change of the owner's scope.
+  viaSpaceId   String?   @db.VarChar(191)
+  area         AuditArea
+  targetKind   String    @db.VarChar(32)
+  targetId     String    @db.VarChar(191)
+  /// At that time; for an invitation the e-mail.
+  targetName   String    @db.VarChar(255)
+  /// The account the change is about; `targetName` is emptied when it is gone.
+  targetUserId String?   @db.VarChar(191)
+  action       String    @db.VarChar(32)
+  /// Only the changed fields.
+  before       Json?
+  after        Json?
+
+  @@index([scope, at])
+  @@index([scope, personId, at])
+  @@index([personId])
+  @@index([targetUserId])
+  @@index([targetId])
+}
+
 /// WireCloud ids of users, organisations and teams (`VERTRAG.md` 8.2).
 /// `kind`: `user`, `company` or `team`. Organisations without a row are local.
 model ExternalRef {

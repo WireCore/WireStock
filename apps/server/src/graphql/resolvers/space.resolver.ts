@@ -170,9 +170,9 @@ export const spaceResolvers = {
 			return run(SpaceService.revokeGrant(user.id, spaceId, id));
 		},
 		revokeSpaceInvite: async (_: unknown, { id }: Id, ctx: Context) => {
-			await requireUser(ctx);
+			const user = await requireUser(ctx);
 			await assertManagerOf(ctx, 'spaceInvite', id);
-			return SpaceService.revokeInvite(id);
+			return SpaceService.revokeInvite(user.id, id);
 		},
 	},
 };
