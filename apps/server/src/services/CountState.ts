@@ -398,13 +398,14 @@ export const namesRow = (
 		r.allLots ? datesKey(r) === datesKey(row) : rowKey(r) === rowKey(row)
 	);
 
-/// The rows of the same lot this count adds goods to, if it did not name `row`
-/// itself: those goods may be the ones that lie in `row`.
+/// The rows of the same lot, or of no lot, this count adds goods to, if it did
+/// not name `row` (one of a lot) itself: they may be the goods that lie in `row`.
+/// Who counts a lot the server does not know yet can only count it without one.
 export function addsBeside(line: Line, row: RowKey): LineRow[] | null {
 	const named = line.rows.filter((r) => r.counted);
 	if (named.some((r) => rowKey(r) === rowKey(row))) return null;
 	const added = named.filter(
-		(r) => r.lotId === row.lotId && r.correction.gt(0)
+		(r) => (!r.lotId || r.lotId === row.lotId) && r.correction.gt(0)
 	);
 	return added.length ? added : null;
 }

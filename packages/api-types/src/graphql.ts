@@ -181,6 +181,8 @@ export type CountRowInput = {
    * Where the lot does not lie, both can be left out: unopened, with the lot's date.
    * A new row has the lot's date; only an opened one may have an earlier one of its
    * own. Another date is refused (LOT_DATE).
+   * A row only an earlier count of this session found, which is not in stock yet, is
+   * taken back by leaving it out of the new count, not by sending 0.
    */
   lotId?: string | number | null | undefined;
   openedOn?: string | null | undefined;

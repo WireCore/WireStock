@@ -749,7 +749,8 @@ async function takenBack(
 
 /// A late booking brought goods into a row of a lot, and a count made after it
 /// that did not name this row found more in another one: they may be the same
-/// goods. Nobody can tell, so the rows of the lot there are to be checked.
+/// goods. Nobody can tell, so the rows of the lot there are to be checked, and
+/// the one without a lot the count added to.
 async function markDoubled(
 	tx: Tx,
 	namedId: string,
@@ -778,12 +779,20 @@ async function markDoubled(
 			if (!line || row.locationId !== locationId) continue;
 			const added = addsBeside(line, row);
 			if (!added) continue;
-			const lot = { productId, locationId, lotId: row.lotId };
-			const held = await tx.stockItem.findMany({
-				where: { ...lot, quantity: { gt: 0 } },
-			});
-			const holds = (r: RowKey) =>
-				held.some((h) => rowKey(changeOf(h, h.quantity)) === rowKey(r));
+			const lots = [{ lotId: row.lotId }, { lotId: null }];
+			const is = (h: StockItem, r: RowKey) =>
+				rowKey(changeOf(h, h.quantity)) === rowKey(r);
+			const held = (
+				await tx.stockItem.findMany({
+					where: {
+						productId,
+						locationId,
+						OR: lots,
+						quantity: { gt: 0 },
+					},
+				})
+			).filter((h) => h.lotId || added.some((r) => is(h, r)));
+			const holds = (r: RowKey) => held.some((h) => is(h, r));
 			// Closing an open count is still to add them.
 			if (holds(row) && (open || added.some(holds))) {
 				await tx.stockItem.updateMany({

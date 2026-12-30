@@ -1352,7 +1352,10 @@ describe('stock counts', () => {
 		}
 		const row = (expiresOn: string | null) =>
 			prisma.stockItem.findFirstOrThrow({
-				where: { expiresOn: expiresOn && new Date(expiresOn) },
+				where: {
+					expiresOn: expiresOn && new Date(expiresOn),
+					openedOn: null,
+				},
 			});
 		const dated = (t: Awaited<ReturnType<typeof setup>>) =>
 			t.book('receive', '5', {
@@ -1411,6 +1414,75 @@ describe('stock counts', () => {
 				first ? ['1 !', '1 !', '4 !'] : ['1 !', '4 !']
 			);
 			expect(await t.marks()).toEqual(['1 !', '1 !', '4 !']);
+		});
+
+		it.each([
+			['batch', '5'],
+			['serial', '1'],
+		])(
+			'a new %s that was counted without a number',
+			async (tracking, n) => {
+				const t = await setup(tracking);
+				// The count does not touch it: never marked.
+				await t.book('receive', '2', { occurredAt: at(-59) });
+				await prisma.stockItem.updateMany({
+					data: { needsReview: false },
+				});
+				const id = await t.start();
+				await t.count(id, {
+					rows: [{ expiresOn: JAN, lotId: null, quantity: n }],
+					countedAt: at(-30),
+				});
+				if (first) await t.close(id);
+				await t.book('receive', n, {
+					lotCode: 'A',
+					expiresOn: JAN,
+					occurredAt: at(-40),
+				});
+				const marks = async () =>
+					(
+						await prisma.stockItem.findMany({
+							where: {
+								quantity: { not: 0 },
+								needsReview: true,
+							},
+							include: { lot: true },
+						})
+					)
+						.map((r) => r.lot?.code ?? '-')
+						.sort();
+				expect(await marks()).toEqual(first ? ['-', 'A'] : ['A']);
+				if (!first) await t.close(id);
+				expect(await t.stock()).toEqual(
+					['- 2', `- ${n}`, `A ${n}`].sort()
+				);
+				expect(await marks()).toEqual(['-', 'A']);
+			}
+		);
+
+		it('a new batch beside goods without a number that were as expected', async () => {
+			const t = await setup();
+			await t.book('receive', '3', {
+				expiresOn: JAN,
+				occurredAt: at(-59),
+			});
+			await prisma.stockItem.updateMany({ data: { needsReview: false } });
+			const id = await t.start();
+			await t.count(id, {
+				rows: [{ expiresOn: JAN, lotId: null, quantity: '3' }],
+				countedAt: at(-30),
+			});
+			if (first) await t.close(id);
+			await t.book('receive', '5', {
+				lotCode: 'A',
+				expiresOn: JAN,
+				occurredAt: at(-40),
+			});
+			if (!first) await t.close(id);
+			expect(await t.stock()).toEqual(['- 3', 'A 5']);
+			expect(
+				await prisma.stockItem.count({ where: { needsReview: true } })
+			).toBe(0);
 		});
 
 		it('is not marked where nothing is there twice', async () => {

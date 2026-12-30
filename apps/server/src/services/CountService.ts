@@ -12,6 +12,7 @@ import {
 	addsBeside,
 	closedLines,
 	type CountedRow,
+	dayDate,
 	dayText,
 	differs,
 	type KnownRow,
@@ -834,7 +835,8 @@ export const closeCount = (
 	);
 
 /// The lots `markDoubled` marked a row of that nobody counted since, while
-/// closing adds goods to another one: all their rows stay to be checked.
+/// closing adds goods to another one or to one without a lot: all these rows
+/// stay to be checked.
 async function doubledLots(tx: Tx, session: Session, lines: Line[]) {
 	const marked = await tx.stockItem.findMany({
 		where: {
@@ -845,20 +847,26 @@ async function doubledLots(tx: Tx, session: Session, lines: Line[]) {
 			quantity: { gt: 0 },
 		},
 	});
-	return marked
-		.filter((item) => {
-			const line = lines.find(
-				(l) =>
-					l.productId === item.productId &&
-					l.locationId === item.locationId
-			);
-			return line && addsBeside(line, changeOf(item, item.quantity));
-		})
-		.map(({ productId, locationId, lotId }) => ({
-			productId,
-			locationId,
-			lotId,
-		}));
+	return marked.flatMap((item) => {
+		const { productId, locationId, lotId } = item;
+		const line = lines.find(
+			(l) => l.productId === productId && l.locationId === locationId
+		);
+		const added = line && addsBeside(line, changeOf(item, item.quantity));
+		if (!added) return [];
+		const place = { productId, locationId };
+		return [
+			{ ...place, lotId },
+			...added
+				.filter((r) => !r.lotId)
+				.map((r) => ({
+					...place,
+					lotId: null,
+					expiresOn: dayDate(r.expiresOn),
+					openedOn: dayDate(r.openedOn),
+				})),
+		];
+	});
 }
 
 /// A counted row has nothing left to check, also where nothing was wrong.
