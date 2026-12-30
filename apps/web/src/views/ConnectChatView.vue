@@ -22,7 +22,7 @@
 	const local =
 		!!target &&
 		(target.protocol !== 'https:' ||
-			/^(.+\.)?localhost\.?$|^127\.|^\[::1\]$|^\[::ffff:7f/.test(
+			/^localhost\.?$|\.localhost\.?$|^127\.|^\[::1\]$|^\[::ffff:7f/.test(
 				target.hostname
 			));
 	// The host of `someapp://claude.ai` says nothing about where it goes.
