@@ -1,7 +1,15 @@
 import * as SecureStore from 'expo-secure-store';
 import { afterEach, expect, it, vi } from 'vitest';
-import { getToken, loadSession, setToken, signOut, tokenFailure } from './auth';
+import {
+	getToken,
+	loadSession,
+	setAccount,
+	setToken,
+	signOut,
+	tokenFailure,
+} from './auth';
 import { setServerUrl } from './config';
+import { ACCOUNT_KEY, storage } from './storage';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -34,6 +42,18 @@ it('sign-out works offline', async () => {
 	});
 	await signOut();
 	expect(getToken()).toBeNull();
+});
+
+it('sign-out is not undone by an account that a screen still shows', async () => {
+	setServerUrl('https://stock.example.com');
+	await setToken('t1');
+	setAccount('anna');
+	vi.stubGlobal('fetch', async () => {
+		throw new TypeError('Network request failed');
+	});
+	await signOut();
+	setAccount('anna');
+	expect(storage.getItemSync(ACCOUNT_KEY)).toBeNull();
 });
 
 it('sign-out gives up on a server that does not answer', async () => {

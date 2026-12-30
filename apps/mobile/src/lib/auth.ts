@@ -58,8 +58,10 @@ export async function setToken(token: string): Promise<void> {
 	update({ token, account: null });
 }
 
-/// Remembers the account of the token (cache buster) once `me` answered.
+/// Remembers the account of the token (cache buster) once `me` answered. Nothing
+/// without a token: after a sign-out a screen may still have the last answer.
 export function setAccount(account: string): void {
+	if (!getToken()) return;
 	storage.setItemSync(ACCOUNT_KEY, account);
 	update({ token: getToken(), account });
 }
