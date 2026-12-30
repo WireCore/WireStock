@@ -13,7 +13,7 @@ import {
 } from './copy';
 import { serverReady } from './config';
 import { queryClient } from './queryClient';
-import { flush, mayBeBooked } from './queue';
+import { flush, mayBeBooked, refreshConflicts } from './queue';
 import { fillThumbs } from './thumbs';
 
 const WEEK_MS = 7 * 24 * 3_600_000;
@@ -210,6 +210,7 @@ async function load(spaceId: string): Promise<void> {
 		if (replace && answers === answerCount())
 			writePages(spaceId, pages, true);
 		if (!copy.complete) dropQueries(spaceId);
+		refreshConflicts(spaceId);
 		markSpace(spaceId, { failed: false });
 	} catch (error) {
 		if (!valid()) return;

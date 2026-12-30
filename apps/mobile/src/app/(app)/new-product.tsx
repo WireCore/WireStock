@@ -4,12 +4,8 @@ import { ScrollView } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ProductForm } from '../../components/scan/ProductForm';
 import { t, useLocale } from '../../i18n';
-import {
-	canCreate,
-	productKey,
-	UNITS,
-	useCreateProduct,
-} from '../../lib/products';
+import { productKey } from '../../lib/context';
+import { canCreate, UNITS, useCreateProduct } from '../../lib/products';
 import { useSpace } from '../../lib/spaces';
 import { queryClient } from '../../lib/queryClient';
 

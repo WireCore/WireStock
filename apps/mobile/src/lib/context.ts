@@ -64,6 +64,19 @@ export const shoppingKey = (spaceId: string) => ['shopping', spaceId];
 
 export const locationsKey = (spaceId: string) => ['locations', spaceId];
 
+/// Keyed by space: the product of another space never shows here.
+export const productKey = (spaceId: string, id: string) => [
+	'product',
+	spaceId,
+	id,
+];
+
+/// Goes with the products of the space.
+export const settingKey = (spaceId: string, id: string) => [
+	...productKey(spaceId, id),
+	'setting',
+];
+
 /// Spaces grouped by owner: the person's own first, then organisations in the
 /// order they come.
 export function groupSpaces<

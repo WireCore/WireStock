@@ -172,6 +172,10 @@ export const en: Record<keyof typeof de, string> = {
 	'product.daysInvalid': 'Please enter whole days from 0 to {max}.',
 	'product.minInvalid':
 		'Please enter a quantity above 0 with at most 3 decimals, or empty the field.',
+	'product.minMissing':
+		'The minimum stock could not be loaded and cannot be edited right now.',
+	'product.unitChanged':
+		'The unit of the product is {unit} now. Enter the minimum stock again.',
 	'product.gone': 'The product was deleted in the meantime.',
 	'product.merged': 'The product was merged with “{name}” in the meantime.',
 	'product.openKept': 'Open “{name}”',

@@ -3,11 +3,11 @@ import { router } from 'expo-router';
 import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { useSession } from '../../lib/auth';
-import { serverUrl } from '../../lib/config';
 import {
 	discard,
 	flush,
 	isConflict,
+	ofSpace,
 	retry,
 	useQueue,
 	type QueueEntry,
@@ -20,17 +20,9 @@ import { errorText } from '../../lib/resolveCode';
 /// leads to the page that merges it, one of a merged product to the kept one.
 export function QueueStatus({ spaceId }: { spaceId: string }) {
 	const locale = useLocale();
-	const account = useSession()?.account;
-	const queue = useQueue();
-	const mine = (list: QueueEntry[]) =>
-		list.filter(
-			(e) =>
-				e.accountId === account &&
-				e.serverUrl === serverUrl() &&
-				e.spaceId === spaceId
-		);
-	const pending = mine(queue.pending);
-	const failed = mine(queue.failed);
+	// Another account has other entries.
+	useSession();
+	const { pending, failed } = ofSpace(spaceId, useQueue());
 	return (
 		<>
 			{pending.length > 0 && (
@@ -90,15 +82,17 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 
 function reason(e: QueueEntry): string {
 	if (isConflict(e)) return t('merge.needed');
+	if (e.lastError?.code === 'UNIT')
+		return t('product.unitChanged', { unit: e.lastError.message });
 	if (e.kept) return t('product.merged', { name: e.kept.name });
 	return e.kept === null ? t('product.gone') : errorText(e.lastError);
 }
 
 /// What helps with a refused entry, next to discarding it: nothing for an edit
-/// of a deleted product.
+/// of a deleted product or in an old unit.
 function NextStep({ entry, spaceId }: { entry: QueueEntry; spaceId: string }) {
 	const { id, kept, edit, label } = entry;
-	if (kept === null) return null;
+	if (kept === null || entry.lastError?.code === 'UNIT') return null;
 	const [text, onPress] = isConflict(entry)
 		? [
 				t('merge.title'),

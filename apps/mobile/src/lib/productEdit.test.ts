@@ -22,7 +22,8 @@ import {
 	type FieldEdit,
 	type Value,
 } from './productEdit';
-import { canEdit, productKey, saveProduct } from './products';
+import { productKey } from './context';
+import { canEdit, saveProduct } from './products';
 import { queryClient } from './queryClient';
 import {
 	conflictsOf,
@@ -30,6 +31,7 @@ import {
 	discard,
 	flush,
 	mayBeBooked,
+	ofSpace,
 	queueState,
 	retry,
 	unsentCount,
@@ -311,6 +313,10 @@ describe('the queue', () => {
 				if (mode === 'down') throw new TypeError('Network failed');
 				if (query.includes('AppChanges'))
 					return reply({ data: { changes: page() } });
+				if (/query AppProduct\(/.test(query))
+					return mode === 'gone'
+						? refuse('NOT_FOUND')
+						: reply({ data: { product } });
 				if (query.includes('AppKeptProduct'))
 					return kept === 'unknown'
 						? refuse('NOT_FOUND')
@@ -320,8 +326,9 @@ describe('the queue', () => {
 				const { input } = variables;
 				const isProduct = query.includes('AppUpdateProduct');
 				sent.push(input);
-				before?.();
+				const hook = before;
 				before = undefined;
+				hook?.();
 				if (mode === 'broken') return new Response('', { status: 502 });
 				if (mode === 'forbidden') return refuse('A-FORBIDDEN');
 				if (mode === 'gone') return refuse('NOT_FOUND');
@@ -689,6 +696,171 @@ describe('the queue', () => {
 		await flush();
 		expect(queryClient.getQueryData(productKey('s3', 'p1'))).toMatchObject({
 			category: 'Frische',
+		});
+	});
+
+	describe('a form that stayed open', () => {
+		it('across the rebase of a waiting edit overwrites nobody', async () => {
+			mode = 'down';
+			edit({ category: 'Frische' });
+			await flush();
+			const form = shown();
+			other({ name: 'Theirs' });
+			mode = 'ok';
+			// CONFLICT first, then the rebased edit does not get through.
+			before = () => (before = () => (mode = 'broken'));
+			await flush();
+			expect(queueState().pending[0]!.edit!.revision).toBe(6);
+			mode = 'ok';
+			saveProduct('s1', form, { name: 'Mine' });
+			await flush();
+			expect(product).toMatchObject({
+				name: 'Theirs',
+				category: 'Frische',
+			});
+			expect(fields()).toEqual([fe('name', 'Theirs', 'Mine')]);
+		});
+
+		it('across a sync and a send overwrites nobody', async () => {
+			mode = 'broken';
+			edit({ category: 'Mine' });
+			await flush();
+			other({ category: 'Theirs' });
+			await syncSpace('s1');
+			const form = shown();
+			expect(form.product).toMatchObject({
+				category: 'Mine',
+				revision: 5,
+			});
+			mode = 'ok';
+			await flush();
+			expect(fields()).toEqual([fe('category', 'Theirs', 'Mine')]);
+			saveProduct('s1', form, { category: 'Mine2' });
+			await flush();
+			expect(product.category).toBe('Theirs');
+			expect(fields()).toEqual([fe('category', 'Theirs', 'Mine2')]);
+		});
+
+		it('both at once, for the setting too', async () => {
+			mode = 'broken';
+			edit({ minQuantity: '2' });
+			await flush();
+			Object.assign(setting, { minQuantity: '9', revision: 1 });
+			await syncSpace('s1');
+			const form = shown();
+			mode = 'ok';
+			await flush();
+			saveProduct('s1', form, { minQuantity: '3' });
+			await flush();
+			expect(setting.minQuantity).toBe('9');
+			expect(fields()).toEqual([fe('minQuantity', '9', '3')]);
+		});
+	});
+
+	it('one field merges, one conflicts, one only changed on the server', async () => {
+		mode = 'down';
+		edit({ category: 'Frische', shelfLifeDays: 21 });
+		await flush();
+		expect(ofSpace('s1', queueState())).toMatchObject({
+			pending: [{}],
+			failed: [],
+		});
+		other({ category: 'Milchprodukte', openedLifeDays: 4 });
+		mode = 'ok';
+		await syncSpace('s1');
+		expect(product).toMatchObject({
+			category: 'Milchprodukte',
+			shelfLifeDays: 21,
+			openedLifeDays: 4,
+			revision: 7,
+		});
+		const { pending, failed } = ofSpace('s1', queueState());
+		expect(pending).toEqual([]);
+		expect(failed).toHaveLength(1);
+		expect(unsentCount('s1')).toBe(1);
+		expect(fields()).toEqual([fe('category', 'Milchprodukte', 'Frische')]);
+		expect(shown().product).toMatchObject({
+			category: 'Milchprodukte',
+			shelfLifeDays: 21,
+			openedLifeDays: 4,
+		});
+		// Later syncs leave it alone.
+		await syncSpace('s1');
+		expect(fields()).toHaveLength(1);
+	});
+
+	it('an open conflict follows what is sent and what others do', async () => {
+		other({ category: 'Theirs', shelfLifeDays: 28 });
+		edit({ category: 'Mine', shelfLifeDays: 21 });
+		await flush();
+		expect(fields()).toHaveLength(2);
+		// The person sets one of the fields anew.
+		edit({ category: 'Mine2' });
+		await flush();
+		expect(product.category).toBe('Mine2');
+		expect(fields()).toEqual([fe('shelfLifeDays', 28, 21)]);
+		// Someone else changes the other one; an answer or a sync tells.
+		other({ shelfLifeDays: 30 });
+		edit({ name: 'Neu' });
+		await flush();
+		expect(fields()).toEqual([fe('shelfLifeDays', 30, 21)]);
+		other({ shelfLifeDays: 31 });
+		await syncSpace('s1');
+		expect(fields()).toEqual([fe('shelfLifeDays', 31, 21)]);
+		// The same on both sides: nothing left to ask.
+		other({ shelfLifeDays: 21 });
+		await syncSpace('s1');
+		expect(queueState()).toEqual(done);
+	});
+
+	it('a minimum entered in another base unit is not sent', async () => {
+		mode = 'down';
+		edit({ minQuantity: '500' });
+		await flush();
+		other({ baseUnit: 'kg' });
+		mode = 'ok';
+		await flush();
+		expect(sent).toEqual([]);
+		expect(queueState()).toMatchObject({
+			pending: [],
+			failed: [{ lastError: { code: 'UNIT', message: 'kg' } }],
+		});
+	});
+
+	it('a lost answer, then an edit by someone else', async () => {
+		mode = 'lost';
+		edit({ category: 'Mine' });
+		await flush();
+		other({ name: 'Theirs' });
+		mode = 'ok';
+		await flush();
+		expect(product).toMatchObject({ name: 'Theirs', category: 'Mine' });
+		expect(queueState()).toEqual(done);
+
+		mode = 'lost';
+		edit({ category: 'Mine2' });
+		await flush();
+		other({ category: 'Theirs' });
+		mode = 'ok';
+		await flush();
+		expect(fields()).toEqual([fe('category', 'Theirs', 'Mine2')]);
+	});
+
+	it('the first is refused while a second was queued', async () => {
+		mode = 'forbidden';
+		before = () => {
+			edit({ category: 'B' });
+			before = () => (mode = 'ok');
+		};
+		edit({ category: 'A' });
+		// Someone else was faster than both.
+		other({ category: 'Theirs' });
+		await flush();
+		expect(product.category).toBe('Theirs');
+		expect(fields()).toEqual([fe('category', 'Theirs', 'B')]);
+		expect(queueState()).toMatchObject({
+			pending: [],
+			failed: [{ lastError: { code: 'A-FORBIDDEN' } }, {}],
 		});
 	});
 });

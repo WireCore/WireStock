@@ -5,6 +5,7 @@ import {
 	Input,
 	NumberInput,
 	Spinner,
+	Text,
 } from '@wirecore/wirelayer-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -55,6 +56,7 @@ export default function EditProduct() {
 					space={space}
 					product={product.data}
 					setting={minStock ? setting.data : undefined}
+					noMinimum={minStock && !setting.data}
 					online={online}
 				/>
 			) : product.isError ? (
@@ -73,12 +75,15 @@ export default function EditProduct() {
 function EditFields({
 	space,
 	online,
+	noMinimum,
 	...now
 }: {
 	space: { id: string; name: string; modules: string[] };
 	product: CopyProduct;
 	/// Missing while the module is off or it is not known.
 	setting?: CopySetting;
+	/// The module is on, but the minimum could not be loaded.
+	noMinimum: boolean;
 	online: boolean;
 }) {
 	useLocale();
@@ -97,7 +102,8 @@ function EditFields({
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const { values, invalid } = readForm(form);
-	const set = (change: Partial<EditForm>) => setForm({ ...form, ...change });
+	const set = (change: Partial<EditForm>) =>
+		setForm((now) => ({ ...now, ...change }));
 	const error = (field: keyof EditForm, text: string) =>
 		touched && invalid.includes(field as never) ? text : undefined;
 
@@ -202,6 +208,9 @@ function EditFields({
 							size="lg"
 						/>
 					</Field>
+				)}
+				{!setting && noMinimum && (
+					<Text variant="muted">{t('product.minMissing')}</Text>
 				)}
 				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			</ScrollView>

@@ -3,6 +3,7 @@ import { graphql } from '@wirestock/api-types';
 import { useMemo } from 'react';
 import { t } from '../i18n';
 import { gql } from './api';
+import { productKey, settingKey } from './context';
 import {
 	copyDb,
 	copyProduct,
@@ -12,6 +13,7 @@ import {
 	type CopyProduct,
 } from './copy';
 import {
+	productDocument,
 	sameValue,
 	settingDocument,
 	valueOf,
@@ -44,14 +46,6 @@ export const lookupCodeDocument = graphql(`
 	}
 `);
 
-export const productDocument = graphql(`
-	query AppProduct($spaceId: ID!, $id: ID!) {
-		product(spaceId: $spaceId, id: $id) {
-			...CopyProduct
-		}
-	}
-`);
-
 export const createProductDocument = graphql(`
 	mutation AppCreateProduct($spaceId: ID!, $input: CreateProductInput!) {
 		createProduct(spaceId: $spaceId, input: $input) {
@@ -64,19 +58,6 @@ export const createProductDocument = graphql(`
 /// 32 characters, these are the common ones (default Stück). The shopping
 /// units of the server (`KNOWN_UNITS` in ShoppingService.ts) are the same list.
 export const UNITS = ['Stück', 'Packung', 'kg', 'g', 'l', 'ml', 'm'] as const;
-
-// Keyed by space: the product of another space never shows here.
-export const productKey = (spaceId: string, id: string) => [
-	'product',
-	spaceId,
-	id,
-];
-
-/// Goes with the products of the space.
-export const settingKey = (spaceId: string, id: string) => [
-	...productKey(spaceId, id),
-	'setting',
-];
 
 /// Puts a product of an answer into the copy that was open when it was asked
 /// for (`file`), not into one of another account.

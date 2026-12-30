@@ -5,8 +5,10 @@ import { gql, GqlError } from './api';
 import { getAccount } from './auth';
 import type { Booking, Row } from './booking';
 import { serverReady, serverUrl } from './config';
+import { productKey, settingKey } from './context';
 import {
 	copyProduct,
+	copySetting,
 	keptSpaces,
 	readableCopy,
 	writeRows,
@@ -16,6 +18,7 @@ import { syncSpace } from './copySync';
 import {
 	joinEdits,
 	keptProductDocument,
+	productDocument,
 	sameValue,
 	setSettingDocument,
 	settleEdits,
@@ -24,10 +27,10 @@ import {
 	valuesOf,
 	type CopySetting,
 	type Field,
+	type FieldEdit,
 	type ProductEdit,
 	type ServerValues,
 } from './productEdit';
-import { productKey, settingKey } from './products';
 import { queryClient } from './queryClient';
 import {
 	addShoppingDocument,
@@ -80,6 +83,7 @@ export type QueueState = { pending: QueueEntry[]; failed: QueueEntry[] };
 
 const KEY = 'wirestock.queue';
 /// Refusals that the same request will get again: the entry waits in „Prüfen“.
+/// `UNIT` is the app's own (`checkUnit`).
 const REJECTED = new Set([
 	'VALIDATION',
 	'NOT_FOUND',
@@ -87,6 +91,7 @@ const REJECTED = new Set([
 	'WC-SUS',
 	'WC-LIM',
 	'CONFLICT',
+	'UNIT',
 ]);
 /// A server error this often: the entry waits in „Prüfen“ instead of blocking
 /// the queue for ever.
@@ -169,6 +174,11 @@ const edits = (
 	e.mutation === mutation &&
 	(mutation === 'updateProduct' || e.spaceId === spaceId);
 
+/// The revision all values before are safe with: a form may be older than the
+/// waiting edit, or show a value of it. One too old only costs a comparison.
+const oldest = (a: { revision: number }, b?: { revision: number }) =>
+	Math.min(a.revision, b?.revision ?? a.revision);
+
 /// Queues an edit. While one of the same product waits it joins that one, but
 /// not one that is on its way: its answer tells about the older values.
 export function enqueueEdit(entry: {
@@ -189,11 +199,7 @@ export function enqueueEdit(entry: {
 			...entry,
 			id: newMovementId(),
 			variables,
-			// The values before may be those of the edit on its way.
-			edit: {
-				...edit,
-				revision: waiting?.edit?.revision ?? edit.revision,
-			},
+			edit: { ...edit, revision: oldest(edit, waiting?.edit) },
 		});
 		return;
 	}
@@ -206,7 +212,7 @@ export function enqueueEdit(entry: {
 		...waiting,
 		...entry,
 		variables,
-		edit: { ...edit, revision: waiting.edit.revision, fields },
+		edit: { ...edit, revision: oldest(edit, waiting.edit), fields },
 	};
 	save((s) => ({
 		...s,
@@ -217,9 +223,10 @@ export function enqueueEdit(entry: {
 }
 
 /// A product or its setting as it is shown: with the edits that still wait.
-/// Those in „Prüfen“ do not count.
+/// Those in „Prüfen“ do not count. The revision is the oldest of them, as the
+/// person sees the own value and not what a newer row has there.
 export const withEdits = <T extends object>(
-	row: T,
+	row: T & { revision?: number },
 	mutation: EditName,
 	spaceId: string,
 	productId: string,
@@ -228,7 +235,16 @@ export const withEdits = <T extends object>(
 	pending.reduce(
 		(shown, e) =>
 			isMine(e) && edits(e, mutation, spaceId, productId)
-				? { ...shown, ...valuesOf(e.edit!.fields) }
+				? {
+						...shown,
+						...valuesOf(e.edit!.fields),
+						...(shown.revision !== undefined && {
+							revision: Math.min(
+								shown.revision,
+								e.edit!.revision
+							),
+						}),
+					}
 				: shown,
 		row
 	);
@@ -280,11 +296,15 @@ export function decide(id: string, mine: Field[]): void {
 
 /// The queue after the server told what it has of the product of `entry`: the
 /// waiting edits go on from there, a conflict goes to „Prüfen“, one per target.
+/// `done`: the entry itself is on the server and leaves the queue.
 function settled(
-	{ pending, failed }: QueueState,
+	state: QueueState,
 	entry: QueueEntry,
-	server: ServerValues
+	server: ServerValues,
+	done: boolean
 ): QueueState {
+	const { failed } = state;
+	const pending = done ? without(state.pending, entry.id) : state.pending;
 	const same = (e: QueueEntry) =>
 		e.accountId === entry.accountId &&
 		e.serverUrl === entry.serverUrl &&
@@ -309,23 +329,57 @@ function settled(
 				]
 			: [];
 	});
-	if (!conflicts.length) return { pending: rest, failed };
 	const open = failed.find((e) => isConflict(e) && same(e));
-	const older = (open?.edit?.fields ?? [])
-		.filter((f) => !conflicts.some((c) => c.field === f.field))
+	// What the person sent or decided since is newer than the open question.
+	const anew = [...(done ? [entry] : []), ...waiting].flatMap((e) =>
+		e.edit!.fields.map((f) => f.field)
+	);
+	const older = refreshed(open?.edit?.fields ?? [], server).filter(
+		(f) => !anew.includes(f.field)
+	);
+	const asked = [...older, ...conflicts];
+	const others = failed.filter((e) => e !== open);
+	if (!asked.length) return { pending: rest, failed: others };
+	const conflict: QueueEntry = {
+		...(open ?? { ...entry, id: newMovementId(), unanswered: undefined }),
+		lastError: { code: 'CONFLICT', message: '' },
+		edit: { ...entry.edit!, revision, fields: asked },
+	};
+	return { pending: rest, failed: [...others, conflict] };
+}
+
+/// The fields of a conflict against what the server has now, without those that
+/// are the same on both sides by now.
+const refreshed = (fields: FieldEdit[], server: ServerValues) =>
+	fields
 		.map((f) => ({ ...f, before: valueOf(server, f.field) }))
 		.filter((f) => !sameValue(f.field, f.before, f.mine));
-	const conflict: QueueEntry = {
-		...entry,
-		id: open?.id ?? newMovementId(),
-		unanswered: undefined,
-		lastError: { code: 'CONFLICT', message: '' },
-		edit: { ...entry.edit!, revision, fields: [...older, ...conflicts] },
-	};
-	return {
-		pending: rest,
-		failed: [...failed.filter((e) => e !== open), conflict],
-	};
+
+/// Brings the open conflicts of a space up to what a sync stored in its copy.
+export function refreshConflicts(spaceId: string): void {
+	const fresh = new Map<string, ProductEdit>();
+	for (const e of queueState().failed) {
+		if (!e.edit || !isConflict(e) || !isMine(e) || e.spaceId !== spaceId)
+			continue;
+		const id = e.edit.product.id;
+		const row: ServerValues | null =
+			e.mutation === 'updateProduct'
+				? copyProduct(spaceId, id)
+				: copySetting(spaceId, id);
+		if (row && row.revision > e.edit.revision)
+			fresh.set(e.id, {
+				...e.edit,
+				revision: row.revision,
+				fields: refreshed(e.edit.fields, row),
+			});
+	}
+	if (!fresh.size) return;
+	save((s) => ({
+		...s,
+		failed: s.failed
+			.map((e) => ({ ...e, edit: fresh.get(e.id) ?? e.edit }))
+			.filter((e) => !e.edit || e.edit.fields.length),
+	}));
 }
 
 /// Sends a refused entry again, with the same id, after the others.
@@ -351,6 +405,12 @@ export function discard(id: string): void {
 /// Only the signed-in account's entries for the current server go out and show.
 export const isMine = (e: QueueEntry) =>
 	e.accountId === getAccount() && e.serverUrl === serverUrl();
+
+/// The signed-in account's entries of one space, as the screens list them.
+export const ofSpace = (spaceId: string, { pending, failed }: QueueState) => {
+	const mine = (e: QueueEntry) => isMine(e) && e.spaceId === spaceId;
+	return { pending: pending.filter(mine), failed: failed.filter(mine) };
+};
 
 /// The signed-in account's entries for this server not sent yet (pending or
 /// in „Prüfen“), of one space or all: signing out or changing the server hides
@@ -459,6 +519,17 @@ async function keptProduct(
 	}
 }
 
+/// The server does not know in which unit a minimum was entered, and a new base
+/// unit does not change the setting's revision. Asked for right before sending:
+/// the copy is synced only after the queue.
+/// shortcut: a change between the two requests goes unnoticed, give the server
+/// the unit when that matters.
+async function checkUnit({ edit, variables }: QueueEntry, signal: AbortSignal) {
+	const { product } = await gql(productDocument, variables as never, signal);
+	if (product.baseUnit !== edit!.product.baseUnit)
+		throw new GqlError('UNIT', product.baseUnit);
+}
+
 /// The id of the entry that is on its way.
 let sending: string | undefined;
 let running: Promise<void> | undefined;
@@ -515,21 +586,12 @@ async function send(): Promise<boolean> {
 						// E.g. a full disk: the queue must go on all the same.
 					}
 				}
-				save(({ pending, failed }) =>
-					settled(
-						{
-							pending: done
-								? without(pending, entry.id)
-								: pending,
-							failed,
-						},
-						entry,
-						row
-					)
-				);
+				save((s) => settled(s, entry, row, done));
 				changed.add(entry.spaceId);
 			};
 			try {
+				if (entry.mutation === 'setSetting')
+					await checkUnit(entry, abort.signal);
 				const answer = await gql(
 					// shortcut: the variables were typed when queued; the union of
 					// documents cannot be narrowed by the stored name.

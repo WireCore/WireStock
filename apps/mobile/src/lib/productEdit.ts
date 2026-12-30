@@ -3,6 +3,14 @@ import { graphql } from '@wirestock/api-types';
 import { formatQuantity, parseQuantity } from '@wirestock/client';
 import { t, type Locale, type TextKey } from '../i18n';
 
+export const productDocument = graphql(`
+	query AppProduct($spaceId: ID!, $id: ID!) {
+		product(spaceId: $spaceId, id: $id) {
+			...CopyProduct
+		}
+	}
+`);
+
 export const updateProductDocument = graphql(`
 	mutation AppUpdateProduct(
 		$spaceId: ID!

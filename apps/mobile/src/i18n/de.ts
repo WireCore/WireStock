@@ -176,6 +176,10 @@ export const de = {
 	'product.daysInvalid': 'Bitte ganze Tage von 0 bis {max} eingeben.',
 	'product.minInvalid':
 		'Bitte eine Menge über 0 mit höchstens 3 Nachkommastellen eingeben oder das Feld leeren.',
+	'product.minMissing':
+		'Der Mindestbestand konnte nicht geladen werden und lässt sich gerade nicht bearbeiten.',
+	'product.unitChanged':
+		'Die Einheit des Artikels ist jetzt {unit}. Gib den Mindestbestand neu ein.',
 	'product.gone': 'Der Artikel wurde inzwischen gelöscht.',
 	'product.merged':
 		'Der Artikel wurde inzwischen mit „{name}“ zusammengeführt.',

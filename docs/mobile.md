@@ -224,6 +224,12 @@ false)`: at the start, when the app comes to the foreground, when the network
   product.
 - An edit without an answer does not hold up the sync as a booking does: it sets a
   value, so nothing can count twice.
+- An open conflict follows the server: later answers and syncs bring its values up
+  to date, and a field that was sent anew or is the same by now is no longer asked.
+- Before a minimum is sent the app asks for the product's base unit. If it is not
+  the one the minimum was entered in, the entry goes to „Prüfen“.
+- Entries of a space that is no longer listed (e.g. after losing access) show in the
+  settings, where they can be discarded.
 
 ## Best-before reminders
 

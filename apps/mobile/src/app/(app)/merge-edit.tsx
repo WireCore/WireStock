@@ -21,7 +21,7 @@ import {
 	valueText,
 	type Field,
 } from '../../lib/productEdit';
-import { productKey } from '../../lib/products';
+import { productKey } from '../../lib/context';
 import { conflictsOf, decide, flush, useQueue } from '../../lib/queue';
 import { useSpace } from '../../lib/spaces';
 import { loadedAt } from '../../lib/stock';
