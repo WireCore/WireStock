@@ -19,6 +19,7 @@
 		"android": {
 			"package": "net.wirecore.wirestock",
 			"versionCode": 1,
+			"allowBackup": false,
 			"adaptiveIcon": {
 				"foregroundImage": "./assets/adaptive-icon.png",
 				"backgroundColor": "#0B0E14"

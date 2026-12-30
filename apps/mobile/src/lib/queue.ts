@@ -1,12 +1,17 @@
+import type { ResultOf } from '@graphql-typed-document-node/core';
 import { useSyncExternalStore } from 'react';
 import { gql, GqlError } from './api';
 import { getAccount } from './auth';
+import type { Booking, Row } from './booking';
 import { serverUrl } from './config';
+import { readableCopy, writeRows } from './copy';
+import { syncSpace } from './copySync';
 import { queryClient } from './queryClient';
 import {
 	addShoppingDocument,
 	bookDocument,
 	checkShoppingDocument,
+	stockDocument,
 } from './spaces';
 import { storage } from './storage';
 
@@ -29,6 +34,9 @@ export type QueueEntry = {
 	variables: Record<string, unknown>;
 	/// What the lists show, e.g. "Verbrauch · Milch · 1 l".
 	label: string;
+	/// For the shown stock (`shownStock.ts`): what a booking is about. Missing
+	/// in entries of an app before 0.3 and where it changes no known stock.
+	names?: Pick<Booking, 'product' | 'location' | 'toLocation'>;
 	createdAt: number;
 	attempts: number;
 	/// Server errors (INTERNAL, also a proxy's 5xx page) so far.
@@ -93,7 +101,7 @@ const without = (list: QueueEntry[], id: string) =>
 export function enqueue(
 	entry: Pick<
 		QueueEntry,
-		'id' | 'spaceId' | 'mutation' | 'variables' | 'label'
+		'id' | 'spaceId' | 'mutation' | 'variables' | 'label' | 'names'
 	>
 ): boolean {
 	const accountId = getAccount();
@@ -131,22 +139,76 @@ export function retry(id: string): void {
 	}));
 }
 
-/// Drops a refused entry; the stock is loaded again without it.
+/// Drops a refused entry; the shown stock does not have it any more.
 export function discard(id: string): void {
 	save(({ pending, failed }) => ({ pending, failed: without(failed, id) }));
-	void queryClient.invalidateQueries({ queryKey: ['stock'] });
 	void queryClient.invalidateQueries({ queryKey: ['shopping'] });
 }
 
-/// Only the signed-in account's entries for the current server go out.
-const sendable = (e: QueueEntry) =>
+/// Only the signed-in account's entries for the current server go out and show.
+export const isMine = (e: QueueEntry) =>
 	e.accountId === getAccount() && e.serverUrl === serverUrl();
 
 /// The signed-in account's entries for this server not sent yet (pending or
-/// in „Prüfen“): signing out or changing the server hides them.
-export function unsentCount(): number {
+/// in „Prüfen“), of one space or all: signing out or changing the server hides
+/// them.
+export function unsentCount(spaceId?: string): number {
 	const { pending, failed } = queueState();
-	return [...pending, ...failed].filter(sendable).length;
+	return [...pending, ...failed].filter(
+		(e) => isMine(e) && (!spaceId || e.spaceId === spaceId)
+	).length;
+}
+
+/// The variables as they go out. The phone's clock at this attempt lets the
+/// server correct `occurredAt`; it is not stored, a retry has another one.
+function outgoing({ mutation, variables }: QueueEntry) {
+	if (mutation !== 'book') return variables;
+	const sentAt = new Date().toISOString();
+	return { input: { ...(variables.input as object), sentAt } };
+}
+
+/// The stock rows a sent entry changed, as the server has them now.
+async function rowsAfter(
+	{ mutation, spaceId, names }: QueueEntry,
+	answer: object,
+	signal: AbortSignal
+): Promise<Row[]> {
+	if (mutation === 'book')
+		return (answer as ResultOf<typeof bookDocument>).book.stockItems;
+	if (mutation !== 'checkShopping' || !names) return [];
+	// A check-off does not answer with the stock.
+	const { stock } = await gql(
+		stockDocument,
+		{ spaceId, locationId: names.location.id },
+		signal
+	);
+	return stock.filter((r) => r.product.id === names.product.id);
+}
+
+/// Puts rows of an answer into the shown stock: the copy, else the lists the
+/// server's queries loaded.
+function storeRows(spaceId: string, rows: Row[]) {
+	if (!rows.length) return;
+	writeRows(spaceId, { stockItems: rows });
+	if (readableCopy(spaceId)) return;
+	const ids = new Set(rows.map((r) => r.id));
+	const left = rows.filter((r) => Number(r.quantity) !== 0);
+	for (const [key, list] of queryClient.getQueriesData<Row[]>({
+		queryKey: ['stock', spaceId],
+	})) {
+		const known = new Set(list?.map((r) => r.id));
+		// Whether a new row fits a filter shows with the next load.
+		const filtered = key.slice(2).some((part) => part);
+		queryClient.setQueryData<Row[]>(
+			key,
+			list && [
+				...list.flatMap((r) =>
+					ids.has(r.id) ? left.filter((l) => l.id === r.id) : [r]
+				),
+				...left.filter((r) => !filtered && !known.has(r.id)),
+			]
+		);
+	}
 }
 
 let running: Promise<void> | undefined;
@@ -172,10 +234,10 @@ export function flush(): Promise<void> {
 /// (sent once that account signs in again).
 async function send(): Promise<boolean> {
 	clearTimeout(timer);
-	let changed = false;
+	const changed = new Set<string>();
 	try {
 		for (;;) {
-			const entry = queueState().pending.find(sendable);
+			const entry = queueState().pending.find(isMine);
 			if (!entry) {
 				failures = 0;
 				return true;
@@ -183,19 +245,31 @@ async function send(): Promise<boolean> {
 			const abort = new AbortController();
 			const timeout = setTimeout(() => abort.abort(), TIMEOUT_MS);
 			try {
-				await gql(
+				const answer = await gql(
 					// shortcut: the variables were typed when queued; the union of
 					// documents cannot be narrowed by the stored name.
 					MUTATIONS[entry.mutation] as typeof bookDocument,
-					entry.variables as never,
+					outgoing(entry) as never,
 					abort.signal
 				);
-				// Booked now or before (a replay): done either way.
+				// Without the rows the next sync brings them.
+				const rows = await rowsAfter(entry, answer, abort.signal).catch(
+					() => []
+				);
+				// Booked now or before (a replay): done either way. The rows and
+				// the entry change in one step, so the shown amount never jumps.
+				if (isMine(entry)) {
+					try {
+						storeRows(entry.spaceId, rows);
+					} catch {
+						// E.g. a full disk: the entry must go all the same.
+					}
+				}
 				save(({ pending, failed }) => ({
 					pending: without(pending, entry.id),
 					failed,
 				}));
-				changed = true;
+				changed.add(entry.spaceId);
 			} catch (error) {
 				const code = error instanceof GqlError ? error.code : 'NETWORK';
 				const serverErrors =
@@ -215,7 +289,7 @@ async function send(): Promise<boolean> {
 						pending: without(s.pending, entry.id),
 						failed: [...s.failed, failed],
 					}));
-					changed = true;
+					changed.add(entry.spaceId);
 					continue;
 				}
 				save((s) => ({
@@ -236,20 +310,25 @@ async function send(): Promise<boolean> {
 			}
 		}
 	} finally {
-		// The server's stock replaces the optimistic one.
-		if (changed) {
-			void queryClient.invalidateQueries({ queryKey: ['stock'] });
+		for (const spaceId of changed) {
+			void syncSpace(spaceId);
+			// Only without a copy it is asked for.
+			void queryClient.invalidateQueries({
+				queryKey: ['stock', spaceId],
+			});
+		}
+		if (changed.size) {
 			void queryClient.invalidateQueries({ queryKey: ['shopping'] });
 		}
 	}
 }
 
-function subscribe(listener: () => void) {
+export function subscribeQueue(listener: () => void) {
 	listeners.add(listener);
 	return () => listeners.delete(listener);
 }
 
 /// The queue for screens.
 export function useQueue(): QueueState {
-	return useSyncExternalStore(subscribe, queueState);
+	return useSyncExternalStore(subscribeQueue, queueState);
 }

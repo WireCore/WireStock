@@ -100,11 +100,13 @@ export function addItem(
 }
 
 /// Queues the check-off (with `receive`: and the receipt, one transaction on
-/// the server) and shows it at once; false when it is queued already.
+/// the server) and shows it at once, the receipt at `location` in the stock
+/// too; false when it is queued already.
 export function checkItem(
 	spaceId: string,
 	row: ShoppingRow,
-	receive?: Receive
+	receive?: Receive,
+	location?: { id: string; name: string }
 ): boolean {
 	const added = enqueue({
 		// The movement id makes a retry of the receipt book once.
@@ -113,6 +115,9 @@ export function checkItem(
 		mutation: 'checkShopping',
 		variables: { input: { id: row.id, ...(receive && { receive }) } },
 		label: [t('shopping.checkOff'), row.name].join(' · '),
+		// A free-text line has no product yet that the stock could show.
+		...(row.product &&
+			location && { names: { product: row.product, location } }),
 	});
 	if (!added) return false;
 	update(spaceId, (rows) =>

@@ -1,3 +1,4 @@
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { beforeEach, vi } from 'vitest';
 
 // In-memory stand-ins for expo-secure-store and the expo-sqlite kv-store.
@@ -28,6 +29,119 @@ vi.mock('expo-sqlite/kv-store', () => ({
 		},
 	},
 }));
+
+// expo-sqlite over Node's SQLite: the real SQL runs, files live in memory.
+const databases = new Map<string, DatabaseSync>();
+
+vi.mock('expo-sqlite', () => ({
+	defaultDatabaseDirectory: '/SQLite',
+	openDatabaseSync: (name: string) => {
+		const db = databases.get(name) ?? new DatabaseSync(':memory:');
+		databases.set(name, db);
+		files.set(`file:///SQLite/${name}`, 1);
+		let open = true;
+		const use = () => {
+			if (!open) throw new Error('Access to closed resource');
+			return db;
+		};
+		const file = {
+			execSync: (sql: string) => use().exec(sql),
+			runSync: (sql: string, ...params: SQLInputValue[]) =>
+				use()
+					.prepare(sql)
+					.run(...params),
+			getAllSync: (sql: string, ...params: SQLInputValue[]) =>
+				use()
+					.prepare(sql)
+					.all(...params),
+			getFirstSync: (sql: string, ...params: SQLInputValue[]) =>
+				use()
+					.prepare(sql)
+					.get(...params) ?? null,
+			withTransactionSync: (task: () => void) => {
+				file.execSync('BEGIN');
+				try {
+					task();
+					file.execSync('COMMIT');
+				} catch (error) {
+					file.execSync('ROLLBACK');
+					throw error;
+				}
+			},
+			closeSync: () => {
+				open = false;
+			},
+		};
+		return file;
+	},
+	deleteDatabaseSync: (name: string) => {
+		if (!files.delete(`file:///SQLite/${name}`))
+			throw new Error('Database not found');
+		databases.delete(name);
+	},
+}));
+
+// In-memory stand-in for expo-file-system: sizes by URI.
+const files = new Map<string, number>();
+
+vi.mock('expo-file-system', () => {
+	const join = (parts: (string | { uri: string })[]) =>
+		parts.map((p) => (typeof p === 'string' ? p : p.uri)).join('/');
+	class File {
+		uri: string;
+		constructor(...parts: (string | { uri: string })[]) {
+			this.uri = join(parts);
+		}
+		get name() {
+			return this.uri.split('/').at(-1)!;
+		}
+		get exists() {
+			return files.has(this.uri);
+		}
+		get size() {
+			return files.get(this.uri) ?? 0;
+		}
+		delete() {
+			if (!files.delete(this.uri)) throw new Error('No such file');
+		}
+		static async downloadFileAsync(
+			url: string,
+			to: File,
+			{ headers }: { headers: Record<string, string> }
+		) {
+			const res = await fetch(url, { headers });
+			if (!res.ok) throw new Error(`UnableToDownload ${res.status}`);
+			files.set(to.uri, (await res.arrayBuffer()).byteLength);
+			return to;
+		}
+	}
+	class Directory {
+		uri: string;
+		constructor(...parts: (string | { uri: string })[]) {
+			this.uri = join(parts);
+		}
+		create() {
+			files.set(this.uri, 0);
+		}
+		get exists() {
+			return files.has(this.uri);
+		}
+		delete() {
+			for (const uri of files.keys())
+				if (uri === this.uri || uri.startsWith(`${this.uri}/`))
+					files.delete(uri);
+		}
+		list() {
+			return [...files.keys()]
+				.filter((uri) => uri.startsWith(`${this.uri}/`))
+				.map((uri) => new File(uri));
+		}
+	}
+	return { File, Directory, Paths: { cache: { uri: 'file:///cache' } } };
+});
+
+/// Test hook: the files on the fake device.
+(globalThis as { deviceFiles?: Map<string, number> }).deviceFiles = files;
 
 // In-memory stand-in for expo-notifications (local scheduling only).
 const scheduled = new Map<string, unknown>();
@@ -66,6 +180,8 @@ vi.mock('expo-notifications', () => ({
 beforeEach(() => {
 	secure.clear();
 	kv.clear();
+	databases.clear();
+	files.clear();
 	scheduled.clear();
 	permission = 'undetermined';
 });

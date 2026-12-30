@@ -173,6 +173,6 @@ it('a check-off with receive reloads the stock and the list', async () => {
 		quantity: '1',
 	});
 	await vi.waitFor(() => expect(queueState().pending).toEqual([]));
-	expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stock'] });
+	expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stock', 's1'] });
 	expect(invalidate).toHaveBeenCalledWith({ queryKey: ['shopping'] });
 });

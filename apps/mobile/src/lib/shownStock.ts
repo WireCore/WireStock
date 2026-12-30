@@ -1,0 +1,155 @@
+import { useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import {
+	applyBooking,
+	type BookingKind,
+	type Row,
+	type StockChange,
+} from './booking';
+import type { StockFilter } from './context';
+import {
+	copyLocations,
+	copyMatches,
+	copyProduct,
+	copyStock,
+	useCopy,
+} from './copy';
+import { syncSpace } from './copySync';
+import {
+	isMine,
+	queueState,
+	useQueue,
+	type QueueEntry,
+	type QueueState,
+} from './queue';
+import { stockQuery } from './spaces';
+
+type Input = {
+	type: BookingKind;
+	productId?: string;
+	locationId: string;
+	toLocationId?: string;
+	stockItemId?: string;
+	quantity?: string;
+	expiresOn?: string;
+};
+
+/// A row only a waiting booking made; the server does not know it yet.
+export const isNew = (row: { id: string }) => row.id.startsWith('pending-');
+
+/// The change of the stock an entry stands for; null when it has none, or
+/// nothing is known about its product or place.
+function changeOf(entry: QueueEntry): StockChange | null {
+	const variables = entry.variables.input as
+		(Input & { receive?: Omit<Input, 'type'> }) | undefined;
+	const input: Input | undefined =
+		entry.mutation === 'book'
+			? variables
+			: entry.mutation === 'checkShopping' && variables?.receive
+				? { ...variables.receive, type: 'receive' }
+				: undefined;
+	if (!input) return null;
+	const names = entry.names ?? namesOf(entry.spaceId, input);
+	return names ? { ...input, ...names, id: entry.id } : null;
+}
+
+/// The names of an entry that an app before 0.3 stored without them.
+function namesOf(spaceId: string, input: Input): QueueEntry['names'] | null {
+	const product = input.productId && copyProduct(spaceId, input.productId);
+	const places = copyLocations(spaceId);
+	const location = places.find((l) => l.id === input.locationId);
+	return product && location
+		? {
+				product,
+				location,
+				toLocation: places.find((l) => l.id === input.toLocationId),
+			}
+		: null;
+}
+
+/// The rows with the bookings that still wait. Refused ones („Prüfen“) do not
+/// count.
+export function withWaiting(
+	rows: Row[],
+	spaceId: string,
+	{ pending }: QueueState
+): Row[] {
+	return pending
+		.filter((e) => e.spaceId === spaceId && isMine(e))
+		.map(changeOf)
+		.filter((c) => c !== null)
+		.reduce(applyBooking, rows);
+}
+
+/// The ids of a place and everything below it.
+function placesBelow(spaceId: string, rootId: string): Set<string> {
+	const ids = new Set([rootId]);
+	const locations = copyLocations(spaceId);
+	// A set also iterates over what is added on the way.
+	for (const id of ids)
+		for (const l of locations) if (l.parent?.id === id) ids.add(l.id);
+	return ids;
+}
+
+export type ShownFilter = Partial<
+	Pick<StockFilter, 'locationId' | 'search'>
+> & { productId?: string };
+
+/// The stock of a space with a readable copy as it is shown: the copy plus the
+/// waiting bookings. The place counts after them: they move stock.
+export function stockOf(
+	spaceId: string,
+	{ locationId, search, productId }: ShownFilter = {},
+	queue = queueState()
+): Row[] {
+	const rows = withWaiting(
+		copyStock(spaceId, { search, productId }),
+		spaceId,
+		queue
+	);
+	const places = locationId ? placesBelow(spaceId, locationId) : null;
+	// A waiting receipt may be of a product that was not searched for.
+	const found =
+		search && rows.some(isNew) ? copyMatches(spaceId, search) : null;
+	return rows.filter(
+		(r) =>
+			(!places || places.has(r.location.id)) &&
+			(!productId || r.product.id === productId) &&
+			(!found || !isNew(r) || found.has(r.product.id))
+	);
+}
+
+/// The shown stock for screens: from the copy, else the server's answer; the
+/// waiting bookings are in it either way.
+export function useStock(
+	spaceId: string,
+	filter: StockFilter & { productId?: string }
+) {
+	const { locationId, search, productId } = filter;
+	const copy = useCopy(spaceId);
+	const queue = useQueue();
+	const query = useQuery({ ...stockQuery(spaceId, filter), enabled: !copy });
+	const version = copy?.version;
+	const data = useMemo(() => {
+		if (version !== undefined)
+			return stockOf(spaceId, { locationId, search, productId }, queue);
+		return (
+			query.data &&
+			withWaiting(query.data, spaceId, queue).filter(
+				(r) =>
+					(!productId || r.product.id === productId) &&
+					// Nobody here knows whether a new row fits the filter.
+					!(isNew(r) && (locationId || search))
+			)
+		);
+	}, [version, spaceId, locationId, search, productId, queue, query.data]);
+	return {
+		data,
+		isPending: !data && query.isPending,
+		isError: !copy && query.isError,
+		isRefetching: copy ? copy.syncing : query.isRefetching,
+		/// When the shown data was loaded.
+		updatedAt: copy ? (copy.syncedAt ?? 0) : query.dataUpdatedAt,
+		refetch: () => void (copy ? syncSpace(spaceId) : query.refetch()),
+	};
+}

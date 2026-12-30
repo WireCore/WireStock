@@ -1,5 +1,5 @@
 import { expiryState, formatShortExpiry } from '@wirestock/client';
-import { t } from '../i18n';
+import { t, type Locale } from '../i18n';
 
 export type TreeItem = { id: string; label: string; children?: TreeItem[] };
 
@@ -24,6 +24,17 @@ export function locationTree(
 	};
 	sort(roots);
 	return roots;
+}
+
+/// When something was loaded: "heute, 18:42", on another day with the date.
+export function loadedAt(at: number, locale: Locale): string {
+	const today = new Date(at).toDateString() === new Date().toDateString();
+	return today
+		? `${t('net.today')}, ${new Intl.DateTimeFormat(locale, { timeStyle: 'short' }).format(at)}`
+		: new Intl.DateTimeFormat(locale, {
+				dateStyle: 'short',
+				timeStyle: 'short',
+			}).format(at);
 }
 
 /// The short expiry badge of a row ("MHD 23.12."), coloured by state; null

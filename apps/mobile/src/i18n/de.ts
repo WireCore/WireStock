@@ -40,6 +40,24 @@ export const de = {
 		'Die Buchungen bleiben auf diesem Gerät. Sie werden erst gesendet, wenn du dich mit diesem Konto wieder an diesem Server anmeldest.',
 	'settings.unsentCancel': 'Abbrechen',
 	'settings.unsentContinue': 'Trotzdem abmelden',
+	'copy.title': 'Offline-Kopie',
+	'copy.open': 'Bereiche auswählen',
+	'copy.settingsText':
+		'Geöffnete Bereiche liegen auf dem Gerät und gehen auch ohne Netz.',
+	'copy.text':
+		'Diese Bereiche liegen vollständig auf dem Gerät. Du kannst sie ohne Netz durchsuchen und bearbeiten.',
+	'copy.current': 'Aktuell, {time}',
+	'copy.asOf': 'Stand: {time}',
+	'copy.loading': 'Wird geladen …',
+	'copy.waiting': 'Noch nicht geladen',
+	'copy.none': 'Nicht auf dem Gerät',
+	'copy.storage': 'Speicher',
+	'copy.data': 'Artikel, Orte und Bestände',
+	'copy.thumbs': 'Vorschaubilder',
+	'copy.sync': 'Jetzt abgleichen',
+	'copy.removeText':
+		'Die Buchungen bleiben auf diesem Gerät und werden trotzdem gesendet. Ohne Netz siehst du den Bereich danach nicht mehr.',
+	'copy.removeContinue': 'Trotzdem entfernen',
 	'update.title': 'Bitte aktualisiere die App',
 	'update.text':
 		'Dieser Server ist neuer als die App. Installiere die neueste Version von WireStock.',
@@ -115,7 +133,7 @@ export const de = {
 	'scan.lookup': 'Suchen',
 	'scan.looking': 'Suche …',
 	'scan.offline':
-		'Codes können nicht nachgeschlagen werden. Wähle den Artikel im Bestand aus.',
+		'Dieser Code ist nicht auf dem Gerät und kann ohne Netz nicht nachgeschlagen werden. Wähle den Artikel im Bestand aus.',
 	'scan.toStock': 'Zum Bestand',
 	'scan.hidden':
 		'Dieser Code gehört zu einem Artikel, den du nicht sehen kannst. Er wird nicht neu angelegt.',

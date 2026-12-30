@@ -2,9 +2,11 @@ import { AppState } from 'react-native';
 import { useEffect } from 'react';
 import { t } from '../i18n';
 import { getToken } from './auth';
+import { keptSpaces, readableCopy, subscribeCopy } from './copy';
 import { queryClient } from './queryClient';
 import { meQuery } from './me';
 import { ask } from './prompt';
+import { subscribeQueue } from './queue';
 import {
 	cancelReminders,
 	canPlan,
@@ -20,16 +22,21 @@ import {
 	stockWindow,
 	type ReminderSpace,
 } from './reminders';
+import { stockOf } from './shownStock';
 import { expiryDaysQuery, spacesQuery, stockQuery } from './spaces';
 
-/// Stock is fetched at most once an hour per space, and again when a booking
-/// invalidated it; in between the plan comes from the (persisted) cache.
+/// The stock of a space without a copy is fetched at most once an hour, and
+/// again when a booking invalidated it.
 const STALE = 3_600_000;
 
 /// Plans from the spaces of the account (own, shared and every organisation)
-/// that have the expiry module, using `stock(expiringWithinDays)` so only the
-/// relevant rows travel.
-async function load(): Promise<{ days: number; spaces: ReminderSpace[] }> {
+/// that have the expiry module: from the copy, else with
+/// `stock(expiringWithinDays)`, so only the relevant rows travel.
+/// Exported for the test.
+export async function load(): Promise<{
+	days: number;
+	spaces: ReminderSpace[];
+}> {
 	const fresh = { staleTime: STALE };
 	const me = await queryClient.fetchQuery({ ...meQuery, ...fresh });
 	const days = await queryClient.fetchQuery({ ...expiryDaysQuery, ...fresh });
@@ -47,14 +54,16 @@ async function load(): Promise<{ days: number; spaces: ReminderSpace[] }> {
 	]);
 	const spaces: ReminderSpace[] = [];
 	for (const space of reminderSpaces(lists.flat())) {
-		const stock = await queryClient.fetchQuery({
-			...stockQuery(space.id, {
-				locationId: null,
-				search: '',
-				expiringWithinDays: stockWindow(days),
-			}),
-			...fresh,
-		});
+		const stock = readableCopy(space.id)
+			? stockOf(space.id)
+			: await queryClient.fetchQuery({
+					...stockQuery(space.id, {
+						locationId: null,
+						search: '',
+						expiringWithinDays: stockWindow(days),
+					}),
+					...fresh,
+				});
 		spaces.push({
 			modules: space.modules,
 			items: stock.map((s) => ({
@@ -128,18 +137,34 @@ export function useReminders(account: string | null) {
 			if (state === 'active') void syncReminders();
 		});
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		const soon = () => {
+			clearTimeout(timer);
+			timer = setTimeout(() => void syncReminders(), 2000);
+		};
+		const versions = () =>
+			[...keptSpaces().values()]
+				.map((c) => (c.complete ? c.version : 0))
+				.join();
+		let seen = versions();
+		const offCopy = subscribeCopy(() => {
+			// Not for every start and end of a sync.
+			const now = versions();
+			if (now !== seen) soon();
+			seen = now;
+		});
+		const offQueue = subscribeQueue(soon);
 		const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
 			if (
 				event.type === 'updated' &&
 				event.action.type === 'success' &&
 				(event.query.queryKey as unknown[])[0] === 'stock'
-			) {
-				clearTimeout(timer);
-				timer = setTimeout(() => void syncReminders(), 2000);
-			}
+			)
+				soon();
 		});
 		return () => {
 			sub.remove();
+			offCopy();
+			offQueue();
 			unsubscribe();
 			clearTimeout(timer);
 		};

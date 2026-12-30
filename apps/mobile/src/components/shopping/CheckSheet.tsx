@@ -56,12 +56,17 @@ export function CheckSheet({
 			if (receive) {
 				setTouched(true);
 				if (q === null || !locationId) return;
-				checkItem(spaceId, row, {
-					movementId,
-					locationId,
-					quantity: q,
-					...(expiresOn && { expiresOn }),
-				});
+				checkItem(
+					spaceId,
+					row,
+					{
+						movementId,
+						locationId,
+						quantity: q,
+						...(expiresOn && { expiresOn }),
+					},
+					locations.find((l) => l.id === locationId)
+				);
 			} else checkItem(spaceId, row);
 			onClose();
 		} catch {

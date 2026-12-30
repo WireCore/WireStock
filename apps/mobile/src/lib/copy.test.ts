@@ -1,0 +1,957 @@
+import { onlineManager } from '@tanstack/react-query';
+import { openDatabaseSync } from 'expo-sqlite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearSession, setAccount, setToken } from './auth';
+import { book, type Row } from './booking';
+import { setServerUrl } from './config';
+import {
+	copyCode,
+	copyLocations,
+	copyProduct,
+	copySize,
+	copyStock,
+	keepSpace,
+	keptSpaces,
+	openCopy,
+	readableCopy,
+	removedByHand,
+	THUMBS,
+	writePages,
+	writeRows,
+	type CopyProduct,
+} from './copy';
+import {
+	keepAndSync,
+	openedSpace,
+	removeSpace,
+	syncSpace,
+	type Changes,
+} from './copySync';
+import { queryClient } from './queryClient';
+import {
+	enqueue,
+	flush,
+	queueState,
+	subscribeQueue,
+	unsentCount,
+} from './queue';
+import { load } from './remindersSync';
+import { resolveCode } from './resolveCode';
+import { checkItem } from './shopping';
+import { stockOf } from './shownStock';
+import { fillThumbs, thumbUri } from './thumbs';
+
+// Only AppState is used, and only by hooks.
+vi.mock('react-native', () => ({ AppState: {} }));
+
+const files = (globalThis as unknown as { deviceFiles: Map<string, number> })
+	.deviceFiles;
+
+const product = (
+	id: string,
+	name: string,
+	more: Partial<CopyProduct> = {}
+): CopyProduct => ({
+	id,
+	name,
+	category: null,
+	tags: [],
+	baseUnit: 'Stück',
+	manufacturer: null,
+	manufacturerNumber: null,
+	shelfLifeDays: null,
+	openedLifeDays: null,
+	codes: [],
+	units: [],
+	imageUrl: null,
+	wcpdProductId: null,
+	revision: 1,
+	...more,
+});
+const place = (id: string, name: string, parent?: string) => ({
+	id,
+	name,
+	type: 'room' as const,
+	movable: false,
+	imageUrl: null,
+	revision: 1,
+	parent: parent ? { id: parent } : null,
+});
+const at = (n: number) => new Date(Date.UTC(2026, 11, 30, 10, n)).toISOString();
+const row = (
+	id: string,
+	productId: string,
+	quantity: string,
+	more: Partial<Changes['stockItems'][number]> = {}
+): Changes['stockItems'][number] => ({
+	id,
+	expiresOn: null,
+	openedOn: null,
+	quantity,
+	needsReview: false,
+	updatedAt: at(0),
+	product: { id: productId },
+	location: { id: 'l1' },
+	...more,
+});
+const page = (more: Partial<Changes> = {}): Changes => ({
+	cursor: 'c1',
+	hasMore: false,
+	reload: false,
+	products: [],
+	locations: [],
+	stockItems: [],
+	settings: [],
+	deletedProductIds: [],
+	deletedLocationIds: [],
+	...more,
+});
+const first = (more: Partial<Changes> = {}) =>
+	page({
+		products: [product('p1', 'Milch', { baseUnit: 'l' })],
+		locations: [place('l1', 'Küche'), place('l2', 'Regal', 'l1')],
+		stockItems: [row('r1', 'p1', '2')],
+		...more,
+	});
+
+type Request = {
+	query: string;
+	variables: { spaceId: string; since: string | null; input: never };
+};
+/// What the server answers, in order; the last one again and again.
+let answers: (Changes | string | (() => Changes | string | Promise<Changes>))[];
+/// The cursors the app sent.
+let asked: (string | null)[];
+/// Everything else than `changes`.
+let other: (request: Request) => object | Promise<object>;
+
+const json = (body: unknown, status = 200) =>
+	new Response(JSON.stringify(body), {
+		status,
+		headers: { 'content-type': 'application/json' },
+	});
+
+beforeEach(async () => {
+	setServerUrl('https://stock.example.com');
+	onlineManager.setOnline(true);
+	answers = [first(), page({ cursor: 'c2' })];
+	asked = [];
+	other = () => ({});
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+			const request = JSON.parse(init!.body as string) as Request;
+			if (!request.query.includes('AppChanges'))
+				return json({ data: await other(request) });
+			asked.push(request.variables.since);
+			const next = answers.length > 1 ? answers.shift()! : answers[0]!;
+			const answer = typeof next === 'function' ? await next() : next;
+			if (answer === 'NETWORK') throw new TypeError('Network failed');
+			if (answer === '502')
+				return new Response('<html>', { status: 502 });
+			return typeof answer === 'string'
+				? json({
+						errors: [
+							{ message: 'x', extensions: { code: answer } },
+						],
+					})
+				: json({ data: { changes: answer } });
+		})
+	);
+	await setToken('t');
+	setAccount('a');
+	openCopy(null);
+	openCopy('a');
+});
+
+afterEach(async () => {
+	vi.useRealTimers();
+	vi.unstubAllGlobals();
+	queryClient.clear();
+	onlineManager.setOnline(true);
+});
+
+const amounts = (spaceId = 's1') =>
+	copyStock(spaceId).map((r) => [r.id, r.quantity]);
+describe('sync', () => {
+	it('loads a space and goes on from its cursor', async () => {
+		await keepAndSync('s1');
+		expect(asked).toEqual([null]);
+		expect(readableCopy('s1')).toMatchObject({
+			complete: true,
+			syncing: false,
+			failed: false,
+		});
+		expect(amounts()).toEqual([['r1', '2']]);
+		answers = [
+			page({
+				cursor: 'c2',
+				stockItems: [
+					row('r1', 'p1', '0', { updatedAt: at(1) }),
+					row('r2', 'p1', '1.5', { updatedAt: at(1) }),
+				],
+			}),
+		];
+		await syncSpace('s1');
+		expect(asked).toEqual([null, 'c1']);
+		expect(amounts()).toEqual([['r2', '1.5']]);
+		// The server sends rows again within its margin.
+		await syncSpace('s1');
+		expect(asked.at(-1)).toBe('c2');
+		expect(amounts()).toEqual([['r2', '1.5']]);
+	});
+
+	it('a break between pages repeats a page and skips none', async () => {
+		answers = [first({ hasMore: true }), 'NETWORK'];
+		await keepAndSync('s1');
+		expect(asked).toEqual([null, 'c1']);
+		// Not read before everything is there.
+		expect(readableCopy('s1')).toBeNull();
+		expect(keptSpaces().get('s1')).toMatchObject({
+			cursor: 'c1',
+			failed: true,
+		});
+		answers = [page({ cursor: 'c2', stockItems: [row('r2', 'p1', '1')] })];
+		await syncSpace('s1');
+		expect(asked.at(-1)).toBe('c1');
+		expect(amounts()).toEqual([
+			['r1', '2'],
+			['r2', '1'],
+		]);
+	});
+
+	it('a page that cannot be written leaves neither rows nor cursor', async () => {
+		await keepAndSync('s1');
+		const broken = page({
+			cursor: 'c2',
+			stockItems: [row('r2', 'p1', '1')],
+			// Fails late: every setting has a product.
+			settings: [{}] as never,
+		});
+		expect(() => writePages('s1', [broken])).toThrow();
+		expect(amounts()).toEqual([['r1', '2']]);
+		expect(keptSpaces().get('s1')!.cursor).toBe('c1');
+	});
+
+	it('deleted products and places take everything along', async () => {
+		answers = [
+			first({
+				products: [
+					product('p1', 'Milch', {
+						codes: ['123', '456'],
+						units: [
+							{
+								id: 'u1',
+								name: 'Karton',
+								factor: '12',
+								codes: ['456'],
+							},
+						],
+					}),
+					product('p2', 'Brot'),
+				],
+				stockItems: [
+					row('r1', 'p1', '2'),
+					row('r2', 'p2', '1'),
+					row('r3', 'p2', '3', { location: { id: 'l2' } }),
+				],
+				settings: [
+					{
+						productId: 'p1',
+						minQuantity: '1',
+						reorderQuantity: null,
+						reorderUnitId: null,
+						defaultLocationId: 'l1',
+						revision: 1,
+					},
+				],
+			}),
+			page({ deletedProductIds: ['p1'], deletedLocationIds: ['l2'] }),
+		];
+		await keepAndSync('s1');
+		await syncSpace('s1');
+		expect(amounts()).toEqual([['r2', '1']]);
+		expect(copyProduct('s1', 'p1')).toBeNull();
+		expect(copyCode('s1', '456')).toBeNull();
+		expect(copyLocations('s1').map((l) => l.id)).toEqual(['l1']);
+		const db = openDatabaseSync('wirestock-copy.db');
+		for (const table of ['unit', 'code', 'setting'])
+			expect(db.getAllSync(`SELECT * FROM ${table}`)).toEqual([]);
+	});
+
+	it('a merge moves codes and rows to the kept product', async () => {
+		answers = [
+			first({
+				products: [
+					product('p1', 'Milch', { codes: ['1'] }),
+					product('p2', 'Milch 1 l', { codes: ['2'] }),
+				],
+				stockItems: [
+					row('r1', 'p1', '2'),
+					row('r2', 'p2', '3'),
+					row('r3', 'p2', '4', { expiresOn: '2027-01-01' }),
+				],
+			}),
+			page({
+				products: [
+					product('p1', 'Milch', { codes: ['1', '2'], revision: 2 }),
+				],
+				deletedProductIds: ['p2'],
+				stockItems: [
+					row('r1', 'p1', '5', { updatedAt: at(1) }),
+					row('r2', 'p2', '0', { updatedAt: at(1) }),
+					row('r3', 'p1', '4', {
+						updatedAt: at(1),
+						expiresOn: '2027-01-01',
+					}),
+				],
+			}),
+		];
+		await keepAndSync('s1');
+		await syncSpace('s1');
+		expect(amounts()).toEqual([
+			['r3', '4'],
+			['r1', '5'],
+		]);
+		expect(copyCode('s1', '2')?.product.id).toBe('p1');
+	});
+
+	it('only lost access deletes the copy', async () => {
+		await keepAndSync('s1');
+		for (const error of ['NETWORK', '502', 'RATE_LIMIT', 'WC-SUS']) {
+			answers = [error];
+			await syncSpace('s1');
+			expect(amounts()).toEqual([['r1', '2']]);
+			expect(readableCopy('s1')?.failed).toBe(true);
+		}
+		for (const error of ['NOT_FOUND', 'A-FORBIDDEN']) {
+			answers = [error];
+			await keepAndSync('s1');
+			expect(keptSpaces().has('s1')).toBe(false);
+			expect(amounts()).toEqual([]);
+			answers = [first()];
+			// Access again: opening the space keeps it as before.
+			openedSpace('s1');
+			await vi.waitFor(() => expect(amounts()).toHaveLength(1));
+			await syncSpace('s1');
+		}
+	});
+
+	it('nothing is written after a sign-out during a sync', async () => {
+		let release = () => {};
+		answers = [
+			() =>
+				new Promise<Changes>((resolve) => {
+					release = () => resolve(first());
+				}),
+		];
+		const sync = keepAndSync('s1');
+		await vi.waitFor(() => expect(asked).toHaveLength(1));
+		await clearSession();
+		expect([...files.keys()]).toEqual([]);
+		await setToken('t2');
+		setAccount('b');
+		openCopy('b');
+		keepSpace('s1');
+		release();
+		await sync;
+		expect(amounts()).toEqual([]);
+		expect(keptSpaces().get('s1')).toMatchObject({ cursor: null });
+	});
+
+	it('a space removed and asked for again during a sync starts anew', async () => {
+		let release = () => {};
+		await keepAndSync('s1');
+		answers = [
+			() =>
+				new Promise<Changes>((resolve) => {
+					release = () => resolve(page({ cursor: 'c9' }));
+				}),
+			first(),
+		];
+		const sync = syncSpace('s1');
+		await vi.waitFor(() => expect(asked).toHaveLength(2));
+		removeSpace('s1');
+		const later = keepAndSync('s1');
+		release();
+		await Promise.all([sync, later]);
+		expect(asked).toEqual([null, 'c1', null]);
+		expect(amounts()).toEqual([['r1', '2']]);
+	});
+
+	it('loads everything again once a week and swaps in one step', async () => {
+		await keepAndSync('s1');
+		vi.useFakeTimers({
+			toFake: ['Date'],
+			now: Date.now() + 8 * 86_400_000,
+		});
+		answers = [
+			page({ hasMore: true, products: [product('p2', 'Brot')] }),
+			() => {
+				// The old copy serves while the pages come.
+				expect(amounts()).toEqual([['r1', '2']]);
+				return page({
+					cursor: 'c5',
+					locations: [place('l1', 'Küche')],
+					stockItems: [row('r9', 'p2', '7')],
+				});
+			},
+			page({ cursor: 'c6' }),
+		];
+		await syncSpace('s1');
+		expect(asked).toEqual([null, null, 'c1']);
+		expect(amounts()).toEqual([['r9', '7']]);
+		expect(copyProduct('s1', 'p1')).toBeNull();
+		await syncSpace('s1');
+		expect(asked.at(-1)).toBe('c5');
+	});
+
+	it('loads again when the server says the catalog looks different', async () => {
+		await keepAndSync('s1');
+		answers = [
+			page({ reload: true }),
+			first({ cursor: 'c7', products: [product('p1', 'H-Milch')] }),
+		];
+		await syncSpace('s1');
+		expect(asked).toEqual([null, 'c1', null]);
+		expect(copyProduct('s1', 'p1')?.name).toBe('H-Milch');
+		expect(keptSpaces().get('s1')!.cursor).toBe('c7');
+	});
+
+	it('one sync at a time per space, a call meanwhile runs it once more', async () => {
+		await Promise.all([
+			keepAndSync('s1'),
+			syncSpace('s1'),
+			syncSpace('s1'),
+		]);
+		expect(asked).toEqual([null, 'c1']);
+	});
+});
+
+describe('which spaces and whose', () => {
+	it('opened ones, but not one removed by hand', async () => {
+		openedSpace('s1');
+		await syncSpace('s1');
+		expect(amounts()).toHaveLength(1);
+		removeSpace('s1');
+		expect(amounts()).toEqual([]);
+		expect(removedByHand('s1')).toBe(true);
+		openedSpace('s1');
+		expect(keptSpaces().has('s1')).toBe(false);
+		answers = [first()];
+		await keepAndSync('s1');
+		expect(amounts()).toHaveLength(1);
+		expect(removedByHand('s1')).toBe(false);
+	});
+
+	it('spaces never mix', async () => {
+		await keepAndSync('s1');
+		answers = [first({ stockItems: [row('r1', 'p1', '9')] })];
+		await keepAndSync('s2');
+		expect(amounts('s1')).toEqual([['r1', '2']]);
+		expect(amounts('s2')).toEqual([['r1', '9']]);
+		removeSpace('s2');
+		expect(amounts('s1')).toEqual([['r1', '2']]);
+	});
+
+	it('survives a restart, not another account, server or version', async () => {
+		const reopen = async (account: string) => {
+			vi.resetModules();
+			const copy = await import('./copy');
+			copy.openCopy(account);
+			return copy;
+		};
+		await keepAndSync('s1');
+		expect((await reopen('a')).copyStock('s1')).toHaveLength(1);
+
+		openDatabaseSync('wirestock-copy.db').execSync(
+			'PRAGMA user_version = 99'
+		);
+		const newer = await reopen('a');
+		expect(newer.copyStock('s1')).toEqual([]);
+		// Still kept: it loads again.
+		expect(newer.keptSpaces().get('s1')).toMatchObject({
+			cursor: null,
+			complete: false,
+		});
+
+		answers = [first()];
+		openCopy(null);
+		openCopy('a');
+		await syncSpace('s1');
+		expect((await reopen('b')).copyStock('s1')).toEqual([]);
+
+		answers = [first()];
+		openCopy(null);
+		openCopy('a');
+		await syncSpace('s1');
+		setServerUrl('https://other.example.com');
+		expect((await reopen('a')).copyStock('s1')).toEqual([]);
+	});
+
+	it('sign-out leaves no file behind', async () => {
+		await keepAndSync('s1');
+		expect(files.size).toBeGreaterThan(0);
+		await clearSession();
+		expect([...files.keys()]).toEqual([]);
+		expect(amounts()).toEqual([]);
+	});
+});
+
+describe('reading', () => {
+	it('searches like the server, umlauts included', async () => {
+		answers = [
+			first({
+				products: [
+					product('p1', 'Äpfel', {
+						category: 'Obst',
+						tags: ['Bio', 'Süß'],
+						codes: ['4006381333931', 'AB-1'],
+					}),
+					product('p2', 'Schraube 100%', {
+						manufacturer: 'Würth',
+						manufacturerNumber: 'WN_77',
+					}),
+				],
+				stockItems: [row('r1', 'p1', '2'), row('r2', 'p2', '5')],
+			}),
+		];
+		await keepAndSync('s1');
+		const found = (search: string) =>
+			copyStock('s1', { search }).map((r) => r.id);
+		for (const word of [
+			'äpfel',
+			'ÄPF',
+			'apfel',
+			' obst ',
+			'bio',
+			'süss',
+			'4006381 3339',
+			'ab-1',
+		])
+			expect(found(word), word).toEqual(['r1']);
+		for (const word of ['würth', 'WURTH', 'wn_77', '100%'])
+			expect(found(word), word).toEqual(['r2']);
+		// No wildcards, no match across fields or in parts of codes and names.
+		for (const word of ['%', '_']) expect(found(word)).toEqual(['r2']);
+		expect(found('birne')).toEqual([]);
+		expect(found('')).toEqual(['r1', 'r2']);
+	});
+
+	it('finds codes, also those of a unit; an unknown one stays offline', async () => {
+		const box = { id: 'u1', name: 'Karton', factor: '12', codes: ['99'] };
+		answers = [
+			first({
+				products: [
+					product('p1', 'Milch', {
+						codes: ['12', '99'],
+						units: [box],
+					}),
+				],
+			}),
+		];
+		await keepAndSync('s1');
+		const lookup = vi.fn();
+		expect(await resolveCode('s1', '1 2', false, lookup)).toMatchObject({
+			kind: 'product',
+			product: { id: 'p1' },
+			unit: null,
+		});
+		expect(await resolveCode('s1', '99', true, lookup)).toMatchObject({
+			product: { id: 'p1', units: [box] },
+			unit: { id: 'u1', factor: '12' },
+		});
+		expect(await resolveCode('s1', '77', false, lookup)).toEqual({
+			kind: 'offline',
+		});
+		expect(lookup).not.toHaveBeenCalled();
+		// Another space's codes do not count.
+		expect(await resolveCode('s2', '12', false, lookup)).toEqual({
+			kind: 'offline',
+		});
+	});
+
+	it('amounts stay text', async () => {
+		answers = [
+			first({ stockItems: [row('r1', 'p1', '123456789012345.678')] }),
+		];
+		await keepAndSync('s1');
+		expect(amounts()).toEqual([['r1', '123456789012345.678']]);
+	});
+
+	it('an older answer does not undo a newer one', async () => {
+		await keepAndSync('s1');
+		writeRows('s1', {
+			products: [product('p1', 'Neu', { revision: 3 })],
+			stockItems: [
+				row('r1', 'p1', '0', { updatedAt: at(5) }),
+				row('r2', 'p1', '4', { updatedAt: at(5) }),
+			],
+		});
+		expect(amounts()).toEqual([['r2', '4']]);
+		// Asked for before the booking.
+		writePages('s1', [
+			page({
+				products: [product('p1', 'Alt', { revision: 2 })],
+				stockItems: [row('r1', 'p1', '2'), row('r2', 'p1', '1')],
+			}),
+		]);
+		expect(amounts()).toEqual([['r2', '4']]);
+		expect(copyProduct('s1', 'p1')?.name).toBe('Neu');
+	});
+});
+
+describe('waiting bookings', () => {
+	const milk = { id: 'p1', name: 'Milch', baseUnit: 'l' };
+	const kitchen = { id: 'l1', name: 'Küche' };
+	const consume = (movementId: string, quantity: string) =>
+		book(
+			{
+				movementId,
+				spaceId: 's1',
+				type: 'consume',
+				product: milk,
+				location: kitchen,
+				row: copyStock('s1')[0],
+				quantity,
+			},
+			'de'
+		);
+	const shown = (filter = {}) =>
+		stockOf('s1', filter).map((r) => [r.product.name, r.quantity]);
+	const answered = (rows: Partial<Row>[]) => ({
+		book: {
+			stockItems: rows.map((r) => ({ ...copyStock('s1')[0], ...r })),
+		},
+	});
+
+	it('the shown stock never jumps back when a booking was sent', async () => {
+		await keepAndSync('s1');
+		answers = ['NETWORK'];
+		onlineManager.setOnline(false);
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		consume('m1', '0.5');
+		await flush();
+		consume('m2', '1');
+		await flush();
+		expect(amounts()).toEqual([['r1', '2']]);
+		expect(shown()).toEqual([['Milch', '0.5']]);
+
+		const seen: string[][] = [];
+		const stop = subscribeQueue(() => seen.push(...shown()));
+		const left = ['1.5', '0.5'];
+		const sent: { sentAt: string; occurredAt: string }[] = [];
+		onlineManager.setOnline(true);
+		other = ({ variables }) => {
+			sent.push(variables.input);
+			return answered([
+				{ quantity: left.shift(), updatedAt: at(sent.length) },
+			]);
+		};
+		await flush();
+		stop();
+		expect(queueState().pending).toEqual([]);
+		expect(seen).toEqual([
+			['Milch', '0.5'],
+			['Milch', '0.5'],
+		]);
+		expect(amounts()).toEqual([['r1', '0.5']]);
+		expect(sent[0]!.sentAt >= sent[0]!.occurredAt).toBe(true);
+	});
+
+	it('sentAt is new with every attempt and not stored', async () => {
+		await keepAndSync('s1');
+		vi.useFakeTimers({ now: new Date('2026-12-30T10:00:00Z') });
+		const sent: { sentAt: string; occurredAt: string }[] = [];
+		other = ({ variables }) => {
+			sent.push(variables.input);
+			throw new TypeError('Network failed');
+		};
+		consume('m1', '1');
+		await flush();
+		vi.setSystemTime(new Date('2026-12-30T12:00:00Z'));
+		await flush();
+		expect(sent.map((s) => [s.occurredAt, s.sentAt])).toEqual([
+			['2026-12-30T10:00:00.000Z', '2026-12-30T10:00:00.000Z'],
+			['2026-12-30T10:00:00.000Z', '2026-12-30T12:00:00.000Z'],
+		]);
+		expect(queueState().pending[0]!.variables.input).not.toHaveProperty(
+			'sentAt'
+		);
+	});
+
+	it('refused ones and those of others do not count', async () => {
+		await keepAndSync('s1');
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		consume('m1', '1');
+		await flush();
+		const [entry] = queueState().pending;
+		expect(shown()).toEqual([['Milch', '1']]);
+		for (const state of [
+			{ pending: [], failed: [entry!] },
+			{ pending: [{ ...entry!, accountId: 'b' }], failed: [] },
+			{ pending: [{ ...entry!, spaceId: 's2' }], failed: [] },
+		])
+			expect(stockOf('s1', {}, state)).toMatchObject([{ quantity: '2' }]);
+	});
+
+	it('count for the place and the search they lead to', async () => {
+		answers = [
+			first({
+				products: [product('p1', 'Milch'), product('p2', 'Äpfel')],
+			}),
+		];
+		await keepAndSync('s1');
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		// As an app before 0.3 stored it: without names.
+		const old = (id: string, input: object) =>
+			enqueue({
+				id,
+				spaceId: 's1',
+				mutation: 'book',
+				variables: {
+					input: { movementId: id, spaceId: 's1', ...input },
+				},
+				label: id,
+			});
+		old('m1', {
+			type: 'move',
+			productId: 'p1',
+			locationId: 'l1',
+			toLocationId: 'l2',
+			stockItemId: 'r1',
+			quantity: '1',
+		});
+		old('m2', {
+			type: 'receive',
+			productId: 'p2',
+			locationId: 'l2',
+			quantity: '3',
+		});
+		expect(shown()).toEqual([
+			['Milch', '1'],
+			['Milch', '1'],
+			['Äpfel', '3'],
+		]);
+		expect(shown({ locationId: 'l2' })).toEqual([
+			['Milch', '1'],
+			['Äpfel', '3'],
+		]);
+		expect(shown({ locationId: 'l1' })).toHaveLength(3);
+		expect(shown({ search: 'äpfel' })).toEqual([['Äpfel', '3']]);
+		expect(shown({ search: 'milch' })).toHaveLength(2);
+		expect(shown({ productId: 'p2' })).toEqual([['Äpfel', '3']]);
+	});
+
+	it('reminders come from the copy, without what waits to be used up', async () => {
+		answers = [
+			first({
+				products: [product('p1', 'Milch'), product('p2', 'Zucker')],
+				stockItems: [
+					row('r1', 'p1', '2', { expiresOn: '2027-01-01' }),
+					row('r2', 'p2', '1', { expiresOn: '2027-01-02' }),
+				],
+			}),
+		];
+		await keepAndSync('s1');
+		const ownSpaces = {
+			spaces: [
+				{
+					id: 's1',
+					modules: ['expiry'],
+					myRole: 'manager',
+					kind: 'personal',
+				},
+			],
+		};
+		other = ({ query }) => {
+			if (query.includes('AppBook'))
+				throw new TypeError('Network failed');
+			if (query.includes('AppMe')) return { me: { organizations: [] } };
+			if (query.includes('AppSpaces')) return ownSpaces;
+			if (query.includes('AppSettings'))
+				return { mySettings: { expiryDays: 7 } };
+			throw new Error(query);
+		};
+		consume('m1', '2');
+		await flush();
+		const { spaces } = await load();
+		expect(spaces.map((s) => s.items)).toEqual([
+			[{ name: 'Zucker', expiresOn: '2027-01-02', quantity: 1 }],
+		]);
+	});
+
+	it('a receipt with a check-off counts too, and stays once sent', async () => {
+		await keepAndSync('s1');
+		const line = {
+			id: 'i1',
+			name: 'Milch',
+			revision: 1,
+			product: milk,
+		};
+		onlineManager.setOnline(false);
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		checkItem(
+			's1',
+			line,
+			{ movementId: 'm1', locationId: 'l1', quantity: '3' },
+			kitchen
+		);
+		await flush();
+		expect(shown()).toEqual([['Milch', '5']]);
+		other = ({ query }) =>
+			query.includes('AppCheckShopping')
+				? { checkShoppingItem: { id: 'i1' } }
+				: {
+						stock: [
+							{
+								...copyStock('s1')[0],
+								quantity: '5',
+								updatedAt: at(3),
+							},
+						],
+					};
+		await flush();
+		expect(queueState().pending).toEqual([]);
+		expect(shown()).toEqual([['Milch', '5']]);
+	});
+
+	it('without a copy the answer goes into the loaded lists', async () => {
+		await keepAndSync('s1');
+		const [milkRow] = copyStock('s1');
+		removeSpace('s1');
+		const whole = ['stock', 's1', null, '', null];
+		const filtered = ['stock', 's1', 'l1', '', null];
+		queryClient.setQueryData(whole, [milkRow]);
+		queryClient.setQueryData(filtered, [milkRow]);
+		other = () => ({
+			book: {
+				stockItems: [
+					{ ...milkRow, quantity: '0' },
+					{ ...milkRow, id: 'r2', quantity: '4' },
+				],
+			},
+		});
+		consume('m1', '1');
+		await flush();
+		expect(queryClient.getQueryData(whole)).toMatchObject([{ id: 'r2' }]);
+		expect(queryClient.getQueryData(filtered)).toEqual([]);
+	});
+
+	it('removing the space keeps them in the queue', async () => {
+		await keepAndSync('s1');
+		other = () => {
+			throw new TypeError('Network failed');
+		};
+		consume('m1', '1');
+		await flush();
+		expect([unsentCount('s1'), unsentCount('s2')]).toEqual([1, 0]);
+		removeSpace('s1');
+		expect(queueState().pending).toHaveLength(1);
+	});
+});
+
+describe('thumbnails', () => {
+	const url = (id: string) => `/api/v1/files/${id}/thumb`;
+	const pictures = (...ids: string[]) =>
+		page({
+			products: ids.map((id) => product(id, id, { imageUrl: url(id) })),
+		});
+	const serve = (broken: string[] = []) => {
+		const asked: string[] = [];
+		vi.stubGlobal(
+			'fetch',
+			vi.fn(async (to: string, init: RequestInit) => {
+				const id = to.split('/').at(-2)!;
+				asked.push(id);
+				expect(init.headers).toEqual({ authorization: 'Bearer t' });
+				return broken.includes(id)
+					? new Response(null, { status: 404 })
+					: new Response('x'.repeat(10));
+			})
+		);
+		return asked;
+	};
+
+	it('come once, the oldest go over the limit and stay away', async () => {
+		keepSpace('s1');
+		writePages('s1', [pictures('a', 'b', 'c')]);
+		const asked = serve();
+		await fillThumbs(25);
+		expect(asked).toEqual(['a', 'b', 'c']);
+		expect(thumbUri(url('a'))).toBeNull();
+		expect(thumbUri(url('c'))).toBe(`${THUMBS.uri}/c.webp`);
+		expect(copySize().thumbs).toBe(20);
+		await fillThumbs(25);
+		expect(asked).toHaveLength(3);
+	});
+
+	it('nothing keeps those of a removed space or after a sign-out', async () => {
+		keepSpace('s1');
+		writePages('s1', [pictures('d', 'x', 'e')]);
+		serve(['x']);
+		await fillThumbs();
+		// A missing one does not hold up the rest.
+		expect(files.has(`${THUMBS.uri}/x.webp`)).toBe(false);
+		expect(files.has(`${THUMBS.uri}/e.webp`)).toBe(true);
+		removeSpace('s1');
+		await fillThumbs();
+		expect(THUMBS.list()).toEqual([]);
+
+		keepSpace('s1');
+		writePages('s1', [pictures('f')]);
+		const run = fillThumbs();
+		openCopy(null);
+		await run;
+		expect([...files.keys()]).toEqual([]);
+	});
+});
+
+it('5,000 products and 10,000 rows', async () => {
+	const words = ['Schraube', 'Dübel', 'Äpfel', 'Kabel', 'Lüsterklemme'];
+	const products = Array.from({ length: 5000 }, (_, i) =>
+		product(`p${i}`, `${words[i % 5]} ${i}`, {
+			manufacturer: 'Würth',
+			category: 'Lager',
+			codes: [String(4_000_000_000_000 + i)],
+		})
+	);
+	const stockItems = products.flatMap((p, i) =>
+		['l1', 'l2'].map((id) =>
+			row(`r${i}${id}`, p.id, '5', { location: { id } })
+		)
+	);
+	answers = [first({ products, stockItems }), page({ cursor: 'c2' })];
+	const times = new Map<string, number>();
+	const time = <T>(name: string, work: () => T): T => {
+		const start = performance.now();
+		const result = work();
+		times.set(name, performance.now() - start);
+		return result;
+	};
+	keepSpace('s1');
+	time('write', () => writePages('s1', [first({ products, stockItems })]));
+	time('write again', () =>
+		writePages('s1', [first({ products, stockItems })])
+	);
+	expect(time('read', () => stockOf('s1'))).toHaveLength(10_000);
+	expect(
+		time('search', () => stockOf('s1', { search: 'äpfel 12' }))
+	).toHaveLength(46);
+	expect(
+		time('place', () => stockOf('s1', { locationId: 'l2' }))
+	).toHaveLength(5000);
+	expect(
+		time('code', () => copyCode('s1', '4000000004999'))?.product.id
+	).toBe('p4999');
+	expect(times.get('write')).toBeLessThan(5000);
+	expect(times.get('search')).toBeLessThan(1000);
+});

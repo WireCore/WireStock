@@ -1,6 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { useSyncExternalStore } from 'react';
 import { serverUrl } from './config';
+import { openCopy } from './copy';
 import { clearCache } from './queryClient';
 import { cancelReminders } from './reminders';
 import { ACCOUNT_KEY, storage } from './storage';
@@ -51,6 +52,7 @@ export async function clearSession(): Promise<void> {
 	await SecureStore.deleteItemAsync(TOKEN_KEY);
 	storage.removeItemSync(ACCOUNT_KEY);
 	update({ token: null, account: null });
+	openCopy(null);
 	await clearCache();
 	// Best effort: a notification must not block signing out.
 	await cancelReminders().catch(() => undefined);

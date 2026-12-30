@@ -1,15 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { setAccount, setToken } from './auth';
 import {
-	applyBooking,
+	applyBooking as apply,
 	book,
 	bookingInput,
 	inDays,
 	toQuantity,
 	type Booking,
+	type Row,
 } from './booking';
 import { setServerUrl } from './config';
-import { queryClient } from './queryClient';
 import { queueState } from './queue';
 
 const milk = { id: 'p1', name: 'Milk', baseUnit: 'l' };
@@ -18,6 +18,7 @@ const cellar = { id: 'l2', name: 'Cellar' };
 const row = {
 	id: 'r1',
 	expiresOn: '2026-12-30',
+	openedOn: null,
 	quantity: '2',
 	needsReview: false,
 	updatedAt: '2026-12-01T00:00:00Z',
@@ -26,16 +27,18 @@ const row = {
 };
 const base = {
 	movementId: 'm1',
-	occurredAt: '2026-12-22T10:00:00.000Z',
 	spaceId: 's1',
 	product: milk,
 } as const;
+
+/// As the queue hands a booking to the overlay.
+const applyBooking = (rows: Row[], { movementId, row, ...b }: Booking): Row[] =>
+	apply(rows, { ...b, id: movementId, stockItemId: row?.id });
 
 afterEach(() => {
 	vi.clearAllTimers();
 	vi.useRealTimers();
 	vi.unstubAllGlobals();
-	queryClient.clear();
 });
 
 it('receive adds to the row of the same place and date, else a new row', () => {
@@ -96,14 +99,17 @@ it('empty removes the row, move shifts the quantity', () => {
 
 it('builds the server input with the row and the time of the booking', () => {
 	expect(
-		bookingInput({
-			...base,
-			type: 'move',
-			location: fridge,
-			toLocation: cellar,
-			row,
-			quantity: '1',
-		})
+		bookingInput(
+			{
+				...base,
+				type: 'move',
+				location: fridge,
+				toLocation: cellar,
+				row,
+				quantity: '1',
+			},
+			'2026-12-22T10:00:00.000Z'
+		)
 	).toEqual({
 		movementId: 'm1',
 		spaceId: 's1',
@@ -117,8 +123,48 @@ it('builds the server input with the row and the time of the booking', () => {
 	});
 });
 
-it('the same booking twice is queued and shown once', async () => {
-	vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+it('an opened row stays apart, amounts do not drift', () => {
+	const opened = { ...row, id: 'r2', openedOn: '2026-12-20' };
+	const receive: Booking = {
+		...base,
+		type: 'receive',
+		location: fridge,
+		quantity: '0.2',
+		expiresOn: '2026-12-30',
+	};
+	expect(
+		applyBooking([opened, { ...row, quantity: '0.1' }], receive)
+	).toMatchObject([
+		{ id: 'r2', quantity: '2' },
+		{ id: 'r1', quantity: '0.3' },
+	]);
+	const moved = applyBooking([opened], {
+		...base,
+		type: 'move',
+		location: fridge,
+		toLocation: cellar,
+		row: opened,
+		quantity: '1',
+	});
+	expect(moved[1]).toMatchObject({
+		location: cellar,
+		openedOn: '2026-12-20',
+	});
+	// The row is gone on the server: nothing is made up.
+	expect(
+		applyBooking([], {
+			...base,
+			type: 'move',
+			location: fridge,
+			toLocation: cellar,
+			row,
+			quantity: '1',
+		})
+	).toEqual([]);
+});
+
+it('the same booking twice is queued once, with the moment of confirming', async () => {
+	vi.useFakeTimers({ now: new Date('2026-12-22T10:00:00Z') });
 	vi.stubGlobal(
 		'fetch',
 		vi.fn(async () => {
@@ -128,8 +174,6 @@ it('the same booking twice is queued and shown once', async () => {
 	setServerUrl('https://stock.example.com');
 	await setToken('t');
 	setAccount('a');
-	const key = ['stock', 's1', null, '', null];
-	queryClient.setQueryData(key, [row]);
 	const consume: Booking = {
 		...base,
 		type: 'consume',
@@ -139,12 +183,12 @@ it('the same booking twice is queued and shown once', async () => {
 	};
 
 	book(consume, 'de');
+	vi.setSystemTime(new Date('2026-12-22T10:00:05Z'));
 	book(consume, 'de');
-	expect(queryClient.getQueryData(key)).toMatchObject([{ quantity: '1' }]);
 	const { pending } = queueState();
 	expect(pending).toHaveLength(1);
 	expect(pending[0]!.variables).toMatchObject({
-		input: { movementId: 'm1', occurredAt: base.occurredAt },
+		input: { movementId: 'm1', occurredAt: '2026-12-22T10:00:00.000Z' },
 	});
 });
 

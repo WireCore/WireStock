@@ -1,4 +1,5 @@
 import { GqlError, gql } from './api';
+import { copyCode, readableCopy } from './copy';
 import { canCreate, lookupCodeDocument } from './products';
 import { t, type TextKey } from '../i18n';
 
@@ -11,6 +12,8 @@ export type Resolved =
 	| {
 			kind: 'product';
 			product: { id: string; name: string; baseUnit: string };
+			/// Set when the code was found in the copy and stands for a pack.
+			unit?: { id: string; name: string; factor: string } | null;
 	  }
 	| {
 			kind: 'suggestion';
@@ -24,10 +27,11 @@ export type Resolved =
 	| { kind: 'unknown' }
 	/// The code belongs to a product the caller cannot see: do not create it.
 	| { kind: 'hidden' }
-	/// No network: codes cannot be looked up, only typed or picked.
+	/// No network, and the copy does not know the code: it may exist.
 	| { kind: 'offline' };
 
-/// What a code is: a product of the catalog, a WCPD suggestion or unknown.
+/// What a code is: a product of the copy or the catalog, a WCPD suggestion or
+/// unknown.
 /// API errors (rate limit, read-only, forbidden) are thrown.
 export async function resolveCode(
 	spaceId: string,
@@ -35,6 +39,8 @@ export async function resolveCode(
 	online: boolean,
 	lookup: Lookup = lookupCode
 ): Promise<Resolved> {
+	const known = readableCopy(spaceId) && copyCode(spaceId, code);
+	if (known) return { kind: 'product', ...known };
 	if (!online) return { kind: 'offline' };
 	try {
 		const { lookupCode: hit } = await lookup(spaceId, code.trim());

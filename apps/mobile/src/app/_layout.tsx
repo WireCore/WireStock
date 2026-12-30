@@ -23,9 +23,10 @@ import '../../global.css';
 import { PromptDrawer } from '../components/ui/PromptDrawer';
 import { pickLocale, setLocale, t, useLocale } from '../i18n';
 import { setAccount, useSession, loadSession } from '../lib/auth';
+import { openCopy } from '../lib/copy';
 import { serverTooNew, serverTooOld, serverUrl } from '../lib/config';
 import { useMe } from '../lib/me';
-import { useOnline, useQueueFlush } from '../lib/network';
+import { useOnline, useSync } from '../lib/network';
 import { persistFor, queryClient } from '../lib/queryClient';
 import { useReminders } from '../lib/remindersSync';
 
@@ -53,6 +54,7 @@ export default function RootLayout() {
 	// The last loaded data of this account, before the first screen.
 	useEffect(() => {
 		if (account === undefined) return;
+		openCopy(account);
 		void persistFor(account).finally(() => setRestored(true));
 	}, [account]);
 
@@ -71,7 +73,7 @@ function Root() {
 	const me = useMe(Boolean(session?.token)).data;
 	const theme = useNavTheme();
 	const online = useOnline();
-	useQueueFlush(online, session?.account ?? null);
+	useSync(online, session?.account ?? null);
 	useReminders(session?.account ?? null);
 	const server = serverUrl();
 	const instance = useQuery({
@@ -132,6 +134,10 @@ function Root() {
 					<Stack.Screen
 						name="settings"
 						options={{ title: t('settings.title') }}
+					/>
+					<Stack.Screen
+						name="offline-copy"
+						options={{ title: t('copy.title') }}
 					/>
 				</Stack>
 				<PromptDrawer />

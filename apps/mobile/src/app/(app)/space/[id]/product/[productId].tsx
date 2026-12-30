@@ -18,13 +18,13 @@ import { StockRow } from '../../../../../components/stock/StockRow';
 import { ImageTile } from '../../../../../components/ui/ListRow';
 import { t, useLocale } from '../../../../../i18n';
 import type { BookingKind, Row } from '../../../../../lib/booking';
+import { isNew, useStock } from '../../../../../lib/shownStock';
 import { addItem } from '../../../../../lib/shopping';
 import { canCreate, useProduct } from '../../../../../lib/products';
 import {
 	useExpiryDays,
 	useLocations,
 	useSpace,
-	useStock,
 } from '../../../../../lib/spaces';
 
 const ROW_ACTIONS = ['consume', 'move', 'empty'] as const;
@@ -43,13 +43,13 @@ export default function ProductScreen() {
 	const settingsDays = useExpiryDays().data ?? 3;
 	const expiryDays =
 		space && !space.modules.includes('expiry') ? null : settingsDays;
-	// The unfiltered list of the space screen, shared through the cache.
 	const stock = useStock(id, {
 		locationId: null,
 		search: '',
 		expiringWithinDays: null,
+		productId,
 	});
-	const rows = (stock.data ?? []).filter((r) => r.product.id === productId);
+	const rows = stock.data ?? [];
 	// Offline the product may not be loaded yet; its rows carry it too.
 	const info = product.data ?? rows[0]?.product;
 	const writable = canCreate(space);
@@ -162,7 +162,7 @@ export default function ProductScreen() {
 							expiryDays={expiryDays}
 							place
 						>
-							{writable && !row.id.startsWith('pending-') && (
+							{writable && !isNew(row) && (
 								<View className="flex-row gap-2 px-4 pb-3">
 									{ROW_ACTIONS.map((kind) => (
 										<Button

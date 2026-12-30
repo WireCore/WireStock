@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { graphql } from '@wirestock/api-types';
+import { useMemo } from 'react';
 import { gql } from './api';
 import {
 	locationsKey,
@@ -9,6 +10,7 @@ import {
 	type Choice,
 	type StockFilter,
 } from './context';
+import { copyLocations, useCopy } from './copy';
 
 export const spacesDocument = graphql(`
 	query AppSpaces($organizationId: ID) {
@@ -71,21 +73,28 @@ export const stockDocument = graphql(`
 			search: $search
 			expiringWithinDays: $expiringWithinDays
 		) {
+			...StockRow
+		}
+	}
+`);
+
+export const stockRowFragment = graphql(`
+	fragment StockRow on StockItem {
+		id
+		expiresOn
+		openedOn
+		quantity
+		needsReview
+		updatedAt
+		product {
 			id
-			expiresOn
-			quantity
-			needsReview
-			updatedAt
-			product {
-				id
-				name
-				baseUnit
-				imageUrl
-			}
-			location {
-				id
-				name
-			}
+			name
+			baseUnit
+			imageUrl
+		}
+		location {
+			id
+			name
 		}
 	}
 `);
@@ -93,8 +102,8 @@ export const stockDocument = graphql(`
 export const bookDocument = graphql(`
 	mutation AppBook($input: BookingInput!) {
 		book(input: $input) {
-			movement {
-				id
+			stockItems {
+				...StockRow
 			}
 		}
 	}
@@ -163,12 +172,21 @@ export const useSpace = (id: string) =>
 		queryFn: async () => (await gql(spaceDocument, { id })).space,
 	});
 
-export const useLocations = (spaceId: string) =>
-	useQuery({
+/// The places of a space, from the copy when there is one.
+export function useLocations(spaceId: string) {
+	const version = useCopy(spaceId)?.version;
+	const local = useMemo(
+		() => (version === undefined ? undefined : copyLocations(spaceId)),
+		[version, spaceId]
+	);
+	const query = useQuery({
 		queryKey: locationsKey(spaceId),
 		queryFn: async () =>
 			(await gql(locationsDocument, { spaceId })).locations,
+		enabled: !local,
 	});
+	return { data: local ?? query.data };
+}
 
 export const stockQuery = (spaceId: string, filter: StockFilter) => ({
 	queryKey: stockKey(spaceId, filter),
@@ -182,9 +200,6 @@ export const stockQuery = (spaceId: string, filter: StockFilter) => ({
 			})
 		).stock,
 });
-
-export const useStock = (spaceId: string, filter: StockFilter) =>
-	useQuery(stockQuery(spaceId, filter));
 
 export const expiryDaysQuery = {
 	queryKey: ['settings', 'expiry'],

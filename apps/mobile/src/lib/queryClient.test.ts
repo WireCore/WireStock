@@ -58,9 +58,10 @@ it('a throttled write pending at sign-out leaves nothing stored', async () => {
 	expect(await storage.getItem('wirestock.cache')).toBeNull();
 });
 
-it('stock searches are not persisted, other stock lists are', () => {
-	expect(shouldPersist(['stock', 's1', null, '', null])).toBe(true);
-	expect(shouldPersist(['stock', 's1', null, 'klemme', null])).toBe(false);
+it('what the offline copy has is not persisted a second time', () => {
+	for (const key of ['stock', 'product', 'locations'])
+		expect(shouldPersist([key, 's1'])).toBe(false);
+	expect(shouldPersist(['shopping', 's1'])).toBe(true);
 	expect(shouldPersist(['spaces', null])).toBe(true);
 	expect(shouldPersist(['instance', 'x'])).toBe(false);
 });

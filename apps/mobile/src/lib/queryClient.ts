@@ -29,24 +29,13 @@ const persister = createAsyncStoragePersister({
 	},
 });
 
-/// First query-key parts kept on the device.
-const PERSISTED = new Set([
-	'me',
-	'spaces',
-	'space',
-	'stock',
-	'product',
-	'locations',
-	'shopping',
-	'settings',
-]);
+/// First query-key parts kept on the device. Stock, places and products are
+/// in the offline copy (`copy.ts`).
+const PERSISTED = new Set(['me', 'spaces', 'space', 'shopping', 'settings']);
 
-/// Whether a query is kept on the device: allow-listed, and no stock search
-/// (key part 3 is the search text) so the store does not grow with every word.
-export function shouldPersist(queryKey: readonly unknown[]): boolean {
-	if (!PERSISTED.has(String(queryKey[0]))) return false;
-	return !(queryKey[0] === 'stock' && queryKey[3]);
-}
+/// Whether a query is kept on the device.
+export const shouldPersist = (queryKey: readonly unknown[]): boolean =>
+	PERSISTED.has(String(queryKey[0]));
 
 /// Another account or API version discards the persisted cache.
 export function cacheBuster(accountId: string, apiVersion = API_VERSION) {

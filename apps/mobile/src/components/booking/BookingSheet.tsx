@@ -53,9 +53,8 @@ export function BookingSheet({
 	// As a style: a toggled bg class lost the rounded corners on Android.
 	const line = useResolveClassNames('bg-line').backgroundColor as string;
 	// One booking per opening: a second submit sends the same payload.
-	const [{ movementId, occurredAt, suggested }] = useState(() => ({
+	const [{ movementId, suggested }] = useState(() => ({
 		movementId: newMovementId(),
-		occurredAt: new Date().toISOString(),
 		suggested:
 			product.shelfLifeDays != null
 				? inDays(product.shelfLifeDays)
@@ -91,7 +90,6 @@ export function BookingSheet({
 			book(
 				{
 					movementId,
-					occurredAt,
 					spaceId,
 					type: kind,
 					product,

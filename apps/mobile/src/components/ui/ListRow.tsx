@@ -5,6 +5,7 @@ import { Image, Pressable, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 import { getToken } from '../../lib/auth';
 import { serverUrl } from '../../lib/config';
+import { thumbUri } from '../../lib/thumbs';
 
 /// A 64 px list row: 40 px tile (image, else an icon), title, muted second
 /// line and a trailing slot; the whole row is the (>= 44 px) touch target.
@@ -71,7 +72,8 @@ export function ListRow({
 	);
 }
 
-/// The product tile: the image, else the muted icon; 40 px, `large` 96 px.
+/// The product tile: the image (on the device, else from the server), else the
+/// muted icon; 40 px, `large` 96 px.
 export function ImageTile({
 	imageUrl,
 	icon: Icon = Package,
@@ -85,6 +87,7 @@ export function ImageTile({
 	const token = getToken();
 	const server = serverUrl();
 	const [failed, setFailed] = useState(false);
+	const local = imageUrl ? thumbUri(imageUrl) : null;
 	const muted = useResolveClassNames('text-muted').color as string;
 	return (
 		<View
@@ -96,12 +99,16 @@ export function ImageTile({
 		>
 			{imageUrl && server && !failed ? (
 				<Image
-					source={{
-						uri: `${server}${imageUrl}`,
-						headers: token
-							? { authorization: `Bearer ${token}` }
-							: undefined,
-					}}
+					source={
+						local
+							? { uri: local }
+							: {
+									uri: `${server}${imageUrl}`,
+									headers: token
+										? { authorization: `Bearer ${token}` }
+										: undefined,
+								}
+					}
 					className={large ? 'size-24' : 'size-10'}
 					onError={() => setFailed(true)}
 					accessibilityIgnoresInvertColors

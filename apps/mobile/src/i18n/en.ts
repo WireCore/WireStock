@@ -42,6 +42,24 @@ export const en: Record<keyof typeof de, string> = {
 		'The bookings stay on this device. They are only sent when you sign in to this server with this account again.',
 	'settings.unsentCancel': 'Cancel',
 	'settings.unsentContinue': 'Sign out anyway',
+	'copy.title': 'Offline copy',
+	'copy.open': 'Choose spaces',
+	'copy.settingsText':
+		'Spaces you opened are on the device and work without a network.',
+	'copy.text':
+		'These spaces are completely on the device. You can search and edit them without a network.',
+	'copy.current': 'Up to date, {time}',
+	'copy.asOf': 'As of {time}',
+	'copy.loading': 'Loading …',
+	'copy.waiting': 'Not loaded yet',
+	'copy.none': 'Not on the device',
+	'copy.storage': 'Storage',
+	'copy.data': 'Products, places and stock',
+	'copy.thumbs': 'Thumbnails',
+	'copy.sync': 'Sync now',
+	'copy.removeText':
+		'The bookings stay on this device and are sent all the same. Without a network you will no longer see the space.',
+	'copy.removeContinue': 'Remove anyway',
 	'update.title': 'Please update the app',
 	'update.text':
 		'This server is newer than the app. Install the latest version of WireStock.',
@@ -111,7 +129,7 @@ export const en: Record<keyof typeof de, string> = {
 	'scan.lookup': 'Look up',
 	'scan.looking': 'Looking up …',
 	'scan.offline':
-		'Codes cannot be looked up. Pick the product from the stock.',
+		'This code is not on the device and cannot be looked up without a network. Pick the product from the stock.',
 	'scan.toStock': 'Go to stock',
 	'scan.hidden':
 		'This code belongs to a product you cannot see. It will not be created again.',

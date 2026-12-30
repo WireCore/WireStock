@@ -29,15 +29,10 @@ import { saveLastSpace } from '../../../../lib/context';
 import { locationPath } from '../../../../lib/nav';
 import { useOnline } from '../../../../lib/network';
 import { canCreate } from '../../../../lib/products';
+import type { Row } from '../../../../lib/booking';
+import { useStock } from '../../../../lib/shownStock';
 import { stockEmptyKind, stockSections } from '../../../../lib/stock';
-import {
-	useExpiryDays,
-	useLocations,
-	useSpace,
-	useStock,
-} from '../../../../lib/spaces';
-
-type StockItem = NonNullable<ReturnType<typeof useStock>['data']>[number];
+import { useExpiryDays, useLocations, useSpace } from '../../../../lib/spaces';
 
 export default function SpaceScreen() {
 	useLocale();
@@ -92,7 +87,7 @@ export default function SpaceScreen() {
 			/>
 			<SectionList
 				sections={sections}
-				keyExtractor={(row: StockItem) => row.id}
+				keyExtractor={(row: Row) => row.id}
 				stickySectionHeadersEnabled={false}
 				contentContainerClassName="grow"
 				renderSectionHeader={({
@@ -111,7 +106,7 @@ export default function SpaceScreen() {
 						</Text>
 					)
 				}
-				renderItem={({ item }: { item: StockItem }) => (
+				renderItem={({ item }: { item: Row }) => (
 					<StockRow
 						row={item}
 						expiryDays={expiryDays}
@@ -125,13 +120,13 @@ export default function SpaceScreen() {
 				refreshControl={
 					<RefreshControl
 						refreshing={stock.isRefetching}
-						onRefresh={() => void stock.refetch()}
+						onRefresh={stock.refetch}
 					/>
 				}
 				ListHeaderComponent={
 					<View className="gap-3 px-4 py-2">
 						{!online && empty !== 'offline' && (
-							<OfflineBanner updatedAt={stock.dataUpdatedAt} />
+							<OfflineBanner updatedAt={stock.updatedAt} />
 						)}
 						<QueueStatus spaceId={id} />
 						{space?.readOnlyReason && (
@@ -186,7 +181,7 @@ export default function SpaceScreen() {
 									variant="outline"
 									size="lg"
 									block
-									onPress={() => void stock.refetch()}
+									onPress={stock.refetch}
 								>
 									{t('net.reload')}
 								</Button>
