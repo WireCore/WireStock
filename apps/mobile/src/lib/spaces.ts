@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { graphql } from '@wirestock/api-types';
 import { useMemo } from 'react';
 import { gql } from './api';
@@ -11,6 +11,7 @@ import {
 	type StockFilter,
 } from './context';
 import { copyLocations, useCopy } from './copy';
+import { useMe } from './me';
 
 export const spacesDocument = graphql(`
 	query AppSpaces($organizationId: ID) {
@@ -168,6 +169,30 @@ export const spacesQuery = (choice: Choice) => ({
 });
 
 export const useSpaces = (choice: Choice) => useQuery(spacesQuery(choice));
+
+/// The lists of all spaces of the account, its own and per organisation.
+export function useAllSpaces(signedIn: boolean) {
+	const me = useMe(signedIn);
+	const orgs = me.data?.organizations ?? [];
+	const lists = useQueries({
+		queries: [
+			{ ...spacesQuery({ kind: 'personal' }), enabled: signedIn },
+			...orgs.map((o) => ({
+				...spacesQuery({
+					kind: 'organization',
+					id: o.organization.id,
+				}),
+				enabled: signedIn,
+			})),
+		],
+	});
+	return {
+		lists,
+		spaces: lists.flatMap((l) => l.data ?? []),
+		/// Everything is loaded: a space that is missing is not listed.
+		known: me.isSuccess && lists.every((l) => l.isSuccess),
+	};
+}
 
 export const useSpace = (id: string) =>
 	useQuery({

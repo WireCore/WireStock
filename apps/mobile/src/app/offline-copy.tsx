@@ -1,5 +1,4 @@
 import { formatQuantity } from '@wirestock/client';
-import { useQueries } from '@tanstack/react-query';
 import {
 	Alert,
 	Button,
@@ -16,11 +15,10 @@ import { t, useLocale, type Locale } from '../i18n';
 import { useSession } from '../lib/auth';
 import { copySize, useKeptSpaces, type SpaceCopy } from '../lib/copy';
 import { keepAndSync, removeSpace, syncAll } from '../lib/copySync';
-import { useMe } from '../lib/me';
 import { useOnline } from '../lib/network';
 import { ask } from '../lib/prompt';
 import { unsentCount } from '../lib/queue';
-import { spacesQuery } from '../lib/spaces';
+import { useAllSpaces } from '../lib/spaces';
 import { loadedAt } from '../lib/stock';
 
 /// "Aktuell" only when the last sync got through and the phone is online.
@@ -54,21 +52,8 @@ export default function OfflineCopy() {
 	const online = useOnline();
 	const signedIn = Boolean(useSession()?.token);
 	const kept = useKeptSpaces();
-	const orgs = useMe(signedIn).data?.organizations ?? [];
-	const lists = useQueries({
-		queries: [
-			{ ...spacesQuery({ kind: 'personal' }), enabled: signedIn },
-			...orgs.map((o) => ({
-				...spacesQuery({
-					kind: 'organization',
-					id: o.organization.id,
-				}),
-				enabled: signedIn,
-			})),
-		],
-	});
+	const { lists, spaces } = useAllSpaces(signedIn);
 	if (!signedIn) return <Redirect href="/connect" />;
-	const spaces = lists.flatMap((l) => l.data ?? []);
 	const size = copySize();
 	const busy = [...kept.values()].some((c) => c.syncing);
 	return (

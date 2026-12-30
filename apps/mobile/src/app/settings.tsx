@@ -15,12 +15,13 @@ import { CloudDownload, LogOut } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { QueueStatus } from '../components/booking/QueueStatus';
 import { t, useLocale } from '../i18n';
 import { getToken, signOut, useSession } from '../lib/auth';
 import { serverUrl, setServerUrl, validateServerUrl } from '../lib/config';
 import { useMe } from '../lib/me';
 import { ask } from '../lib/prompt';
-import { flush, unsentCount } from '../lib/queue';
+import { flush, isMine, unsentCount, useQueue } from '../lib/queue';
 import {
 	cancelReminders,
 	reminderGranted,
@@ -29,6 +30,7 @@ import {
 	setRemindersEnabled,
 } from '../lib/reminders';
 import { syncReminders } from '../lib/remindersSync';
+import { useAllSpaces } from '../lib/spaces';
 
 /// Signing out or another server hides the unsent bookings of this account:
 /// online they are sent first, the rest only after a confirmation.
@@ -45,6 +47,17 @@ export default function Settings() {
 	useLocale();
 	const signedIn = Boolean(useSession()?.token);
 	const me = useMe(signedIn).data;
+	// What waits for a space without a page any more, e.g. after losing access.
+	const { spaces, known } = useAllSpaces(signedIn);
+	const { pending, failed } = useQueue();
+	const lost = known
+		? new Set(
+				[...pending, ...failed]
+					.filter(isMine)
+					.map((e) => e.spaceId)
+					.filter((id) => !spaces.some((s) => s.id === id))
+			)
+		: [];
 	const [url, setUrl] = useState(serverUrl() ?? '');
 	const [error, setError] = useState<string>();
 	const [saved, setSaved] = useState(false);
@@ -123,6 +136,8 @@ export default function Settings() {
 			contentContainerClassName="gap-4 p-4"
 			contentContainerStyle={{ paddingBottom: 16 + bottom }}
 		>
+			{signedIn &&
+				[...lost].map((id) => <QueueStatus key={id} spaceId={id} />)}
 			<Card title={t('settings.server')} headingLevel={2}>
 				<View className="gap-3">
 					<Field
