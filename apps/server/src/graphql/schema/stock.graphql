@@ -103,6 +103,8 @@ type Changes {
 	cursor: String!
 	"More than 500 movements were left: call again with the cursor."
 	hasMore: Boolean!
+	"The caller sees another part of the catalog than at the cursor: drop everything and load again with since null."
+	reload: Boolean!
 	"Also known ones again when a merge gave them another product."
 	movements: [Movement!]!
 	stockItems: [StockItem!]!
@@ -216,8 +218,12 @@ extend type Query {
 	): [Movement!]!
 	"The users who booked in the space, for the history filter."
 	movementUsers(spaceId: ID!): [MovementUser!]!
-	"What changed in the space since the cursor (null: everything)."
-	changes(spaceId: ID!, since: String): Changes!
+	"""
+	What changed in the space since the cursor (null: everything). With
+	movements: false they are left out and the cursor skips them: everything
+	else comes in one answer (hasMore is false).
+	"""
+	changes(spaceId: ID!, since: String, movements: Boolean! = true): Changes!
 }
 
 extend type Mutation {

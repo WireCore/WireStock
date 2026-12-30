@@ -41,6 +41,8 @@ export async function readableSpaceIds(ctx: PolicyContext, ownerKey: OwnerKey) {
 	const spaces = await ctx.prisma.space.findMany({
 		where: ownerWhere(ownerKey),
 		select: { id: true, ...roleSelect(userId) },
+		// The same spaces always give the same filter (`changes` compares it).
+		orderBy: { id: 'asc' },
 	});
 	return spaces.filter((s) => roleOf(s, userId)).map((s) => s.id);
 }

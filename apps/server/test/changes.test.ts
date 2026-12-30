@@ -11,6 +11,7 @@ type Auth = { token: string; userId: string };
 type Changes = {
 	cursor: string;
 	hasMore: boolean;
+	reload: boolean;
 	movements: { id: string }[];
 	stockItems: { id: string; quantity: string }[];
 	locations: { id: string; name: string }[];
@@ -37,9 +38,9 @@ async function gql(
 	return res.json<Res>();
 }
 
-const CHANGES = `query ($spaceId: ID!, $since: String) {
-	changes(spaceId: $spaceId, since: $since) {
-		cursor hasMore
+const CHANGES = `query ($spaceId: ID!, $since: String, $movements: Boolean! = true) {
+	changes(spaceId: $spaceId, since: $since, movements: $movements) {
+		cursor hasMore reload
 		movements { id }
 		stockItems { id quantity }
 		locations { id name }
@@ -60,8 +61,14 @@ async function ok(auth: Auth, query: string, variables: object) {
 	return res.data!;
 }
 
-async function changes(auth: Auth, spaceId: string, since: string | null) {
-	return (await ok(auth, CHANGES, { spaceId, since })).changes as Changes;
+async function changes(
+	auth: Auth,
+	spaceId: string,
+	since: string | null,
+	movements?: boolean
+) {
+	return (await ok(auth, CHANGES, { spaceId, since, movements }))
+		.changes as Changes;
 }
 
 async function setup() {
@@ -207,9 +214,141 @@ describe('changes', () => {
 		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
 		const res = await gql(bob, CHANGES, { spaceId, since: null });
 		expect(res.errors?.[0]?.extensions.code).toBe('NOT_FOUND');
+		const short = await gql(bob, CHANGES, { spaceId, movements: false });
+		expect(short.errors?.[0]?.extensions.code).toBe('NOT_FOUND');
 		await prisma.spaceGrant.create({
 			data: { spaceId, userId: bob.userId, role: 'viewer' },
 		});
 		expect((await changes(bob, spaceId, null)).locations).toHaveLength(2);
+		expect(
+			(await changes(bob, spaceId, null, false)).locations
+		).toHaveLength(2);
+	});
+
+	it('without movements everything else comes at once, the cursor skips them', async () => {
+		const { alice, spaceId, fridge, receive } = await setup();
+		await receive('Milch');
+		const product = await prisma.product.findFirstOrThrow();
+		await prisma.movement.createMany({
+			data: Array.from({ length: 600 }, () => ({
+				id: uuidv7(),
+				spaceId,
+				type: 'receive' as const,
+				productId: product.id,
+				quantity: '0',
+				toLocationId: fridge,
+				userId: alice.userId,
+				occurredAt: new Date(),
+				payloadHash: 'x',
+			})),
+		});
+		const all = await changes(alice, spaceId, null, false);
+		expect(all).toMatchObject({
+			movements: [],
+			hasMore: false,
+			reload: false,
+			stockItems: [{ quantity: '1' }],
+			products: [{ name: 'Milch' }],
+		});
+		const brot = await receive('Brot');
+		const next = await changes(alice, spaceId, all.cursor);
+		expect(ids(next.movements)).toEqual([brot]);
+		await age();
+		await receive('Brot');
+		const short = await changes(alice, spaceId, next.cursor, false);
+		expect(short.movements).toEqual([]);
+		expect(short.stockItems).toHaveLength(1);
+		// Without new bookings the cursor stays where it is.
+		const same = await changes(alice, spaceId, short.cursor);
+		expect(same.movements).toEqual([]);
+	});
+
+	it('tells a viewer to load again when they see other spaces', async () => {
+		const { alice, spaceId } = await setup();
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const cellar = await prisma.space.create({
+			data: {
+				ownerUserId: alice.userId,
+				name: 'Cellar',
+				mode: 'household',
+				modules: [],
+			},
+		});
+		const share = (id: string) =>
+			prisma.spaceGrant.create({
+				data: { spaceId: id, userId: bob.userId, role: 'viewer' },
+			});
+		await share(spaceId);
+		const first = await changes(bob, spaceId, null, false);
+		const again = await changes(bob, spaceId, first.cursor, false);
+		expect(again.reload).toBe(false);
+		const grant = await share(cellar.id);
+		const more = await changes(bob, spaceId, again.cursor, false);
+		expect(more.reload).toBe(true);
+		expect((await changes(bob, spaceId, null, false)).reload).toBe(false);
+		await prisma.spaceGrant.delete({ where: { id: grant.id } });
+		expect((await changes(bob, spaceId, more.cursor, false)).reload).toBe(
+			true
+		);
+	});
+
+	it('sends a product that stock elsewhere made visible', async () => {
+		const { alice, spaceId } = await setup();
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const owner = { ownerUserId: alice.userId };
+		const [cellar, attic] = await Promise.all(
+			['Cellar', 'Attic'].map((name) =>
+				prisma.space.create({
+					data: {
+						...owner,
+						name,
+						mode: 'household',
+						modules: [],
+						locations: { create: { name: 'Shelf', type: 'shelf' } },
+					},
+					include: { locations: true },
+				})
+			)
+		);
+		await prisma.spaceGrant.createMany({
+			data: [spaceId, cellar!.id].map((id) => ({
+				spaceId: id,
+				userId: bob.userId,
+				role: 'viewer' as const,
+			})),
+		});
+		const old = new Date('2020-01-01');
+		const [seen, hidden] = await Promise.all(
+			['Seen', 'Hidden'].map((name) =>
+				prisma.product.create({
+					data: {
+						...owner,
+						name,
+						searchText: name.toLowerCase(),
+						updatedAt: old,
+					},
+				})
+			)
+		);
+		const { cursor } = await changes(bob, spaceId, null, false);
+		for (const [space, product] of [
+			[cellar!, seen!],
+			[attic!, hidden!],
+		] as const)
+			await prisma.stockItem.create({
+				data: {
+					spaceId: space.id,
+					productId: product.id,
+					locationId: space.locations[0]!.id,
+					quantity: '1',
+				},
+			});
+		const next = await changes(bob, spaceId, cursor, false);
+		expect(next).toMatchObject({
+			reload: false,
+			stockItems: [],
+			products: [{ name: 'Seen' }],
+		});
+		expect(next.products).toHaveLength(1);
 	});
 });

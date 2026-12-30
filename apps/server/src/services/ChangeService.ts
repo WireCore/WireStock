@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
@@ -5,10 +6,10 @@ import { withCodes } from './ProductService.js';
 import { movementInclude, stockInclude } from './StockService.js';
 
 const PAGE = 500;
-// shortcut: master data is found by updatedAt minus this margin, so a write
-// whose transaction commits later than that after its timestamp is missed and
-// rows of that time come again (a merge may run 30 s); a change sequence for master data replaces
-// it when the app keeps a full offline copy (release 2).
+// Master data is found by updatedAt minus this margin: transactions that write
+// it end within 30 s, so rows of that time come again and none is missed.
+// shortcut: a write that commits even later is missed; the app loads a space
+// completely once a week, a change sequence replaces both when that is too rare.
 const MARGIN_MS = 35_000;
 
 function invalid(): never {
@@ -17,13 +18,14 @@ function invalid(): never {
 	});
 }
 
-/// The cursor: the last movement seq and the master-data watermark.
+/// The cursor: the last movement seq, the master-data watermark and what the
+/// caller could see of the catalog.
 function parse(since: string | null | undefined) {
 	if (!since) return { seq: 0n, at: new Date(0) };
 	try {
-		const { s, t } = JSON.parse(
+		const { s, t, v } = JSON.parse(
 			Buffer.from(since, 'base64url').toString()
-		) as { s: unknown; t: unknown };
+		) as { s: unknown; t: unknown; v?: unknown };
 		const at = new Date(String(t));
 		if (
 			typeof s !== 'string' ||
@@ -32,78 +34,157 @@ function parse(since: string | null | undefined) {
 		) {
 			invalid();
 		}
-		return { seq: BigInt(s), at };
+		return { seq: BigInt(s), at, sight: v };
 	} catch {
 		invalid();
 	}
 }
 
-const cursorOf = (seq: bigint, at: Date) =>
+const cursorOf = (seq: bigint, at: Date, sight: string) =>
 	Buffer.from(
-		JSON.stringify({ s: seq.toString(), t: at.toISOString() })
+		JSON.stringify({ s: seq.toString(), t: at.toISOString(), v: sight })
 	).toString('base64url');
 
 /// What changed in the space since the cursor: movements by seq (at most 500,
 /// `hasMore` beyond), before them known ones that a merge gave another product,
 /// stock items, settings, locations and the `visible`
-/// products by updatedAt, plus the products of the returned rows.
+/// products by updatedAt, plus the products of the returned rows and those that
+/// stock, settings or counts of the caller's spaces may just have made visible.
+/// Without movements the cursor skips them all, so there is one page only.
 /// Bookings hold the space lock, so seq follows commit order within a space.
 export async function changes(
-	visible: Prisma.ProductWhereInput,
+	{
+		visible,
+		spaceIds,
+	}: {
+		visible: Prisma.ProductWhereInput;
+		/// The spaces of the catalog the caller can read.
+		spaceIds: string[];
+	},
 	spaceId: string,
-	since: string | null | undefined
+	since: string | null | undefined,
+	withMovements = true
 ) {
-	const { seq, at } = parse(since);
+	const { seq, at, sight: before } = parse(since);
 	const next = new Date(Date.now() - MARGIN_MS);
-	const page = await prisma.movement.findMany({
-		where: { spaceId, seq: { gt: seq } },
-		include: movementInclude,
-		orderBy: { seq: 'asc' },
-		take: PAGE + 1,
-	});
-	const fresh = page.slice(0, PAGE);
-	// shortcut: not paged, a merge of a product with very many bookings sends
-	// them all at once; page them when that gets too large for a phone.
-	const remapped = await prisma.movement.findMany({
-		where: { spaceId, seq: { lte: seq }, mergedAt: { gt: at } },
-		include: movementInclude,
-		orderBy: { seq: 'asc' },
-	});
-	const movements = [...remapped, ...fresh];
-	const stockItems = await prisma.stockItem.findMany({
-		where: { spaceId, updatedAt: { gt: at } },
-		include: stockInclude,
-	});
-	const locations = await prisma.location.findMany({
-		where: { spaceId, updatedAt: { gt: at } },
-	});
-	const settings = await prisma.productSpaceSetting.findMany({
-		where: { spaceId, updatedAt: { gt: at }, product: { deletedAt: null } },
-	});
-	const used = [...movements, ...stockItems, ...settings].flatMap((r) =>
-		r.productId ? [r.productId] : []
-	);
-	const products = await prisma.product.findMany({
-		where: {
-			AND: [
-				// Whoever sees the kept product learns that the other is gone.
-				{ OR: [visible, { mergedInto: { is: visible } }] },
-				{ OR: [{ updatedAt: { gt: at } }, { id: { in: used } }] },
-			],
+	const sight = createHash('sha256')
+		.update(JSON.stringify(visible))
+		.digest('base64url')
+		.slice(0, 12);
+	// One snapshot: a merge in between would show the product gone, but not
+	// yet where its stock went.
+	return prisma.$transaction(
+		async (tx) => {
+			const page = withMovements
+				? await tx.movement.findMany({
+						where: { spaceId, seq: { gt: seq } },
+						include: movementInclude,
+						orderBy: { seq: 'asc' },
+						take: PAGE + 1,
+					})
+				: [];
+			const fresh = page.slice(0, PAGE);
+			const last = withMovements
+				? fresh.at(-1)
+				: await tx.movement.findFirst({
+						where: { spaceId },
+						orderBy: { seq: 'desc' },
+						select: { seq: true },
+					});
+			// shortcut: not paged, a merge of a product with very many bookings sends
+			// them all at once; page them when that gets too large for a phone.
+			const remapped = withMovements
+				? await tx.movement.findMany({
+						where: {
+							spaceId,
+							seq: { lte: seq },
+							mergedAt: { gt: at },
+						},
+						include: movementInclude,
+						orderBy: { seq: 'asc' },
+					})
+				: [];
+			const movements = [...remapped, ...fresh];
+			const changed = { updatedAt: { gt: at } };
+			const stockItems = await tx.stockItem.findMany({
+				where: { spaceId, ...changed },
+				include: stockInclude,
+			});
+			const locations = await tx.location.findMany({
+				where: { spaceId, ...changed },
+			});
+			const settings = await tx.productSpaceSetting.findMany({
+				where: { spaceId, ...changed, product: { deletedAt: null } },
+			});
+			const used = new Set(
+				[...movements, ...stockItems, ...settings].flatMap((r) =>
+					r.productId ? [r.productId] : []
+				)
+			);
+			const inSpaces = { spaceId: { in: spaceIds } };
+			const products = await tx.product.findMany({
+				where: {
+					AND: [
+						// Whoever sees the kept product learns that the other is gone.
+						{ OR: [visible, { mergedInto: { is: visible } }] },
+						// From the start every product is newer.
+						since
+							? {
+									OR: [
+										changed,
+										{ id: { in: [...used] } },
+										{
+											stockItems: {
+												some: {
+													...inSpaces,
+													...changed,
+												},
+											},
+										},
+										{
+											settings: {
+												some: {
+													...inSpaces,
+													...changed,
+												},
+											},
+										},
+										{
+											countEntries: {
+												some: {
+													createdAt: { gt: at },
+													session: inSpaces,
+												},
+											},
+										},
+									],
+								}
+							: {},
+					],
+				},
+				include: withCodes,
+			});
+			return {
+				cursor: cursorOf(
+					last && last.seq > seq ? last.seq : seq,
+					next > at ? next : at,
+					sight
+				),
+				hasMore: page.length > PAGE,
+				reload: before !== undefined && before !== sight,
+				movements,
+				stockItems,
+				settings,
+				locations: locations.filter((l) => !l.deletedAt),
+				deletedLocationIds: locations
+					.filter((l) => l.deletedAt)
+					.map((l) => l.id),
+				products: products.filter((p) => !p.deletedAt),
+				deletedProductIds: products
+					.filter((p) => p.deletedAt)
+					.map((p) => p.id),
+			};
 		},
-		include: withCodes,
-	});
-	return {
-		cursor: cursorOf(fresh.at(-1)?.seq ?? seq, next > at ? next : at),
-		hasMore: page.length > PAGE,
-		movements,
-		stockItems,
-		settings,
-		locations: locations.filter((l) => !l.deletedAt),
-		deletedLocationIds: locations
-			.filter((l) => l.deletedAt)
-			.map((l) => l.id),
-		products: products.filter((p) => !p.deletedAt),
-		deletedProductIds: products.filter((p) => p.deletedAt).map((p) => p.id),
-	};
+		{ isolationLevel: 'RepeatableRead', timeout: 30_000 }
+	);
 }

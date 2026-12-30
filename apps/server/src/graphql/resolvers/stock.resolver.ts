@@ -9,6 +9,7 @@ import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import {
 	assertCatalogRole,
+	readableSpaceIds,
 	visibleProductFilter,
 } from '../policies/product.policy.js';
 import { assertSpaceRole } from '../policies/space.policy.js';
@@ -67,16 +68,24 @@ export const stockResolvers = {
 		},
 		changes: async (
 			_: unknown,
-			{ spaceId, since }: InSpace & { since?: string | null },
+			{
+				spaceId,
+				since,
+				movements,
+			}: InSpace & { since?: string | null; movements: boolean },
 			ctx: Context
 		) => {
 			await requireUser(ctx);
 			const ownerKey = await assertCatalogRole(ctx, spaceId, 'viewer');
 			return withHttpErrors(
 				ChangeService.changes(
-					await visibleProductFilter(ctx, ownerKey),
+					{
+						visible: await visibleProductFilter(ctx, ownerKey),
+						spaceIds: await readableSpaceIds(ctx, ownerKey),
+					},
 					spaceId,
-					since
+					since,
+					movements
 				)
 			);
 		},
