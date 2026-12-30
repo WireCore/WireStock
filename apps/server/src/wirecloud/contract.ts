@@ -3,7 +3,9 @@ import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
 import { ErrorCodes } from '../utils/ErrorCodes.js';
+import { gaveUp } from '../utils/gaveUp.js';
 import { recordingAccess } from '../services/AccessAudit.js';
+import { lockInstance } from '../services/InstanceService.js';
 import { removeAccess, removeTeamMembers } from './access.js';
 
 /// The contract claim `wc` of WireCloud's ID token (`VERTRAG.md` 6.2, 10.4):
@@ -412,25 +414,30 @@ export const NO_ACCESS: Contract = {
 	teamsTruncated: false,
 };
 
-/// Applies the contract to the person in one transaction. Two first sign-ins
-/// of the same company at once: the second fails on the unique ref and finds
-/// the first one on its retry.
+/// Applies the contract to the person in one transaction, one sign-in after
+/// the other: two of the same person or company change the same rows, and what
+/// the second one read before would be outdated (MariaDB 1020). An event or a
+/// change in the organization at the same time can still end it: then again.
 export async function applyContract(
 	user: { id: string; sub: string },
 	contract: Contract
 ): Promise<void> {
 	for (let attempt = 0; ; attempt += 1) {
 		try {
-			await prisma.$transaction((tx) =>
-				recordingAccess(tx, { userId: user.id }, null, () =>
-					apply(tx, user, contract)
-				)
+			await prisma.$transaction(
+				async (tx) => {
+					await lockInstance(tx, 'sign-in-lock');
+					await recordingAccess(tx, { userId: user.id }, null, () =>
+						apply(tx, user, contract)
+					);
+				},
+				{ maxWait: 10_000, timeout: 20_000 }
 			);
 			return;
 		} catch (error) {
-			if (attempt < 2 && (error as { code?: string }).code === 'P2002')
-				continue;
-			throw error;
+			const again =
+				gaveUp(error) || (error as { code?: string }).code === 'P2002';
+			if (attempt >= 2 || !again) throw error;
 		}
 	}
 }

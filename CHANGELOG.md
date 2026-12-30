@@ -99,6 +99,11 @@ All notable changes to WireStock. The format follows
 - Web: on phones the tabs of a space scroll inside their strip; the page no
   longer scrolls sideways.
 
+### Fixed
+
+- Several sign-ins through WireCloud at the same moment, of one person or of
+  people of one company, no longer end in an error.
+
 ## [0.2.4] - 2026-12-29
 
 ### Changed

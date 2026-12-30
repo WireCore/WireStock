@@ -32,6 +32,11 @@ vi.hoisted(() => {
 import prisma from '../src/database.js';
 import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
+import {
+	applyContract,
+	type Contract,
+	parseContract,
+} from '../src/wirecloud/contract.js';
 import { resetDb } from './helpers/db.js';
 import { PASSWORD } from './helpers/auth.js';
 import { rawPost } from './helpers/http.js';
@@ -311,6 +316,35 @@ describe('sign-in through wirecloud', () => {
 			headers: { cookie: `${session?.name}=${session?.value}` },
 		});
 		expect(me.json<{ user: { id: string } }>().user.id).toBe(user.id);
+	});
+
+	it('signs in many at once: of a new company, and one person twice', async () => {
+		const people = await Promise.all(
+			Array.from({ length: 8 }, (_, i) =>
+				prisma.user.create({
+					data: {
+						id: `u${i}`,
+						name: `P${i}`,
+						email: `p${i}@example.com`,
+					},
+				})
+			)
+		);
+		const claims = parseContract(contract()) as Contract;
+		const signIn = () =>
+			Promise.allSettled(
+				people.flatMap(({ id }) =>
+					[1, 2].map(() => applyContract({ id, sub: id }, claims))
+				)
+			);
+		for (const round of [await signIn(), await signIn()])
+			expect(round.filter((r) => r.status === 'rejected')).toEqual([]);
+		expect(await prisma.organization.count()).toBe(1);
+		expect(await prisma.member.count()).toBe(8);
+		expect(await prisma.team.findMany()).toMatchObject([
+			{ memberCount: 8 },
+		]);
+		expect(await prisma.auditEvent.count()).toBe(16);
 	});
 
 	it('a second sign-in removes a lost membership and team', async () => {
