@@ -1,9 +1,10 @@
 import type { SpaceMode, SpaceRole } from '../../generated/prisma/client.js';
 import { assertRateLimit } from '../../lib/rateLimits.js';
 import * as SpaceService from '../../services/SpaceService.js';
-import { ErrorCodes, HttpError } from '../../utils/ErrorCodes.js';
+import { ErrorCodes } from '../../utils/ErrorCodes.js';
+import { gaveUp } from '../../utils/gaveUp.js';
 import type { Context } from '../context.js';
-import { gqlError, requireUser } from '../errors.js';
+import { gqlError, requireUser, withHttpErrors } from '../errors.js';
 import {
 	assertOrgAdmin,
 	assertSpaceOwner,
@@ -16,18 +17,15 @@ import {
 	readOnlyReason,
 } from '../../wirecloud/writable.js';
 
-/// The service's validation errors carry their code to the client.
+/// Errors of the service with their code; CONFLICT when somebody else changed
+/// the same rows meanwhile. (Only here: what phones queue has to stay INTERNAL
+/// then, so that they send it again.)
 const run = <T>(work: Promise<T>) =>
-	work.catch((error: unknown) => {
-		if (error instanceof HttpError)
-			throw gqlError(
-				error.code,
-				error.message,
-				error.reason,
-				error.extra
-			);
-		throw error;
-	});
+	withHttpErrors(
+		work.catch((error: unknown) => {
+			throw gaveUp(error) ? gqlError(ErrorCodes.CONFLICT) : error;
+		})
+	);
 
 /// Managing a grant or invitation is for managers of its space; NOT_FOUND
 /// when it does not exist, the policy decides the rest.
@@ -137,7 +135,7 @@ export const spaceResolvers = {
 		deleteSpace: async (_: unknown, { id }: Id, ctx: Context) => {
 			await requireUser(ctx);
 			await assertSpaceOwner(ctx, id);
-			return SpaceService.deleteSpace(id);
+			return run(SpaceService.deleteSpace(id));
 		},
 		shareSpace: async (
 			_: unknown,
@@ -172,7 +170,7 @@ export const spaceResolvers = {
 		revokeSpaceInvite: async (_: unknown, { id }: Id, ctx: Context) => {
 			const user = await requireUser(ctx);
 			await assertManagerOf(ctx, 'spaceInvite', id);
-			return SpaceService.revokeInvite(user.id, id);
+			return run(SpaceService.revokeInvite(user.id, id));
 		},
 	},
 };

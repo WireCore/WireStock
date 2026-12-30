@@ -157,8 +157,8 @@ async function digestFor(
 			spaces: groups,
 		});
 	} catch (error) {
-		await prisma.reminderLog.delete({
-			where: { userId_day: { userId: user.id, day } },
+		await prisma.reminderLog.deleteMany({
+			where: { userId: user.id, day },
 		});
 		throw error;
 	}

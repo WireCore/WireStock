@@ -89,10 +89,15 @@ export function registerGraphql(app: FastifyInstance): void {
 			const masked = (result.errors ?? []).map((e) => {
 				if (!isInternal(e)) return e;
 				context.app.log.error(e.originalError);
-				return new GraphQLError('Internal error', {
+				// Prisma: a row that is there no longer, e.g. somebody else
+				// deleted it after the policy had found it.
+				const gone =
+					(e.originalError as { code?: string }).code === 'P2025';
+				const code = gone ? ErrorCodes.NOT_FOUND : ErrorCodes.INTERNAL;
+				return new GraphQLError(gone ? code : 'Internal error', {
 					nodes: e.nodes,
 					path: e.path,
-					extensions: { code: ErrorCodes.INTERNAL },
+					extensions: { code },
 				});
 			});
 			return mercurius.defaultErrorFormatter(

@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import prisma from '../src/database.js';
+import type { Prisma } from '../src/generated/prisma/client.js';
 import { buildServer } from '../src/server.js';
+import { lockSpace } from '../src/services/SpaceService.js';
 import { signUp, tokenOf } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -650,5 +652,103 @@ describe('the last manager grant', () => {
 		const revoked = await gql(bob, REVOKE, { id: own });
 		expect(revoked.errors).toBeUndefined();
 		expect(await managers(store.id)).toBe(1);
+	});
+});
+
+describe('something that changes while the request waits', () => {
+	beforeEach(resetDb);
+
+	/// The answer to `request`, which starts before `change` is committed.
+	async function during<T>(
+		change: (tx: Prisma.TransactionClient) => Promise<unknown>,
+		request: () => Promise<T>
+	): Promise<T> {
+		let answer: Promise<T> | undefined;
+		await prisma.$transaction(async (tx) => {
+			await change(tx);
+			answer = request();
+			await new Promise((r) => setTimeout(r, 400));
+		});
+		return answer!;
+	}
+
+	async function setup() {
+		const owner = await signUpAndSignIn(app, {
+			email: 'owner@example.com',
+		});
+		await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const { id } = await createSpace(owner, {
+			name: 'Home',
+			mode: 'household',
+		});
+		const share = async (email: string) =>
+			(
+				await gql(owner, SHARE, {
+					spaceId: id,
+					input: { email, role: 'member' },
+				})
+			).data?.shareSpace as {
+				grant: { id: string } | null;
+				invite: { id: string } | null;
+			};
+		return {
+			owner,
+			spaceId: id,
+			grantId: (await share('bob@example.com')).grant!.id,
+			inviteId: (await share('dave@example.com')).invite!.id,
+		};
+	}
+
+	it.each([
+		'updateSpaceGrant(id: $id, role: viewer) { id }',
+		'revokeSpaceGrant(id: $id)',
+	])('%s answers NOT_FOUND when the grant is gone', async (field) => {
+		const { owner, spaceId, grantId } = await setup();
+		const res = await during(
+			async (tx) => {
+				await lockSpace(tx, spaceId);
+				await tx.spaceGrant.deleteMany({ where: { id: grantId } });
+			},
+			() =>
+				gql(owner, `mutation ($id: ID!) { ${field} }`, { id: grantId })
+		);
+		expect(codeOf(res)).toBe('NOT_FOUND');
+	});
+
+	it.each([
+		'updateSpace(id: $id, input: { name: "Flat" }) { id }',
+		'updateSpace(id: $id, input: { modules: ["units"] }) { id }',
+		'deleteSpace(id: $id)',
+	])('%s answers NOT_FOUND when the space is gone', async (field) => {
+		const { owner, spaceId } = await setup();
+		const res = await during(
+			async (tx) => {
+				await lockSpace(tx, spaceId);
+				await tx.space.deleteMany({ where: { id: spaceId } });
+			},
+			() =>
+				gql(owner, `mutation ($id: ID!) { ${field} }`, { id: spaceId })
+		);
+		expect(codeOf(res)).toBe('NOT_FOUND');
+	});
+
+	it('withdrawing an invitation says that it was withdrawn or accepted', async () => {
+		const { owner, inviteId } = await setup();
+		const REVOKE = 'mutation ($id: ID!) { revokeSpaceInvite(id: $id) }';
+		const where = { id: inviteId };
+		const used = await during(
+			(tx) =>
+				tx.spaceInvite.updateMany({
+					where,
+					data: { usedAt: new Date() },
+				}),
+			() => gql(owner, REVOKE, where)
+		);
+		expect(codeOf(used)).toBe('CONFLICT');
+		const gone = await during(
+			(tx) => tx.spaceInvite.deleteMany({ where }),
+			() => gql(owner, REVOKE, where)
+		);
+		expect(codeOf(gone)).toMatch(/^(CONFLICT|NOT_FOUND)$/);
 	});
 });
