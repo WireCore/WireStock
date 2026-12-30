@@ -107,6 +107,33 @@ keys are ignored. At the limit a write answers `409 WC-LIM` with
 | `members`    | Different people plus teams with a grant on the owner's spaces. The owner and open invitations do not count; a team counts as one. |
 | `storage_mb` | All stored originals (photos and files) of the owner; previews do not count.                                                       |
 
+`limits.modules` is a list instead of a number: the modules the owner's spaces
+may switch on. **Missing means all**; an empty list means none; unknown names
+are ignored. The keys are:
+
+| Module        | What it is                                            |
+| ------------- | ----------------------------------------------------- |
+| `expiry`      | Best-before dates and reminders                       |
+| `shopping`    | Shopping list                                         |
+| `minStock`    | Minimum stock                                         |
+| `units`       | Units with conversion                                 |
+| `inventory`   | Stock counts                                          |
+| `batches`     | Batches                                               |
+| `serials`     | Serial numbers                                        |
+| `orders`      | Suppliers and orders                                  |
+| `projects`    | Projects                                              |
+| `assignments` | Issuing to people; works only together with `serials` |
+| `valuation`   | Valuation                                             |
+
+```json
+{ "spaces": 10, "modules": ["expiry", "shopping", "minStock", "units"] }
+```
+
+Switching on a module the plan lacks answers `409 WC-LIM` with
+`extensions.limit` `modules` and `extensions.module`. A module that is on when
+the plan loses it stops working in the space but stays switched on, so it is
+back as soon as the plan contains it again; its data is kept.
+
 ## Suspension and private access
 
 - A suspended company (`org.suspended`, or a subscription that ended) is

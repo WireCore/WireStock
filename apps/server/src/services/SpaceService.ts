@@ -11,6 +11,7 @@ import { changed, record, spaceScope } from './AuditService.js';
 import { createSpaceInvite, recordInvite } from './InviteService.js';
 import { withinLimit } from './LimitService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
+import { nextModules, withModules } from './modules.js';
 
 /// The modules a new space starts with.
 export const DEFAULT_MODULES: Record<SpaceMode, string[]> = {
@@ -46,7 +47,10 @@ type Loaded = Prisma.SpaceGetPayload<{
 }>;
 
 /// The GraphQL shape; null when the caller has no role.
-function toSpace(space: Loaded, userId: string) {
+function toSpace(
+	space: Awaited<ReturnType<typeof withModules<Loaded>>>[number],
+	userId: string
+) {
 	const myRole = roleOf(space, userId);
 	if (!myRole) return null;
 	const owner = space.organization
@@ -56,7 +60,9 @@ function toSpace(space: Loaded, userId: string) {
 		id: space.id,
 		name: space.name,
 		mode: space.mode,
-		modules: space.modules as string[],
+		modules: space.modules,
+		lockedModules: space.lockedModules,
+		pausedModules: space.pausedModules,
 		timezone: space.timezone,
 		owner: { kind: owner.kind, id: owner.id, name: owner.name },
 		myRole,
@@ -101,18 +107,31 @@ export async function listSpaces(userId: string, organizationId?: string) {
 		orderBy: { createdAt: 'asc' },
 	});
 	// roleOf has the final word (e.g. a team grant of another organization).
-	return spaces.flatMap((s) => toSpace(s, userId) ?? []);
+	return (await withModules(prisma, spaces)).flatMap(
+		(s) => toSpace(s, userId) ?? []
+	);
+}
+
+/// The spaces of these ids the caller has a role in, in the order of the ids.
+export async function getSpaces(userId: string, ids: string[]) {
+	const spaces = await prisma.space.findMany({
+		where: { id: { in: ids } },
+		select: spaceSelect(userId),
+	});
+	const byId = new Map(
+		(await withModules(prisma, spaces)).map((s) => [s.id, s])
+	);
+	return ids.flatMap((id) => {
+		const space = byId.get(id);
+		return (space && toSpace(space, userId)) ?? [];
+	});
 }
 
 export async function getSpace(
 	userId: string,
 	id: string
 ): Promise<SpaceView | null> {
-	const space = await prisma.space.findUnique({
-		where: { id },
-		select: spaceSelect(userId),
-	});
-	return space && toSpace(space, userId);
+	return (await getSpaces(userId, [id]))[0] ?? null;
 }
 
 function checkName(name: string): string {
@@ -178,6 +197,7 @@ export async function updateSpace(
 		name?: string | null;
 		mode?: SpaceMode | null;
 		modules?: string[] | null;
+		pausedModules?: string[] | null;
 		timezone?: string | null;
 	}
 ) {
@@ -189,12 +209,6 @@ export async function updateSpace(
 	} = {};
 	if (input.name != null) data.name = checkName(input.name);
 	if (input.mode != null) data.mode = input.mode;
-	if (input.modules != null) {
-		if (input.modules.some((m) => !/^[a-zA-Z]{1,32}$/.test(m))) {
-			invalid('invalid modules');
-		}
-		data.modules = [...new Set(input.modules)];
-	}
 	if (input.timezone != null) {
 		try {
 			new Intl.DateTimeFormat('en', { timeZone: input.timezone });
@@ -205,13 +219,21 @@ export async function updateSpace(
 	}
 	const write = async (tx: Prisma.TransactionClient) => {
 		const before = await tx.space.findUniqueOrThrow({ where: { id } });
+		if (input.modules != null) {
+			data.modules = await nextModules(
+				tx,
+				before,
+				input.modules,
+				input.pausedModules
+			);
+		}
 		const now = await tx.space.update({ where: { id }, data });
 		const diff = changed(before, data);
 		if (diff) {
 			await recordSpace(tx, userId, now, { action: 'update', ...diff });
 		}
 	};
-	if (data.modules) {
+	if (input.modules != null) {
 		// The switch decides about the automatic shopping entries too.
 		await underBookingLocks(id, async (tx) => {
 			await write(tx);

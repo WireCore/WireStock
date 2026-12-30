@@ -14,6 +14,7 @@ import {
 	sendMessages,
 } from './ExpoPushClient.js';
 import { lowStock } from './MinStockService.js';
+import { moduleSelect, withModules } from './modules.js';
 import { requiresTwoFactor } from './TwoFactorPolicyService.js';
 
 /// Named as the space module and the field of `PushPreference`.
@@ -185,9 +186,10 @@ async function deliver(kind: PushKind, spaceId: string, userIds: string[]) {
 	await insist('message', async () => {
 		const space = await prisma.space.findUnique({
 			where: { id: spaceId },
-			select: { modules: true },
+			select: moduleSelect,
 		});
-		if (!(space?.modules as string[] | undefined)?.includes(kind)) return;
+		const [view] = await withModules(prisma, space ? [space] : []);
+		if (!view?.modules.includes(kind)) return;
 		const phones = (await phonesOf(kind, spaceId, userIds)).filter(
 			(p) => !answered.has(p.token)
 		);

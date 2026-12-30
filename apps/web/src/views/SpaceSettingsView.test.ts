@@ -1,23 +1,31 @@
 import { flushPromises, mount } from '@vue/test-utils';
-import { createPinia } from 'pinia';
+import { createPinia, setActivePinia } from 'pinia';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
+import { Switch } from '@wirecore/wirelayer-vue';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
 import { operationName } from '../lib/testGql';
+import { useSessionStore } from '../stores/session';
 import SpaceSettingsView from './SpaceSettingsView.vue';
 
 let ownerId = 'u1';
 let readOnlyReason: string | null = null;
+const on = { modules: [], lockedModules: [], pausedModules: [] } as Record<
+	'modules' | 'lockedModules' | 'pausedModules',
+	string[]
+>;
+let sent: unknown;
 const state = vi.hoisted(() => ({ confirmed: false, calls: [] as string[] }));
 vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
 	confirm: vi.fn(() => Promise.resolve(state.confirmed)),
 }));
 vi.mock('../lib/graphql', () => ({
-	gql: vi.fn((document: TypedDocumentNode) => {
+	gql: vi.fn((document: TypedDocumentNode, variables: unknown) => {
 		state.calls.push(operationName(document));
+		if (operationName(document) === 'UpdateSpace') sent = variables;
 		return Promise.resolve(
 			operationName(document) === 'Me'
 				? {
@@ -35,7 +43,7 @@ vi.mock('../lib/graphql', () => ({
 							id: 's1',
 							name: 'Kitchen',
 							mode: 'household',
-							modules: ['expiry'],
+							...on,
 							timezone: 'UTC',
 							owner: { kind: 'user', id: ownerId, name: 'Ada' },
 							myRole: 'manager',
@@ -46,7 +54,24 @@ vi.mock('../lib/graphql', () => ({
 	}),
 }));
 
+beforeEach(() => {
+	on.modules = ['expiry'];
+	on.lockedModules = [];
+	on.pausedModules = [];
+	sent = undefined;
+});
+
 async function mountView() {
+	const pinia = createPinia();
+	setActivePinia(pinia);
+	useSessionStore().instance = {
+		registration: 'invite',
+		smtp: false,
+		require2fa: false,
+		locale: 'en',
+		authMode: 'wirecloud',
+		wirecloudUrl: 'https://wirecloud.test',
+	};
 	const router = createRouter({
 		history: createMemoryHistory(),
 		routes: [
@@ -56,7 +81,7 @@ async function mountView() {
 	});
 	await router.push('/spaces/s1/settings');
 	const wrapper = mount(SpaceSettingsView, {
-		global: { plugins: [createPinia(), router, VueQueryPlugin, i18n] },
+		global: { plugins: [pinia, router, VueQueryPlugin, i18n] },
 	});
 	await flushPromises();
 	return wrapper;
@@ -110,24 +135,99 @@ it('the owner deletes after a danger confirmation with the export hint', async (
 	expect(state.calls).toContain('DeleteSpace');
 });
 
-it('modules beyond release 1 are switched off with "Coming later"', async () => {
+type View = Awaited<ReturnType<typeof mountView>>;
+const itemOf = (wrapper: View, key: string) =>
+	wrapper
+		.findAll('li')
+		.find((li) => li.text().startsWith(i18n.global.t(`modules.${key}`)))!;
+// The hidden input of the switch ignores events in jsdom, so its component.
+const switchOf = (wrapper: View, key: string) =>
+	wrapper
+		.findAllComponents(Switch)
+		.find((s) => s.text().startsWith(i18n.global.t(`modules.${key}`)))!;
+const isOff = (wrapper: View, key: string) =>
+	switchOf(wrapper, key).props('disabled') === true;
+const isOn = (wrapper: View, key: string) =>
+	switchOf(wrapper, key).props('checked') === true;
+async function flip(wrapper: View, key: string) {
+	switchOf(wrapper, key).vm.$emit('update:checked', !isOn(wrapper, key));
+	await flushPromises();
+}
+async function saveIt(wrapper: View) {
+	await wrapper.find('form').trigger('submit');
+	await flushPromises();
+	return (sent as { input: Record<string, unknown> }).input;
+}
+
+it('every module can be switched; new ones say what they do', async () => {
 	const wrapper = await mountView();
-	const switches = wrapper.findAll('input[role="switch"], [role="switch"]');
-	expect(switches.length).toBeGreaterThan(0);
-	expect(wrapper.text()).toContain('General');
-	expect(wrapper.text()).toContain('The mode only sets the default modules.');
-	expect(wrapper.text()).toContain('Coming later');
+	expect(wrapper.findAll('[role="switch"]')).toHaveLength(11);
+	for (const key of [
+		'units',
+		'minStock',
+		'inventory',
+		'orders',
+		'projects',
+		'serials',
+		'valuation',
+		'batches',
+	]) {
+		expect(itemOf(wrapper, key).text()).toContain(
+			i18n.global.t(`modules.hints.${key}`)
+		);
+		expect(isOff(wrapper, key)).toBe(false);
+	}
+	expect(wrapper.find('[data-testid="modules-locked"]').exists()).toBe(false);
+	await flip(wrapper, 'orders');
+	expect(await saveIt(wrapper)).toMatchObject({
+		modules: ['expiry', 'orders'],
+		pausedModules: [],
+	});
 });
 
-it('units and minimum stock can be switched and say what they do', async () => {
-	readOnlyReason = null;
+it('a module the plan lacks is locked, with the way to WireCloud', async () => {
+	on.lockedModules = ['batches'];
 	const wrapper = await mountView();
-	for (const key of ['units', 'minStock', 'inventory'] as const) {
-		const item = wrapper
-			.findAll('li')
-			.find((li) => li.text().includes(i18n.global.t(`modules.${key}`)))!;
-		expect(item.text()).toContain(i18n.global.t(`modules.hints.${key}`));
-		expect(item.text()).not.toContain('Coming later');
-		expect(item.find('[disabled]').exists()).toBe(false);
-	}
+	expect(isOff(wrapper, 'batches')).toBe(true);
+	expect(itemOf(wrapper, 'batches').text()).toContain(
+		'Not included in your plan'
+	);
+	expect(isOff(wrapper, 'orders')).toBe(false);
+	const box = wrapper.find('[data-testid="modules-locked"]');
+	expect(box.text()).toContain('Not in your plan: Batches');
+	expect(box.find('a').attributes('href')).toBe('https://wirecloud.test');
+});
+
+it('saving keeps a locked module that is on, until it is switched off', async () => {
+	on.lockedModules = ['batches'];
+	on.pausedModules = ['batches'];
+	const wrapper = await mountView();
+	expect(isOn(wrapper, 'batches')).toBe(true);
+	expect(isOff(wrapper, 'batches')).toBe(false);
+	expect(await saveIt(wrapper)).toMatchObject({
+		modules: ['expiry'],
+		pausedModules: ['batches'],
+	});
+	await flip(wrapper, 'batches');
+	expect(isOn(wrapper, 'batches')).toBe(false);
+	expect(await saveIt(wrapper)).toMatchObject({
+		modules: ['expiry'],
+		pausedModules: [],
+	});
+});
+
+it('assignments need serials and go off with them', async () => {
+	const wrapper = await mountView();
+	const hint = 'Needs the module Serial numbers.';
+	expect(isOff(wrapper, 'assignments')).toBe(true);
+	expect(itemOf(wrapper, 'assignments').text()).toContain(hint);
+	await flip(wrapper, 'serials');
+	expect(isOff(wrapper, 'assignments')).toBe(false);
+	expect(itemOf(wrapper, 'assignments').text()).not.toContain(hint);
+	await flip(wrapper, 'assignments');
+	expect(isOn(wrapper, 'assignments')).toBe(true);
+	await flip(wrapper, 'serials');
+	expect(isOn(wrapper, 'assignments')).toBe(false);
+	expect(isOff(wrapper, 'assignments')).toBe(true);
+	expect((await saveIt(wrapper)).modules).toEqual(['expiry']);
 });

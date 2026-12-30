@@ -92,6 +92,8 @@ export const spaceQuery = graphql(`
 			name
 			mode
 			modules
+			lockedModules
+			pausedModules
 			timezone
 			owner {
 				kind

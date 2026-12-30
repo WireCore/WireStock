@@ -389,6 +389,40 @@ describe('who gets a message', () => {
 		expect(await received()).toEqual(['owner']);
 	});
 
+	it('nobody while the plan lacks the module', async () => {
+		const s = await setup();
+		const { organizationId } = await prisma.space.findUniqueOrThrow({
+			where: { id: s.spaceId },
+		});
+		const ownerKey = `o:${organizationId}`;
+		await prisma.planLimit.create({
+			data: { ownerKey, planKey: 'p', limits: { modules: [] } },
+		});
+		const mutable = env as {
+			AUTH_MODE: string;
+			WIRECLOUD_PLAN_LIMITS: boolean;
+		};
+		const before = { ...mutable };
+		mutable.AUTH_MODE = 'wirecloud';
+		mutable.WIRECLOUD_PLAN_LIMITS = true;
+		const add = () =>
+			ok(s.manager, ADD, {
+				input: { id: uuidv7(), spaceId: s.spaceId, name: 'Brot' },
+			});
+		try {
+			await add();
+			expect(await received()).toEqual([]);
+			await prisma.planLimit.delete({ where: { ownerKey } });
+			// During the pause, so it comes at its end.
+			await add();
+			await pass(10 * MINUTE);
+			expect(await received()).toEqual(['admin', 'member', 'viewer']);
+		} finally {
+			mutable.AUTH_MODE = before.AUTH_MODE;
+			mutable.WIRECLOUD_PLAN_LIMITS = before.WIRECLOUD_PLAN_LIMITS;
+		}
+	});
+
 	it('through a team, until the person leaves it', async () => {
 		const s = await setup();
 		const { organizationId } = await prisma.space.findUniqueOrThrow({

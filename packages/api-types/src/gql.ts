@@ -97,7 +97,7 @@ type Documents = {
     "\n\tmutation RemoveShoppingItem($id: ID!) {\n\t\tremoveShoppingItem(id: $id)\n\t}\n": typeof types.RemoveShoppingItemDocument,
     "\n\tmutation ClearCheckedShoppingItems($spaceId: ID!) {\n\t\tclearCheckedShoppingItems(spaceId: $spaceId)\n\t}\n": typeof types.ClearCheckedShoppingItemsDocument,
     "\n\tquery Spaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n": typeof types.SpacesDocument,
-    "\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n": typeof types.SpaceDocument,
+    "\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tlockedModules\n\t\t\tpausedModules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n": typeof types.SpaceDocument,
     "\n\tmutation CreateSpace($input: CreateSpaceInput!) {\n\t\tcreateSpace(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.CreateSpaceDocument,
     "\n\tmutation UpdateSpace($id: ID!, $input: UpdateSpaceInput!) {\n\t\tupdateSpace(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": typeof types.UpdateSpaceDocument,
     "\n\tmutation DeleteSpace($id: ID!) {\n\t\tdeleteSpace(id: $id)\n\t}\n": typeof types.DeleteSpaceDocument,
@@ -206,7 +206,7 @@ const documents: Documents = {
     "\n\tmutation RemoveShoppingItem($id: ID!) {\n\t\tremoveShoppingItem(id: $id)\n\t}\n": types.RemoveShoppingItemDocument,
     "\n\tmutation ClearCheckedShoppingItems($spaceId: ID!) {\n\t\tclearCheckedShoppingItems(spaceId: $spaceId)\n\t}\n": types.ClearCheckedShoppingItemsDocument,
     "\n\tquery Spaces($organizationId: ID) {\n\t\tspaces(organizationId: $organizationId) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n": types.SpacesDocument,
-    "\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n": types.SpaceDocument,
+    "\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tlockedModules\n\t\t\tpausedModules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n": types.SpaceDocument,
     "\n\tmutation CreateSpace($input: CreateSpaceInput!) {\n\t\tcreateSpace(input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.CreateSpaceDocument,
     "\n\tmutation UpdateSpace($id: ID!, $input: UpdateSpaceInput!) {\n\t\tupdateSpace(id: $id, input: $input) {\n\t\t\tid\n\t\t}\n\t}\n": types.UpdateSpaceDocument,
     "\n\tmutation DeleteSpace($id: ID!) {\n\t\tdeleteSpace(id: $id)\n\t}\n": types.DeleteSpaceDocument,
@@ -581,7 +581,7 @@ export function graphql(source: "\n\tquery Spaces($organizationId: ID) {\n\t\tsp
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */
-export function graphql(source: "\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n"];
+export function graphql(source: "\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tlockedModules\n\t\t\tpausedModules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n"): (typeof documents)["\n\tquery Space($id: ID!) {\n\t\tspace(id: $id) {\n\t\t\tid\n\t\t\tname\n\t\t\tmode\n\t\t\tmodules\n\t\t\tlockedModules\n\t\t\tpausedModules\n\t\t\ttimezone\n\t\t\towner {\n\t\t\t\tkind\n\t\t\t\tid\n\t\t\t\tname\n\t\t\t}\n\t\t\tmyRole\n\t\t\treadOnlyReason\n\t\t}\n\t}\n"];
 /**
  * The graphql function is used to parse GraphQL queries into a document that can be used by GraphQL clients.
  */

@@ -3,7 +3,7 @@
 	import { useI18n } from 'vue-i18n';
 	import { useRoute, useRouter } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
-	import { Trash2 } from '@lucide/vue';
+	import { Link, Trash2 } from '@lucide/vue';
 	import {
 		Alert,
 		Button,
@@ -23,23 +23,25 @@
 		spaceQuery,
 		updateSpaceMutation,
 	} from '../lib/spaces';
+	import { useSessionStore } from '../stores/session';
 
-	// The modules beyond release 1 cannot be switched yet.
 	const MODULES = [
-		['expiry', true],
-		['shopping', true],
-		['minStock', true],
-		['inventory', true],
-		['units', true],
-		['batches', false],
-		['serials', false],
-		['orders', false],
-		['projects', false],
-		['assignments', false],
-		['valuation', false],
+		'shopping',
+		'minStock',
+		'units',
+		'inventory',
+		'orders',
+		'projects',
+		'assignments',
+		'serials',
+		'valuation',
+		'expiry',
+		'batches',
 	] as const;
 
-	const { t } = useI18n();
+	const i18n = useI18n();
+	const { t } = i18n;
+	const session = useSessionStore();
 	const id = String(useRoute().params.id);
 	const router = useRouter();
 	const queryClient = useQueryClient();
@@ -76,15 +78,45 @@
 			name.value = s.name;
 			mode.value = s.mode;
 			timezone.value = s.timezone;
-			modules.value = [...s.modules];
+			modules.value = [...s.modules, ...s.pausedModules];
 		},
 		{ immediate: true }
 	);
 
+	const isLocked = (key: string) =>
+		!!space.value?.lockedModules.includes(key);
+	/// Switched on, but the plan lost it: it stays on until switched off.
+	const isPaused = (key: string) =>
+		!!space.value?.pausedModules.includes(key);
+	const lockedNames = computed(() =>
+		MODULES.filter(isLocked)
+			.map((key) => t(`modules.${key}`))
+			.join(', ')
+	);
+	const lacksSerials = (key: string) =>
+		key === 'assignments' &&
+		(!modules.value.includes('serials') || isLocked('serials'));
+	/// What is on can always be switched off, and on again until it is saved.
+	const isDisabled = (key: string) =>
+		!modules.value.includes(key) &&
+		((isLocked(key) && !isPaused(key)) || lacksSerials(key));
+	function hint(key: string) {
+		if (isLocked(key)) return t('modules.locked');
+		if (lacksSerials(key)) return t('modules.needsSerials');
+		return i18n.te(`modules.hints.${key}`)
+			? t(`modules.hints.${key}`)
+			: undefined;
+	}
+
 	function toggle(key: string, on: boolean) {
 		modules.value = on
 			? [...modules.value, key]
-			: modules.value.filter((m) => m !== key);
+			: modules.value.filter(
+					(m) =>
+						m !== key &&
+						// Assignments do not work without serials.
+						!(key === 'serials' && m === 'assignments')
+				);
 	}
 
 	const save = useMutation({
@@ -95,7 +127,8 @@
 					name: name.value,
 					mode: mode.value,
 					timezone: timezone.value,
-					modules: modules.value,
+					modules: modules.value.filter((m) => !isPaused(m)),
+					pausedModules: modules.value.filter(isPaused),
 				},
 			}),
 		onSuccess: async () => {
@@ -203,36 +236,50 @@
 						>
 					</section>
 				</div>
-				<fieldset :disabled="!canEdit" class="flex min-w-0 flex-col">
-					<legend class="mb-3 text-base font-semibold">
-						{{ t('spaces.modules') }}
-					</legend>
-					<ul class="ws-list">
-						<li
-							v-for="[key, available] in MODULES"
-							:key="key"
-							class="py-3"
+				<div class="flex min-w-0 flex-col gap-5">
+					<fieldset :disabled="!canEdit" class="flex flex-col">
+						<legend class="mb-3 text-base font-semibold">
+							{{ t('spaces.modules') }}
+						</legend>
+						<ul class="ws-list">
+							<li v-for="key in MODULES" :key="key" class="py-3">
+								<Switch
+									:checked="modules.includes(key)"
+									:disabled="isDisabled(key)"
+									:description="hint(key)"
+									@update:checked="
+										(on: boolean) => toggle(key, on)
+									"
+									>{{ t(`modules.${key}`) }}</Switch
+								>
+							</li>
+						</ul>
+					</fieldset>
+					<Alert
+						v-if="lockedNames"
+						status="info"
+						:title="
+							t('modules.lockedTitle', { names: lockedNames })
+						"
+						data-testid="modules-locked"
+					>
+						{{ t('modules.lockedHint') }}
+						<template
+							v-if="session.instance?.wirecloudUrl"
+							#actions
 						>
-							<Switch
-								:checked="modules.includes(key)"
-								:disabled="!available"
-								:description="
-									!available
-										? t('spaces.comingLater')
-										: key === 'units' ||
-											  key === 'minStock' ||
-											  key === 'inventory'
-											? t(`modules.hints.${key}`)
-											: undefined
-								"
-								@update:checked="
-									(on: boolean) => toggle(key, on)
-								"
-								>{{ t(`modules.${key}`) }}</Switch
+							<Button
+								as-child
+								variant="outline"
+								size="sm"
+								:leading-icon="Link"
+								><a :href="session.instance.wirecloudUrl">{{
+									t('wirecloud.manage')
+								}}</a></Button
 							>
-						</li>
-					</ul>
-				</fieldset>
+						</template>
+					</Alert>
+				</div>
 			</form>
 		</template>
 	</section>

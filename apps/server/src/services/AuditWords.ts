@@ -1,5 +1,6 @@
 import type { AuditEntry } from './AuditService.js';
 import type { ExportLocale } from './ExportService.js';
+import type { Module } from './modules.js';
 
 type Fields = Record<string, unknown>;
 type Words = Record<string, string>;
@@ -46,7 +47,7 @@ const TEXTS: Record<
 		counts: Record<string, [string, string]>;
 		/// Values with a fixed set of words, by field.
 		values: Record<string, Words>;
-		modules: Words;
+		modules: Record<Module, string>;
 	}
 > = {
 	de: {
@@ -168,6 +169,12 @@ const TEXTS: Record<
 			minStock: 'Mindestbestand',
 			units: 'Einheiten mit Umrechnung',
 			inventory: 'Inventur',
+			batches: 'Chargen',
+			serials: 'Seriennummern',
+			orders: 'Lieferanten und Bestellungen',
+			projects: 'Projekte',
+			assignments: 'Ausgabe an Personen',
+			valuation: 'Bewertung',
 		},
 	},
 	en: {
@@ -289,6 +296,12 @@ const TEXTS: Record<
 			minStock: 'Minimum stock',
 			units: 'Units with conversion',
 			inventory: 'Stock counts',
+			batches: 'Batches',
+			serials: 'Serial numbers',
+			orders: 'Suppliers and orders',
+			projects: 'Projects',
+			assignments: 'Issuing to people',
+			valuation: 'Valuation',
 		},
 	},
 };

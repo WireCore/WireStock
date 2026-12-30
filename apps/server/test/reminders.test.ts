@@ -111,6 +111,32 @@ describe('best-before digest', () => {
 		expect(mails).toHaveLength(2);
 	});
 
+	it('a space whose plan lost the module gets no digest', async () => {
+		const id = await user('ada@example.com');
+		await stock((await space(id)).id, 'Milk', '2026-12-18');
+		const mutable = env as {
+			AUTH_MODE: string;
+			WIRECLOUD_PLAN_LIMITS: boolean;
+		};
+		const before = { ...mutable };
+		const ownerKey = `u:${id}`;
+		await prisma.planLimit.create({
+			data: { ownerKey, planKey: 'p', limits: { modules: [] } },
+		});
+		mutable.AUTH_MODE = 'wirecloud';
+		mutable.WIRECLOUD_PLAN_LIMITS = true;
+		try {
+			await runDigest(NOON);
+			expect(mails).toEqual([]);
+			await prisma.planLimit.delete({ where: { ownerKey } });
+			await runDigest(NOON);
+			expect(mails).toHaveLength(1);
+		} finally {
+			mutable.AUTH_MODE = before.AUTH_MODE;
+			mutable.WIRECLOUD_PLAN_LIMITS = before.WIRECLOUD_PLAN_LIMITS;
+		}
+	});
+
 	it('a failed send is retried by the next run', async () => {
 		const id = await user('ada@example.com');
 		await stock((await space(id)).id, 'Milk', '2026-12-18');

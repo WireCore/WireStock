@@ -4,6 +4,21 @@ All notable changes to WireStock. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow
 [Semantic Versioning](https://semver.org).
 
+## [Unreleased]
+
+### Added
+
+- WireCloud: the plan's `limits.modules` decides which modules a space can switch
+  on (missing means all). The space settings show what the plan does not contain;
+  a module the plan loses is inactive and comes back with the plan.
+- API: `Space.lockedModules` and `Space.pausedModules`; `updateSpace` takes
+  `pausedModules`.
+
+### Changed
+
+- `Space.modules` lists the active modules; `updateSpace` refuses to add unknown
+  names and `assignments` without `serials`.
+
 ## [0.3.0] - 2026-12-30
 
 ### Before you update

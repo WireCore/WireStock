@@ -4,6 +4,7 @@ import { Prisma, type Product } from '../generated/prisma/client.js';
 import { conflictError } from '../graphql/errors.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { changed, record, spaceScope } from './AuditService.js';
+import { activeModules } from './modules.js';
 import {
 	idOrMerged,
 	lockCatalog,
@@ -181,20 +182,12 @@ function suggestion({ reorderQuantity, reorderUnit, missing }: Level) {
 	};
 }
 
-async function modulesOf(db: Tx, spaceId: string) {
-	const { modules } = await db.space.findUniqueOrThrow({
-		where: { id: spaceId },
-		select: { modules: true },
-	});
-	return modules as string[];
-}
-
 const active = (modules: string[]) =>
 	modules.includes('minStock') && modules.includes('shopping');
 
 /// Whether the product is below its minimum and the space writes entries.
 export const isLow = async (tx: Tx, key: InSpace) =>
-	active(await modulesOf(tx, key.spaceId)) &&
+	active(await activeModules(tx, key.spaceId)) &&
 	(await levels(tx, key)).some((l) => l.missing.gt(0));
 
 /// Takes automatic open entries off the list. The rows stay, so a phone that
@@ -235,7 +228,7 @@ export async function syncMinStock(
 			.map((l) => [l.productId, l] as const)
 	);
 	if (userId) noteFall(tx, userId, spaceId, settings);
-	const wanted = active(await modulesOf(tx, spaceId))
+	const wanted = active(await activeModules(tx, spaceId))
 		? new Map(low)
 		: new Map<string, Level>();
 	const ended: string[] = [];
@@ -294,7 +287,7 @@ export async function syncMinStock(
 
 /// Products below their minimum; none while the module is off.
 export async function lowStock(spaceId: string) {
-	if (!(await modulesOf(prisma, spaceId)).includes('minStock')) return [];
+	if (!(await activeModules(prisma, spaceId)).includes('minStock')) return [];
 	return (await levels(prisma, { spaceId, minQuantity: { not: null } }))
 		.filter((l) => l.missing.gt(0))
 		.map((l) => {
@@ -497,7 +490,7 @@ export async function markAlmostEmpty(
 ) {
 	let added = false;
 	const item = await underBookingLocks(spaceId, async (tx) => {
-		const modules = await modulesOf(tx, spaceId);
+		const modules = await activeModules(tx, spaceId);
 		if (!modules.includes('shopping')) invalid('The shopping list is off');
 		const product =
 			(await tx.product.findFirst({

@@ -119,6 +119,8 @@
 			"WIRECLOUD": "This is managed in WireCloud.",
 			"PRIVATE_ACCESS": "This needs private access in WireCloud. Existing personal spaces are read-only; you can still export them.",
 			"SUSPENDED": "The WireCloud organisation is suspended. Its spaces are read-only; you can still export them.",
+			"MODULE_OFF": "This module is off in this space.",
+			"NEEDS_SERIALS": "The module Issuing to people needs the module Serial numbers.",
 			"LAST_MANAGER": "First make another person a manager.",
 			"DECIMALS": "Enter amounts with up to 3 decimals.",
 			"NOT_ENOUGH": "That much is no longer unopened. Check the quantity.",
@@ -148,7 +150,8 @@
 			"spaces": "Your WireCloud plan allows at most {max} spaces.",
 			"products": "Your WireCloud plan allows at most {max} products.",
 			"members": "Your WireCloud plan allows at most {max} members.",
-			"storage_mb": "Your WireCloud plan allows at most {max} MB of storage."
+			"storage_mb": "Your WireCloud plan allows at most {max} MB of storage.",
+			"modules": "This module is not included in your WireCloud plan."
 		},
 		"INVITATION_NOT_FOUND": "This invitation is no longer valid: it expired, was already accepted or was withdrawn. Ask for a new invitation.",
 		"YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER": "The organisation needs at least one owner."
@@ -186,7 +189,6 @@
 		"delete": "Delete space",
 		"deleteConfirm": "All locations, stock and bookings of this space will be deleted. Export them first if you still need them.",
 		"modules": "Modules",
-		"comingLater": "Coming later",
 		"shareWith": "Share with",
 		"byEmail": "E-mail address",
 		"byTeam": "Team",
@@ -245,9 +247,19 @@
 		"serials": "Serial numbers",
 		"orders": "Suppliers and orders",
 		"projects": "Projects",
-		"assignments": "Assignments and maintenance",
+		"assignments": "Issuing to people",
 		"valuation": "Valuation",
+		"locked": "Not included in your plan",
+		"lockedTitle": "Not in your plan: {names}",
+		"lockedHint": "You manage the plan in WireCloud. Data of modules that are dropped later stays readable and exportable.",
+		"needsSerials": "Needs the module Serial numbers.",
 		"hints": {
+			"orders": "Ordering, goods receipt, partial deliveries",
+			"projects": "Take material for jobs",
+			"assignments": "Who has which device",
+			"serials": "Track single devices",
+			"valuation": "Average price and stock value",
+			"batches": "Batch numbers and tracing",
 			"units": "Enter quantities as packs or boxes; they are stored in the base unit.",
 			"minStock": "Items below their minimum stock go on the shopping list.",
 			"inventory": "Count the stock at chosen locations and book the differences."

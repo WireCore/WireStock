@@ -2,6 +2,7 @@ import prisma from '../database.js';
 import { roleOf, roleSelect } from '../graphql/policies/space.policy.js';
 import { env } from '../lib/env.js';
 import { sendTemplatedMail, toLocale, type Locale } from '../lib/mails.js';
+import { withModules } from './modules.js';
 import { dayIn } from './StockService.js';
 
 const SEND_FROM_HOUR = 7;
@@ -54,47 +55,45 @@ async function digestFor(
 	},
 	now: Date
 ) {
-	const spaces = (
-		await prisma.space.findMany({
-			where: {
-				OR: [
-					{ ownerUserId: user.id },
-					{
-						organization: {
-							members: { some: { userId: user.id } },
-						},
+	const found = await prisma.space.findMany({
+		where: {
+			OR: [
+				{ ownerUserId: user.id },
+				{
+					organization: {
+						members: { some: { userId: user.id } },
 					},
-					{
-						grants: {
-							some: {
-								OR: [
-									{ userId: user.id },
-									{
-										team: {
-											members: {
-												some: { userId: user.id },
-											},
+				},
+				{
+					grants: {
+						some: {
+							OR: [
+								{ userId: user.id },
+								{
+									team: {
+										members: {
+											some: { userId: user.id },
 										},
 									},
-								],
-							},
+								},
+							],
 						},
 					},
-				],
-			},
-			select: {
-				id: true,
-				name: true,
-				timezone: true,
-				modules: true,
-				...roleSelect(user.id),
-			},
-			orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-		})
-	).filter((s) => {
+				},
+			],
+		},
+		select: {
+			id: true,
+			name: true,
+			timezone: true,
+			modules: true,
+			...roleSelect(user.id),
+		},
+		orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+	});
+	const spaces = (await withModules(prisma, found)).filter((s) => {
 		const role = roleOf(s, user.id);
 		return (
-			Array.isArray(s.modules) &&
 			s.modules.includes('expiry') &&
 			(role === 'member' || role === 'manager')
 		);

@@ -119,6 +119,8 @@
 			"WIRECLOUD": "Das wird in WireCloud verwaltet.",
 			"PRIVATE_ACCESS": "Dafür brauchst du privaten Zugang in WireCloud. Bestehende persönliche Bereiche sind nur lesbar; exportieren geht weiterhin.",
 			"SUSPENDED": "Die WireCloud-Organisation ist gesperrt. Ihre Bereiche sind nur lesbar; exportieren geht weiterhin.",
+			"MODULE_OFF": "Das Modul ist in diesem Bereich ausgeschaltet.",
+			"NEEDS_SERIALS": "Das Modul Ausgabe an Personen braucht das Modul Seriennummern.",
 			"LAST_MANAGER": "Mache zuerst eine weitere Person zum Verwalter.",
 			"DECIMALS": "Bitte Mengen mit bis zu 3 Nachkommastellen eingeben.",
 			"NOT_ENOUGH": "So viel ist nicht mehr ungeöffnet da. Bitte prüfe die Menge.",
@@ -148,7 +150,8 @@
 			"spaces": "Dein WireCloud-Tarif erlaubt höchstens {max} Bereiche.",
 			"products": "Dein WireCloud-Tarif erlaubt höchstens {max} Artikel.",
 			"members": "Dein WireCloud-Tarif erlaubt höchstens {max} Mitglieder.",
-			"storage_mb": "Dein WireCloud-Tarif erlaubt höchstens {max} MB Speicher."
+			"storage_mb": "Dein WireCloud-Tarif erlaubt höchstens {max} MB Speicher.",
+			"modules": "Dieses Modul ist nicht in deinem WireCloud-Tarif enthalten."
 		},
 		"INVITATION_NOT_FOUND": "Diese Einladung gilt nicht mehr: Sie ist abgelaufen, wurde schon angenommen oder zurückgezogen. Bitte um eine neue Einladung.",
 		"YOU_CANNOT_LEAVE_THE_ORGANIZATION_AS_THE_ONLY_OWNER": "Die Organisation braucht mindestens einen Eigentümer."
@@ -186,7 +189,6 @@
 		"delete": "Bereich löschen",
 		"deleteConfirm": "Alle Orte, Bestände und Buchungen dieses Bereichs werden gelöscht. Exportiere sie vorher, wenn du sie noch brauchst.",
 		"modules": "Module",
-		"comingLater": "Kommt später",
 		"shareWith": "Teilen mit",
 		"byEmail": "E-Mail-Adresse",
 		"byTeam": "Team",
@@ -245,9 +247,19 @@
 		"serials": "Seriennummern",
 		"orders": "Lieferanten und Bestellungen",
 		"projects": "Projekte",
-		"assignments": "Ausgabe und Wartung",
+		"assignments": "Ausgabe an Personen",
 		"valuation": "Bewertung",
+		"locked": "Nicht in deinem Tarif enthalten",
+		"lockedTitle": "Nicht in deinem Tarif: {names}",
+		"lockedHint": "Den Tarif verwaltest du in WireCloud. Daten aus Modulen, die später wegfallen, bleiben lesbar und exportierbar.",
+		"needsSerials": "Braucht das Modul Seriennummern.",
 		"hints": {
+			"orders": "Bestellen, Wareneingang, Teillieferungen",
+			"projects": "Material auf Aufträge entnehmen",
+			"assignments": "Wer hat welches Gerät",
+			"serials": "Einzelne Geräte verfolgen",
+			"valuation": "Durchschnittspreis und Lagerwert",
+			"batches": "Chargennummern und Rückverfolgung",
 			"units": "Mengen als Packung oder Karton eingeben; gespeichert wird in der Basiseinheit.",
 			"minStock": "Artikel unter ihrem Mindestbestand kommen auf die Einkaufsliste.",
 			"inventory": "Bestand an ausgewählten Orten nachzählen und Differenzen buchen."

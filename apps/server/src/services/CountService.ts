@@ -21,6 +21,7 @@ import {
 import type { ExportLocale } from './ExportService.js';
 import { subtreeIds } from './LocationService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
+import { activeModules } from './modules.js';
 import { idOrMerged, toBase, withCodes } from './ProductService.js';
 import {
 	correctRows,
@@ -310,11 +311,7 @@ export async function startCount(
 			if (!same) invalid('Id already used for another count');
 			return show(tx, id, locale);
 		}
-		const { modules } = await tx.space.findUniqueOrThrow({
-			where: { id: spaceId },
-			select: { modules: true },
-		});
-		if (!(modules as string[]).includes('inventory')) {
+		if (!(await activeModules(tx, spaceId)).includes('inventory')) {
 			invalid('Stock counts are off', 'COUNT_MODULE_OFF');
 		}
 		if (!roots.length || roots.some((r) => !live.some((l) => l.id === r))) {

@@ -24,7 +24,15 @@ type Space {
 	id: ID!
 	name: String!
 	mode: SpaceMode!
+	"The active modules: switched on and part of the owner's plan."
 	modules: [String!]!
+	"Modules the owner's plan does not contain."
+	lockedModules: [String!]!
+	"""
+	Switched on, but not active: the plan lost the module, or one it needs. They
+	come back with the plan.
+	"""
+	pausedModules: [String!]!
 	timezone: String!
 	owner: SpaceOwner!
 	myRole: SpaceRole!
@@ -69,7 +77,16 @@ input CreateSpaceInput {
 input UpdateSpaceInput {
 	name: String
 	mode: SpaceMode
+	"""
+	The active modules. VALIDATION for an unknown one (reason NEEDS_SERIALS:
+	assignments without serials), WC-LIM for one the plan lacks.
+	"""
 	modules: [String!]
+	"""
+	Read together with `modules`: the `pausedModules` that stay switched on; the
+	others are switched off. Without it all stay.
+	"""
+	pausedModules: [String!]
 	timezone: String
 }
 

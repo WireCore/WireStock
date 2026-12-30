@@ -29,7 +29,7 @@ import {
 	lockCatalog,
 	ownerOfSpace,
 } from './ProductService.js';
-import { getSpace, lockSpace } from './SpaceService.js';
+import { getSpaces, lockSpace } from './SpaceService.js';
 
 type PolicyContext = Pick<Context, 'user' | 'prisma'>;
 export type LabelKind = 'location' | 'product';
@@ -184,8 +184,7 @@ export async function labelTarget(
 	code: string
 ) {
 	const notFound = () => gqlError(ErrorCodes.NOT_FOUND);
-	const spaces = (ids: string[]) =>
-		Promise.all(ids.map((id) => getSpace(ctx.user.id, id)));
+	const spaces = (ids: string[]) => getSpaces(ctx.user.id, ids);
 	if (kind === 'location') {
 		const location = await prisma.location.findFirst({
 			where: { code, deletedAt: null },
