@@ -10,7 +10,7 @@ import { requireUser, withHttpErrors } from '../errors.js';
 import {
 	assertCatalogRole,
 	readableSpaceIds,
-	visibleProductFilter,
+	visibleProducts,
 } from '../policies/product.policy.js';
 import { assertSpaceRole } from '../policies/space.policy.js';
 import { assertBookingRole } from '../policies/stock.policy.js';
@@ -80,7 +80,7 @@ export const stockResolvers = {
 			return withHttpErrors(
 				ChangeService.changes(
 					{
-						visible: await visibleProductFilter(ctx, ownerKey),
+						visible: await visibleProducts(ctx, ownerKey),
 						spaceIds: await readableSpaceIds(ctx, ownerKey),
 					},
 					spaceId,

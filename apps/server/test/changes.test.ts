@@ -292,6 +292,34 @@ describe('changes', () => {
 		).toHaveLength(2);
 	});
 
+	it('a product a member just created comes without a reload, until they only look', async () => {
+		const { spaceId } = await setup();
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const grant = await prisma.spaceGrant.create({
+			data: { spaceId, userId: bob.userId, role: 'member' },
+		});
+		const { cursor } = await changes(bob, spaceId, null);
+		const { createProduct } = await ok(
+			bob,
+			`mutation ($spaceId: ID!) {
+				createProduct(spaceId: $spaceId, input: { name: "Winkel" }) { id }
+			}`,
+			{ spaceId }
+		);
+		const { id } = createProduct as { id: string };
+		const next = await changes(bob, spaceId, cursor);
+		expect(next.reload).toBe(false);
+		expect(ids(next.products)).toEqual([id]);
+		await prisma.spaceGrant.update({
+			where: { id: grant.id },
+			data: { role: 'viewer' },
+		});
+		expect(await changes(bob, spaceId, next.cursor)).toMatchObject({
+			reload: true,
+			products: [],
+		});
+	});
+
 	it('without movements everything else comes at once, the cursor skips them', async () => {
 		const { alice, spaceId, fridge, receive } = await setup();
 		await receive('Milch');

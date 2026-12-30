@@ -4,7 +4,7 @@ import * as CountService from '../../services/CountService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import { assertCountRole } from '../policies/count.policy.js';
-import { assertProductRole } from '../policies/product.policy.js';
+import { assertCountedProductRole } from '../policies/product.policy.js';
 import { assertSpaceRole } from '../policies/space.policy.js';
 
 type InSpace = { spaceId: string };
@@ -76,13 +76,7 @@ export const countResolvers = {
 				input.countId,
 				'member'
 			);
-			await assertProductRole(
-				ctx,
-				spaceId,
-				input.productId,
-				'member',
-				true
-			);
+			await assertCountedProductRole(ctx, spaceId, input.productId);
 			return withHttpErrors(
 				CountService.countLine(user.id, spaceId, input)
 			);

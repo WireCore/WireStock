@@ -40,8 +40,8 @@ type CountSession {
 	totalLines: Int!
 	"Counted lines with a difference."
 	differences: Int!
-	"By location, then product. Open: everything in stock at the locations and everything counted. Closed: as it was when closed. Cancelled: none."
-	lines: [CountLine!]!
+	"By location, then product. Open: everything in stock at the locations and everything counted. Closed: as it was when closed. Cancelled: none. countedOnly: without those nobody counted."
+	lines(countedOnly: Boolean = false): [CountLine!]!
 }
 
 "A product at a location. Amounts are in base units."
@@ -132,7 +132,8 @@ extend type Mutation {
 	"""
 	Member. Reasons: COUNT_CLOSED, COUNT_CANCELLED, COUNT_SUBMITTED (counts made
 	before the submit still arrive), COUNT_PLACE, COUNT_MERGED (the product was
-	merged after it was counted: count again), PRODUCT_GONE.
+	merged after it was counted: count again), PRODUCT_GONE (deleted). A product
+	the caller never saw is NOT_FOUND.
 	"""
 	countLine(input: CountLineInput!): CountLine!
 	"Member. The four below answer CONFLICT for an old revision, and change nothing when the session has the status already."

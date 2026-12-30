@@ -34,8 +34,8 @@ export async function seesWholeCatalog(ctx: PolicyContext, ownerKey: OwnerKey) {
 	return spaces.some((space) => roleOf(space, userId) === 'manager');
 }
 
-/// The spaces of `ownerKey` the caller can read.
-export async function readableSpaceIds(ctx: PolicyContext, ownerKey: OwnerKey) {
+/// The spaces of `ownerKey` the caller can read, with their role there.
+async function readableSpaces(ctx: PolicyContext, ownerKey: OwnerKey) {
 	const userId = ctx.user?.id;
 	if (!userId) return [];
 	const spaces = await ctx.prisma.space.findMany({
@@ -44,33 +44,61 @@ export async function readableSpaceIds(ctx: PolicyContext, ownerKey: OwnerKey) {
 		// The same spaces always give the same filter (`changes` compares it).
 		orderBy: { id: 'asc' },
 	});
-	return spaces.filter((s) => roleOf(s, userId)).map((s) => s.id);
+	return spaces.flatMap(({ id, ...space }) => {
+		const role = roleOf(space, userId);
+		return role ? [{ id, role }] : [];
+	});
 }
+
+export const readableSpaceIds = async (
+	ctx: PolicyContext,
+	ownerKey: OwnerKey
+) => (await readableSpaces(ctx, ownerKey)).map((s) => s.id);
 
 /// The products of `ownerKey` the caller may see, live and deleted (the
 /// callers add `deletedAt`): the whole catalog, or else those with stock,
-/// movements, settings or counts in a space the caller can read.
-export async function visibleProductFilter(
+/// movements, settings or counts in a space the caller can read, and for those
+/// who may book in one the products they created themselves. `sight` changes
+/// when the caller sees others without anything having happened to them.
+export async function visibleProducts(
 	ctx: PolicyContext,
 	ownerKey: OwnerKey
-): Promise<Prisma.ProductWhereInput> {
+): Promise<{ where: Prisma.ProductWhereInput; sight: string }> {
 	const catalog = ownerWhere(ownerKey);
-	if (await seesWholeCatalog(ctx, ownerKey)) return catalog;
-	const inSpaces = { spaceId: { in: await readableSpaceIds(ctx, ownerKey) } };
+	if (await seesWholeCatalog(ctx, ownerKey))
+		return { where: catalog, sight: JSON.stringify(catalog) };
+	const spaces = await readableSpaces(ctx, ownerKey);
+	const inSpaces = { spaceId: { in: spaces.map((s) => s.id) } };
+	const used: Prisma.ProductWhereInput[] = [
+		{ stockItems: { some: inSpaces } },
+		{ movements: { some: inSpaces } },
+		{ settings: { some: inSpaces } },
+		{ countEntries: { some: { session: inSpaces } } },
+	];
+	const sight = JSON.stringify({ AND: [catalog, { OR: used }] });
+	if (!spaces.some((s) => s.role !== 'viewer'))
+		return { where: { AND: [catalog, { OR: used }] }, sight };
+	// Only the log knows who created a product.
+	const created = await ctx.prisma.auditEvent.findMany({
+		where: {
+			scope: ownerKey,
+			personId: ctx.user!.id,
+			targetKind: 'product',
+			action: 'create',
+		},
+		select: { targetId: true },
+	});
+	const own = { id: { in: created.map((e) => e.targetId) } };
 	return {
-		AND: [
-			catalog,
-			{
-				OR: [
-					{ stockItems: { some: inSpaces } },
-					{ movements: { some: inSpaces } },
-					{ settings: { some: inSpaces } },
-					{ countEntries: { some: { session: inSpaces } } },
-				],
-			},
-		],
+		where: { AND: [catalog, { OR: [...used, own] }] },
+		sight: `${sight} own`,
 	};
 }
+
+export const visibleProductFilter = async (
+	ctx: PolicyContext,
+	ownerKey: OwnerKey
+) => (await visibleProducts(ctx, ownerKey)).where;
 
 /// The catalog of the space, for a caller with `needed` there.
 export async function assertCatalogRole(
@@ -101,4 +129,27 @@ export async function assertProductRole(
 	);
 	if (!product) throw gqlError(ErrorCodes.NOT_FOUND);
 	return product;
+}
+
+/// For a count, which is queued on phones: a member who saw the product before
+/// it was deleted passes, and `countLine` says that it is gone. For everybody
+/// else it is NOT_FOUND, as an unknown one.
+export async function assertCountedProductRole(
+	ctx: PolicyContext,
+	spaceId: string,
+	id: string
+) {
+	const ownerKey = await assertCatalogRole(ctx, spaceId, 'member');
+	const product = await ctx.prisma.product.findFirst({
+		where: {
+			AND: [
+				await visibleProductFilter(ctx, ownerKey),
+				idOrMerged(id),
+				// Of a merged one the kept product has to be visible.
+				{ mergedIntoId: null },
+			],
+		},
+		select: { id: true },
+	});
+	if (!product) throw gqlError(ErrorCodes.NOT_FOUND);
 }

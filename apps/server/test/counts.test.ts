@@ -62,6 +62,10 @@ const MOVEMENTS = `query ($spaceId: ID!) { movements(spaceId: $spaceId) { type q
 const MERGE = `mutation ($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
 	mergeProducts(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) { id } }`;
 
+const CREATE = `mutation ($spaceId: ID!, $input: CreateProductInput!) {
+	createProduct(spaceId: $spaceId, input: $input) { id } }`;
+const PRODUCT = `query ($spaceId: ID!, $id: ID!) { product(spaceId: $spaceId, id: $id) { id } }`;
+const DELETE = `mutation ($spaceId: ID!, $id: ID!) { deleteProduct(spaceId: $spaceId, id: $id, revision: 1) }`;
 const PREVIEW = `query ($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
 	mergePreview(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) { keep { stock } } }`;
 
@@ -920,6 +924,139 @@ describe('counting', () => {
 		});
 		expect(errorOf(closed)).toBe('VALIDATION COUNT_CLOSED');
 	});
+});
+
+describe('a product that was created at the shelf', () => {
+	const create = async (auth: Auth, spaceId: string, name: string) =>
+		(
+			await ok<{ id: string }>(auth, CREATE, {
+				spaceId,
+				input: { name },
+			})
+		).id;
+	/// What the server answers to reading, counting and booking a product.
+	async function tries(
+		t: Awaited<ReturnType<typeof setup>>,
+		auth: Auth,
+		countId: string,
+		productId: string
+	) {
+		const answers = [
+			await gql(auth, PRODUCT, { spaceId: t.spaceId, id: productId }),
+			await gql(auth, COUNT, {
+				input: t.countInput(countId, '3', { productId }),
+			}),
+			await gql(auth, BOOK, {
+				input: t.booking('receive', '3', { productId }),
+			}),
+		];
+		return answers.map((a) => errorOf(a) ?? 'ok');
+	}
+	const NO = ['NOT_FOUND', 'NOT_FOUND', 'NOT_FOUND'];
+
+	it('is seen, counted and booked by the member who created it', async () => {
+		const t = await setup();
+		const { id } = await t.start();
+		const member = await t.guest('member');
+		const own = await create(member, t.spaceId, 'Winkel');
+		expect(await tries(t, member, id, own)).toEqual(['ok', 'ok', 'ok']);
+		// Each of them without the other, which makes it visible for everybody.
+		const booked = await create(member, t.spaceId, 'Haken');
+		await ok(member, BOOK, {
+			input: t.booking('receive', '3', { productId: booked }),
+		});
+	});
+
+	it('is nothing for others, and gives no other product', async () => {
+		const t = await setup();
+		const { id } = await t.start();
+		const member = await t.guest('member');
+		const second = await signUpAndSignIn(app, { email: 'two@example.com' });
+		await prisma.spaceGrant.create({
+			data: {
+				spaceId: t.spaceId,
+				userId: second.userId,
+				role: 'member',
+			},
+		});
+		const own = await create(member, t.spaceId, 'Winkel');
+		expect(await tries(t, second, id, own)).toEqual(NO);
+		const ofOwner = await create(t.owner, t.spaceId, 'Haken');
+		expect(await tries(t, member, id, ofOwner)).toEqual(NO);
+		// Of the member's own catalog.
+		const home = await prisma.space.create({
+			data: {
+				ownerUserId: member.userId,
+				name: 'Zuhause',
+				mode: 'household',
+				modules: [],
+			},
+		});
+		const elsewhere = await create(member, home.id, 'Milch');
+		expect(await tries(t, member, id, elsewhere)).toEqual(NO);
+		// Only looking since.
+		await prisma.spaceGrant.updateMany({
+			where: { userId: member.userId },
+			data: { role: 'viewer' },
+		});
+		expect(await tries(t, member, id, own)).toEqual([
+			'NOT_FOUND',
+			'A-FORBIDDEN',
+			'A-FORBIDDEN',
+		]);
+	});
+
+	it('that was deleted is gone for those who saw it, unknown for others', async () => {
+		const t = await setup();
+		const { id } = await t.start();
+		const member = await t.guest('member');
+		const own = await create(member, t.spaceId, 'Winkel');
+		const hidden = await create(t.owner, t.spaceId, 'Haken');
+		for (const productId of [own, hidden])
+			await ok(t.owner, DELETE, { spaceId: t.spaceId, id: productId });
+		const count = async (auth: Auth, productId: string) =>
+			errorOf(
+				await gql(auth, COUNT, {
+					input: t.countInput(id, '3', { productId }),
+				})
+			);
+		expect(await count(member, own)).toBe('VALIDATION PRODUCT_GONE');
+		expect(await count(member, hidden)).toBe('NOT_FOUND');
+		expect(await count(member, randomUUID())).toBe('NOT_FOUND');
+		expect(await count(t.owner, hidden)).toBe('VALIDATION PRODUCT_GONE');
+		const stranger = await signUpAndSignIn(app, {
+			email: 'eve@example.com',
+		});
+		expect(await count(stranger, own)).toBe('NOT_FOUND');
+		// Merged into one the member does not see.
+		const merged = await create(member, t.spaceId, 'Schelle');
+		const kept = await create(t.owner, t.spaceId, 'Schellen');
+		await ok(t.owner, MERGE, {
+			spaceId: t.spaceId,
+			keepId: kept,
+			dropId: merged,
+		});
+		expect(await count(member, merged)).toBe('NOT_FOUND');
+	});
+});
+
+it('gives only the counted lines when asked to', async () => {
+	const t = await setup();
+	await t.book('receive', '10');
+	const nails = await t.product('Nägel');
+	await t.book('receive', '4', { productId: nails });
+	const { id } = await t.start();
+	await t.count(id, '0');
+	const names = async (args: string) =>
+		(
+			await ok<{ totalLines: number; lines: Line[] }>(
+				t.owner,
+				`query ($id: ID!) { countSession(id: $id) { totalLines lines${args} { product { id name } } } }`,
+				{ id }
+			)
+		).lines.map((l) => l.product.name);
+	expect(await names('')).toEqual(['Nägel', 'Schrauben']);
+	expect(await names('(countedOnly: true)')).toEqual(['Schrauben']);
 });
 
 describe('a phone whose clock is wrong', () => {

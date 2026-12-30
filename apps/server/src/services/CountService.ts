@@ -225,11 +225,16 @@ async function shown(
 		differences: lines?.filter(differs).length ?? session.differences ?? 0,
 		countedByIds: people.map((p) => p.userId),
 		/// A cancelled count has no lines any more.
-		lines: async () =>
-			lines ??
-			(session.status === 'closed'
-				? shownLines(prisma, session, places)
-				: []),
+		lines: async ({
+			countedOnly,
+		}: { countedOnly?: boolean | null } = {}) => {
+			const all =
+				lines ??
+				(session.status === 'closed'
+					? await shownLines(prisma, session, places)
+					: []);
+			return countedOnly ? all.filter((l) => l.counted) : all;
+		},
 	};
 }
 export type ShownCount = Awaited<ReturnType<typeof shown>>;

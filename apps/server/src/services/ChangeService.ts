@@ -55,10 +55,10 @@ const cursorOf = (seq: bigint, at: Date, sight: string) =>
 /// Bookings hold the space lock, so seq follows commit order within a space.
 export async function changes(
 	{
-		visible,
+		visible: { where: visible, sight: seen },
 		spaceIds,
 	}: {
-		visible: Prisma.ProductWhereInput;
+		visible: { where: Prisma.ProductWhereInput; sight: string };
 		/// The spaces of the catalog the caller can read.
 		spaceIds: string[];
 	},
@@ -69,7 +69,7 @@ export async function changes(
 	const { seq, at, sight: before } = parse(since);
 	const next = new Date(Date.now() - MARGIN_MS);
 	const sight = createHash('sha256')
-		.update(JSON.stringify(visible))
+		.update(seen)
 		.digest('base64url')
 		.slice(0, 12);
 	// One snapshot: a merge in between would show the product gone, but not
