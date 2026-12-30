@@ -81,6 +81,9 @@ All notable changes to WireStock. The format follows
   with products, places, stock and small pictures: search, scan and look things
   up without a network. "Offline-Kopie" in the settings shows the state and the
   storage used, and adds or removes spaces. Signing out deletes the copy.
+- API: `occurredAt` and `sentAt` in the receipt of a check-off, and
+  `ShoppingItem.bookedStockItems` in its answer: a check-off that arrives late is
+  allowed for in a stock count.
 - API: `changes(movements: false)` leaves the history out, and `reload` tells that
   the visible catalog differs from the last call.
 - API: `registerPushToken`, `myPushPreferences`, `updatePushPreferences` and
@@ -112,7 +115,10 @@ All notable changes to WireStock. The format follows
 - `/graphql` accepts requests up to 4 MB from signed-in callers, for the import;
   others stay at 1 MB and have to announce the size. A query text may have at most
   1,000 tokens.
-- App: needs a server of version 0.3.0 or newer.
+- Large `/graphql` answers to the app are compressed.
+- App: a 401 page of a proxy or hotspot no longer signs out.
+- App: needs a server of version 0.3.0 or newer. Bookings made before the server is
+  updated wait and are sent afterwards.
 - App: a booking counts from the moment it is confirmed, not from opening the
   sheet, and a wrong clock of the phone is corrected.
 - App: Android no longer puts the data of the app into cloud backups.

@@ -82,7 +82,9 @@ the server answers a higher one. It also needs at least `MIN_API_REVISION`
 (3: the offline copy and the times of bookings, server 0.3.0) and shows "Der Server ist zu
 alt" below that; a server without `apiRevision` (0.2.1 and older) counts as 1.
 From either notice only the settings (other server, sign-out) stay
-reachable.
+reachable. Bookings are sent and copies loaded only after the server answered
+once in this run of the app and is new enough (asked every 30 s until then), so
+waiting bookings survive an app update that comes before the server's.
 
 ## Signed in
 
@@ -90,7 +92,7 @@ reachable.
   `credentials: 'omit'` (the server's origin guard only exempts bearer
   requests without a session cookie). The token stays in `expo-secure-store`;
   it is never logged, cached or persisted elsewhere.
-- A 401 or `A-AUTH` (e.g. the device was signed out under "Verbundene Geräte")
+- `A-AUTH` (e.g. the device was signed out under "Verbundene Geräte")
   forgets the token and the cached data; the app shows the connect screen.
 - Sign-out in the settings ends the app's own session on the server
   (`GET /api/v1/sessions` → `DELETE /api/v1/sessions/:id` of the `current`
@@ -149,6 +151,9 @@ false)`: at the start, when the app comes to the foreground, when the network
   and every 5 minutes while the app is open. The rows of a page and its cursor
   are written in one transaction. Once a week, and when the server answers
   `reload`, a space is loaded from the start and swapped in one step.
+- **Never counted twice.** Every sync sends the queue first. While a booking of the
+  space was sent without a clear answer, no page is stored, as it could contain
+  that booking; after 24 hours without an answer the sync goes on.
 - **Lost access.** `NOT_FOUND` and `A-FORBIDDEN` for a space delete its copy at
   once; no network, `RATE_LIMIT`, server errors and `WC-SUS` never do.
 - **Pictures** (`src/lib/thumbs.ts`): the thumbnails of the kept spaces, up to
@@ -184,8 +189,9 @@ false)`: at the start, when the app comes to the foreground, when the network
 - The sheet fixes the movement id when it opens; a second submit of the same
   booking is ignored. The booking time (`occurredAt`) is the moment of
   confirming and is stored with the entry. `sentAt` is the phone's clock at each
-  attempt, so the server can correct a wrong one.
-- A refused token (401) keeps the entries; only the account that queued them
+  attempt, so the server can correct a wrong one. The receipt of a check-off
+  carries both too, and its answer brings the changed rows.
+- A refused token (`A-AUTH`) keeps the entries; only the account that queued them
   sends them, on the same server. Sign-out and a server change keep them too,
   but hide them: online the app sends the queue first, and if entries are
   still unsent (pending or „Prüfen“) it asks before signing out or changing
