@@ -3,9 +3,11 @@ import {
 	decode,
 	FIELDS,
 	MAX_LINES,
+	numberFormat,
 	parseCsv,
 	problemCsv,
 	readCsv,
+	readNumber,
 	suggest,
 	toFile,
 	toRows,
@@ -126,6 +128,9 @@ describe('our own exports', () => {
 		unit: 'Pack',
 		manufacturer: 'Leaf',
 		location: 'Hall / Shelf 1/2',
+		manufacturerNumber: 'N1',
+		shelfLifeDays: '30',
+		openedLifeDays: '5',
 	};
 	it('reads products in both languages', () => {
 		expect(
@@ -154,14 +159,68 @@ describe('our own exports', () => {
 		};
 		expect(
 			rowsOf(
-				'Produkt;Lagerort;Menge;Einheit;Mindestens haltbar bis;Prüfen;Geöffnet am\r\nTea;Hall;2,5;Pack;31.01.2030;ja;\r\n'
+				'Produkt;Lagerort;Menge;Einheit;Mindestens haltbar bis;Prüfen;Geöffnet am\r\nTea;Hall;2,5;Pack;31.01.2030;ja;02.01.2026\r\n'
 			)
-		).toEqual([{ ...row, quantity: '2,5', expiresOn: '31.01.2030' }]);
+		).toEqual([
+			{
+				...row,
+				quantity: '2,5',
+				expiresOn: '31.01.2030',
+				openedOn: '02.01.2026',
+			},
+		]);
 		expect(
 			rowsOf(
 				'Product,Location,Quantity,Unit,Best before,Needs review,Opened on\r\nTea,Hall,2.5,Pack,2030-01-31,,\r\n'
 			)
 		).toEqual([{ ...row, quantity: '2.5', expiresOn: '2030-01-31' }]);
+	});
+});
+
+describe('numbers', () => {
+	it('fit a format or not', () => {
+		for (const [text, comma, point] of [
+			['1.234', 1234, 1.234],
+			['1,234', 1.234, 1234],
+			['1.234,5', 1234.5, null],
+			['0.500', null, 0.5],
+			['12', 12, 12],
+			['1.2345', null, null],
+			['ca. 12', null, null],
+		] as const) {
+			expect(readNumber(text, 'comma')).toBe(comma);
+			expect(readNumber(text, 'point')).toBe(point);
+		}
+	});
+	it.each([
+		// Other numbers decide before the separator.
+		[';', ['1.234', '2,5'], 'comma', '1.234'],
+		[';', ['1.234', '2.5'], 'point', '1.234'],
+		// Then the separator.
+		[';', ['1.234'], 'comma', '1.234'],
+		[',', ['1.234'], 'point', '1.234'],
+		[';', ['12', '-3', 'x'], 'comma', undefined],
+		// Left open.
+		['\t', ['7', '1.234'], '', '1.234'],
+		[';', ['1.5', '1,5'], '', '1,5'],
+		// Nothing to decide.
+		['\t', ['7'], 'point', undefined],
+	])('%j with %j is %j', (separator, cells, format, example) => {
+		const file = toFile(
+			'a',
+			['Name', 'Menge'].join(separator) +
+				cells.map((c) => `\nx${separator}${c}`).join('')
+		);
+		expect(numberFormat(file, ['name', 'quantity'])).toEqual({
+			format,
+			example,
+		});
+		// Only the columns that hold numbers count.
+		expect(numberFormat(file, ['name', 'code']).example).toBeUndefined();
+	});
+	it('are found in the units column', () => {
+		const file = toFile('a', 'Name\tUnits\nx\tBox=12;Can=2,5');
+		expect(numberFormat(file, ['name', 'units']).format).toBe('comma');
 	});
 });
 

@@ -1,3 +1,11 @@
+"How the numbers of a file are written."
+enum ImportNumberFormat {
+	"1.234,5"
+	comma
+	"1,234.5"
+	point
+}
+
 "What to do with the quantity of a line."
 enum ImportMode {
 	"Books it as a receipt."
@@ -20,7 +28,7 @@ input ImportRowInput {
 	name: String
 	"Several are separated by a comma and a space."
 	code: String
-	"Decimal comma or point, up to 3 fraction digits, not negative."
+	"In the `numberFormat` of the import, up to 3 fraction digits, not negative."
 	quantity: String
 	"The base unit or one of the product's units; the base unit of a new product."
 	unit: String
@@ -30,8 +38,15 @@ input ImportRowInput {
 	"Separated by commas."
 	tags: String
 	manufacturer: String
+	manufacturerNumber: String
+	"Whole days, at most 36,500."
+	shelfLifeDays: String
+	"Whole days, at most 36,500."
+	openedLifeDays: String
 	"YYYY-MM-DD or DD.MM.YYYY."
 	expiresOn: String
+	"The quantity is of a pack opened on this day, a stock row of its own."
+	openedOn: String
 	"In base units; 0 is none."
 	minQuantity: String
 	note: String
@@ -51,9 +66,9 @@ type ImportPreviewRow {
 	"update: the product exists, or an earlier line creates it."
 	action: ImportAction!
 	"""
-	Of an error: NAME_MISSING, CODE, CODE_TAKEN, CODES_DIFFER, NAME_AMBIGUOUS,
-	QUANTITY, QUANTITY_MISSING, NEGATIVE, UNIT, UNITS, LOCATION,
-	LOCATION_MISSING, LOCATION_UNKNOWN, LOCATION_AMBIGUOUS, DATE, MIN_QUANTITY,
+	Of an error: NAME_MISSING, CODE, CODE_NUMBER, CODE_TAKEN, CODES_DIFFER, NAME_AMBIGUOUS,
+	QUANTITY, SET_TWICE (an earlier line sets this stock), QUANTITY_MISSING, NEGATIVE, UNIT, UNITS, LOCATION,
+	LOCATION_MISSING, LOCATION_UNKNOWN, LOCATION_AMBIGUOUS, DATE, DAYS, MIN_QUANTITY,
 	TOO_LONG, MANAGER, LIMIT.
 	"""
 	reason: String
@@ -68,12 +83,13 @@ type ImportPreviewRow {
 	"The location, or a part of its path, will be created."
 	newLocation: Boolean!
 	expiresOn: Date
+	openedOn: Date
 	"In base units; null for a line without one."
 	quantity: Decimal
-	"Of the unopened row with this best-before date, earlier lines counted."
+	"Of the row with this best-before date and opening day, earlier lines counted."
 	stockNow: Decimal
 	stockAfter: Decimal
-	"Equal for lines that book on the same row."
+	"Equal for lines of this answer that book on the same row."
 	stockKey: String
 	"Stock of the product there in other rows (dated or opened); null if none."
 	otherStock: Decimal
@@ -93,11 +109,12 @@ input ImportRowsInput {
 	"Client-generated UUID, one per import."
 	importId: ID!
 	spaceId: ID!
-	"1 to 200."
+	"1 to 50."
 	rows: [ImportRowInput!]!
 	createLocations: Boolean = false
 	"For lines without a location whose product has no default location."
 	locationId: ID
+	numberFormat: ImportNumberFormat = point
 }
 
 enum ImportOutcome {
@@ -127,6 +144,7 @@ extend type Query {
 		rows: [ImportRowInput!]!
 		createLocations: Boolean = false
 		locationId: ID
+		numberFormat: ImportNumberFormat = point
 	): ImportPreview!
 }
 

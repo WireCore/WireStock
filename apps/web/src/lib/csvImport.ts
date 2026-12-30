@@ -6,14 +6,21 @@ export const MAX_LINES = 5000;
 
 /// A file that cannot be read; `import.fileErrors` has the texts.
 export class CsvError extends Error {
-	constructor(readonly code: 'SIZE' | 'LINES' | 'EMPTY' | 'QUOTE' | 'TYPE') {
+	constructor(
+		readonly code: 'SIZE' | 'LINES' | 'EMPTY' | 'QUOTE' | 'TYPE' | 'TEXT'
+	) {
 		super(code);
 	}
 }
 
 /// The number is the row a spreadsheet shows: the header is row 1.
 export type CsvLine = { line: number; cells: string[] };
-export type CsvFile = { name: string; header: string[]; lines: CsvLine[] };
+export type CsvFile = {
+	name: string;
+	separator: string;
+	header: string[];
+	lines: CsvLine[];
+};
 
 /// UTF-8 (with or without BOM), else Windows-1252 as Excel writes it.
 export function decode(bytes: ArrayBuffer): string {
@@ -106,12 +113,87 @@ export function toFile(name: string, text: string): CsvFile {
 		.filter(({ cells }) => cells.some((c) => c.trim()));
 	if (!lines.length) throw new CsvError('EMPTY');
 	if (lines.length > MAX_LINES) throw new CsvError('LINES');
-	return { name, header: header.map((h) => h.trim()), lines };
+	return {
+		name,
+		separator: separatorOf(text),
+		header: header.map((h) => h.trim()),
+		lines,
+	};
 }
 
 export async function readCsv(file: File): Promise<CsvFile> {
 	if (file.size > MAX_BYTES) throw new CsvError('SIZE');
 	return toFile(file.name, decode(await file.arrayBuffer()));
+}
+
+export type NumberFormat = 'comma' | 'point';
+
+/// Thousands separators only where they belong; `0.500` has none. The number
+/// as `1234.5`, or null. Keep in step with the
+/// function of this name in apps/server/src/services/ImportService.ts.
+function plainNumber(text: string, comma: boolean): string | null {
+	const [group, point] = comma ? ['.', ','] : [',', '.'];
+	const [whole = '', fraction, ...more] = text.split(point);
+	const [first = '', ...groups] = whole.split(group);
+	const ok =
+		!more.length &&
+		(fraction === undefined || /^\d{1,3}$/.test(fraction)) &&
+		(groups.length
+			? /^[1-9]\d{0,2}$/.test(first) &&
+				groups.every((g) => /^\d{3}$/.test(g))
+			: /^\d+$/.test(first));
+	return ok ? [first, ...groups].join('') + `.${fraction ?? 0}` : null;
+}
+
+/// The number a text is in a format, null when it does not fit.
+export function readNumber(text: string, format: NumberFormat): number | null {
+	const plain = plainNumber(text, format === 'comma');
+	return plain === null ? null : Number(plain);
+}
+
+const NUMBERS = new Set<ImportField | ''>(['quantity', 'minQuantity', 'units']);
+export const hasNumbers = (mapping: readonly (ImportField | '')[]) =>
+	mapping.some((f) => NUMBERS.has(f));
+
+/// How the file writes numbers. Those that fit one format only decide, then
+/// the separator (`;` comes with decimal commas, `,` with points; so do our
+/// exports). '' leaves it to the person: numbers of both kinds, or only ones
+/// like 1.234 in a file without such a separator. `example` is a number that
+/// the format changes.
+export function numberFormat(
+	file: CsvFile,
+	mapping: readonly (ImportField | '')[]
+): { format: NumberFormat | ''; example?: string } {
+	let comma: string | undefined;
+	let point: string | undefined;
+	let either: string | undefined;
+	for (const { cells } of file.lines) {
+		for (const [i, field] of mapping.entries()) {
+			if (!NUMBERS.has(field)) continue;
+			const cell = cells.at(i)?.trim() ?? '';
+			const texts =
+				field === 'units'
+					? [...cell.matchAll(/=([\d.,]+)/g)].map((m) => m[1]!)
+					: [cell];
+			for (const text of texts) {
+				const c = readNumber(text, 'comma');
+				const p = readNumber(text, 'point');
+				if (c === p) continue;
+				if (c !== null && p !== null) either ??= text;
+				else if (c !== null) comma ??= text;
+				else point ??= text;
+			}
+		}
+	}
+	if (comma && point) return { format: '', example: either ?? comma };
+	if (comma || point)
+		return { format: comma ? 'comma' : 'point', example: either };
+	if (file.separator === '\t' && either)
+		return { format: '', example: either };
+	return {
+		format: file.separator === ';' ? 'comma' : 'point',
+		example: either,
+	};
 }
 
 export type ImportField = Exclude<keyof ImportRow, 'line' | 'mode'>;
@@ -127,8 +209,13 @@ const NAMES: Record<ImportField, string> = {
 	category: 'kategorie warengruppe category group',
 	tags: 'tags tag schlagworte schlagwörter labels',
 	manufacturer: 'hersteller marke manufacturer brand',
+	manufacturerNumber:
+		'herstellernummer herstellerartikelnummer manufacturernumber mpn',
+	shelfLifeDays: 'haltbarkeitintagen shelflifedays',
+	openedLifeDays: 'haltbarkeitnachdemöffnenintagen daysafteropening',
 	expiresOn:
 		'mindestenshaltbarbis haltbarbis mhd mindesthaltbarkeitsdatum ablaufdatum bestbefore bestbeforedate expiry expirydate expireson',
+	openedOn: 'geöffnetam openedon',
 	minQuantity: 'mindestbestand meldebestand minimumstock minstock minimum',
 	note: 'notiz bemerkung kommentar note notes comment',
 	units: 'einheiten units',

@@ -1,6 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { request } from 'node:http';
+import { type AddressInfo, connect } from 'node:net';
+import { fileURLToPath } from 'node:url';
+import { type DocumentNode, parse, print } from 'graphql';
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+	vi,
+} from 'vitest';
 import prisma from '../src/database.js';
+import { MAX_QUERY_TOKENS } from '../src/graphql/plugin.js';
 import { exportCsv } from '../src/services/ExportService.js';
 import { purgeImportLines } from '../src/services/ImportService.js';
 import { underBookingLocks } from '../src/services/MinStockService.js';
@@ -10,6 +23,8 @@ import { signUpAndSignIn } from './helpers/session.js';
 import { uuidv7 } from './helpers/uuid.js';
 
 const app = buildServer();
+beforeAll(() => app.listen({ port: 0, host: '127.0.0.1' }));
+afterAll(() => app.close());
 beforeEach(resetDb);
 
 type Auth = { token: string; userId: string };
@@ -58,8 +73,8 @@ async function ok<T>(auth: Auth, query: string, variables: object) {
 	expect(res.errors).toBeUndefined();
 	return Object.values(res.data!)[0] as T;
 }
-const PREVIEW = `query ($spaceId: ID!, $rows: [ImportRowInput!]!, $createLocations: Boolean, $locationId: ID) {
-	importPreview(spaceId: $spaceId, rows: $rows, createLocations: $createLocations, locationId: $locationId) {
+const PREVIEW = `query ($spaceId: ID!, $rows: [ImportRowInput!]!, $createLocations: Boolean, $locationId: ID, $numberFormat: ImportNumberFormat) {
+	importPreview(spaceId: $spaceId, rows: $rows, createLocations: $createLocations, locationId: $locationId, numberFormat: $numberFormat) {
 		productsLeft
 		rows {
 			line action reason field productId productName baseUnit locationPath newLocation expiresOn
@@ -263,7 +278,7 @@ describe('preview', () => {
 		const before = await counts();
 		const rows = await s.preview(
 			[
-				{ line: 2, name: 'milk', quantity: '1,5', location: AT },
+				{ line: 2, name: 'milk', quantity: '1.5', location: AT },
 				{
 					line: 3,
 					name: 'Tea',
@@ -336,6 +351,7 @@ describe('preview', () => {
 		const cases: [object, string | null][] = [
 			[{ ...ok, name: ' ', code: '4000000071204' }, 'NAME_MISSING name'],
 			[{ ...ok, name: 'Klemme', code: 'x'.repeat(65) }, 'CODE code'],
+			[{ ...ok, name: 'X', code: '4,00638E+12' }, 'CODE_NUMBER code'],
 			[{ ...ok, name: 'Tea', code: '111' }, 'CODE_TAKEN code'],
 			[{ ...ok, name: null, code: '111, 222' }, 'CODES_DIFFER code'],
 			[{ ...ok, name: 'Twin' }, 'NAME_AMBIGUOUS name'],
@@ -356,6 +372,9 @@ describe('preview', () => {
 			[{ ...ok, location: 'Double' }, 'LOCATION_AMBIGUOUS location'],
 			[{ ...ok, expiresOn: '31.02.2027' }, 'DATE expiresOn'],
 			[{ ...ok, expiresOn: '01/02/2027' }, 'DATE expiresOn'],
+			[{ ...ok, openedOn: '2999-01-01' }, 'DATE openedOn'],
+			[{ ...ok, shelfLifeDays: '1.5' }, 'DAYS shelfLifeDays'],
+			[{ ...ok, openedLifeDays: '36501' }, 'DAYS openedLifeDays'],
 			[{ ...ok, minQuantity: 'x' }, 'MIN_QUANTITY minQuantity'],
 			[{ ...ok, note: 'x'.repeat(1001) }, 'TOO_LONG note'],
 			[{ ...ok, tags: 'x'.repeat(65) }, 'TOO_LONG tags'],
@@ -378,6 +397,52 @@ describe('preview', () => {
 		expect(await prisma.movement.count()).toBe(1);
 	});
 
+	it('reads numbers in the format of the file only', async () => {
+		const s = await setup();
+		await s.product('Milk');
+		const read = async (quantity: string, numberFormat: string) => {
+			const [r] = await s.preview(
+				[{ line: 1, name: 'Milk', quantity, location: AT }],
+				{ numberFormat }
+			);
+			return r!.quantity ?? r!.reason;
+		};
+		for (const [text, comma, point] of [
+			['1.234', '1234', '1.234'],
+			['1,234', '1.234', '1234'],
+			['1.234,5', '1234.5', 'QUANTITY'],
+			['1,234.5', 'QUANTITY', '1234.5'],
+			['1.234.567', '1234567', 'QUANTITY'],
+			['0.500', 'QUANTITY', '0.5'],
+			['2,5', '2.5', 'QUANTITY'],
+			['12.34', 'QUANTITY', '12.34'],
+			['1234', '1234', '1234'],
+		] as const) {
+			expect([text, await read(text, 'comma')]).toEqual([text, comma]);
+			expect([text, await read(text, 'point')]).toEqual([text, point]);
+		}
+	});
+
+	it('refuses a second count of the same row, also when sent again', async () => {
+		const s = await setup();
+		await s.product('Milk');
+		const set = { name: 'Milk', location: AT, mode: 'set' };
+		const rows = [
+			{ line: 1, ...set, quantity: '5' },
+			{ line: 2, ...set, quantity: '1' },
+			{ line: 3, ...set, quantity: '2', expiresOn: '2030-01-31' },
+			{ line: 4, ...set, quantity: '3', openedOn: '2026-01-31' },
+			{ line: 5, ...set, quantity: '1', mode: 'add' },
+		];
+		const expected = [null, 'SET_TWICE quantity', null, null, null];
+		expect(reasons(await s.preview(rows))).toEqual(expected);
+		const importId = randomUUID();
+		const first = await s.run(rows, {}, importId);
+		expect(reasons(first)).toEqual(expected);
+		expect(await s.run(rows, {}, importId)).toEqual(first);
+		expect((await s.stock('Milk')).sort()).toEqual([2, 3, 6]);
+	});
+
 	it('refuses too many lines and double line numbers', async () => {
 		const s = await setup();
 		const row = (line: number) => ({ line, name: 'a' });
@@ -396,20 +461,164 @@ describe('preview', () => {
 			input: {
 				importId: randomUUID(),
 				spaceId: s.spaceId,
-				rows: Array.from({ length: 201 }, (_, i) => row(i)),
+				rows: Array.from({ length: 51 }, (_, i) => row(i)),
 			},
 		});
 		expect(res.errors?.[0]?.extensions.code).toBe('VALIDATION');
 	});
 
-	it('takes a file of more than 1 MB', async () => {
+	it('names rows without the ids of hidden products', async () => {
 		const s = await setup();
-		const rows = Array.from({ length: 1500 }, (_, line) => ({
-			line,
-			name: 'Milk',
-			note: 'x'.repeat(900),
-		}));
-		expect(await s.preview(rows)).toHaveLength(1500);
+		const { id } = await s.product('Milk');
+		const [row] = await s.preview(
+			[{ line: 1, name: 'Milk', quantity: '1', location: AT }],
+			{},
+			await s.share('member')
+		);
+		expect(row!.productId).toBeNull();
+		expect(row!.stockKey).not.toContain(id);
+	});
+});
+
+describe('large requests', () => {
+	/// Over a real socket: `inject` has no chunked bodies.
+	async function post(
+		auth: Auth | null,
+		body: string,
+		chunked = false,
+		extra: Record<string, string> = {}
+	) {
+		const { port } = app.server.address() as AddressInfo;
+		return new Promise<{ status: number; body: string }>(
+			(resolve, reject) => {
+				let answered = false;
+				const req = request(
+					{
+						port,
+						host: '127.0.0.1',
+						path: '/graphql',
+						method: 'POST',
+						headers: {
+							'content-type': 'application/json',
+							...(auth && {
+								authorization: `Bearer ${auth.token}`,
+							}),
+							...(!chunked && {
+								'content-length': Buffer.byteLength(body),
+							}),
+							...extra,
+						},
+					},
+					(res) => {
+						answered = true;
+						let text = '';
+						res.on('data', (d) => (text += String(d)));
+						res.on('end', () =>
+							resolve({ status: res.statusCode!, body: text })
+						);
+						res.on('error', reject);
+					}
+				);
+				// The server may answer and close before all is sent.
+				req.on('error', (e) => {
+					if (!answered) reject(e);
+				});
+				// Two writes: chunked without a length.
+				req.write(body.slice(0, 10));
+				req.end(body.slice(10));
+			}
+		);
+	}
+	const large = (spaceId: string, bytes: number) =>
+		JSON.stringify({
+			query: PREVIEW,
+			variables: {
+				spaceId,
+				rows: Array.from({ length: bytes / 1000 }, (_, line) => ({
+					line,
+					name: 'Milk',
+					category: 'x'.repeat(100),
+					note: 'x'.repeat(900),
+				})),
+			},
+		});
+
+	it('are for signed-in callers, up to 4 MB', async () => {
+		const s = await setup();
+		const body = large(s.spaceId, 1_500_000);
+		for (const chunked of [false, true]) {
+			const res = await post(null, body, chunked);
+			expect(res).toMatchObject({
+				status: 413,
+				body: '{"code":"VALIDATION","reason":"SIZE"}',
+			});
+			const mine = await post(s.owner, body, chunked);
+			expect(mine.status).toBe(200);
+			expect(mine.body).toContain('"stockKey"');
+			const over = await post(
+				s.owner,
+				large(s.spaceId, 5_000_000),
+				chunked
+			);
+			// Without a size it is noticed while reading, by mercurius.
+			expect([over.status, over.body]).toEqual(
+				chunked
+					? [200, expect.stringContaining('INTERNAL')]
+					: [413, expect.stringContaining('SIZE')]
+			);
+		}
+		const forged = { ...s.owner, token: 'x.y' };
+		expect((await post(forged, body)).status).toBe(413);
+	});
+
+	it('decides before the body arrives and reads no more than announced', async () => {
+		const { port } = app.server.address() as AddressInfo;
+		const talk = (head: string, body = '') =>
+			new Promise<string>((resolve, reject) => {
+				let text = '';
+				const socket = connect(port, '127.0.0.1', () =>
+					socket.write(
+						`POST /graphql HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n${head}\r\n\r\n${body}`
+					)
+				);
+				socket.on('data', (d) => {
+					text += String(d);
+					if (text.includes('}')) socket.destroy();
+				});
+				socket.on('close', () => resolve(text));
+				socket.on('error', reject);
+			});
+		// Nothing of the body is sent.
+		expect(await talk('Content-Length: 3000000')).toContain(' 413 ');
+		expect(await talk('Transfer-Encoding: chunked')).toContain(' 413 ');
+		// Announced as 2 bytes: the rest is no part of this request.
+		const small = await talk('Content-Length: 2', '{}' + 'a'.repeat(3e6));
+		expect(small).toContain(' 400 ');
+	});
+
+	it('refuses a query text of too many parts', async () => {
+		const s = await setup();
+		for (const who of [null, s.owner]) {
+			const res = await gql(who, `{ ${'a '.repeat(400_000)}}`, {});
+			expect(JSON.stringify(res)).toContain(
+				` ${MAX_QUERY_TOKENS} tokens. Parsing aborted`
+			);
+		}
+	});
+
+	it('leaves room for every query of our apps', async () => {
+		const file = new URL(
+			'../../../packages/api-types/src/graphql.ts',
+			import.meta.url
+		);
+		const documents = Object.entries(
+			(await import(fileURLToPath(file))) as Record<string, DocumentNode>
+		).filter(([name]) => name.endsWith('Document'));
+		expect(documents.length).toBeGreaterThan(50);
+		const sizes = documents.map(
+			([, document]) => parse(print(document)).tokenCount!
+		);
+		expect(Math.max(...sizes)).toBeLessThan(MAX_QUERY_TOKENS / 4);
 	});
 });
 
@@ -455,6 +664,9 @@ describe('import', () => {
 		const row = {
 			line: 2,
 			name: 'Tea',
+			manufacturerNumber: 'N-1',
+			shelfLifeDays: '30',
+			openedLifeDays: '5',
 			code: '111, 22 2',
 			quantity: '2',
 			unit: 'Pack',
@@ -485,6 +697,9 @@ describe('import', () => {
 			category: 'Drinks',
 			tags: ['hot', 'green'],
 			manufacturer: 'Leaf',
+			manufacturerNumber: 'N-1',
+			shelfLifeDays: 30,
+			openedLifeDays: 5,
 			searchText: 'tea\ndrinks\nleaf\nhot\ngreen',
 		});
 		expect(tea.codes.map((c) => c.code)).toEqual(['111', '222']);
@@ -506,9 +721,12 @@ describe('import', () => {
 		const s = await setup();
 		await s.product('Milk', ['111'], {
 			category: 'Dairy',
+			shelfLifeDays: 0,
 			units: { create: { name: 'Box', factor: 6 } },
 		});
 		const row = {
+			shelfLifeDays: '9',
+			openedLifeDays: '4',
 			line: 2,
 			name: 'Vollmilch',
 			code: '111, 999',
@@ -523,7 +741,7 @@ describe('import', () => {
 		expect(seen).toMatchObject({
 			action: 'update',
 			productName: 'Milk',
-			kept: ['name', 'category', 'units'],
+			kept: ['name', 'category', 'shelfLifeDays', 'units'],
 			unchanged: false,
 		});
 		expect(await s.run([row])).toMatchObject([
@@ -535,6 +753,8 @@ describe('import', () => {
 		expect(milk).toMatchObject({
 			name: 'Milk',
 			category: 'Dairy',
+			shelfLifeDays: 0,
+			openedLifeDays: 4,
 			manufacturer: 'Farm',
 			tags: ['fresh'],
 			revision: 2,
@@ -773,6 +993,68 @@ describe('idempotency', () => {
 		vi.restoreAllMocks();
 	});
 
+	it('gives up the whole batch on a deadlock and takes it again', async () => {
+		const s = await setup();
+		const milk = await s.product('Milk');
+		const rows = [
+			{ line: 1, name: 'New', quantity: '1', location: AT },
+			{ line: 2, name: 'Milk', quantity: '1', location: AT },
+			{ line: 3, name: 'Milk', category: 'Dairy' },
+		];
+		const importId = randomUUID();
+		let held = () => {};
+		const ready = new Promise<void>((resolve) => (held = resolve));
+		let go = () => {};
+		const waiting = new Promise<void>((resolve) => (go = resolve));
+		const elsewhere = await prisma.space.create({
+			data: {
+				ownerUserId: s.owner.userId,
+				name: 'Other',
+				mode: 'business',
+				modules: [],
+			},
+		});
+		// Holds the product, then waits for the space the import holds. Its
+		// many changes make the import the one the database ends.
+		const other = prisma.$transaction(
+			async (tx) => {
+				await tx.importLine.createMany({
+					data: Array.from({ length: 500 }, (_, line) => ({
+						importId: 'other',
+						line,
+						spaceId: elsewhere.id,
+						payloadHash: 'x',
+						result: {},
+					})),
+				});
+				await tx.product.updateMany({
+					where: { id: milk.id },
+					data: { imageFileId: null, revision: 5 },
+				});
+				held();
+				await waiting;
+				await new Promise((r) => setTimeout(r, 300));
+				await tx.$queryRaw`SELECT id FROM Space WHERE id = ${s.spaceId} FOR UPDATE`;
+			},
+			{ timeout: 20_000 }
+		);
+		await ready;
+		const batch = gql(s.owner, IMPORT, {
+			input: { importId, spaceId: s.spaceId, rows },
+		});
+		go();
+		const [answer] = await Promise.all([batch, other]);
+		expect(answer.errors?.[0]?.extensions.code).toBe('INTERNAL');
+		expect(await prisma.importLine.count({ where: { importId } })).toBe(0);
+		expect(await prisma.product.count()).toBe(1);
+		expect(await s.run(rows, {}, importId)).toMatchObject([
+			{ outcome: 'created' },
+			{ outcome: 'added' },
+			{ outcome: 'added' },
+		]);
+		expect(await s.stock('Milk')).toEqual([1]);
+	});
+
 	it('goes along with a booking that waits for the same space', async () => {
 		const s = await setup();
 		const milk = await s.product('Milk');
@@ -849,6 +1131,9 @@ describe('our own exports', () => {
 				category: 'Drinks',
 				tags: ['hot', 'green'],
 				manufacturer: 'Leaf',
+				manufacturerNumber: 'N-1',
+				shelfLifeDays: 30,
+				openedLifeDays: 5,
 				units: {
 					create: [
 						{ name: 'a;b=c\\', factor: 2.5 },
@@ -865,7 +1150,7 @@ describe('our own exports', () => {
 				},
 			});
 			await s.run([
-				{ line: 1, name: 'Tea', quantity: '2,5', location: AT },
+				{ line: 1, name: 'Tea', quantity: '2.5', location: AT },
 				{
 					line: 2,
 					name: 'Tea',
@@ -873,7 +1158,24 @@ describe('our own exports', () => {
 					location: AT,
 					expiresOn: '2030-01-31',
 				},
+				// Opened packs with the same dates are rows of their own.
+				{
+					line: 3,
+					name: 'Tea',
+					quantity: '1',
+					location: AT,
+					openedOn: '2026-01-31',
+				},
+				{
+					line: 4,
+					name: 'Tea',
+					quantity: '7',
+					location: AT,
+					expiresOn: '2030-01-31',
+					openedOn: '2026-01-31',
+				},
 			]);
+			const numberFormat = locale === 'de' ? 'comma' : 'point';
 			const products = (await csv(s, 'products', locale)).map(
 				(c, line) => ({
 					line,
@@ -883,12 +1185,16 @@ describe('our own exports', () => {
 					code: c[3],
 					unit: c[4],
 					manufacturer: c[5],
+					manufacturerNumber: c[6],
+					shelfLifeDays: c[7],
 					units: c[8],
 					minQuantity: c[9],
 					location: c[10],
+					openedLifeDays: c[11],
 				})
 			);
-			expect(await s.preview(products)).toMatchObject([
+			const allProducts = await csv(s, 'products', locale);
+			expect(await s.preview(products, { numberFormat })).toMatchObject([
 				{ action: 'update', kept: [], unchanged: true },
 			]);
 			const stock = (await csv(s, 'stock', locale)).map((c, line) => ({
@@ -898,36 +1204,26 @@ describe('our own exports', () => {
 				quantity: c[2],
 				unit: c[3],
 				expiresOn: c[4],
+				openedOn: c[6],
 				mode: 'set',
 			}));
-			const seen = await s.preview(stock);
-			expect(seen).toHaveLength(2);
+			const allStock = await csv(s, 'stock', locale);
+			const seen = await s.preview(stock, { numberFormat });
+			expect(seen).toHaveLength(4);
 			for (const r of seen) expect(r.stockAfter).toBe(r.stockNow);
 
 			// Into an empty catalog: everything is there again.
 			await prisma.movement.deleteMany();
 			await prisma.stockItem.deleteMany();
 			await prisma.product.deleteMany();
-			expect(await s.run(products)).toMatchObject([
+			expect(await s.run(products, { numberFormat })).toMatchObject([
 				{ outcome: 'created' },
 			]);
-			await s.run(stock);
-			const again = (await csv(s, 'products', locale)).map((c) =>
-				c.join('|')
+			await s.run(stock, { numberFormat });
+			expect(await csv(s, 'products', locale)).toEqual(allProducts);
+			expect((await csv(s, 'stock', locale)).sort()).toEqual(
+				allStock.sort()
 			);
-			expect(again).toEqual([
-				[
-					...[
-						products[0]!.name,
-						products[0]!.category,
-						products[0]!.tags,
-					],
-					...[products[0]!.code, products[0]!.unit],
-					...[products[0]!.manufacturer, '', '', products[0]!.units],
-					...[products[0]!.minQuantity, products[0]!.location, ''],
-				].join('|'),
-			]);
-			expect(await s.stock('Tea')).toEqual([2.5, 3]);
 		}
 	);
 });

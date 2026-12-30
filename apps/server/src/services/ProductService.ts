@@ -491,7 +491,15 @@ export async function completeProduct(
 	tx: Prisma.TransactionClient,
 	ownerKey: OwnerKey,
 	id: string,
-	input: Pick<ProductInput, 'category' | 'manufacturer' | 'tags'>,
+	input: Pick<
+		ProductInput,
+		| 'category'
+		| 'manufacturer'
+		| 'manufacturerNumber'
+		| 'shelfLifeDays'
+		| 'openedLifeDays'
+		| 'tags'
+	>,
 	codes: string[]
 ) {
 	// Locks the row: an edit does not need the catalog lock.
@@ -503,6 +511,13 @@ export async function completeProduct(
 	const data = columns({
 		category: now.category ? undefined : input.category,
 		manufacturer: now.manufacturer ? undefined : input.manufacturer,
+		manufacturerNumber: now.manufacturerNumber
+			? undefined
+			: input.manufacturerNumber,
+		shelfLifeDays:
+			now.shelfLifeDays === null ? input.shelfLifeDays : undefined,
+		openedLifeDays:
+			now.openedLifeDays === null ? input.openedLifeDays : undefined,
 		tags: (now.tags as string[]).length ? undefined : input.tags,
 	});
 	await tx.product.updateMany({

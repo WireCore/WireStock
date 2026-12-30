@@ -1,11 +1,38 @@
-import type { FastifyInstance } from 'fastify';
+import { fromNodeHeaders } from 'better-auth/node';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { GraphQLError, visit } from 'graphql';
 import mercurius from 'mercurius';
+import { sessionOf } from '../lib/auth.js';
 import { ErrorCodes } from '../utils/ErrorCodes.js';
 import { createContext } from './context.js';
 import { gqlError } from './errors.js';
 import { resolvers } from './resolvers.js';
 import { schema } from './schema/index.js';
+
+/// Of a query text; parsing costs memory long before anything is checked.
+export const MAX_QUERY_TOKENS = 1000;
+const MAX_BODY = 4 * 1024 * 1024;
+const MAX_ANONYMOUS_BODY = 1024 * 1024;
+
+/// Before the body is read: a large one, or one that does not say its size, is
+/// for signed-in callers only. (Node reads no more than the announced size.)
+/// Answers itself: mercurius' error handler would turn a throw into INTERNAL.
+async function largeBodyGuard(request: FastifyRequest, reply: FastifyReply) {
+	const { 'content-length': length, 'transfer-encoding': encoding } =
+		request.headers;
+	const bytes = encoding ? 0 : Number(length ?? 0);
+	if (!encoding && bytes <= MAX_ANONYMOUS_BODY) return;
+	if (
+		bytes <= MAX_BODY &&
+		(await sessionOf(fromNodeHeaders(request.headers)))
+	)
+		return;
+	// Whatever still arrives is not worth reading.
+	return reply
+		.status(413)
+		.header('connection', 'close')
+		.send({ code: ErrorCodes.VALIDATION, reason: 'SIZE' });
+}
 
 export function registerGraphql(app: FastifyInstance): void {
 	const production = process.env.NODE_ENV === 'production';
@@ -16,8 +43,13 @@ export function registerGraphql(app: FastifyInstance): void {
 		graphiql: !production,
 		queryDepth: 10,
 		subscription: true,
-		// `importPreview` takes a whole file (at most 10 MB) in one request.
-		additionalRouteOptions: { bodyLimit: 16 * 1024 * 1024 },
+		// The largest query of our apps has about 80 tokens.
+		graphql: { parseOptions: { maxTokens: MAX_QUERY_TOKENS } },
+		// `importPreview` takes up to 5,000 lines in one request.
+		additionalRouteOptions: {
+			bodyLimit: MAX_BODY,
+			onRequest: largeBodyGuard,
+		},
 		// Unexpected errors (DB, bugs) are logged, never shown to the client.
 		errorFormatter: (result, context) => {
 			const known = new Set<unknown>(Object.values(ErrorCodes));

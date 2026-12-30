@@ -716,7 +716,8 @@
 			"LINES": "The file has more than 5,000 lines. Split it and import the parts one after the other.",
 			"EMPTY": "There is no line below the column names.",
 			"QUOTE": "A quotation mark is never closed.",
-			"TYPE": "This is not a CSV file. Save the table as CSV first."
+			"TYPE": "This is not a CSV file. Save the table as CSV first.",
+			"TEXT": "The matched columns have too much text for one import. Split the file or leave long columns out."
 		},
 		"lines": "{name}, {n} line | {name}, {n} lines",
 		"column": "Column in the file",
@@ -737,7 +738,11 @@
 			"expiresOn": "Best before",
 			"minQuantity": "Minimum stock",
 			"note": "Note",
-			"units": "Further units"
+			"units": "Further units",
+			"manufacturerNumber": "Manufacturer number",
+			"shelfLifeDays": "Shelf life in days",
+			"openedLifeDays": "Days after opening",
+			"openedOn": "Opened on"
 		},
 		"needName": "Match a column to the name or the code.",
 		"noQuantity": "Without a quantity, items are only created and completed; nothing is put in stock.",
@@ -758,7 +763,7 @@
 		"limitTitle": "Your WireCloud plan does not cover all items",
 		"limitText": "No new item is possible any more. Lines with new items will be skipped. | {n} new item is still possible. The other lines with new items will be skipped. | {n} new items are still possible. The other lines with new items will be skipped.",
 		"changedTitle": "Something has changed since the check",
-		"changedText": "The overview now shows the current state. Look through it once more, then start the import.",
+		"changedText": "The overview now shows the current state. Nothing has been imported yet. Go through it and confirm the import once more below.",
 		"filter": "Show lines",
 		"all": "All ({n})",
 		"filterCreate": "Will be created ({n})",
@@ -829,7 +834,7 @@
 			"CODE_TAKEN": "Code already belongs to another item",
 			"CODES_DIFFER": "Codes belong to different items",
 			"NAME_AMBIGUOUS": "Several items have this name",
-			"QUANTITY": "Quantity is not a number with at most 3 decimals",
+			"QUANTITY": "Quantity is not a number in the chosen format with at most 3 decimals",
 			"QUANTITY_MISSING": "Quantity is missing",
 			"NEGATIVE": "Quantity is negative",
 			"UNIT": "The item does not have this unit",
@@ -839,12 +844,27 @@
 			"LOCATION_UNKNOWN": "This location does not exist",
 			"LOCATION_AMBIGUOUS": "Several locations have this name",
 			"DATE": "Date cannot be read",
-			"MIN_QUANTITY": "Minimum stock is not a number",
+			"MIN_QUANTITY": "Minimum stock is not a number in the chosen format",
 			"TOO_LONG": "Text is too long",
 			"MANAGER": "Only managers create items and locations",
 			"LIMIT": "The limit of your WireCloud plan is reached",
 			"LINE_USED": "The line was already imported with other content",
-			"FAILED": "Could not be saved"
-		}
+			"FAILED": "Could not be saved",
+			"SET_TWICE": "An earlier line already sets this stock. Choose add or skip",
+			"CODE_NUMBER": "Excel has shortened the code. Format the column as text in Excel, enter the codes again and save as CSV again",
+			"DAYS": "Shelf life is not a whole number up to 36,500"
+		},
+		"format": "Number format",
+		"formatChoose": "Please choose",
+		"formatHint": "How WireStock reads quantities and minimum stock.",
+		"formatOpen": "The file does not tell how its numbers are meant. Choose the format that fits: “{comma}” or “{point}”.",
+		"formatGives": "{sample} – {example} becomes {value}",
+		"formatNot": "{sample} – {example} is then an error",
+		"opened": "opened on {date}",
+		"startChanged": "Import {n} line with the new stock | Import {n} lines with the new stock",
+		"replaceTitle": "Replace the unfinished import?",
+		"replaceText": "The import of {name} is not finished. If you import this file now, you cannot continue it any more.",
+		"replace": "Replace",
+		"keep": "Cancel"
 	}
 }

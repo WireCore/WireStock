@@ -1,4 +1,4 @@
-import type { CsvLine } from './csvImport';
+import type { CsvLine, NumberFormat } from './csvImport';
 import type { ImportRow, PreviewRow } from './imports';
 
 /// An import that was started: enough to send its lines again after a reload.
@@ -14,6 +14,7 @@ export type ImportDraft = {
 	skipped: number;
 	createLocations: boolean;
 	locationId: string | null;
+	numberFormat: NumberFormat | null;
 };
 
 /// Far below the 90 days the server remembers lines for.
@@ -49,7 +50,9 @@ export async function loadDraft(key: string): Promise<ImportDraft | undefined> {
 		'readonly',
 		(s) => s.get(key) as IDBRequest<ImportDraft | undefined>
 	);
-	return draft && Date.now() - draft.startedAt < MAX_AGE ? draft : undefined;
+	if (!draft || Date.now() - draft.startedAt < MAX_AGE) return draft;
+	await dropDraft(key);
+	return undefined;
 }
 export const saveDraft = (key: string, draft: ImportDraft) =>
 	store('readwrite', (s) => s.put(draft, key));

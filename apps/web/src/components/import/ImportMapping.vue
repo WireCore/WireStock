@@ -13,7 +13,13 @@
 		DataTable,
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
-	import type { CsvFile, ImportField } from '../../lib/csvImport';
+	import {
+		hasNumbers,
+		readNumber,
+		type CsvFile,
+		type ImportField,
+		type NumberFormat,
+	} from '../../lib/csvImport';
 	import { locationLabel, type LocationRow } from '../../lib/stock';
 	import { vTableRoles } from '../../lib/tableRoles';
 
@@ -25,6 +31,8 @@
 		/// Only managers create locations.
 		manager: boolean;
 		busy: boolean;
+		/// What the file says about its numbers.
+		detected: { format: NumberFormat | ''; example?: string };
 	}>();
 	const emit = defineEmits<{ back: []; next: [] }>();
 	/// A field per column, '' for none.
@@ -35,6 +43,8 @@
 		required: true,
 	});
 	const locationId = defineModel<string>('locationId', { required: true });
+	/// Chosen by the person; '' takes the detected one.
+	const format = defineModel<NumberFormat | ''>('format', { required: true });
 	const { t, locale } = useI18n();
 
 	const rows = computed(() =>
@@ -78,6 +88,33 @@
 	];
 	const has = (field: ImportField) => mapping.value.includes(field);
 	const named = computed(() => has('name') || has('code'));
+	const numbers = computed(() => hasNumbers(mapping.value));
+	const shownFormat = computed(() => format.value || props.detected.format);
+	const ready = computed(
+		() => named.value && (!numbers.value || !!shownFormat.value)
+	);
+	/// The formats, with what they make of a number of the file.
+	const formats = computed(() => {
+		const { example } = props.detected;
+		const label = (sample: string, f: NumberFormat) => {
+			if (!example) return sample;
+			const value = readNumber(example, f);
+			return value === null
+				? t('import.formatNot', { sample, example })
+				: t('import.formatGives', {
+						sample,
+						example,
+						value: new Intl.NumberFormat(locale.value, {
+							useGrouping: false,
+							maximumFractionDigits: 3,
+						}).format(value),
+					});
+		};
+		return [
+			{ value: 'comma', label: label('1.234,5', 'comma') },
+			{ value: 'point', label: label('1,234.5', 'point') },
+		];
+	});
 	function choose(i: number, field: string) {
 		mapping.value = mapping.value.map((f, at) =>
 			at === i ? (field as ImportField | '') : f
@@ -89,7 +126,7 @@
 	<form
 		v-table-roles
 		class="flex min-w-0 flex-col gap-6"
-		@submit.prevent="named && emit('next')"
+		@submit.prevent="ready && emit('next')"
 	>
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h2 class="text-base font-semibold">{{ t('import.map') }}</h2>
@@ -133,6 +170,33 @@
 		<Alert v-else-if="!has('quantity')" status="info">{{
 			t('import.noQuantity')
 		}}</Alert>
+		<Field
+			v-if="numbers"
+			:label="t('import.format')"
+			:helper-text="
+				shownFormat
+					? t('import.formatHint')
+					: t('import.formatOpen', {
+							comma: formats[0]!.label,
+							point: formats[1]!.label,
+						})
+			"
+			class="max-w-md"
+		>
+			<NativeSelect
+				:model-value="shownFormat"
+				:items="
+					shownFormat
+						? formats
+						: [
+								{ value: '', label: t('import.formatChoose') },
+								...formats,
+							]
+				"
+				data-testid="import-format"
+				@update:model-value="(v) => (format = v as NumberFormat | '')"
+			/>
+		</Field>
 		<div v-if="manager">
 			<Checkbox
 				v-model:checked="createLocations"
@@ -163,7 +227,7 @@
 		<div class="flex flex-wrap items-center gap-2">
 			<Button
 				type="submit"
-				:disabled="!named || busy"
+				:disabled="!ready || busy"
 				data-testid="import-next"
 				>{{ busy ? t('import.checking') : t('import.next') }}</Button
 			>

@@ -77,7 +77,8 @@ export type BookingInput = {
 	unitFactor?: string | null;
 	/// For open null keeps the row's date, absent computes it.
 	expiresOn?: Date | null;
-	/// Only for open; default today.
+	/// For open, default today. The import receives and counts opened rows by
+	/// it; `book` refuses it there.
 	openedOn?: Date | null;
 	note?: string | null;
 	occurredAt?: Date | null;
@@ -370,7 +371,6 @@ function checked(input: BookingInput) {
 		need(!input.stockItemId, 'stockItemId');
 	}
 	if (input.type === 'open') need(input.stockItemId, 'stockItemId');
-	else need(!input.openedOn, 'openedOn');
 	// Only a move has a target; elsewhere it would create stock.
 	need(
 		input.type === 'move'
@@ -474,7 +474,14 @@ export async function bookIn(
 		case 'adjust': {
 			first =
 				picked ??
-				(await rowFor(tx, spaceId, product.id, at.id, expiresOn));
+				(await rowFor(
+					tx,
+					spaceId,
+					product.id,
+					at.id,
+					expiresOn,
+					input.openedOn
+				));
 			// A late count of a joined row says nothing about the rest.
 			if (input.type === 'adjust') {
 				delta = joined
@@ -611,6 +618,7 @@ export async function bookIn(
 export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 	const userId = ctx.user?.id ?? invalid('No user');
 	const { q: entered, note } = checked(input);
+	if (input.type !== 'open' && input.openedOn) invalid('Invalid openedOn');
 	const { unitId, unitFactor } = input;
 	const hashFor = (productId: string | null) =>
 		hashOf(userId, {

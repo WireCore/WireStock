@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, watch } from 'vue';
+	import { computed, nextTick, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { Download } from '@lucide/vue';
 	import { formatQuantity } from '@wirestock/client';
@@ -39,6 +39,17 @@
 		choose: [lines: number[], mode: Mode];
 	}>();
 	const { t, locale } = useI18n();
+	// "Start" is below up to 50 lines, the warning above them.
+	const warning = ref<HTMLElement>();
+	watch(
+		() => props.outdated,
+		async (now) => {
+			if (!now) return;
+			await nextTick();
+			warning.value?.focus();
+			warning.value?.scrollIntoView({ block: 'center' });
+		}
+	);
 
 	const of = (action: string) =>
 		props.rows.filter((r) => r.action === action);
@@ -69,9 +80,7 @@
 	);
 	watch(filter, () => (page.value = 1));
 	/// The shown lines, on all pages, that have a choice.
-	const open = computed(() =>
-		shown.value.filter((r) => r.action !== 'error')
-	);
+	const open = computed(() => shown.value.filter((r) => r.open));
 	const modes = (['add', 'set', 'skip'] as const).map((value) => ({
 		value,
 		label: t(`import.modes.${value}`),
@@ -87,7 +96,10 @@
 	function chooseAll(mode: string) {
 		emit(
 			'choose',
-			open.value.map((r) => r.line),
+			// A line without a quantity has nothing to set.
+			open.value
+				.filter((r) => mode !== 'set' || r.quantity != null)
+				.map((r) => r.line),
 			mode as Mode
 		);
 	}
@@ -101,7 +113,7 @@
 		{
 			id: 'item',
 			header: t('import.item'),
-			cellClass: 'max-sm:col-span-2 wrap-anywhere',
+			cellClass: 'max-sm:col-span-2 sm:min-w-40 wrap-anywhere',
 		},
 		{
 			id: 'place',
@@ -128,7 +140,12 @@
 		{
 			id: 'choice',
 			header: t('import.choice'),
-			cellClass: (r) => (r.action === 'error' ? 'max-sm:hidden!' : ''),
+			cellClass: (r) =>
+				!r.open
+					? 'max-sm:hidden!'
+					: r.action === 'error'
+						? 'max-sm:col-span-2'
+						: '',
 		},
 	]);
 	// On phones a line is a card, its state and choice side by side at the end.
@@ -184,7 +201,12 @@
 				</dd>
 			</div>
 		</dl>
-		<div role="status" class="empty:hidden">
+		<div
+			ref="warning"
+			role="status"
+			tabindex="-1"
+			class="outline-none empty:hidden"
+		>
 			<Alert
 				v-if="outdated"
 				status="warn"
@@ -288,6 +310,13 @@
 							t('import.until', { date: dateText(row.expiresOn) })
 						"
 					/>
+					<TabularNum
+						v-if="row.openedOn"
+						class="text-[13px] text-muted"
+						:text="
+							t('import.opened', { date: dateText(row.openedOn) })
+						"
+					/>
 				</span>
 			</template>
 			<template #cell-change="{ row }">
@@ -330,10 +359,10 @@
 			</template>
 			<template #cell-choice="{ row }">
 				<NativeSelect
-					v-if="row.action !== 'error'"
+					v-if="row.open"
 					:model-value="row.mode"
 					:items="choices(row)"
-					class="min-w-40"
+					class="min-w-44"
 					:aria-label="t('import.choiceOf', { n: row.line })"
 					data-testid="import-mode"
 					@update:model-value="
@@ -359,7 +388,13 @@
 				>{{
 					busy
 						? t('import.checking')
-						: t('import.start', { n: plain(count) }, count)
+						: t(
+								outdated
+									? 'import.startChanged'
+									: 'import.start',
+								{ n: plain(count) },
+								count
+							)
 				}}</Button
 			>
 			<Button variant="outline" :disabled="busy" @click="emit('back')">{{

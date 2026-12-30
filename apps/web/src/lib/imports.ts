@@ -1,7 +1,7 @@
 import type { ResultOf, VariablesOf } from '@graphql-typed-document-node/core';
 import { graphql } from '@wirestock/api-types';
 import { i18n } from '../i18n';
-import type { ImportField } from './csvImport';
+import { CsvError, type ImportField } from './csvImport';
 
 export const importPreviewQuery = graphql(`
 	query ImportPreview(
@@ -9,12 +9,14 @@ export const importPreviewQuery = graphql(`
 		$rows: [ImportRowInput!]!
 		$createLocations: Boolean
 		$locationId: ID
+		$numberFormat: ImportNumberFormat
 	) {
 		importPreview(
 			spaceId: $spaceId
 			rows: $rows
 			createLocations: $createLocations
 			locationId: $locationId
+			numberFormat: $numberFormat
 		) {
 			productsLeft
 			rows {
@@ -27,6 +29,7 @@ export const importPreviewQuery = graphql(`
 				locationPath
 				newLocation
 				expiresOn
+				openedOn
 				quantity
 				stockNow
 				stockKey
@@ -69,7 +72,10 @@ export const PAGE = 50;
 export const BATCH = 50;
 
 /// A line of the overview: the preview, the texts of the file and the choice.
+/// A second `set` for one stock row is an error too, but can still be chosen
+/// differently (`open`).
 export type ReviewRow = PreviewRow & {
+	open: boolean;
 	row: ImportRow;
 	mode: Mode;
 	now: number | null;
@@ -86,12 +92,27 @@ export function review(
 	modes: ReadonlyMap<number, Mode>
 ): ReviewRow[] {
 	const stock = new Map<string, number>();
+	const counted = new Set<string>();
 	return seen.map((s) => {
 		const mode = modes.get(s.line) ?? 'add';
-		const shown = { ...s, row: rows.get(s.line)!, mode };
+		const shown = {
+			...s,
+			row: rows.get(s.line)!,
+			mode,
+			open: s.action !== 'error',
+		};
 		if (!s.stockKey || s.stockNow == null || s.quantity == null)
 			return { ...shown, now: null, after: null };
 		const now = stock.get(s.stockKey) ?? milli(s.stockNow);
+		if (mode === 'set' && counted.has(s.stockKey))
+			return {
+				...shown,
+				action: 'error',
+				reason: 'SET_TWICE',
+				now: null,
+				after: null,
+			};
+		if (mode === 'set') counted.add(s.stockKey);
 		const q = milli(s.quantity);
 		const after = mode === 'add' ? now + q : mode === 'set' ? q : now;
 		stock.set(s.stockKey, after);
@@ -100,7 +121,8 @@ export function review(
 }
 
 /// Whether the overview no longer holds: the stock a line starts from is
-/// another one, or a line became an error or stopped being one.
+/// another one, a line became an error or stopped being one, or it now means
+/// another product, place or amount.
 export function changed(
 	before: readonly PreviewRow[],
 	after: readonly PreviewRow[]
@@ -111,7 +133,13 @@ export function changed(
 		return rows.map((r) => {
 			const first = !!r.stockKey && !known.has(r.stockKey);
 			if (r.stockKey) known.add(r.stockKey);
-			return [r.reason ?? '', first ? Number(r.stockNow) : ''].join();
+			return [
+				r.reason,
+				first && Number(r.stockNow),
+				r.quantity && Number(r.quantity),
+				r.productName?.toLowerCase(),
+				r.locationPath?.toLowerCase(),
+			].join('|');
 		});
 	};
 	const now = starts(after);
@@ -139,4 +167,45 @@ export function download(name: string, csv: string) {
 	link.download = name;
 	link.click();
 	URL.revokeObjectURL(url);
+}
+
+/// What the server takes in one request (4 MiB), with room for the query.
+const MAX_REQUEST = 4_000_000;
+
+/// The lines for a preview: a count is asked for as an addition, `review`
+/// follows the choices. Notes are only checked for their length.
+export function previewRows(
+	rows: readonly ImportRow[],
+	modes: ReadonlyMap<number, Mode>
+): ImportRow[] {
+	const sent = rows.map(({ note, ...row }) => ({
+		...row,
+		...(note && note.length > 1000 && { note: note.slice(0, 1001) }),
+		mode: modes.get(row.line) === 'skip' ? ('skip' as const) : null,
+	}));
+	if (new Blob([JSON.stringify(sent)]).size > MAX_REQUEST)
+		throw new CsvError('TEXT');
+	return sent;
+}
+
+/// Waits before a batch is sent again.
+const RETRIES = [500, 2000, 5000];
+
+/// Repeats what the server or the network gave up on (a deadlock, a lock that
+/// did not come free, a restart). Safe for `importRows`: it answers a repeated
+/// line from memory.
+export async function persistently<T>(
+	work: () => Promise<T>,
+	stopped: () => boolean
+): Promise<T> {
+	for (const wait of RETRIES) {
+		try {
+			return await work();
+		} catch (e) {
+			const { code = 'INTERNAL' } = e as { code?: string };
+			if (code !== 'INTERNAL' || stopped()) throw e;
+			await new Promise((resolve) => setTimeout(resolve, wait));
+		}
+	}
+	return work();
 }

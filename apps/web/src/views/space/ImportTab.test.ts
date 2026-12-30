@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
 	/// The stock of every product.
 	stock: 5,
 	fail: 0,
+	down: false,
 	gate: null as Promise<void> | null,
 	drafts: new Map<string, unknown>(),
 	storeFails: false,
@@ -72,6 +73,7 @@ vi.mock('../../lib/graphql', () => ({
 							locationPath: 'Shelf',
 							newLocation: false,
 							expiresOn: null,
+							openedOn: null,
 							quantity: bad ? null : (r.quantity ?? null),
 							stockNow: r.name === 'New' ? '0' : `${state.stock}`,
 							stockKey: r.quantity && !bad ? r.name : null,
@@ -87,7 +89,11 @@ vi.mock('../../lib/graphql', () => ({
 			const input = vars.input as { rows: Sent[] };
 			state.batches.push(input);
 			await state.gate;
-			if (state.fail && state.batches.length === state.fail)
+			if (
+				state.fail &&
+				(state.batches.length === state.fail ||
+					(state.down && state.batches.length > state.fail))
+			)
 				throw Object.assign(new Error('x'), { code: 'INTERNAL' });
 			return {
 				importRows: input.rows.map((r) => ({
@@ -104,7 +110,13 @@ vi.mock('../../lib/graphql', () => ({
 }));
 
 beforeEach(() => {
-	Object.assign(state, { stock: 5, fail: 0, gate: null, storeFails: false });
+	Object.assign(state, {
+		stock: 5,
+		fail: 0,
+		down: false,
+		gate: null,
+		storeFails: false,
+	});
 	state.previews.length = state.batches.length = state.files.length = 0;
 	state.drafts.clear();
 	state.confirm.mockClear();
@@ -164,6 +176,17 @@ async function next(w: W) {
 	await w.get('form').trigger('submit');
 	await flushPromises();
 }
+const draft: ImportDraft = {
+	importId: 'i',
+	startedAt: Date.now(),
+	fileName: 'old.csv',
+	header: [],
+	rows: [],
+	skipped: 0,
+	createLocations: false,
+	locationId: null,
+	numberFormat: null,
+};
 const CSV = [
 	'Name;Menge;Lieferant',
 	'Milk;1;x',
@@ -205,9 +228,8 @@ it('matches the columns, asks for a name or code and sends only those', async ()
 		line: 2,
 		name: 'Milk',
 		quantity: '1',
-		mode: 'add',
+		mode: null,
 	});
-	w.unmount();
 });
 
 it('says why a file cannot be read', async () => {
@@ -216,7 +238,6 @@ it('says why a file cannot be read', async () => {
 	expect(w.text()).toContain('There is no line below the column names.');
 	await choose(w, CSV);
 	expect(w.text()).not.toContain('cannot be read');
-	w.unmount();
 });
 
 it('follows the choices line by line and for all shown lines', async () => {
@@ -233,7 +254,7 @@ it('follows the choices line by line and for all shown lines', async () => {
 		'from 5 → to 7 pc',
 	]);
 	expect(w.text()).toContain(
-		'Quantity is not a number with at most 3 decimals: ca. 12'
+		'Quantity is not a number in the chosen format with at most 3 decimals: ca. 12'
 	);
 	const modes = all(w, 'import-mode');
 	expect(modes).toHaveLength(4);
@@ -257,7 +278,6 @@ it('follows the choices line by line and for all shown lines', async () => {
 	await flushPromises();
 	expect(get(w, 'import-start').text()).toBe('Import 2 lines');
 	expect(tidy(get(w, 'import-counts').text())).toContain('Will be created0');
-	w.unmount();
 });
 
 it('hands out the lines with errors, guarded against formulas', async () => {
@@ -268,10 +288,9 @@ it('hands out the lines with errors, guarded against formulas', async () => {
 	expect(state.files).toEqual([
 		{
 			name: 'list-errors.csv',
-			csv: "\uFEFFName,Menge,Lieferant,Problem\r\n'=Duct,ca. 12,x,Quantity is not a number with at most 3 decimals: ca. 12\r\n",
+			csv: "\uFEFFName,Menge,Lieferant,Problem\r\n'=Duct,ca. 12,x,Quantity is not a number in the chosen format with at most 3 decimals: ca. 12\r\n",
 		},
 	]);
-	w.unmount();
 });
 
 it('stops when the stock changed since the check, then imports', async () => {
@@ -284,14 +303,13 @@ it('stops when the stock changed since the check, then imports', async () => {
 	expect(has(w, 'import-changed')).toBe(true);
 	expect(state.batches).toHaveLength(0);
 	expect(changes(w)[0]).toBe('from 7 → to 8 pc');
-	// The choices stay.
-	expect((state.previews[1]!.rows as Sent[]).map((r) => r.mode)).toEqual([
-		'add',
-		'set',
-		'add',
-		'add',
-		'add',
-	]);
+	// The person is led to the warning, and the button asks again.
+	expect(document.activeElement?.textContent).toContain(
+		'Nothing has been imported yet'
+	);
+	expect(get(w, 'import-start').text()).toBe(
+		'Import 4 lines with the new stock'
+	);
 	await click(w, 'import-start');
 	expect(state.batches).toHaveLength(1);
 	expect(
@@ -308,18 +326,97 @@ it('stops when the stock changed since the check, then imports', async () => {
 	// What was really booked for the line that was set.
 	expect(tidy(w.text())).toContain('−3 pc');
 	expect(state.drafts.size).toBe(0);
-	w.unmount();
 });
 
+/// Starts an import whose second batch fails for good.
+async function startAndFail(w: W) {
+	Object.assign(state, { fail: 2, down: true });
+	vi.useFakeTimers({ toFake: ['setTimeout'] });
+	await click(w, 'import-start');
+	await vi.advanceTimersByTimeAsync(10_000);
+	vi.useRealTimers();
+	await flushPromises();
+	Object.assign(state, { fail: 0, down: false });
+	expect(has(w, 'import-resume')).toBe(true);
+	// The first, and the second with three repeats.
+	expect(state.batches.splice(2)).toHaveLength(3);
+}
 const many = ['Name;Menge', ...Array.from({ length: 120 }, () => 'Milk;1')];
+
+it('repeats a batch the server gave up on by itself', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, CSV);
+	await next(w);
+	state.fail = 1;
+	vi.useFakeTimers({ toFake: ['setTimeout'] });
+	await click(w, 'import-start');
+	expect(state.batches).toHaveLength(1);
+	expect(has(w, 'import-resume')).toBe(false);
+	await vi.advanceTimersByTimeAsync(500);
+	vi.useRealTimers();
+	await flushPromises();
+	expect(state.batches[1]).toEqual(state.batches[0]);
+	expect(has(w, 'import-done')).toBe(true);
+});
+
+it('marks a second count of the same stock until it is chosen otherwise', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, 'Name;Menge\nMilk;5\nMilk;1');
+	await next(w);
+	await click(w, 'import-all');
+	const set = [...document.querySelectorAll('[role="menuitem"]')].find((i) =>
+		i.textContent?.includes('Set')
+	)!;
+	await new DOMWrapper(set).trigger('click');
+	await flushPromises();
+	expect(w.text()).toContain('An earlier line already sets this stock');
+	expect(tidy(get(w, 'import-counts').text())).toContain('With errors1');
+	expect(changes(w)).toEqual(['from 5 → to 5 pc']);
+	expect(get(w, 'import-start').text()).toBe('Import 1 line');
+	await all(w, 'import-mode')[1]!.setValue('add');
+	expect(changes(w)).toEqual(['from 5 → to 5 pc', 'from 5 → to 6 pc']);
+	await all(w, 'import-mode')[1]!.setValue('set');
+	await click(w, 'import-start');
+	expect((state.batches[0]!.rows as Sent[]).map((r) => r.line)).toEqual([2]);
+});
+
+it('asks for the number format when the file leaves it open', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, 'Name\tMenge\nMilk\t1.234');
+	const format = get(w, 'import-format');
+	const texts = () => format.findAll('option').map((o) => o.text());
+	expect(texts()).toEqual([
+		'Please choose',
+		'1.234,5 – 1.234 becomes 1234',
+		'1,234.5 – 1.234 becomes 1.234',
+	]);
+	expect(get(w, 'import-next').attributes('disabled')).toBeDefined();
+	await format.setValue('comma');
+	expect(texts()).toHaveLength(2);
+	await next(w);
+	expect(state.previews[0]).toMatchObject({ numberFormat: 'comma' });
+	await click(w, 'import-start');
+	expect(state.batches[0]).toMatchObject({ numberFormat: 'comma' });
+});
+
+it('asks before an unfinished import is replaced', async () => {
+	state.drafts.set('u1:s1', draft);
+	const { wrapper: w } = await open();
+	await choose(w, CSV);
+	await next(w);
+	await click(w, 'import-start');
+	expect(state.confirm).toHaveBeenCalledOnce();
+	expect(state.batches).toHaveLength(0);
+	state.confirm.mockResolvedValueOnce(true);
+	await click(w, 'import-start');
+	expect(state.batches).toHaveLength(1);
+});
 
 it('goes on after a failed batch with the same import id', async () => {
 	const { wrapper: w } = await open();
 	await choose(w, many.join('\n'));
 	await next(w);
-	state.fail = 2;
-	await click(w, 'import-start');
-	expect(state.batches).toHaveLength(2);
+	await startAndFail(w);
 	expect(w.text()).toContain('The import has stopped');
 	expect(tidy(w.text())).toContain('50 of 120 lines');
 	expect(state.drafts.size).toBe(1);
@@ -329,19 +426,16 @@ it('goes on after a failed batch with the same import id', async () => {
 	expect(state.batches.map((b) => (b.rows as Sent[]).length)).toEqual([
 		50, 50, 50, 20,
 	]);
-	w.unmount();
 });
 
 it('offers to go on after a reload and sends every line again', async () => {
 	const first = await open();
 	await choose(first.wrapper, many.join('\n'));
 	await next(first.wrapper);
-	state.fail = 2;
-	await click(first.wrapper, 'import-start');
+	await startAndFail(first.wrapper);
 	first.wrapper.unmount();
 	const before = [...state.batches];
 	state.batches.length = 0;
-	state.fail = 0;
 
 	const { wrapper: w } = await open();
 	expect(get(w, 'import-draft').text()).toContain('list.csv');
@@ -350,7 +444,6 @@ it('offers to go on after a reload and sends every line again', async () => {
 	expect(state.batches).toHaveLength(3);
 	expect(has(w, 'import-done')).toBe(true);
 	expect(state.drafts.size).toBe(0);
-	w.unmount();
 });
 
 it('asks before the page is left while it runs', async () => {
@@ -375,7 +468,6 @@ it('asks before the page is left while it runs', async () => {
 	await router.push('/');
 	expect(state.confirm).toHaveBeenCalledOnce();
 	expect(router.currentRoute.value.path).toBe('/');
-	w.unmount();
 });
 
 it('says so when the browser cannot remember the import', async () => {
@@ -390,7 +482,6 @@ it('says so when the browser cannot remember the import', async () => {
 	release();
 	await flushPromises();
 	expect(has(w, 'import-done')).toBe(true);
-	w.unmount();
 });
 
 it('offers a member no new locations and a viewer nothing', async () => {
@@ -399,24 +490,13 @@ it('offers a member no new locations and a viewer nothing', async () => {
 	expect(has(member.wrapper, 'import-create-locations')).toBe(false);
 	await next(member.wrapper);
 	expect(state.previews[0]).toMatchObject({ createLocations: false });
-	member.wrapper.unmount();
 	const { wrapper: w } = await open('viewer');
 	expect(w.text()).toContain('you need to be allowed to book');
 	expect(w.find('input[type="file"]').exists()).toBe(false);
-	w.unmount();
 });
 
 it('drops an unfinished import on request', async () => {
-	state.drafts.set('u1:s1', {
-		importId: 'i',
-		startedAt: Date.now(),
-		fileName: 'old.csv',
-		header: [],
-		rows: [],
-		skipped: 0,
-		createLocations: false,
-		locationId: null,
-	} satisfies ImportDraft);
+	state.drafts.set('u1:s1', draft);
 	const { wrapper: w } = await open();
 	const discard = get(w, 'import-draft')
 		.findAll('button')
@@ -425,5 +505,4 @@ it('drops an unfinished import on request', async () => {
 	await flushPromises();
 	expect(has(w, 'import-draft')).toBe(false);
 	expect(state.drafts.size).toBe(0);
-	w.unmount();
 });

@@ -27,13 +27,16 @@
 	import {
 		CsvError,
 		FIELDS,
+		hasNumbers,
 		MAX_BYTES,
+		numberFormat,
 		problemCsv,
 		readCsv,
 		suggest,
 		toRows,
 		type CsvFile,
 		type ImportField,
+		type NumberFormat,
 	} from '../../lib/csvImport';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
@@ -49,6 +52,8 @@
 		download,
 		importPreviewQuery,
 		importRowsMutation,
+		persistently,
+		previewRows,
 		problemText,
 		review,
 		type ImportResult,
@@ -69,6 +74,16 @@
 	const STEPS = ['file', 'map', 'check'] as const;
 	const error = ref<{ title: string; text: string }>();
 	const busy = ref(false);
+	const textOf = (e: unknown) =>
+		e instanceof CsvError ? t(`import.fileErrors.${e.code}`) : errorText(e);
+	// The pressed button may be far below the message.
+	const notice = ref<HTMLElement>();
+	watch(error, async (now) => {
+		await nextTick();
+		if (!now) return;
+		notice.value?.focus();
+		notice.value?.scrollIntoView({ block: 'center' });
+	});
 
 	// The pressed button goes with its step: the focus follows to the next one.
 	const root = ref<HTMLElement>();
@@ -83,7 +98,7 @@
 	const fields = computed(() => {
 		const off = new Set<ImportField>();
 		const modules = space.modules.value;
-		if (!modules.includes('expiry')) off.add('expiresOn');
+		if (!modules.includes('expiry')) off.add('expiresOn').add('openedOn');
 		if (!modules.includes('minStock')) off.add('minQuantity');
 		if (!modules.includes('units')) off.add('units');
 		return FIELDS.filter((f) => !off.has(f));
@@ -91,6 +106,9 @@
 	const mapping = ref<(ImportField | '')[]>([]);
 	const createLocations = ref(true);
 	const locationId = ref('');
+	const detected = computed(() => numberFormat(file.value!, mapping.value));
+	const chosenFormat = ref<NumberFormat | ''>('');
+	const format = computed(() => chosenFormat.value || detected.value.format);
 
 	async function read(chosen: File | undefined) {
 		if (!chosen) return;
@@ -99,14 +117,12 @@
 			file.value = await readCsv(chosen);
 			mapping.value = suggest(file.value.header, fields.value);
 			modes.value = new Map();
+			chosenFormat.value = '';
 			step.value = 'map';
 		} catch (e) {
 			error.value = {
 				title: t('import.fileFailed'),
-				text:
-					e instanceof CsvError
-						? t(`import.fileErrors.${e.code}`)
-						: errorText(e),
+				text: textOf(e),
 			};
 		}
 	}
@@ -128,14 +144,12 @@
 	const options = () => ({
 		createLocations: manager.value && createLocations.value,
 		locationId: locationId.value || null,
+		numberFormat: (hasNumbers(mapping.value) && format.value) || null,
 	});
 	async function preview() {
 		const { importPreview } = await gql(importPreviewQuery, {
 			spaceId: space.id,
-			rows: sent.value.map((r) => ({
-				...r,
-				mode: modes.value.get(r.line) ?? 'add',
-			})),
+			rows: previewRows(sent.value, modes.value),
 			...options(),
 		});
 		productsLeft.value = importPreview.productsLeft ?? null;
@@ -150,7 +164,7 @@
 		} catch (e) {
 			error.value = {
 				title: t('import.checkFailed'),
-				text: errorText(e),
+				text: textOf(e),
 			};
 		} finally {
 			busy.value = false;
@@ -228,6 +242,20 @@
 
 	const start = () =>
 		guarded(async () => {
+			if (
+				unfinished.value &&
+				!(await confirm({
+					title: t('import.replaceTitle'),
+					description: t('import.replaceText', {
+						name: unfinished.value.fileName,
+					}),
+					status: 'warn',
+					confirmLabel: t('import.replace'),
+					cancelLabel: t('import.keep'),
+				}))
+			)
+				return;
+			outdated.value = false;
 			const fresh = await preview();
 			const stale = changed(seen.value, fresh);
 			seen.value = fresh;
@@ -270,6 +298,8 @@
 	let gone = false;
 	async function run() {
 		const { importId, rows: all, ...rest } = draft.value!;
+		// The button that goes on goes with its message.
+		if (error.value) root.value?.focus();
 		error.value = undefined;
 		running.value = true;
 		try {
@@ -277,15 +307,18 @@
 			// what it has done already.
 			while (results.value.length < all.length && !gone) {
 				const at = results.value.length;
-				const { importRows } = await gql(importRowsMutation, {
-					input: {
-						importId,
-						spaceId: space.id,
-						rows: all.slice(at, at + BATCH).map((r) => r.row),
-						createLocations: rest.createLocations,
-						locationId: rest.locationId,
-					},
-				});
+				const input = {
+					importId,
+					spaceId: space.id,
+					rows: all.slice(at, at + BATCH).map((r) => r.row),
+					createLocations: rest.createLocations,
+					locationId: rest.locationId,
+					numberFormat: rest.numberFormat,
+				};
+				const { importRows } = await persistently(
+					() => gql(importRowsMutation, { input }),
+					() => gone
+				);
 				results.value = [...results.value, ...importRows];
 			}
 			if (!gone) await discard();
@@ -366,18 +399,20 @@
 			:current="step === 'run' ? STEPS.length : STEPS.indexOf(step)"
 			:items="STEPS.map((s) => ({ label: t(`import.${s}`) }))"
 		/>
-		<Alert v-if="error" status="danger" :title="error.title"
-			>{{ error.text }}
-			<template v-if="step === 'run'" #actions>
-				<Button
-					variant="outline"
-					size="sm"
-					data-testid="import-resume"
-					@click="run"
-					>{{ t('import.resume') }}</Button
-				>
-			</template>
-		</Alert>
+		<div v-if="error" ref="notice" tabindex="-1" class="outline-none">
+			<Alert status="danger" :title="error.title"
+				>{{ error.text }}
+				<template v-if="step === 'run'" #actions>
+					<Button
+						variant="outline"
+						size="sm"
+						data-testid="import-resume"
+						@click="run"
+						>{{ t('import.resume') }}</Button
+					>
+				</template>
+			</Alert>
+		</div>
 
 		<template v-if="step === 'file'">
 			<Alert
@@ -423,6 +458,8 @@
 			v-model:mapping="mapping"
 			v-model:create-locations="createLocations"
 			v-model:location-id="locationId"
+			v-model:format="chosenFormat"
+			:detected="detected"
 			:file="file"
 			:fields="fields"
 			:locations="space.locations.value"

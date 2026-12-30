@@ -716,7 +716,8 @@
 			"LINES": "Die Datei hat mehr als 5.000 Zeilen. Teile sie auf und importiere die Teile nacheinander.",
 			"EMPTY": "Unter den Spaltennamen steht keine Zeile.",
 			"QUOTE": "Ein Anführungszeichen wird nicht geschlossen.",
-			"TYPE": "Das ist keine CSV-Datei. Speichere die Tabelle zuerst als CSV."
+			"TYPE": "Das ist keine CSV-Datei. Speichere die Tabelle zuerst als CSV.",
+			"TEXT": "Die zugeordneten Spalten enthalten zu viel Text für einen Import. Teile die Datei auf oder ordne lange Spalten nicht zu."
 		},
 		"lines": "{name}, {n} Zeile | {name}, {n} Zeilen",
 		"column": "Spalte in der Datei",
@@ -737,7 +738,11 @@
 			"expiresOn": "Haltbar bis",
 			"minQuantity": "Mindestbestand",
 			"note": "Notiz",
-			"units": "Weitere Einheiten"
+			"units": "Weitere Einheiten",
+			"manufacturerNumber": "Herstellernummer",
+			"shelfLifeDays": "Haltbarkeit in Tagen",
+			"openedLifeDays": "Haltbarkeit nach dem Öffnen",
+			"openedOn": "Geöffnet am"
 		},
 		"needName": "Ordne eine Spalte dem Namen oder dem Code zu.",
 		"noQuantity": "Ohne Menge werden nur Artikel angelegt und ergänzt, nichts eingelagert.",
@@ -758,7 +763,7 @@
 		"limitTitle": "Dein WireCloud-Tarif reicht nicht für alle Artikel",
 		"limitText": "Kein neuer Artikel ist mehr möglich. Zeilen mit neuen Artikeln werden übersprungen. | {n} neuer Artikel ist noch möglich. Die übrigen Zeilen mit neuen Artikeln werden übersprungen. | {n} neue Artikel sind noch möglich. Die übrigen Zeilen mit neuen Artikeln werden übersprungen.",
 		"changedTitle": "Seit der Prüfung hat sich etwas geändert",
-		"changedText": "Die Übersicht zeigt jetzt den aktuellen Stand. Sieh sie noch einmal durch und starte dann den Import.",
+		"changedText": "Die Übersicht zeigt jetzt den aktuellen Stand. Noch ist nichts importiert. Sieh sie durch und bestätige den Import unten noch einmal.",
 		"filter": "Zeilen anzeigen",
 		"all": "Alle ({n})",
 		"filterCreate": "Werden angelegt ({n})",
@@ -829,7 +834,7 @@
 			"CODE_TAKEN": "Code gehört schon zu einem anderen Artikel",
 			"CODES_DIFFER": "Codes gehören zu verschiedenen Artikeln",
 			"NAME_AMBIGUOUS": "Mehrere Artikel heißen so",
-			"QUANTITY": "Menge ist keine Zahl mit höchstens 3 Nachkommastellen",
+			"QUANTITY": "Menge ist keine Zahl im gewählten Format mit höchstens 3 Nachkommastellen",
 			"QUANTITY_MISSING": "Menge fehlt",
 			"NEGATIVE": "Menge ist negativ",
 			"UNIT": "Der Artikel hat diese Einheit nicht",
@@ -839,12 +844,27 @@
 			"LOCATION_UNKNOWN": "Diesen Ort gibt es nicht",
 			"LOCATION_AMBIGUOUS": "Mehrere Orte heißen so",
 			"DATE": "Datum ist nicht lesbar",
-			"MIN_QUANTITY": "Mindestbestand ist keine Zahl",
+			"MIN_QUANTITY": "Mindestbestand ist keine Zahl im gewählten Format",
 			"TOO_LONG": "Text ist zu lang",
 			"MANAGER": "Neue Artikel und Orte legen nur Verwalter an",
 			"LIMIT": "Das Limit deines WireCloud-Tarifs ist erreicht",
 			"LINE_USED": "Die Zeile wurde schon mit anderem Inhalt importiert",
-			"FAILED": "Ließ sich nicht speichern"
-		}
+			"FAILED": "Ließ sich nicht speichern",
+			"SET_TWICE": "Eine frühere Zeile setzt diesen Bestand schon. Wähle Dazuzählen oder Überspringen",
+			"CODE_NUMBER": "Excel hat den Code gekürzt. Formatiere die Spalte in Excel als Text, trage die Codes neu ein und speichere wieder als CSV",
+			"DAYS": "Haltbarkeit ist keine ganze Zahl bis 36.500"
+		},
+		"format": "Zahlenformat",
+		"formatChoose": "Bitte wählen",
+		"formatHint": "So liest WireStock Mengen und Mindestbestände.",
+		"formatOpen": "Aus der Datei geht nicht hervor, wie ihre Zahlen gemeint sind. Wähle das passende Format: „{comma}“ oder „{point}“.",
+		"formatGives": "{sample} – aus {example} wird {value}",
+		"formatNot": "{sample} – {example} ist dann ein Fehler",
+		"opened": "geöffnet am {date}",
+		"startChanged": "{n} Zeile mit neuem Stand importieren | {n} Zeilen mit neuem Stand importieren",
+		"replaceTitle": "Unfertigen Import ersetzen?",
+		"replaceText": "Der Import von {name} ist nicht fertig. Wenn du jetzt diese Datei importierst, kannst du ihn nicht mehr fortsetzen.",
+		"replace": "Ersetzen",
+		"keep": "Abbrechen"
 	}
 }

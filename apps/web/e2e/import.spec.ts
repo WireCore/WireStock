@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { ensureAdminSignedIn } from './helpers';
 
@@ -106,6 +107,35 @@ test('import a file, its own export and one that was interrupted', async ({
 	);
 	await page.getByTestId('import-next').click();
 	await expect(counts(page)).toHaveText(/angelegt\s*1.*ergänzt\s*119/);
+	// Somebody books meanwhile: the start stops, and the warning above the
+	// lines comes into view.
+	const meanwhile = await page.request.post('/graphql', {
+		headers: { origin: new URL(page.url()).origin },
+		data: {
+			query: 'mutation ($input: ImportRowsInput!) { importRows(input: $input) { outcome } }',
+			variables: {
+				input: {
+					importId: randomUUID(),
+					spaceId: id,
+					rows: [
+						{
+							line: 2,
+							name: 'Schraube',
+							quantity: '1',
+							location: 'Keller',
+						},
+					],
+					createLocations: true,
+				},
+			},
+		},
+	});
+	expect(await meanwhile.text()).toContain('created');
+	await page.getByTestId('import-start').click();
+	await expect(page.getByTestId('import-changed')).toBeInViewport();
+	await expect(page.getByTestId('import-start')).toHaveText(
+		'120 Zeilen mit neuem Stand importieren'
+	);
 	let batches = 0;
 	await page.route('**/graphql', async (route) => {
 		if (!route.request().postData()?.includes('importId'))
@@ -115,7 +145,10 @@ test('import a file, its own export and one that was interrupted', async ({
 		return route.abort();
 	});
 	await page.getByTestId('import-start').click();
-	await expect(page.getByTestId('import-resume')).toBeVisible();
+	// It repeats the batch by itself first.
+	await expect(page.getByTestId('import-resume')).toBeVisible({
+		timeout: 20_000,
+	});
 	await expect(page.getByTestId('import-progress')).toContainText(
 		'50 von 120'
 	);
@@ -124,8 +157,8 @@ test('import a file, its own export and one that was interrupted', async ({
 	await expect(page.getByTestId('import-draft')).toContainText('viele.csv');
 	await page.getByTestId('import-continue').click();
 	await expect(page.getByTestId('import-done')).toBeVisible();
-	await expect(counts(page)).toHaveText(/Angelegt\s*1.*Ergänzt\s*119/);
+	await expect(counts(page)).toHaveText(/Angelegt\s*0.*Ergänzt\s*120/);
 	await page.getByRole('link', { name: 'Zum Bestand' }).click();
 	await expect(page.getByTestId('import')).toBeVisible();
-	await expect(line(page, 'Schraube')).toContainText('120 Stück');
+	await expect(line(page, 'Schraube')).toContainText('121 Stück');
 });

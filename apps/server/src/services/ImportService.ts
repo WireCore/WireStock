@@ -12,7 +12,6 @@ import {
 import {
 	completeProduct,
 	createProduct,
-	MAX_BULK,
 	MAX_TAGS,
 	MAX_UNITS,
 	type OwnerKey,
@@ -20,13 +19,16 @@ import {
 	sameName,
 	toBase,
 } from './ProductService.js';
-import { bookIn, hashOf } from './StockService.js';
+import { bookIn, dayIn, hashOf } from './StockService.js';
 
 type Tx = Prisma.TransactionClient;
 type Decimal = Prisma.Decimal;
 const { Decimal } = Prisma;
 
 const MAX_ROWS = 5000;
+/// Per `importRows`: the locks are held for well under a second, so people can
+/// book in between (a booking gives up after 5 s).
+const MAX_BATCH = 50;
 /// More levels than any real place has.
 const MAX_LEVELS = 20;
 
@@ -41,7 +43,11 @@ export type ImportRow = {
 	category?: string | null;
 	tags?: string | null;
 	manufacturer?: string | null;
+	manufacturerNumber?: string | null;
+	shelfLifeDays?: string | null;
+	openedLifeDays?: string | null;
 	expiresOn?: string | null;
+	openedOn?: string | null;
 	minQuantity?: string | null;
 	note?: string | null;
 	units?: string | null;
@@ -54,6 +60,8 @@ type Options = {
 	createLocations?: boolean | null;
 	/// For lines without a place whose product has no default one.
 	locationId?: string | null;
+	/// `comma` is 1.234,5; else 1,234.5.
+	numberFormat?: 'comma' | 'point' | null;
 };
 
 export type Importer = {
@@ -77,6 +85,9 @@ type Item = {
 	baseUnit: string;
 	category: string | null;
 	manufacturer: string | null;
+	manufacturerNumber: string | null;
+	shelfLifeDays: number | null;
+	openedLifeDays: number | null;
 	tags: string[];
 	/// In lower case, with the unit the code belongs to.
 	codes: Map<string, Unit | null>;
@@ -119,14 +130,38 @@ const codesOf = (text: string | null | undefined) => [
 	),
 ];
 
-function amount(text: string, reason: string, field: Field): Decimal {
+/// As Excel shortens a long number (4,00638E+12): the last digits are lost.
+const SHORTENED = /^\d[\d.,]*E\+\d+$/i;
+
+/// Thousands separators only where they belong; `0.500` has none. The number
+/// as `1234.5`, or null. Keep in step with the
+/// function of this name in apps/web/src/lib/csvImport.ts.
+function plainNumber(text: string, comma: boolean): string | null {
+	const [group, point] = comma ? ['.', ','] : [',', '.'];
+	const [whole = '', fraction, ...more] = text.split(point);
+	const [first = '', ...groups] = whole.split(group);
+	const ok =
+		!more.length &&
+		(fraction === undefined || /^\d{1,3}$/.test(fraction)) &&
+		(groups.length
+			? /^[1-9]\d{0,2}$/.test(first) &&
+				groups.every((g) => /^\d{3}$/.test(g))
+			: /^\d+$/.test(first));
+	return ok ? [first, ...groups].join('') + `.${fraction ?? 0}` : null;
+}
+
+function amount(
+	text: string,
+	comma: boolean,
+	reason: string,
+	field: Field
+): Decimal {
 	if (/^[-\u2212]\d/.test(text)) fail('NEGATIVE', field);
-	if (!/^\d+$|^\d+[.,]\d{1,3}$/.test(text)) fail(reason, field);
-	const value = new Decimal(text.replace(',', '.'));
+	const value = new Decimal(plainNumber(text, comma) ?? fail(reason, field));
 	return value.lt('1e15') ? value : fail(reason, field);
 }
 
-function dateOf(text: string): Date {
+function dateOf(text: string, field: Field): Date {
 	const iso = /^([12]\d{3})-(\d{2})-(\d{2})$/.exec(text);
 	const de = /^(\d{1,2})\.(\d{1,2})\.([12]\d{3})$/.exec(text);
 	const [y, m, d] = iso
@@ -140,17 +175,17 @@ function dateOf(text: string): Date {
 	return !Number.isNaN(date.getTime()) &&
 		date.toISOString().slice(0, 10) === day
 		? date
-		: fail('DATE', 'expiresOn');
+		: fail('DATE', field);
 }
 
 /// `Karton=12;Pack=6` as the export writes it (`escapeUnit`).
-function parseUnits(text: string): Unit[] {
+function parseUnits(text: string, comma: boolean): Unit[] {
 	const units: Unit[] = [];
 	for (const part of text.match(/(?:\\.|[^\\;])+/gs) ?? []) {
 		const m = /^((?:\\.|[^\\=])+)=([^=]*)$/s.exec(part);
 		if (!m) return fail('UNITS', 'units');
 		const name = m[1]!.replace(/\\(.)/gs, '$1').trim();
-		const factor = amount(m[2]!.trim(), 'UNITS', 'units');
+		const factor = amount(m[2]!.trim(), comma, 'UNITS', 'units');
 		if (
 			!name ||
 			name.length > 32 ||
@@ -183,17 +218,27 @@ type State = {
 	byName: Map<string, Item[]>;
 	places: Map<string, Place[]>;
 	fallback: Place | null;
-	/// Unopened rows by `stockKey`.
+	/// By `stockKey`.
 	stock: Map<string, Decimal>;
+	/// The rows an earlier line has set.
+	counted: Set<string>;
 	/// Dated and opened rows together, by product and place.
 	others: Map<string, Decimal>;
 	left: number | null;
 	manager: boolean;
 	createLocations: boolean;
+	comma: boolean;
+	today: Date;
 };
 
-const stockKey = (item: Item, place: Place, date: Date | null) =>
-	[item.key, place.key, date?.toISOString().slice(0, 10) ?? ''].join('|');
+const day = (date: Date | null) => date?.toISOString().slice(0, 10) ?? '';
+/// A stock row, by the ids or, for what is created, the names.
+const stockKey = (
+	item: string,
+	place: string,
+	date: Date | null,
+	opened: Date | null
+) => [item, place, day(date), day(opened)].join('|');
 
 async function load(
 	db: Tx,
@@ -292,6 +337,9 @@ async function load(
 			baseUnit: p.baseUnit,
 			category: p.category,
 			manufacturer: p.manufacturer,
+			manufacturerNumber: p.manufacturerNumber,
+			shelfLifeDays: p.shelfLifeDays,
+			openedLifeDays: p.openedLifeDays,
 			tags: p.tags as string[],
 			codes: new Map(
 				p.codes.map((c) => [
@@ -338,22 +386,32 @@ async function load(
 		const item = items.get(s.productId)!;
 		const at = place(s.locationId);
 		if (!at) continue;
-		if (!s.openedOn) stock.set(stockKey(item, at, s.expiresOn), s.quantity);
+		stock.set(
+			stockKey(item.key, at.key, s.expiresOn, s.openedOn),
+			s.quantity
+		);
 		if (s.openedOn || s.expiresOn) {
-			const key = stockKey(item, at, null);
+			const key = stockKey(item.key, at.key, null, null);
 			others.set(key, s.quantity.plus(others.get(key) ?? 0));
 		}
 	}
+	const { timezone } = await db.space.findUniqueOrThrow({
+		where: { id: spaceId },
+		select: { timezone: true },
+	});
 	return {
 		byCode,
 		byName,
 		places,
 		fallback,
 		stock,
+		counted: new Set(),
 		others,
 		left: await productsLeft(db, who.ownerKey),
 		manager: who.manager,
 		createLocations: !!options.createLocations,
+		comma: options.numberFormat === 'comma',
+		today: dayIn(timezone, new Date(), 0),
 	};
 }
 
@@ -421,6 +479,7 @@ function plan(s: State, row: ImportRow) {
 	const codes = codesOf(row.code);
 	if (codes.length > 100 || codes.some((c) => c.length > 64))
 		fail('CODE', 'code');
+	if (codes.some((c) => SHORTENED.test(c))) fail('CODE_NUMBER', 'code');
 	const found = itemOf(s, name, codes);
 	if (!found) {
 		if (!name) fail('NAME_MISSING', 'name');
@@ -434,6 +493,9 @@ function plan(s: State, row: ImportRow) {
 		baseUnit: unitName || 'Stück',
 		category: null,
 		manufacturer: null,
+		manufacturerNumber: null,
+		shelfLifeDays: null,
+		openedLifeDays: null,
 		tags: [],
 		codes: new Map(),
 		units: [],
@@ -456,7 +518,14 @@ function plan(s: State, row: ImportRow) {
 		kept.push(field);
 		return undefined;
 	};
-	const equal = (a: string, b: string) => a === b;
+	const equal = <T>(a: T, b: T) => a === b;
+	const days = (field: Field) => {
+		const value = text(field, 32);
+		if (!value) return null;
+		return /^\d{1,5}$/.test(value) && Number(value) <= 36_500
+			? Number(value)
+			: fail('DAYS', field);
+	};
 	if (name && !sameName(name, item.name)) kept.push('name');
 	const tags = [
 		...new Set(
@@ -481,6 +550,24 @@ function plan(s: State, row: ImportRow) {
 			item.manufacturer,
 			equal
 		),
+		manufacturerNumber: fill(
+			'manufacturerNumber',
+			text('manufacturerNumber', 255) || null,
+			item.manufacturerNumber,
+			equal
+		),
+		shelfLifeDays: fill(
+			'shelfLifeDays',
+			days('shelfLifeDays'),
+			item.shelfLifeDays,
+			equal
+		),
+		openedLifeDays: fill(
+			'openedLifeDays',
+			days('openedLifeDays'),
+			item.openedLifeDays,
+			equal
+		),
 		tags: fill(
 			'tags',
 			tags.length ? tags : null,
@@ -495,7 +582,7 @@ function plan(s: State, row: ImportRow) {
 	}
 
 	const units: Unit[] = [];
-	for (const unit of parseUnits(row.units?.trim() ?? '')) {
+	for (const unit of parseUnits(row.units?.trim() ?? '', s.comma)) {
 		if (sameUnit(unit.name, item.baseUnit)) fail('UNITS', 'units');
 		const same = item.units.find((u) => sameUnit(u.name, unit.name));
 		if (same?.factor.eq(unit.factor)) continue;
@@ -506,7 +593,7 @@ function plan(s: State, row: ImportRow) {
 
 	const minText = text('minQuantity', 32);
 	const minimum = minText
-		? amount(minText, 'MIN_QUANTITY', 'minQuantity')
+		? amount(minText, s.comma, 'MIN_QUANTITY', 'minQuantity')
 		: null;
 	const min = fill(
 		'minQuantity',
@@ -528,11 +615,14 @@ function plan(s: State, row: ImportRow) {
 				) ?? fail('UNIT', 'unit'));
 	const note = text('note', 1000);
 	const dateText = text('expiresOn', 32);
-	const expiresOn = dateText ? dateOf(dateText) : null;
+	const expiresOn = dateText ? dateOf(dateText, 'expiresOn') : null;
+	const openedText = text('openedOn', 32);
+	const openedOn = openedText ? dateOf(openedText, 'openedOn') : null;
+	if (openedOn && openedOn > s.today) fail('DATE', 'openedOn');
 
 	const quantityText = text('quantity', 32);
 	const entered = quantityText
-		? amount(quantityText, 'QUANTITY', 'quantity')
+		? amount(quantityText, s.comma, 'QUANTITY', 'quantity')
 		: null;
 	if (!entered && !s.manager) fail('QUANTITY_MISSING', 'quantity');
 	let quantity = entered;
@@ -559,12 +649,15 @@ function plan(s: State, row: ImportRow) {
 			fail('LOCATION_MISSING', 'location'))
 		: (at?.place ?? null);
 
-	const key = entered && stockKey(item, place!, expiresOn);
+	const key = entered && stockKey(item.key, place!.key, expiresOn, openedOn);
+	const sets = row.mode === 'set';
+	// The last count would win silently.
+	if (sets && key && s.counted.has(key)) fail('SET_TWICE', 'quantity');
 	const now = key ? (s.stock.get(key) ?? new Decimal(0)) : null;
-	const books = !!entered && (row.mode === 'set' || entered.gt(0));
+	const books = !!entered && (sets || entered.gt(0));
 	const after =
 		now && quantity && row.mode !== 'skip'
-			? row.mode === 'set'
+			? sets
 				? quantity
 				: now.plus(quantity)
 			: now;
@@ -584,17 +677,19 @@ function plan(s: State, row: ImportRow) {
 		place,
 		fresh,
 		expiresOn,
+		openedOn,
 		note,
 		entered,
 		unit,
 		quantity,
 		books,
 		key,
+		sets,
 		now,
 		after,
 		other:
-			place && !expiresOn && entered
-				? s.others.get(stockKey(item, place, null))
+			place && !expiresOn && !openedOn && entered
+				? s.others.get(stockKey(item.key, place.key, null, null))
 				: null,
 		kept,
 		unchanged: !(
@@ -622,11 +717,15 @@ function commit(s: State, p: Plan) {
 	}
 	item.category ??= p.data.category ?? null;
 	item.manufacturer ??= p.data.manufacturer ?? null;
+	item.manufacturerNumber ??= p.data.manufacturerNumber ?? null;
+	item.shelfLifeDays ??= p.data.shelfLifeDays ?? null;
+	item.openedLifeDays ??= p.data.openedLifeDays ?? null;
 	if (p.data.tags) item.tags = p.data.tags;
 	item.units.push(...p.units);
 	item.min ??= p.min ?? null;
 	item.defaultAt ??= p.defaultAt ?? null;
 	if (p.key && p.after) s.stock.set(p.key, p.after);
+	if (p.key && p.sets) s.counted.add(p.key);
 }
 
 function checkRows(rows: ImportRow[], max: number) {
@@ -651,6 +750,12 @@ export async function importPreview(
 	checkRows(rows, MAX_ROWS);
 	const state = await load(prisma, who, options, rows);
 	const { left } = state;
+	/// The row as a number: the key has ids the caller may not see.
+	const rowsSeen = new Map<string, string>();
+	const opaque = (key: string) => {
+		if (!rowsSeen.has(key)) rowsSeen.set(key, `${rowsSeen.size}`);
+		return rowsSeen.get(key);
+	};
 	return {
 		productsLeft: left,
 		rows: rows.map((row) => {
@@ -678,10 +783,11 @@ export async function importPreview(
 				locationPath: p.place?.path,
 				newLocation: p.fresh.length > 0,
 				expiresOn: p.expiresOn,
+				openedOn: p.openedOn,
 				quantity: p.quantity,
 				stockNow: p.now,
 				stockAfter: p.after,
-				stockKey: p.key,
+				stockKey: p.key && opaque(p.key),
 				otherStock: p.other?.isZero() ? null : p.other,
 				kept: hidden ? [] : p.kept,
 				unchanged: p.unchanged,
@@ -750,6 +856,7 @@ async function apply(
 			quantity: p.entered!.toString(),
 			unitId: p.unit?.id,
 			expiresOn: p.expiresOn,
+			openedOn: p.openedOn,
 			note: p.note,
 		},
 		hash,
@@ -765,6 +872,23 @@ type Result = {
 	field?: Field;
 	booked?: string;
 };
+/// As stored, with the row a `set` counted.
+type Stored = Result & { counted?: string };
+
+/// The database ended the transaction or refused it for now (deadlock 1213,
+/// lock wait timeout 1205, changed row 1020, transaction timeout): the whole
+/// batch has to come again.
+function gaveUp(e: unknown): boolean {
+	const { code, meta } = e as {
+		code?: string;
+		meta?: { driverAdapterError?: { cause?: { originalCode?: string } } };
+	};
+	const native = meta?.driverAdapterError?.cause?.originalCode ?? '';
+	return (
+		['P2034', 'P2028'].includes(code ?? '') ||
+		['1205', '1213', '1020'].includes(native)
+	);
+}
 
 /// Imports lines in one transaction under the booking locks. A line that was
 /// carried out is remembered by import and line number, with its answer; a
@@ -778,7 +902,7 @@ export async function importRows(
 	}: Options & { importId: string; rows: ImportRow[] }
 ): Promise<Result[]> {
 	assertMovementId(importId);
-	checkRows(rows, MAX_BULK);
+	checkRows(rows, MAX_BATCH);
 	const { spaceId } = options;
 	return underBookingLocks(spaceId, async (tx) => {
 		const known = new Map(
@@ -790,6 +914,11 @@ export async function importRows(
 		);
 		const open = rows.filter((r) => !known.has(r.line));
 		const state = await load(tx, who, options, open);
+		// Lines carried out before still count for `SET_TWICE`.
+		for (const l of known.values()) {
+			const { counted } = l.result as Stored;
+			if (counted) state.counted.add(counted);
+		}
 		const stored: Prisma.ImportLineCreateManyInput[] = [];
 		/// Whether stock was added, by product.
 		const touched = new Map<string, boolean>();
@@ -799,8 +928,10 @@ export async function importRows(
 			const hash = hashOf(who.userId, [options, row]);
 			const before = known.get(line);
 			if (before) {
+				const result = { ...(before.result as Stored) };
+				delete result.counted;
 				return before.payloadHash === hash
-					? (before.result as Result)
+					? result
 					: { line, outcome: 'failed', reason: 'LINE_USED' };
 			}
 			if (mode === 'skip') return { line, outcome: 'skipped' };
@@ -822,8 +953,8 @@ export async function importRows(
 					touched.set(id, added || !!touched.get(id));
 				}
 			} catch (e) {
-				// Fails too when the database ended the transaction (a
-				// deadlock): then the whole batch comes again.
+				// The client sends the batch again.
+				if (gaveUp(e)) throw e;
 				await tx.$executeRaw`ROLLBACK TO SAVEPOINT import_line`;
 				// eslint-disable-next-line no-console -- no request logger here
 				console.error('import line failed', e);
@@ -841,7 +972,24 @@ export async function importRows(
 							: 'added',
 				...(booked !== undefined && { booked }),
 			};
-			stored.push({ importId, line, spaceId, payloadHash: hash, result });
+			stored.push({
+				importId,
+				line,
+				spaceId,
+				payloadHash: hash,
+				result: {
+					...result,
+					...(p.key &&
+						p.sets && {
+							counted: stockKey(
+								p.item.id!,
+								p.place!.id!,
+								p.expiresOn,
+								p.openedOn
+							),
+						}),
+				} satisfies Stored,
+			});
 			return result;
 		};
 		const results: Result[] = [];

@@ -42,7 +42,8 @@ All notable changes to WireStock. The format follows
   missing locations can be created, and an overview shows what every line would
   do before anything is written. Each line can be added, set or skipped; lines
   with errors can be downloaded with the reason. An interrupted import goes on
-  without booking anything twice.
+  without booking anything twice. The number format is found from the file or
+  asked for, and opened packs of a stock export stay opened.
 - API: `importPreview` and `importRows`.
 - API: `mergePreview`, `mergeProducts`, `linkProductToWcpd`, `updateProducts`,
   `moveStock`, `searchProductDatabase(includeKnown)`; `lookupCode` names the
@@ -58,7 +59,9 @@ All notable changes to WireStock. The format follows
 
 - The products export writes `\`, `;` and `=` in the names of units with a
   backslash in front, so that the column can be read again.
-- `/graphql` accepts requests up to 16 MB, for the import.
+- `/graphql` accepts requests up to 4 MB from signed-in callers, for the import;
+  others stay at 1 MB and have to announce the size. A query text may have at most
+  1,000 tokens.
 - The last manager grant of a space can no longer be removed or downgraded,
   except by the space's owner; the server enforces it (`LAST_MANAGER`).
 - Existing business spaces get the modules for units and minimum stock switched
