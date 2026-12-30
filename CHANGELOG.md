@@ -65,6 +65,10 @@ All notable changes to WireStock. The format follows
   "Inventur" with a link; the result can be saved as a PDF. While a count is
   open, its locations and counted products cannot be deleted, and products
   counted in it cannot be merged.
+- App: stock counts at the shelf. The open counts of a space with their progress;
+  scan the next product or tap it and enter the amount, in a unit or per
+  best-before date. Works offline, the counts are sent later. A summary shows the
+  differences and what was not counted before the count is handed in for checking.
 - Change log for managers ("Änderungen" in the history of a space): who changed
   products, codes, units, minimum stock, locations, stock counts, permissions,
   invitations, imports and the settings of the space, and from what to what. It

@@ -282,6 +282,40 @@ false)`: at the start, when the app comes to the foreground, when the network
   lines asks whether to keep or discard them. Signing out by hand and changing the
   server delete it, the settings ask before. Another account never sees it.
 
+## Stock counts
+
+- With the module "Inventur" the stock page leads to the open counts of the space
+  ("Offene Inventuren") while there are any. Starting, closing and booking them
+  stays in the web app. Members and managers of a writable space count and hand in,
+  viewers only look.
+- The open counts belong to the offline copy: every sync loads them after the
+  changes (`src/lib/countData.ts`), the pages again every 30 s while open. Only
+  counted lines are stored. The open ones are what the shown stock, with the
+  waiting bookings, has at the places of the count (`shownCount` in
+  `src/lib/counts.ts`).
+- The next product is scanned (code, pack code or label) or tapped. The label of a
+  location makes it the place of what follows. A product that is not on the list is
+  found by its code or the search and counted at a location of the count, an
+  unknown code can be created first (online). The list does not tell what is
+  expected before a line was counted.
+- An amount goes in as a sum or, with several dates or opened packs, row by row, in
+  a unit of the product. 0 is a count, an empty field is none; rows left empty stay
+  as they are.
+- A count goes into the queue (`countLine`) with its id, `countedAt` stored once and
+  `sentAt` new per attempt, and with the line as it makes it: the amount expected is
+  the stock at that moment, so later bookings do not change it. It changes no stock
+  and does not hold up the sync. The server's line replaces it with the answer.
+- When several people count a line, the latest count is the valid one; the one
+  before stays visible.
+- "Zählung abschließen" names the differences and the lines nobody counted. "Zur
+  Prüfung geben" (`submitCount`) sends the waiting counts first and works only
+  online. While a count of this session waits or is in „Prüfen“, it is not handed
+  in.
+- A count the server refuses for good (count closed, cancelled or handed in before,
+  location not part of it, product merged or deleted) goes to „Prüfen“ with what
+  happened to the amount. Only one that came after the hand-in can be sent again,
+  for when a manager reopens the count.
+
 ## Editing products
 
 - The pencil on the product page shows for managers of a writable space, whom the
