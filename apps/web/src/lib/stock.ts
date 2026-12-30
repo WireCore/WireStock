@@ -237,5 +237,20 @@ export type LocationRow = {
 export const locationLabel = (l: LocationRow) =>
 	[...(l.path ?? []).map((p) => p.name), l.name].join(' / ');
 
+/// The locations in tree order, each with its depth.
+export function locationTree(locations: LocationRow[]) {
+	const out: { location: LocationRow; depth: number }[] = [];
+	const walk = (parent: string | null, depth: number) => {
+		for (const location of locations.filter(
+			(l) => (l.parent?.id ?? null) === parent
+		)) {
+			out.push({ location, depth });
+			walk(location.id, depth + 1);
+		}
+	};
+	walk(null, 0);
+	return out;
+}
+
 export const canBook = (role: string | undefined) =>
 	role === 'member' || role === 'manager';

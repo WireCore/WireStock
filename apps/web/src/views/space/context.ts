@@ -1,5 +1,6 @@
 import type { ComputedRef, InjectionKey } from 'vue';
 import type { BookingKind, StockRow } from '../../components/stock/types';
+import type { LabelKind } from '../../lib/labels';
 import type { LocationRow } from '../../lib/stock';
 
 /// What SpaceLayout hands its tabs: the space, its places and the booking dialog.
@@ -12,6 +13,8 @@ export interface SpaceContext {
 	modules: ComputedRef<string[]>;
 	locations: ComputedRef<LocationRow[]>;
 	book: (type: BookingKind, item?: StockRow) => void;
+	/// Opens the page to print labels with these ticked.
+	printLabels: (kind: LabelKind, ids: string[]) => void;
 }
 
 export const spaceKey: InjectionKey<SpaceContext> = Symbol('space');

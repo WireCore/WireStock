@@ -8,7 +8,13 @@ import CatalogView from './CatalogView.vue';
 
 const state = vi.hoisted(() => ({ products: [] as unknown[] }));
 vi.mock('../lib/graphql', () => ({
-	gql: vi.fn(() => Promise.resolve({ products: state.products })),
+	gql: vi.fn((_: unknown, vars: { id?: string }) =>
+		vars.id
+			? state.products.length
+				? Promise.resolve({ product: { ...milk, name: 'Asked for' } })
+				: Promise.reject(new Error('NOT_FOUND'))
+			: Promise.resolve({ products: state.products })
+	),
 }));
 
 const milk = {
@@ -20,9 +26,11 @@ const milk = {
 	revision: 1,
 };
 const book = vi.fn();
+const printLabels = vi.fn();
 
-async function mountView(role: string) {
+async function mountView(role: string, productId?: string) {
 	const wrapper = mount(CatalogView, {
+		props: { productId },
 		global: {
 			plugins: [VueQueryPlugin, i18n],
 			provide: {
@@ -33,6 +41,7 @@ async function mountView(role: string) {
 					modules: computed(() => []),
 					locations: computed(() => []),
 					book,
+					printLabels,
 				},
 			},
 		},
@@ -77,4 +86,15 @@ it('a viewer gets the empty state without the receive action', async () => {
 	const wrapper = await mountView('viewer');
 	expect(wrapper.text()).toContain(i18n.global.t('catalog.none'));
 	expect(wrapper.find('[data-testid="empty-receive"]').exists()).toBe(false);
+});
+
+it('opens the product of the link, and prints its label', async () => {
+	const wrapper = await mountView('viewer', 'p1');
+	expect(wrapper.get('h2').text()).toBe('Asked for');
+	await wrapper.get('[data-testid="label-product"]').trigger('click');
+	await flushPromises();
+	expect(printLabels).toHaveBeenCalledWith('product', ['p1']);
+	state.products = [];
+	const gone = await mountView('viewer', 'p1');
+	expect(gone.find('form').exists()).toBe(false);
 });

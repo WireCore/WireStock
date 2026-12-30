@@ -5,7 +5,7 @@
 	import { Move, Plus } from '@lucide/vue';
 	import { IconButton } from '@wirecore/wirelayer-vue';
 	import { sidebarNav } from '@wirecore/wirelayer-recipes';
-	import { canBook, type LocationRow } from '../../lib/stock';
+	import { canBook, locationTree, type LocationRow } from '../../lib/stock';
 	import LocationDialog from './LocationDialog.vue';
 	import MoveContainerDialog from './MoveContainerDialog.vue';
 
@@ -20,21 +20,7 @@
 	// Rows look like SidebarNav links; SidebarNav itself has no link rows with actions.
 	const nav = sidebarNav();
 
-	type Node = { location: LocationRow; depth: number };
-	// Flat list in tree order with the depth for indenting.
-	const rows = computed(() => {
-		const out: Node[] = [];
-		const walk = (parent: string | null, depth: number) => {
-			for (const location of props.locations.filter(
-				(l) => (l.parent?.id ?? null) === parent
-			)) {
-				out.push({ location, depth });
-				walk(location.id, depth + 1);
-			}
-		};
-		walk(null, 0);
-		return out;
-	});
+	const rows = computed(() => locationTree(props.locations));
 
 	const moving = ref<LocationRow | null>(null);
 	const creating = ref(false);

@@ -118,6 +118,7 @@ async function mountView(view: Component, path: string, wirecloud = true) {
 				children: [
 					{ path: '', name: 'space', component: stub },
 					{ path: 'history', name: 'space-history', component: stub },
+					{ path: 'labels', name: 'space-labels', component: stub },
 					{ path: 'catalog', name: 'catalog', component: stub },
 					{ path: 'members', name: 'space-members', component: stub },
 					{

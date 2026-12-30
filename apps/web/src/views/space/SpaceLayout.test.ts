@@ -140,6 +140,7 @@ async function mountView(path = '/spaces/s1') {
 						component: stub,
 					},
 					{ path: 'import', name: 'space-import', component: stub },
+					{ path: 'labels', name: 'space-labels', component: stub },
 					{ path: 'history', name: 'space-history', component: stub },
 					{ path: 'catalog', name: 'catalog', component: stub },
 					{ path: 'members', name: 'space-members', component: stub },
@@ -425,4 +426,26 @@ it('offers the import to those who book, not on its own page', async () => {
 	const locked = await mountView();
 	expect(locked.wrapper.find(button).exists()).toBe(false);
 	locked.wrapper.unmount();
+});
+
+it('a viewer prints labels too: from the space and for a location', async () => {
+	const { router, wrapper } = await mountView('/spaces/s1/locations/f');
+	await flushPromises();
+	const push = vi.spyOn(router, 'push');
+	await wrapper.get('[data-testid="label-location"]').trigger('click');
+	await flushPromises();
+	expect(push).toHaveBeenCalledWith(
+		expect.objectContaining({
+			name: 'space-labels',
+			state: { labels: { kind: 'location', ids: ['f'] } },
+		})
+	);
+	expect(router.currentRoute.value.path).toBe('/spaces/s1/labels');
+	expect(wrapper.find('[data-testid="labels"]').exists()).toBe(false);
+	await router.push('/spaces/s1');
+	await flushPromises();
+	expect(wrapper.get('[data-testid="labels"]').attributes('href')).toBe(
+		'/spaces/s1/labels'
+	);
+	wrapper.unmount();
 });

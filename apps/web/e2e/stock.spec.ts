@@ -462,7 +462,7 @@ test('catalog care flow', async ({ page }) => {
 		rows.first().locator('label'),
 		...(await bar.getByRole('button').all()),
 	];
-	expect(targets).toHaveLength(5);
+	expect(targets).toHaveLength(6);
 	for (const target of targets) {
 		// Not the bounding box: the bar grows while it opens.
 		const [width, height] = await target.evaluate((e) => [

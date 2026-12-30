@@ -128,7 +128,8 @@
 			"PRODUCT_GONE": "Ein Artikel wurde inzwischen gelöscht oder zusammengeführt. Es wurde nichts geändert.",
 			"CODE_TAKEN": "Der Code gehört schon zu einem anderen Artikel.",
 			"WCPD_GONE": "Die Produktdatenbank antwortet nicht oder kennt den Artikel nicht mehr. Bitte versuche es später erneut.",
-			"ALREADY_LINKED": "Der Artikel ist schon mit einem anderen Artikel der Produktdatenbank verknüpft."
+			"ALREADY_LINKED": "Der Artikel ist schon mit einem anderen Artikel der Produktdatenbank verknüpft.",
+			"TOO_MANY_LABELS": "Höchstens 500 Etiketten auf einmal. Bitte wähle weniger aus."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -866,5 +867,27 @@
 		"replaceText": "Der Import von {name} ist nicht fertig. Wenn du jetzt diese Datei importierst, kannst du ihn nicht mehr fortsetzen.",
 		"replace": "Ersetzen",
 		"keep": "Abbrechen"
+	},
+	"labels": {
+		"tab": "Etiketten",
+		"title": "Etiketten drucken",
+		"one": "Etikett drucken",
+		"format": "Format",
+		"a4": "A4-Bogen, 2 Spalten",
+		"roll62": "Etikettendrucker, 62 mm",
+		"for": "Etiketten für",
+		"products": "Artikel",
+		"noLocations": "In diesem Bereich gibt es noch keine Orte.",
+		"firstProducts": "Die ersten 200 Artikel. Such nach dem Namen, um weitere zu finden.",
+		"print": "PDF erstellen",
+		"count": "{n} Etiketten | {n} Etikett | {n} Etiketten",
+		"onSheets": "{labels} auf {n} Bogen | {labels} auf {n} Bögen",
+		"preview": "Vorschau",
+		"nothing": "Wähle aus, wofür du Etiketten brauchst. Hier siehst du dann den ersten Bogen.",
+		"qrOf": "QR-Code für {name}",
+		"unknown": "Dieses Etikett gehört zu nichts, das du sehen kannst.",
+		"home": "Zu den Bereichen",
+		"chooseSpace": "In welchem Bereich möchtest du den Artikel öffnen?",
+		"opening": "Etikett wird geöffnet"
 	}
 }

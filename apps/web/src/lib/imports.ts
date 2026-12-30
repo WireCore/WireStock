@@ -158,9 +158,12 @@ export function problemText(
 	return value ? `${text}: ${value}` : text;
 }
 
-export function download(name: string, csv: string) {
+/// Saves a file; text is CSV.
+export function download(name: string, content: string | Blob) {
 	const url = URL.createObjectURL(
-		new Blob([csv], { type: 'text/csv;charset=utf-8' })
+		typeof content === 'string'
+			? new Blob([content], { type: 'text/csv;charset=utf-8' })
+			: content
 	);
 	const link = document.createElement('a');
 	link.href = url;

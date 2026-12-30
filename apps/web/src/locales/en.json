@@ -128,7 +128,8 @@
 			"PRODUCT_GONE": "An item was deleted or merged in the meantime. Nothing was changed.",
 			"CODE_TAKEN": "The code already belongs to another item.",
 			"WCPD_GONE": "The product database does not answer or no longer knows the item. Please try again later.",
-			"ALREADY_LINKED": "The item is already linked to another item of the product database."
+			"ALREADY_LINKED": "The item is already linked to another item of the product database.",
+			"TOO_MANY_LABELS": "At most 500 labels at once. Please choose fewer."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -866,5 +867,27 @@
 		"replaceText": "The import of {name} is not finished. If you import this file now, you cannot continue it any more.",
 		"replace": "Replace",
 		"keep": "Cancel"
+	},
+	"labels": {
+		"tab": "Labels",
+		"title": "Print labels",
+		"one": "Print label",
+		"format": "Format",
+		"a4": "A4 sheet, 2 columns",
+		"roll62": "Label printer, 62 mm",
+		"for": "Labels for",
+		"products": "Items",
+		"noLocations": "This space has no locations yet.",
+		"firstProducts": "The first 200 items. Search by name to find others.",
+		"print": "Create PDF",
+		"count": "{n} labels | {n} label | {n} labels",
+		"onSheets": "{labels} on {n} sheet | {labels} on {n} sheets",
+		"preview": "Preview",
+		"nothing": "Choose what you need labels for. The first sheet then shows here.",
+		"qrOf": "QR code for {name}",
+		"unknown": "This label belongs to nothing you can see.",
+		"home": "To the spaces",
+		"chooseSpace": "Which space do you want to open the item in?",
+		"opening": "Opening the label"
 	}
 }

@@ -157,3 +157,14 @@ it('the old location link redirects to the location page', async () => {
 	expect(router.currentRoute.value.name).toBe('space');
 	expect(router.currentRoute.value.params.id).toBe('s2');
 });
+
+it('the link of a label comes back after the sign-in', async () => {
+	instance('invite');
+	gql.mockRejectedValue(new GqlError('A-AUTH', 'not signed in'));
+	const router = createAppRouter(createMemoryHistory());
+	for (const path of ['/q/l/abcdefghjk', '/q/p/abcdefghjk']) {
+		await router.push(path);
+		expect(router.currentRoute.value.name).toBe('login');
+		expect(router.currentRoute.value.query.to).toBe(path);
+	}
+});

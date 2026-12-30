@@ -387,6 +387,15 @@ it('offers each role its actions only', async () => {
 	expect(bodyButton('bulk-shopping')).toBeNull();
 });
 
+it('prints one label per ticked product', async () => {
+	api.rows = three();
+	const w = await mountList('member');
+	await w.get('thead input[type="checkbox"]').trigger('click');
+	await press('bulk-labels');
+	const [milk, , rice] = three().map((r) => r.product.id);
+	expect(w.emitted('labels')).toEqual([[[milk, rice]]]);
+});
+
 it('moves the ticked rows, a retry with the same movement ids', async () => {
 	api.rows = three();
 	api.skipped = ['c'];

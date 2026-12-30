@@ -1,9 +1,15 @@
 <script setup lang="ts">
 	import { computed, provide, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { RouterLink, RouterView, useRoute } from 'vue-router';
+	import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 	import { useQuery, useQueryClient } from '@tanstack/vue-query';
-	import { Download, PackagePlus, ScanBarcode, Upload } from '@lucide/vue';
+	import {
+		Download,
+		PackagePlus,
+		QrCode,
+		ScanBarcode,
+		Upload,
+	} from '@lucide/vue';
 	import {
 		Alert,
 		Badge,
@@ -28,6 +34,7 @@
 
 	const { t } = useI18n();
 	const route = useRoute();
+	const router = useRouter();
 	const session = useSessionStore();
 	const id = String(route.params.id);
 	const queryClient = useQueryClient();
@@ -70,11 +77,13 @@
 				]
 			: []),
 	]);
-	// A location page and the import belong to the stock tab.
+	// Pages with a task of their own: without the actions of the space.
+	const ownPage = computed(() =>
+		['space-import', 'space-labels'].includes(String(route.name))
+	);
+	// They and a location page belong to the stock tab.
 	const currentTab = computed(() =>
-		['space-location', 'space-import'].includes(String(route.name))
-			? 'space'
-			: route.name
+		ownPage.value || route.name === 'space-location' ? 'space' : route.name
 	);
 	// The strip scrolls inside itself on phones; the current tab stays in view.
 	const strip = ref<HTMLElement>();
@@ -118,6 +127,12 @@
 		modules: computed(() => space.value?.modules ?? []),
 		locations,
 		book,
+		printLabels: (kind, ids) =>
+			void router.push({
+				name: 'space-labels',
+				params: { id },
+				state: { labels: { kind, ids: [...ids] } },
+			}),
 	});
 
 	// After "empty" succeeded: a toast whose action puts the product on the
@@ -183,7 +198,17 @@
 				}}</Badge>
 				<Badge v-else variant="outline">{{ t('roles.viewer') }}</Badge>
 			</template>
-			<template v-if="route.name !== 'space-import'" #actions>
+			<template v-if="!ownPage" #actions>
+				<Button as-child variant="outline"
+					><RouterLink
+						:to="{ name: 'space-labels', params: { id } }"
+						data-testid="labels"
+						><QrCode class="size-4" aria-hidden="true" /><span
+							class="max-sm:sr-only"
+							>{{ t('labels.tab') }}</span
+						></RouterLink
+					></Button
+				>
 				<Button v-if="writable" as-child variant="outline"
 					><RouterLink
 						:to="{ name: 'space-import', params: { id } }"

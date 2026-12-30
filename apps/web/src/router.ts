@@ -101,8 +101,18 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 									import('./views/space/ImportTab.vue'),
 							},
 							{
+								path: 'labels',
+								name: 'space-labels',
+								component: () =>
+									import('./views/space/LabelsTab.vue'),
+							},
+							{
 								path: 'catalog',
 								name: 'catalog',
+								// `?product=` opens one, e.g. from its label.
+								props: (to) => ({
+									productId: to.query.product,
+								}),
 								component: () =>
 									import('./views/CatalogView.vue'),
 							},
@@ -147,6 +157,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 						name: 'connect-mobile',
 						component: () =>
 							import('./views/ConnectMobileView.vue'),
+					},
+					{
+						// The QR code of a printed label.
+						path: 'q/:kind(l|p)/:code',
+						name: 'label',
+						component: () => import('./views/LabelView.vue'),
 					},
 					{
 						path: 'org-invite/:id',

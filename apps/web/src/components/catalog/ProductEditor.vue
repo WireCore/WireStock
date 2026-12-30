@@ -2,7 +2,14 @@
 	import { computed, onMounted, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQueryClient } from '@tanstack/vue-query';
-	import { ImageUp, Layers, Link, ScanBarcode, Trash2 } from '@lucide/vue';
+	import {
+		ImageUp,
+		Layers,
+		Link,
+		QrCode,
+		ScanBarcode,
+		Trash2,
+	} from '@lucide/vue';
 	import {
 		Alert,
 		Button,
@@ -44,7 +51,7 @@
 		modules?: string[];
 		locations?: LocationRow[];
 	}>();
-	const emit = defineEmits<{ done: [] }>();
+	const emit = defineEmits<{ done: []; label: [] }>();
 	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
 
@@ -304,6 +311,9 @@
 	async function startMerge() {
 		if (await settled()) merging.value = {};
 	}
+	async function printLabel() {
+		if (await settled()) emit('label');
+	}
 	function linked(p: ProductRow) {
 		linking.value = false;
 		take(p);
@@ -336,8 +346,9 @@
 			<h2 class="text-base font-semibold wrap-anywhere">
 				{{ savedName }}
 			</h2>
-			<div v-if="canEdit" class="flex flex-wrap gap-2">
+			<div class="flex flex-wrap gap-2">
 				<Button
+					v-if="canEdit"
 					type="button"
 					variant="outline"
 					size="sm"
@@ -347,6 +358,7 @@
 					>{{ t('link.action') }}</Button
 				>
 				<Button
+					v-if="canEdit"
 					type="button"
 					variant="outline"
 					size="sm"
@@ -354,6 +366,15 @@
 					data-testid="merge"
 					@click="startMerge"
 					>{{ t('merge.action') }}</Button
+				>
+				<Button
+					type="button"
+					variant="outline"
+					size="sm"
+					:leading-icon="QrCode"
+					data-testid="label-product"
+					@click="printLabel"
+					>{{ t('labels.one') }}</Button
 				>
 			</div>
 		</div>

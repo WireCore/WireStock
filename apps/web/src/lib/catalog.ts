@@ -26,6 +26,32 @@ export const catalogQuery = graphql(`
 	}
 `);
 
+/// One product as the list has it, e.g. for the link of its label.
+export const catalogProductQuery = graphql(`
+	query CatalogProduct($spaceId: ID!, $id: ID!) {
+		product(spaceId: $spaceId, id: $id) {
+			id
+			name
+			category
+			baseUnit
+			manufacturer
+			manufacturerNumber
+			shelfLifeDays
+			openedLifeDays
+			codes
+			units {
+				id
+				name
+				factor
+				codes
+			}
+			imageUrl
+			wcpdProductId
+			revision
+		}
+	}
+`);
+
 export const lookupCodeQuery = graphql(`
 	query LookupCode($spaceId: ID!, $code: String!) {
 		lookupCode(spaceId: $spaceId, code: $code) {

@@ -16,5 +16,6 @@
 		:locations="space.locations.value"
 		:space-name="space.name.value"
 		@book="space.book"
+		@labels="(ids) => space.printLabels('product', ids)"
 	/>
 </template>

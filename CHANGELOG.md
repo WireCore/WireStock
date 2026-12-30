@@ -44,6 +44,12 @@ All notable changes to WireStock. The format follows
   with errors can be downloaded with the reason. An interrupted import goes on
   without booking anything twice. The number format is found from the file or
   asked for, and opened packs of a stock export stay opened.
+- QR labels for locations and products ("Etiketten" in a space, on a location,
+  in the catalog and for ticked stock rows): a PDF for A4 sheets with 2 columns of
+  7 labels or for label printers with 62 mm tape, with names in any script. The
+  phone's camera opens the location or product in the web app, after the sign-in
+  if needed. The label of a merged product opens the kept one.
+- API: `labels`, `labelTarget` and `POST /api/v1/spaces/:id/labels.pdf`.
 - API: `importPreview` and `importRows`.
 - API: `mergePreview`, `mergeProducts`, `linkProductToWcpd`, `updateProducts`,
   `moveStock`, `searchProductDatabase(includeKnown)`; `lookupCode` names the

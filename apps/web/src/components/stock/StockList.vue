@@ -12,6 +12,7 @@
 		PackageOpen,
 		PackagePlus,
 		PackageX,
+		QrCode,
 		Search,
 		ShoppingCart,
 		Tag,
@@ -74,7 +75,11 @@
 		/// Names the space in the "New location" dialog.
 		spaceName: string;
 	}>();
-	const emit = defineEmits<{ book: [type: BookingKind, item?: StockRow] }>();
+	const emit = defineEmits<{
+		book: [type: BookingKind, item?: StockRow];
+		/// Print labels for these products.
+		labels: [productIds: string[]];
+	}>();
 	const { t, locale } = useI18n();
 	const router = useRouter();
 
@@ -595,6 +600,14 @@
 					data-testid="bulk-open-edit"
 					@click="start(() => (bulk = 'edit'))"
 					>{{ t('catalog.category') }}</Button
+				>
+				<Button
+					variant="text"
+					size="sm"
+					:leading-icon="QrCode"
+					data-testid="bulk-labels"
+					@click="start(() => emit('labels', selectedProducts))"
+					>{{ t('labels.tab') }}</Button
 				>
 				<Button
 					v-if="shopping"

@@ -3,7 +3,7 @@
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink, useRoute, useRouter } from 'vue-router';
 	import { useQuery } from '@tanstack/vue-query';
-	import { List, Move, Pencil } from '@lucide/vue';
+	import { List, Move, Pencil, QrCode } from '@lucide/vue';
 	import {
 		Breadcrumb,
 		BreadcrumbItem,
@@ -73,6 +73,7 @@
 		:locations="space.locations.value"
 		:space-name="space.name.value"
 		@book="space.book"
+		@labels="(ids) => space.printLabels('product', ids)"
 	>
 		<div class="flex flex-col gap-4">
 			<div class="flex flex-wrap items-center justify-between gap-2">
@@ -90,7 +91,7 @@
 					>
 					<BreadcrumbItem current>{{ location.name }}</BreadcrumbItem>
 				</Breadcrumb>
-				<div class="flex gap-2">
+				<div class="ws-touch flex flex-wrap gap-2">
 					<Button
 						v-if="space.role.value === 'manager'"
 						variant="outline"
@@ -108,6 +109,14 @@
 						data-testid="move-location"
 						@click="moving = true"
 						>{{ t('locations.move') }}</Button
+					>
+					<Button
+						variant="outline"
+						size="sm"
+						:leading-icon="QrCode"
+						data-testid="label-location"
+						@click="space.printLabels('location', [locationId])"
+						>{{ t('labels.one') }}</Button
 					>
 					<!-- as-child renders no icon prop, so the icon sits in the link. -->
 					<Button as-child variant="text" size="sm"
