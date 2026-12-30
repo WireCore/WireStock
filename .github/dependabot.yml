@@ -28,6 +28,12 @@ updates:
           # once it accepts 17.
           - dependency-name: graphql
             update-types: [version-update:semver-major]
+          # Prisma 8 replaces the generated client by a new ORM, and its MariaDB
+          # packages are still in Early Access. A migration of its own.
+          - dependency-name: prisma
+            update-types: [version-update:semver-major]
+          - dependency-name: '@prisma/*'
+            update-types: [version-update:semver-major]
     - package-ecosystem: docker
       directory: /.docker/prod
       schedule:
