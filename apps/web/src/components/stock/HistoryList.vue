@@ -30,6 +30,7 @@
 	import { gql } from '../../lib/graphql';
 	import TabularNum from '../TabularNum.vue';
 	import {
+		dateTimeText,
 		locationLabel,
 		movementsQuery,
 		movementUsersQuery,
@@ -151,16 +152,6 @@
 	const rowId = (m: Row) => m.id;
 	const who = (m: Row) =>
 		m.user.id === props.meId ? t('history.you') : m.user.name;
-	// dd.mm.yyyy, hh:mm in the user's time zone.
-	const timeText = (iso: string) =>
-		new Intl.DateTimeFormat(locale.value, {
-			day: '2-digit',
-			month: '2-digit',
-			year: 'numeric',
-			hour: '2-digit',
-			minute: '2-digit',
-		}).format(new Date(iso));
-
 	const { data: userData } = useQuery({
 		queryKey: computed(() => ['movements', props.spaceId, 'users']),
 		queryFn: () => gql(movementUsersQuery, { spaceId: props.spaceId }),
@@ -296,7 +287,7 @@
 					<TabularNum :text="quantityText(row)" />
 				</template>
 				<template #cell-time="{ row }">
-					<TabularNum :text="timeText(row.occurredAt)" />
+					<TabularNum :text="dateTimeText(row.occurredAt, locale)" />
 					<template v-if="row.note">
 						<br />
 						<span class="text-muted">{{ row.note }}</span>

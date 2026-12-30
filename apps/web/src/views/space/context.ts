@@ -9,6 +9,8 @@ export interface SpaceContext {
 	name: ComputedRef<string>;
 	/// The role for controls; a read-only space counts as viewer.
 	role: ComputedRef<string>;
+	/// The person manages the space, also while it is read-only.
+	manager: ComputedRef<boolean>;
 	/// The space's modules, e.g. 'expiry'.
 	modules: ComputedRef<string[]>;
 	locations: ComputedRef<LocationRow[]>;

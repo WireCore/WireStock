@@ -38,6 +38,7 @@ async function mountView(role: string, productId?: string) {
 					id: 's1',
 					name: computed(() => 'Kitchen'),
 					role: computed(() => role),
+					manager: computed(() => role === 'manager'),
 					modules: computed(() => []),
 					locations: computed(() => []),
 					book,

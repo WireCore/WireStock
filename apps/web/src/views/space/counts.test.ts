@@ -124,6 +124,7 @@ async function open(component: typeof CountView, role = 'manager') {
 				[spaceKey as symbol]: {
 					id: 's1',
 					role: computed(() => role),
+					manager: computed(() => role === 'manager'),
 					modules: computed(() => ['inventory', 'units']),
 					locations: computed(() => [
 						{ id: 'l1', name: 'Shelf', path: [] },

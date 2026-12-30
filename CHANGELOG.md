@@ -58,6 +58,14 @@ All notable changes to WireStock. The format follows
   "Inventur" with a link; the result can be saved as a PDF. While a count is
   open, its locations and counted products cannot be deleted, and products
   counted in it cannot be merged.
+- Change log for managers ("Änderungen" in the history of a space): who changed
+  products, codes, units, minimum stock, locations, stock counts, permissions,
+  invitations, imports and the settings of the space, and from what to what. It
+  can be filtered by area, person and period and saved as CSV. Changes to the
+  shared catalog show in every space of its owner; a manager sees only products
+  they may see, and no names from spaces they cannot open. Changes are recorded
+  from this version on and kept; the names of deleted accounts are removed.
+- API: `auditLog` and `GET /api/v1/spaces/:id/changes.csv`.
 - API: `sentAt` when booking and counting, so that a wrong clock of a device does
   no harm.
 - API: `countSessions`, `countSession`, `startCount`, `countLine`, `submitCount`,

@@ -472,6 +472,28 @@
 		"person": "Person",
 		"time": "Zeitpunkt"
 	},
+	"audit": {
+		"tab": "Änderungen",
+		"bookings": "Buchungen",
+		"view": "Verlauf anzeigen",
+		"area": "Bereich der Änderung",
+		"anyArea": "Alles",
+		"areas": {
+			"catalog": "Stammdaten",
+			"locations": "Orte",
+			"access": "Rechte",
+			"settings": "Einstellungen"
+		},
+		"period": "Zeitraum",
+		"lastDays": "Letzte {n} Tage",
+		"always": "Gesamt",
+		"changed": "Geändert",
+		"what": "Was",
+		"none": "Keine Änderungen in dieser Auswahl.",
+		"more": "Mehr anzeigen",
+		"csv": "Als CSV",
+		"since": "Änderungen werden hier seit dem {date} aufgezeichnet."
+	},
 	"export": {
 		"stock": "Bestand (CSV)",
 		"movements": "Bewegungen (CSV)",

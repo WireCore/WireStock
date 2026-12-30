@@ -472,6 +472,28 @@
 		"person": "Person",
 		"time": "Time"
 	},
+	"audit": {
+		"tab": "Changes",
+		"bookings": "Bookings",
+		"view": "Show history",
+		"area": "Area of the change",
+		"anyArea": "Everything",
+		"areas": {
+			"catalog": "Master data",
+			"locations": "Locations",
+			"access": "Permissions",
+			"settings": "Settings"
+		},
+		"period": "Period",
+		"lastDays": "Last {n} days",
+		"always": "All time",
+		"changed": "Changed",
+		"what": "What",
+		"none": "No changes in this selection.",
+		"more": "Show more",
+		"csv": "As CSV",
+		"since": "Changes have been recorded here since {date}."
+	},
 	"export": {
 		"stock": "Stock (CSV)",
 		"movements": "Movements (CSV)",

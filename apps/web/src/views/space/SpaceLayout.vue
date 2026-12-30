@@ -91,6 +91,12 @@
 			'space-count',
 		].includes(String(route.name))
 	);
+	const changes = computed(
+		() =>
+			route.name === 'space-history' &&
+			route.query.view === 'changes' &&
+			role.value === 'manager'
+	);
 	const currentTab = computed(() => {
 		const name = String(route.name);
 		if (name === 'space-count') return 'space-counts';
@@ -138,6 +144,7 @@
 		id,
 		name: computed(() => space.value?.name ?? ''),
 		role: tabRole,
+		manager: computed(() => role.value === 'manager'),
 		modules: computed(() => space.value?.modules ?? []),
 		locations,
 		book,
@@ -221,8 +228,10 @@
 				"
 				#actions
 			>
+				<!-- AuditList puts its export here. -->
+				<div v-if="changes" id="space-actions" />
 				<Button
-					v-if="ownPage"
+					v-else-if="ownPage"
 					:leading-icon="ClipboardCheck"
 					data-testid="new-count"
 					@click="newCount = true"

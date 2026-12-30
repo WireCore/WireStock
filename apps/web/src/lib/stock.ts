@@ -255,3 +255,13 @@ export function locationTree(locations: LocationRow[]) {
 
 export const canBook = (role: string | undefined) =>
 	role === 'member' || role === 'manager';
+
+/// dd.mm.yyyy, hh:mm in the user's time zone.
+export const dateTimeText = (iso: string, locale: string) =>
+	new Intl.DateTimeFormat(locale, {
+		day: '2-digit',
+		month: '2-digit',
+		year: 'numeric',
+		hour: '2-digit',
+		minute: '2-digit',
+	}).format(new Date(iso));
