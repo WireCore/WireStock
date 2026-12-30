@@ -641,7 +641,8 @@
 			"client": "WireStock could not load the chat client's description, or it does not match the request.",
 			"redirect": "The chat client wants to return to an address it has not registered.",
 			"busy": "Too many requests right now. Try again in a minute.",
-			"expired": "The request has expired or is incomplete. Start connecting again in the chat client."
+			"expired": "The request has expired or is incomplete. Start connecting again in the chat client.",
+			"unsupported": "The chat client asks for something WireStock does not offer. Only reading is possible."
 		}
 	},
 	"sessions": {
@@ -661,7 +662,7 @@
 	},
 	"chatClients": {
 		"title": "Connected chat clients",
-		"hint": "These programs may query your stock.",
+		"hint": "These programs may query your stock. “Revoke” ends the access; signing out in the browser is not enough for that.",
 		"none": "No chat client connected yet.",
 		"read": "Read",
 		"lastUsed": "Last used {time}",

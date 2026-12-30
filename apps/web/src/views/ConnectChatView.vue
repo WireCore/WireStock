@@ -19,7 +19,17 @@
 	const from = URL.parse(clientId)?.host ?? '';
 	const target = URL.parse(text(query.redirect_uri));
 	// Loopback or an app's own scheme: any program here can wait for it.
-	const local = !!target && target.protocol !== 'https:';
+	const local =
+		!!target &&
+		(target.protocol !== 'https:' ||
+			/^(.+\.)?localhost\.?$|^127\.|^\[::1\]$|^\[::ffff:7f/.test(
+				target.hostname
+			));
+	// The host of `someapp://claude.ai` says nothing about where it goes.
+	const back =
+		target?.protocol === 'https:'
+			? target.host
+			: `${target?.protocol}//${target?.host}`;
 	const failure = ref(
 		text(query.error) ||
 			(query.request || (query.sig && target) ? '' : 'expired')
@@ -81,6 +91,9 @@
 				return t('connectChat.errors.client');
 			case 'invalid_redirect':
 				return t('connectChat.errors.redirect');
+			case 'invalid_scope':
+			case 'invalid_target':
+				return t('connectChat.errors.unsupported');
 			case 'temporarily_unavailable':
 				return t('connectChat.errors.busy');
 			default:
@@ -156,7 +169,7 @@
 				<dd class="font-semibold wrap-anywhere">{{ from }}</dd>
 				<dt class="text-muted">{{ t('connectChat.back') }}</dt>
 				<dd class="font-semibold wrap-anywhere">
-					{{ target?.host || target?.protocol }}
+					{{ back }}
 				</dd>
 			</dl>
 			<Alert v-if="local" status="warn" data-testid="chat-local">{{

@@ -62,6 +62,7 @@ echo "ok: healthy"
 
 check 'mcp asks for a sign-in' "$(curl -si "$base/mcp")" 'oauth-protected-resource/mcp'
 check 'mcp metadata' "$(curl -s "$base/.well-known/oauth-authorization-server/api/auth")" '"token_endpoint"'
+check 'no foreign frames' "$(curl -si -H 'Accept: text/html' "$base/connect-chat")" "frame-ancestors 'self'"
 check 'chat consent page' "$(curl -s -H 'Accept: text/html' "$base/connect-chat")" '<div id="app"'
 check /health "$(curl -fsS "$base/health")" '{"status":"ok"}'
 index=$(curl -fsS -D - -H 'Accept: text/html' "$base/")

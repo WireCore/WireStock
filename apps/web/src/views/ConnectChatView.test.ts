@@ -101,11 +101,26 @@ it('without the right to read there is nothing to allow', async () => {
 	).toBeDefined();
 });
 
-it.each(['http://localhost:4100/callback', 'chatapp://callback'])(
+it.each([
+	['http://localhost:4100/callback', 'http://localhost:4100'],
+	['http://127.0.0.1/callback', 'http://127.0.0.1'],
+	['http://[::1]:4100/callback', 'http://[::1]:4100'],
+	['https://localhost:4100/callback', 'localhost:4100'],
+	['https://app.localhost/callback', 'app.localhost'],
+	['https://127.0.0.2/callback', '127.0.0.2'],
+	['https://[::1]/callback', '[::1]'],
+	['chatapp://callback', 'chatapp://callback'],
+	// Not Anthropic's host, but a program that took the scheme.
+	['chatapp://claude.ai/callback', 'chatapp://claude.ai'],
+])(
 	'warns when the access goes to a program on the computer: %s',
-	async (redirect_uri) => {
+	async (redirect_uri, shown) => {
 		const wrapper = await mountAt(question({ redirect_uri }));
 		expect(wrapper.find('[data-testid="chat-local"]').exists()).toBe(true);
+		const [, back] = wrapper
+			.get('[data-testid="chat-hosts"]')
+			.findAll('dd');
+		expect(back!.text()).toBe(shown);
 	}
 );
 
@@ -122,6 +137,7 @@ it('starts the request over after the sign-in', async () => {
 it.each([
 	['error=invalid_client', 'could not load'],
 	['error=invalid_redirect', 'has not registered'],
+	['error=invalid_scope', 'does not offer'],
 	['error=temporarily_unavailable', 'Too many requests'],
 	['error=%3Cb%3Eanything', 'has expired or is incomplete'],
 	['', 'has expired or is incomplete'],

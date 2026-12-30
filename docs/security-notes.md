@@ -34,10 +34,14 @@ limit:
   to the client's own host, loopback or an app's own scheme, and a question to
   the person every time. Tokens are random, stored as SHA-256 hashes, bound to
   `<PUBLIC_URL>/mcp` and looked up on every call: 15 minutes for access, 30 days
-  for a refresh token that changes with each use; using an old one ends the
-  client's access. They open nothing but `/mcp`. The server fetches metadata
+  for a refresh token that changes with each use. Repeating a refresh within 30
+  seconds gives the same answer again, which is kept encrypted for that; using
+  an old token later ends the client's access. They open nothing but `/mcp`. The server fetches metadata
   documents only over HTTPS from public addresses and only for signed-in people
-  or for a client one of them was asked about. Limits: 120 calls/min per user and client, 64 KiB per call.
+  or for a client one of them was asked about.
+  Errors before the question are shown on WireStock's own page, never by a
+  redirect to the client. Limits: 120 calls/min per user and client, 64 KiB per
+  call, 10 questions/min per user, 600/min per address for unknown callers.
 - Production (`NODE_ENV=production`): no GraphiQL, no introspection for
   anonymous requests, security headers (helmet) with a CSP that allows
   `'wasm-unsafe-eval'` for the barcode scanner.

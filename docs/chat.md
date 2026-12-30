@@ -73,8 +73,12 @@ then stay in the database but are not shown.)
   up.
 
 A person who loses a space no longer sees it in the chat either, at once.
-Signing out in one browser does not end a chat client. A client that is not
-used for 30 days has to connect again.
+
+An ordinary sign-out is not enough. It stops the current pass (at most 15
+minutes) of the clients that were allowed in that browser session, but a client
+that renews its access by itself, as Claude does, gets a new one and goes on.
+Only a client without that ability is out then. A client that is not used for 30
+days has to connect again.
 
 ## Switching it off
 

@@ -641,7 +641,8 @@
 			"client": "WireStock konnte die Beschreibung des Chat-Clients nicht laden, oder sie passt nicht zur Anfrage.",
 			"redirect": "Der Chat-Client will zu einer Adresse zurückkehren, die er nicht angemeldet hat.",
 			"busy": "Gerade sind zu viele Anfragen unterwegs. Versuche es in einer Minute noch einmal.",
-			"expired": "Die Anfrage ist abgelaufen oder unvollständig. Starte das Verbinden im Chat-Client noch einmal."
+			"expired": "Die Anfrage ist abgelaufen oder unvollständig. Starte das Verbinden im Chat-Client noch einmal.",
+			"unsupported": "Der Chat-Client verlangt etwas, das es in WireStock nicht gibt. Es ist nur Lesen möglich."
 		}
 	},
 	"sessions": {
@@ -661,7 +662,7 @@
 	},
 	"chatClients": {
 		"title": "Verbundene Chat-Clients",
-		"hint": "Diese Programme dürfen deinen Bestand abfragen.",
+		"hint": "Diese Programme dürfen deinen Bestand abfragen. „Widerrufen“ beendet den Zugriff; dich im Browser abzumelden reicht dafür nicht.",
 		"none": "Noch kein Chat-Client verbunden.",
 		"read": "Lesen",
 		"lastUsed": "Zuletzt genutzt {time}",
