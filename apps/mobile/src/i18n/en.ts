@@ -377,7 +377,7 @@ export const en: Record<keyof typeof de, string> = {
 	'count.last': 'Last counted: {amount}',
 	'count.otherDate': 'Other best-before date',
 	'count.dateThere': 'This date is already listed above.',
-	'count.rowsMissing': 'Please also count what was counted before: {rows}.',
+	'count.rowsMissing': 'Please also count what was counted before: {rows}',
 	'count.mode': 'Way of counting',
 	'count.asSum': 'As a sum',
 	'count.byRow': 'One by one',

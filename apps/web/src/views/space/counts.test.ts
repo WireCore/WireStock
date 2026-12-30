@@ -561,7 +561,7 @@ it('a recount row by row sends only what was entered for it, all rows of it', as
 	await type(wrapper, 'count-row', '4', 1);
 	expect(input('CountLine')).toEqual([]);
 	expect(wrapper.get('[role="alert"]').text()).toContain(
-		'counted before: Best before 01/05/2027.'
+		'counted before: Best before 01/05/2027'
 	);
 	// Not handed in without it.
 	await get(wrapper, 'count-submit').trigger('click');

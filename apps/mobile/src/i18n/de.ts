@@ -390,7 +390,7 @@ export const de = {
 	'count.last': 'Zuletzt gezählt: {amount}',
 	'count.otherDate': 'Anderes MHD',
 	'count.dateThere': 'Dieses MHD steht schon oben.',
-	'count.rowsMissing': 'Bitte auch zählen, was schon gezählt war: {rows}.',
+	'count.rowsMissing': 'Bitte auch zählen, was schon gezählt war: {rows}',
 	'count.mode': 'Zählweise',
 	'count.asSum': 'Als Summe',
 	'count.byRow': 'Einzeln',
