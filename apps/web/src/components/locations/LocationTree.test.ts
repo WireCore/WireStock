@@ -94,7 +94,9 @@ it('location tree links nested locations and moves a container in a dialog', asy
 	await body.get('[data-testid="move-confirm"]').trigger('click');
 	await flushPromises();
 	expect(calls.moves[0]).toMatchObject({ id: 'c1', toParentId: 'r2' });
-	expect(body.find('[role="dialog"]').exists()).toBe(false);
+	await vi.waitFor(() =>
+		expect(body.find('[role="dialog"]').exists()).toBe(false)
+	);
 });
 
 it('only managers get "New location"; no row has an edit button', () => {

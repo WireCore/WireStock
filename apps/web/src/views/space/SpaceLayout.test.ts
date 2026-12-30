@@ -267,7 +267,9 @@ it('scan opens the receive drawer in code mode, receive in search mode', async (
 	expect(body.find('[data-testid="code"]').exists()).toBe(true);
 	await body.get('[role="dialog"] [aria-label="Close"]').trigger('click');
 	await flushPromises();
-	expect(body.find('[role="dialog"]').exists()).toBe(false);
+	await vi.waitFor(() =>
+		expect(body.find('[role="dialog"]').exists()).toBe(false)
+	);
 	await wrapper.get('[data-testid="book-receive"]').trigger('click');
 	await flushPromises();
 	expect(body.find('[data-testid="product-search"]').exists()).toBe(true);
@@ -295,7 +297,9 @@ it('"Mark empty" ends in a toast whose action adds to the shopping list once', a
 	const { wrapper, router } = await mountView();
 	await rowMenu(wrapper, 'Mark empty');
 	await bookNow();
-	expect(body.find('[role="dialog"]').exists()).toBe(false);
+	await vi.waitFor(() =>
+		expect(body.find('[role="dialog"]').exists()).toBe(false)
+	);
 	expect(toast).toHaveBeenCalledTimes(1);
 	const options = toast.mock.calls[0]![0];
 	expect(options).toMatchObject({

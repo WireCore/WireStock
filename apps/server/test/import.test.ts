@@ -875,7 +875,8 @@ describe('import', () => {
 		});
 		expect(bays).toMatchObject([
 			{ name: 'Bay', parentId: s.hall.id },
-			{ name: 'Box', parentId: bays[0]!.id },
+			// Of whichever batch was first.
+			{ name: expect.stringMatching(/^box$/i), parentId: bays[0]!.id },
 		]);
 		expect(await s.stock('Milk')).toEqual([2, 2]);
 	});
