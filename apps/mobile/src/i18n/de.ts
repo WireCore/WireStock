@@ -181,8 +181,7 @@ export const de = {
 	'label.moveRefused':
 		'Der Server hat das abgelehnt, weil sich die Orte inzwischen geändert haben. Scanne den Behälter noch einmal.',
 	'label.move.self': '„{name}“ kann nicht in sich selbst umziehen.',
-	'label.move.inside': '„{target}“ liegt selbst in „{name}“.',
-	'label.move.there': '„{name}“ ist schon in „{target}“.',
+	'label.moveInside': '„{target}“ liegt selbst in „{name}“.',
 	'label.move.otherSpace':
 		'„{target}“ liegt in einem anderen Bereich. Umziehen geht nur innerhalb eines Bereichs.',
 	'scanMode.title': 'Scan-Modus',
@@ -199,11 +198,18 @@ export const de = {
 		'Dieser Code ist nicht auf dem Gerät. Ohne Netz kommt er nicht auf die Liste.',
 	'scanMode.count': '{count} Artikel gescannt',
 	'scanMode.book': '{count} Artikel buchen',
-	'scanMode.booked': '{count} Artikel eingelagert.',
-	'scanMode.bookedOffline':
-		'{count} Artikel eingelagert. Sie werden gesendet, sobald du wieder Netz hast.',
+	'scanMode.booked': '{count} Artikel gebucht.',
+	'scanMode.bookedUnsent':
+		'{count} Artikel gebucht. Noch nicht alles ist beim Server angekommen.',
 	'scanMode.noDate': 'kein MHD',
-	'scanMode.needsName': 'Unbekannter Code, braucht einen Namen',
+	'scanMode.needsName': 'Unbekannt, bitte benennen',
+	'scanMode.gone': 'Gelöscht, bitte entfernen',
+	'scanMode.goneText':
+		'Diesen Artikel gibt es nicht mehr. Entferne ihn, dann kannst du die anderen buchen.',
+	'scanMode.changed': 'Einheit jetzt {unit}, Menge prüfen',
+	'scanMode.changedText':
+		'Die Menge wurde in „{before}“ gezählt, der Artikel hat jetzt die Einheit „{unit}“. Prüfe die Menge und übernimm sie.',
+	'scanMode.looksMissing': 'Prüfe zuerst die rot markierten Artikel.',
 	'scanMode.namesMissing':
 		'Gib unbekannten Codes einen Namen oder entferne sie.',
 	'scanMode.nameOffline':

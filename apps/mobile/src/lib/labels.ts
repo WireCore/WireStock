@@ -45,10 +45,20 @@ function originOf(url: string): string | null {
 	}
 }
 
+/// Where a content comes from. A one-dimensional barcode is always a code, a QR
+/// code may hold any text. What is typed may be either: a link is none, but a text
+/// with spaces is a code.
+export type Source = 'qr' | 'barcode' | 'typed';
+
 /// Tells a label from a code. The content comes from anywhere: it is only
 /// compared here, never requested or opened.
-export function readScan(raw: string, server = serverUrl()): Reading {
+export function readScan(
+	raw: string,
+	source: Source,
+	server = serverUrl()
+): Reading {
 	const text = raw.trim();
+	if (source === 'barcode') return { kind: 'code', code: text };
 	const [, address, kind, code] = LABEL.exec(text) ?? [];
 	const origin = address && originOf(address);
 	if (origin && code)
@@ -65,15 +75,15 @@ export function readScan(raw: string, server = serverUrl()): Reading {
 	return LINK.test(text) ||
 		clean.length > MAX_CODE ||
 		/[\r\n]/.test(text) ||
-		// Digits may be typed in groups.
-		(clean !== text && /\D/.test(clean))
+		// Digits may be in groups.
+		(source === 'qr' && clean !== text && /\D/.test(clean))
 		? { kind: 'other' }
 		: { kind: 'code', code: text };
 }
 
 /// `readScan`, but a text that is stored as the code of a product is that code.
-export function readIn(spaceId: string, raw: string): Reading {
-	const reading = readScan(raw);
+export function readIn(spaceId: string, raw: string, source: Source): Reading {
+	const reading = readScan(raw, source);
 	return reading.kind === 'other' &&
 		readableCopy(spaceId) &&
 		copyCode(spaceId, raw)
@@ -212,14 +222,16 @@ function inCopy(
 	);
 }
 
-/// What a label stands for, asked for from the space `spaceId`. API errors
-/// other than NOT_FOUND are thrown.
+/// What a label stands for, asked for from the space `spaceId`. `fresh` asks the
+/// server also when a copy knows it, e.g. for a move: somebody may have moved it
+/// since. API errors other than NOT_FOUND are thrown.
 export async function resolveLabel(
 	spaceId: string,
 	label: Label,
-	online: boolean
+	online: boolean,
+	fresh = false
 ): Promise<LabelTarget> {
-	const known = inCopy(spaceId, label, online);
+	const known = fresh && online ? null : inCopy(spaceId, label, online);
 	if (known) return known;
 	if (!online) return { kind: 'offline' };
 	try {

@@ -24,12 +24,18 @@ import { Sheet } from '../ui/Sheet';
 export function NewPlace({
 	spaceId,
 	onCreated,
+	onOpenChange,
 }: {
 	spaceId: string;
 	onCreated: (id: string) => void;
+	onOpenChange?: (open: boolean) => void;
 }) {
 	const space = useSpace(spaceId).data;
-	const [open, setOpen] = useState(false);
+	const [open, set] = useState(false);
+	const setOpen = (next: boolean) => {
+		set(next);
+		onOpenChange?.(next);
+	};
 	if (!canEdit(space)) return null;
 	return (
 		<>

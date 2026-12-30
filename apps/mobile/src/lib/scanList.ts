@@ -2,10 +2,9 @@ import { newMovementId, type Unit } from '@wirestock/client';
 import { useSyncExternalStore } from 'react';
 import { t } from '../i18n';
 import { GqlError, gqlWithin } from './api';
-import { getAccount } from './auth';
+import { scanKey } from './auth';
 import { bookAll, inDays, readAmount, unitsOf } from './booking';
-import { serverUrl } from './config';
-import { copyProduct } from './copy';
+import { copyProduct, readableCopy } from './copy';
 import {
 	readIn,
 	readingNotice,
@@ -13,8 +12,10 @@ import {
 	targetNotice,
 	type LabelledPlace,
 	type Notice,
+	type Source,
 } from './labels';
-import { productDocument } from './productEdit';
+import { placesNow } from './places';
+import { keptProductDocument, productDocument } from './productEdit';
 import { LOOKUP_MS } from './products';
 import {
 	errorText,
@@ -22,7 +23,7 @@ import {
 	scanNotice,
 	type Resolved,
 } from './resolveCode';
-import { SCAN_KEY, storage } from './storage';
+import { storage } from './storage';
 
 export type ScanProduct = Extract<Resolved, { kind: 'product' }>['product'];
 
@@ -40,56 +41,62 @@ export type ScanLine = {
 	/// In `unit`, else in the base unit.
 	quantity: number;
 	expiresOn: string | null;
+	/// The unit the amount was counted in, when the product has another one since:
+	/// a person has to look at the amount.
+	changedFrom?: string;
+	/// The product was deleted since.
+	gone?: true;
 };
 export type ScanList = {
 	/// Where everything goes.
 	place: { id: string; name: string } | null;
 	lines: ScanLine[];
+	/// Booked lines on their way into the queue: written in one step with the
+	/// emptied list, so that a kill in between can be finished (`finish`).
+	outgoing?: {
+		place: { id: string; name: string };
+		lines: ScanLine[];
+		occurredAt: string;
+	};
 };
 type Space = Parameters<typeof scanNotice>[1] & { modules: string[] };
 
-/// The lists of one account on one server, by space. They go with a sign-out
-/// (`clearSession`); one of another owner is not read.
-type Stored = { owner: string; lists: [spaceId: string, list: ScanList][] };
+/// The lists of one account on one server, by space (`scanKey`).
+type Stored = [spaceId: string, list: ScanList][];
 
 const EMPTY: ScanList = { place: null, lines: [] };
 let raw: string | null = null;
-let stored: Stored | null = null;
+let stored: Stored = [];
 const listeners = new Set<() => void>();
 
-const ownerNow = () => {
-	const account = getAccount();
-	const server = serverUrl();
-	return account && server ? `${account}|${server}` : null;
-};
-
 /// The same object while nothing changed.
-function lists(): Stored['lists'] {
-	const now = storage.getItemSync(SCAN_KEY);
+function lists(): Stored {
+	const key = scanKey();
+	const now = key && storage.getItemSync(key);
 	if (now !== raw) {
 		raw = now;
+		stored = [];
 		try {
-			stored = now ? (JSON.parse(now) as Stored) : null;
-			if (!Array.isArray(stored?.lists)) stored = null;
+			const read = JSON.parse(now ?? '[]') as Stored;
+			if (Array.isArray(read)) stored = read;
 		} catch {
 			// A damaged list counts as none.
-			stored = null;
 		}
 	}
-	return stored && stored.owner === ownerNow() ? stored.lists : [];
+	return stored;
 }
 
 export const scanList = (spaceId: string): ScanList =>
 	lists().find(([id]) => id === spaceId)?.[1] ?? EMPTY;
 
 function save(spaceId: string, list: ScanList) {
-	const owner = ownerNow();
-	if (!owner) return;
-	const next: Stored = {
-		owner,
-		lists: [...lists().filter(([id]) => id !== spaceId), [spaceId, list]],
-	};
-	storage.setItemSync(SCAN_KEY, JSON.stringify(next));
+	const key = scanKey();
+	if (!key) return;
+	const next: Stored = [
+		...lists().filter(([id]) => id !== spaceId),
+		[spaceId, list],
+	];
+	storage.setItemSync(key, JSON.stringify(next));
 	listeners.forEach((listener) => listener());
 }
 
@@ -104,7 +111,20 @@ export const useScanList = (spaceId: string): ScanList =>
 
 /// The lines not booked yet in all spaces: a sign-out deletes them.
 export const scannedCount = (): number =>
-	lists().reduce((sum, [, { lines }]) => sum + lines.length, 0);
+	lists().reduce(
+		(sum, [, { lines, outgoing }]) =>
+			sum + lines.length + (outgoing?.lines.length ?? 0),
+		0
+	);
+
+/// The place the scanned lines are for. One that was deleted since holds
+/// nothing.
+export function heldPlace(spaceId: string): ScanList['place'] {
+	const { place, lines } = scanList(spaceId);
+	if (!place || !lines.length) return null;
+	const places = placesNow(spaceId);
+	return !places || places.some((l) => l.id === place.id) ? place : null;
+}
 
 export const setScanPlace = (spaceId: string, place: ScanList['place']) =>
 	save(spaceId, { ...scanList(spaceId), place });
@@ -134,6 +154,8 @@ export function changeLine(
 						// In another unit the code is one of a new line.
 						...('unit' in next &&
 							next.unit?.id !== l.unit?.id && { code: null }),
+						// Applied in the sheet, which shows the unit: looked at.
+						...('unit' in next && { changedFrom: undefined }),
 					}
 				: l
 		),
@@ -149,8 +171,13 @@ export const step = (quantity: number, by: 1 | -1): number => {
 const bestBefore = ({ shelfLifeDays }: ScanProduct) =>
 	shelfLifeDays == null ? null : inDays(shelfLifeDays);
 
-/// Gives an unknown code its product.
-export function nameLine(spaceId: string, id: string, product: ScanProduct) {
+/// Gives an unknown code its product, in the unit the code stands for.
+export function nameLine(
+	spaceId: string,
+	id: string,
+	product: ScanProduct & { codes?: string[] },
+	unit?: Unit
+) {
 	const list = scanList(spaceId);
 	save(spaceId, {
 		...list,
@@ -159,6 +186,12 @@ export function nameLine(spaceId: string, id: string, product: ScanProduct) {
 				? {
 						...l,
 						product,
+						unit,
+						// It may have been changed in the form.
+						code:
+							product.codes && !product.codes.includes(l.code!)
+								? null
+								: l.code,
 						suggestion: undefined,
 						expiresOn: bestBefore(product),
 					}
@@ -219,11 +252,11 @@ async function scanLabel(
 		const { place } = target;
 		if (place.spaceId !== spaceId)
 			return notice({ text: t('scanMode.placeElsewhere') });
-		const list = scanList(spaceId);
+		const held = heldPlace(spaceId);
 		// Else what was scanned for one place would go to the other.
-		if (list.lines.length && list.place && list.place.id !== place.id)
+		if (held && held.id !== place.id)
 			return notice({
-				text: t('scanMode.placeKept', { place: list.place.name }),
+				text: t('scanMode.placeKept', { place: held.name }),
 			});
 		setScanPlace(spaceId, { id: place.id, name: place.name });
 		return { kind: 'place', place };
@@ -252,6 +285,26 @@ async function scanLabel(
 	};
 }
 
+const unitIn = (
+	space: { modules: string[] },
+	{ product, unit }: Extract<Resolved, { kind: 'product' }>
+) => unitsOf(space, product).find((u) => u.id === unit?.id);
+
+/// Names a line whose code belongs to a product by now, e.g. because somebody
+/// else created it. Without an answer it stays as it is.
+export async function nameIfKnown(
+	spaceId: string,
+	space: { modules: string[] },
+	{ id, code }: ScanLine,
+	online: boolean
+): Promise<void> {
+	if (!code) return;
+	const owner = scanKey();
+	const found = await resolveCode(spaceId, code, online).catch(() => null);
+	if (found?.kind === 'product' && owner && scanKey() === owner)
+		nameLine(spaceId, id, found.product, unitIn(space, found));
+}
+
 async function scanCode(
 	spaceId: string,
 	space: Space,
@@ -259,7 +312,7 @@ async function scanCode(
 	online: boolean,
 	mine: () => boolean
 ): Promise<ScanOutcome | null> {
-	const has = (l: ScanLine) => l.code === code;
+	const has = (l: ScanLine) => l.code === code && !l.gone;
 	const known = scanList(spaceId).lines.find(has);
 	if (known?.product)
 		return { kind: 'counted', line: count(spaceId, has, known) };
@@ -267,15 +320,11 @@ async function scanCode(
 	if (!mine()) return null;
 	if (found.kind === 'product') {
 		const { product } = found;
-		const unit = unitsOf(space, product).find(
-			(u) => u.id === found.unit?.id
-		);
+		const unit = unitIn(space, found);
 		const unnamed = scanList(spaceId).lines.find(has);
 		// Somebody created it meanwhile.
-		if (unnamed && !unnamed.product) {
-			nameLine(spaceId, unnamed.id, product);
-			changeLine(spaceId, unnamed.id, { unit });
-		}
+		if (unnamed && !unnamed.product)
+			nameLine(spaceId, unnamed.id, product, unit);
 		return {
 			kind: 'counted',
 			line: countProduct(spaceId, product, unit, code),
@@ -317,11 +366,12 @@ export async function scanInto(
 	spaceId: string,
 	space: Space,
 	content: string,
-	online: boolean
+	online: boolean,
+	source: Source
 ): Promise<ScanOutcome | null> {
-	const owner = ownerNow();
-	const mine = () => !!owner && ownerNow() === owner;
-	const reading = readIn(spaceId, content);
+	const owner = scanKey();
+	const mine = () => !!owner && scanKey() === owner;
+	const reading = readIn(spaceId, content, source);
 	try {
 		if (reading.kind === 'label')
 			return await scanLabel(spaceId, reading.label, online, mine);
@@ -334,28 +384,140 @@ export async function scanInto(
 	}
 }
 
+/// A product as the copy, else the server has it now, a merged one as the kept
+/// one. Null when it is gone, undefined when nobody can say.
+async function productNow(
+	spaceId: string,
+	id: string,
+	online: boolean
+): Promise<ScanProduct | null | undefined> {
+	const copied = !!readableCopy(spaceId);
+	const known = copied && copyProduct(spaceId, id);
+	if (known) return known;
+	const load = async (id: string) =>
+		(await gqlWithin(LOOKUP_MS, productDocument, { spaceId, id })).product;
+	if (online)
+		try {
+			return await load(id).catch(async (error) => {
+				if (!(error instanceof GqlError) || error.code !== 'NOT_FOUND')
+					throw error;
+				const { product: kept } = (
+					await gqlWithin(LOOKUP_MS, keptProductDocument, {
+						spaceId,
+						id,
+					})
+				).productChanges;
+				return kept && load(kept.id);
+			});
+		} catch {
+			// No answer: what the copy says counts.
+		}
+	return copied ? null : undefined;
+}
+
+/// A line with its product as it is now.
+function renewed(line: ScanLine, now: ScanProduct | null): ScanLine {
+	if (!now) return { ...line, gone: true };
+	const unit = now.units?.find((u) => u.id === line.unit?.id);
+	const lost = line.unit && !unit;
+	const counted =
+		line.changedFrom ?? (lost ? line.unit!.name : line.product!.baseUnit);
+	return {
+		...line,
+		product: now,
+		unit,
+		code: lost ? null : line.code,
+		gone: undefined,
+		changedFrom: lost || now.baseUnit !== counted ? counted : undefined,
+	};
+}
+
+/// Compares the lines with their products as they are now: takes over names and
+/// packs, and marks what needs a look before it can be booked.
+export async function checkLines(
+	spaceId: string,
+	online: boolean
+): Promise<void> {
+	const owner = scanKey();
+	const ids = new Set(
+		scanList(spaceId).lines.flatMap((l) => l.product?.id ?? [])
+	);
+	const now = new Map(
+		await Promise.all(
+			[...ids].map(
+				async (id) =>
+					[id, await productNow(spaceId, id, online)] as const
+			)
+		)
+	);
+	if (scanKey() !== owner) return;
+	const list = scanList(spaceId);
+	const lines = list.lines.map((l) => {
+		const product = l.product && now.get(l.product.id);
+		return l.product && product !== undefined ? renewed(l, product) : l;
+	});
+	if (JSON.stringify(lines) !== JSON.stringify(list.lines))
+		save(spaceId, { ...list, lines });
+}
+
 /// Whether a line can be booked.
 export const isReady = (line: ScanLine): boolean =>
-	!!line.product && !!readAmount(line.quantity, line.unit);
+	!!line.product &&
+	!line.gone &&
+	!line.changedFrom &&
+	!!readAmount(line.quantity, line.unit);
 
-/// Queues a receipt per line, all or none, and empties the list; the number of
-/// lines, 0 when something is missing or there is nothing (a second press).
-export function bookScanList(spaceId: string, locale: string): number {
-	const { place, lines } = scanList(spaceId);
-	if (!place || !lines.length || !lines.every(isReady)) return 0;
+/// Queues the lines on their way, all or none. Done again it is the same
+/// requests, which the queue and the server know.
+function finish(spaceId: string, locale: string) {
+	const { outgoing, ...rest } = scanList(spaceId);
+	if (!outgoing) return;
 	bookAll(
-		lines.map((line) => ({
+		outgoing.lines.map((line) => ({
 			movementId: line.id,
 			spaceId,
 			type: 'receive' as const,
 			product: line.product!,
-			location: place,
+			location: outgoing.place,
 			quantity: readAmount(line.quantity, line.unit)!.quantity,
 			unit: line.unit,
 			expiresOn: line.expiresOn,
 		})),
-		locale
+		locale,
+		outgoing.occurredAt
 	);
-	clearLines(spaceId);
+	try {
+		save(spaceId, rest);
+	} catch {
+		// E.g. a full disk: the next `finish` does it.
+	}
+}
+
+/// Finishes what a killed app was booking, in all spaces; on the start of the app.
+export const finishBookings = (locale: string) =>
+	lists().forEach(([spaceId]) => finish(spaceId, locale));
+
+/// Books a receipt per line, all or none, and empties the list; the number of
+/// lines, 0 when something is missing, needs a look (`checkLines`) or there is
+/// nothing (a second press).
+export async function bookScanList(
+	spaceId: string,
+	locale: string,
+	online: boolean
+): Promise<number> {
+	const owner = scanKey();
+	finish(spaceId, locale);
+	await checkLines(spaceId, online);
+	if (scanKey() !== owner) return 0;
+	const { place, lines } = scanList(spaceId);
+	if (!place || !lines.length || !lines.every(isReady)) return 0;
+	const occurredAt = new Date().toISOString();
+	save(spaceId, { place, lines: [], outgoing: { place, lines, occurredAt } });
+	try {
+		finish(spaceId, locale);
+	} catch (error) {
+		save(spaceId, { place, lines });
+		throw error;
+	}
 	return lines.length;
 }

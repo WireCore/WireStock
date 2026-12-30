@@ -31,6 +31,7 @@ import { useMe } from '../lib/me';
 import { useOnline, useSync } from '../lib/network';
 import { persistFor, queryClient } from '../lib/queryClient';
 import { useReminders } from '../lib/remindersSync';
+import { finishBookings } from '../lib/scanList';
 
 // Hermes has no Web Crypto; newMovementId (UUIDv7) needs getRandomValues.
 globalThis.crypto ??= { getRandomValues } as unknown as Crypto;
@@ -79,6 +80,15 @@ function Root() {
 	const theme = useNavTheme();
 	const online = useOnline();
 	useReminders(session?.account ?? null);
+	useEffect(() => {
+		if (!session?.account) return;
+		try {
+			finishBookings(locale);
+		} catch {
+			// E.g. a full disk: the scan mode does it before the next booking.
+		}
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, [session?.account]);
 	const server = serverUrl();
 	const instance = useQuery({
 		queryKey: ['instance', server],

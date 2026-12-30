@@ -7,13 +7,14 @@ import {
 	Text,
 } from '@wirecore/wirelayer-native';
 import { Minus, Plus } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { unitsOf } from '../../lib/booking';
 import { UNITS, useCreateProduct } from '../../lib/products';
 import {
 	changeLine,
+	nameIfKnown,
 	nameLine,
 	removeLine,
 	step,
@@ -27,6 +28,16 @@ import { ProductForm } from './ProductForm';
 
 const nameOf = ({ product, suggestion, code }: ScanLine) =>
 	product?.name ?? suggestion?.name ?? code ?? '';
+
+/// What a line needs before it can be booked, short enough for the list.
+const todoOf = ({ product, gone, changedFrom }: ScanLine) =>
+	!product
+		? t('scanMode.needsName')
+		: gone
+			? t('scanMode.gone')
+			: changedFrom
+				? t('scanMode.changed', { unit: product.baseUnit })
+				: null;
 
 /// A line of the scan mode: its amount by one more or less, the rest behind the
 /// name.
@@ -45,23 +56,24 @@ export function LineRow({
 	const locale = useLocale();
 	const { id, product, unit, quantity, expiresOn } = line;
 	const name = nameOf(line);
-	const detail = !product
-		? t('scanMode.needsName')
-		: [
-				unit?.name ?? product.baseUnit,
-				(expiry || expiresOn) &&
-					(expiresOn
-						? t('stock.bestBefore', {
-								date: formatShortExpiry(
-									expiresOn,
-									todayIso(new Date()),
-									locale
-								),
-							})
-						: t('scanMode.noDate')),
-			]
-				.filter(Boolean)
-				.join(', ');
+	const todo = todoOf(line);
+	const detail =
+		todo ??
+		[
+			unit?.name ?? product!.baseUnit,
+			(expiry || expiresOn) &&
+				(expiresOn
+					? t('stock.bestBefore', {
+							date: formatShortExpiry(
+								expiresOn,
+								todayIso(new Date()),
+								locale
+							),
+						})
+					: t('scanMode.noDate')),
+		]
+			.filter(Boolean)
+			.join(', ');
 	const amount = new Intl.NumberFormat(locale, {
 		maximumFractionDigits: 3,
 	}).format(quantity);
@@ -82,8 +94,8 @@ export function LineRow({
 					{name}
 				</Text>
 				<Text
-					numberOfLines={1}
-					className={`text-[13px] ${product ? 'text-muted' : 'text-danger'}`}
+					numberOfLines={todo ? 2 : 1}
+					className={`text-[13px] ${todo ? 'text-danger' : 'text-muted'}`}
 				>
 					{detail}
 				</Text>
@@ -143,6 +155,7 @@ export function LineSheet({
 	) : (
 		<NameLine
 			spaceId={spaceId}
+			space={space}
 			line={line}
 			online={online}
 			onRemove={remove}
@@ -188,27 +201,41 @@ function EditLine({
 					>
 						{t('scanMode.remove')}
 					</Button>
-					<Button
-						size="lg"
-						className="flex-1"
-						onPress={() => {
-							setTouched(true);
-							if (!entry.amount) return;
-							changeLine(spaceId, line.id, {
-								quantity: Number(entry.amount.quantity),
-								unit: entry.unit,
-								expiresOn,
-							});
-							onClose();
-						}}
-					>
-						{t('booking.apply')}
-					</Button>
+					{!line.gone && (
+						<Button
+							size="lg"
+							className="flex-1"
+							onPress={() => {
+								setTouched(true);
+								if (!entry.amount) return;
+								changeLine(spaceId, line.id, {
+									quantity: Number(entry.amount.quantity),
+									unit: entry.unit,
+									expiresOn,
+								});
+								onClose();
+							}}
+						>
+							{t('booking.apply')}
+						</Button>
+					)}
 				</View>
 			}
 		>
 			{/* Lines the fields up with the title, see BookingSheet. */}
 			<View className="gap-4 px-3 py-2">
+				{line.gone ? (
+					<Alert status="warn">{t('scanMode.goneText')}</Alert>
+				) : (
+					line.changedFrom && (
+						<Alert status="warn">
+							{t('scanMode.changedText', {
+								before: line.changedFrom,
+								unit: product.baseUnit,
+							})}
+						</Alert>
+					)
+				)}
 				<AmountField
 					entry={entry}
 					baseUnit={product.baseUnit}
@@ -233,18 +260,28 @@ function EditLine({
 
 function NameLine({
 	spaceId,
+	space,
 	line,
 	online,
 	onRemove,
 	onClose,
 }: {
 	spaceId: string;
+	space: Space;
 	line: ScanLine;
 	online: boolean;
 	onRemove: () => void;
 	onClose: () => void;
 }) {
-	const create = useCreateProduct(spaceId);
+	const create = useCreateProduct(spaceId, (product) => {
+		nameLine(spaceId, line.id, product);
+		onClose();
+	});
+	// Once on opening: with a product the sheet shows its amount instead.
+	useEffect(() => {
+		void nameIfKnown(spaceId, space, line, online).catch(() => undefined);
+		// eslint-disable-next-line react-hooks/exhaustive-deps
+	}, []);
 	return (
 		<Sheet
 			open
@@ -275,19 +312,11 @@ function NameLine({
 						busy={create.isPending}
 						error={create.error}
 						onSubmit={(draft) =>
-							create.mutate(
-								{
-									...draft,
-									wcpdProductId:
-										line.suggestion?.wcpdProductId ?? null,
-								},
-								{
-									onSuccess: (product) => {
-										nameLine(spaceId, line.id, product);
-										onClose();
-									},
-								}
-							)
+							create.mutate({
+								...draft,
+								wcpdProductId:
+									line.suggestion?.wcpdProductId ?? null,
+							})
 						}
 					/>
 				) : (

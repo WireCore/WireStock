@@ -9,6 +9,7 @@ import { PlaceSheet, ProductSpaces } from '../../components/scan/PlaceSheet';
 import { Scanner } from '../../components/scan/Scanner';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { t, useLocale } from '../../i18n';
+import { readableCopy } from '../../lib/copy';
 import { openedSpace } from '../../lib/copySync';
 import {
 	placeText,
@@ -16,10 +17,12 @@ import {
 	readingNotice,
 	resolveLabel,
 	targetNotice,
+	type Label,
 	type LabelledPlace,
 	type LabelTarget,
 	type Notice,
 	type Reading,
+	type Source,
 } from '../../lib/labels';
 import { useOnline } from '../../lib/network';
 import { moveProblem } from '../../lib/places';
@@ -35,7 +38,12 @@ import { useScanList } from '../../lib/scanList';
 import { useSpace } from '../../lib/spaces';
 
 type Open =
-	| { kind: 'place'; place: LabelledPlace; switched: boolean }
+	| {
+			kind: 'place';
+			place: LabelledPlace;
+			label: Label;
+			switched: boolean;
+	  }
 	| { kind: 'spaces'; target: Extract<LabelTarget, { kind: 'product' }> }
 	| { kind: 'move'; container: LabelledPlace; target: LabelledPlace };
 
@@ -52,78 +60,124 @@ export default function ScanScreen() {
 	const [message, setMessage] = useState<Notice & { done?: true }>();
 	const [sheet, setSheet] = useState<Open>();
 	/// The container that waits for its target.
-	const [moving, setMoving] = useState<LabelledPlace>();
+	const [moving, setMoving] = useState<{
+		place: LabelledPlace;
+		label: Label;
+	}>();
 	const guard = useRef(codeGuard()).current;
 	// Set synchronously: the camera fires faster than state updates.
 	const working = useRef(false);
 
-	async function lookup(raw: string) {
-		if (!raw.trim() || working.current) return;
+	/// Shows why a scan opens nothing.
+	function refuse(notice: Notice) {
+		setMessage(notice);
+		return false;
+	}
+
+	/// Whether it was a hit.
+	async function lookup(raw: string, source: Source): Promise<boolean> {
+		if (!raw.trim() || working.current) return false;
 		working.current = true;
 		setBusy(true);
 		setMessage(undefined);
 		try {
-			await open(readIn(spaceId, raw));
+			return await open(readIn(spaceId, raw, source));
 		} catch (error) {
-			setMessage({ text: errorText(error) });
+			return refuse({ text: errorText(error) });
 		} finally {
 			working.current = false;
 			setBusy(false);
 		}
 	}
 
-	async function open(reading: Reading) {
+	async function open(reading: Reading): Promise<boolean> {
 		if (reading.kind === 'foreign' || reading.kind === 'other')
-			return setMessage(readingNotice(reading));
+			return refuse(readingNotice(reading));
 		if (reading.kind === 'label') {
-			const target = await resolveLabel(spaceId, reading.label, online);
+			const { label } = reading;
+			// Where both are now, not where the copy had them.
+			const [target, container] = await Promise.all([
+				resolveLabel(spaceId, label, online, !!moving),
+				moving &&
+					resolveLabel(
+						moving.place.spaceId,
+						moving.label,
+						online,
+						true
+					),
+			]);
 			if (target.kind === 'offline' || target.kind === 'unknown')
-				return setMessage(targetNotice(target));
-			if (moving) return openTarget(moving, target);
+				return refuse(targetNotice(target));
+			if (moving)
+				return openTarget(
+					// Gone: the server says so when it is asked to move it.
+					container?.kind === 'place'
+						? container.place
+						: moving.place,
+					target
+				);
 			return target.kind === 'place'
-				? openPlace(target.place)
+				? openPlace(target.place, label)
 				: openProduct(target);
 		}
-		if (moving) return setMessage({ text: t('label.targetMissing') });
-		openCode(
+		if (moving) return refuse({ text: t('label.targetMissing') });
+		return openCode(
 			await resolveCode(spaceId, reading.code, online),
 			reading.code
 		);
 	}
 
-	function openPlace(place: LabelledPlace) {
+	function openPlace(place: LabelledPlace, label: Label) {
 		const switched = place.spaceId !== spaceId;
 		if (switched) {
 			router.setParams({ spaceId: place.spaceId });
 			openedSpace(place.spaceId);
 		}
-		setSheet({ kind: 'place', place, switched });
+		setSheet({ kind: 'place', place, label, switched });
+		if (online && readableCopy(place.spaceId)) void refresh(place, label);
+		return true;
+	}
+
+	/// The sheet opens from the copy at once; the server may know the place
+	/// elsewhere, or as movable, since.
+	async function refresh({ id }: LabelledPlace, label: Label) {
+		const now = await resolveLabel(spaceId, label, true, true).catch(
+			() => null
+		);
+		if (now?.kind === 'place')
+			setSheet((open) =>
+				open?.kind === 'place' && open.place.id === id
+					? { ...open, place: now.place }
+					: open
+			);
 	}
 
 	function openProduct(target: Extract<LabelTarget, { kind: 'product' }>) {
 		if (target.spaces[0]?.id !== spaceId)
-			return setSheet({ kind: 'spaces', target });
-		router.replace(`/space/${spaceId}/product/${target.product.id}`);
+			setSheet({ kind: 'spaces', target });
+		else router.replace(`/space/${spaceId}/product/${target.product.id}`);
+		return true;
 	}
 
 	function openTarget(container: LabelledPlace, target: LabelTarget) {
 		if (target.kind !== 'place')
-			return setMessage({ text: t('label.targetMissing') });
+			return refuse({ text: t('label.targetMissing') });
 		const { place } = target;
 		const problem = moveProblem(container, place);
 		if (problem)
-			return setMessage({
+			return refuse({
 				text: t(`label.move.${problem}`, {
 					name: container.name,
 					target: place.name,
 				}),
 			});
 		setSheet({ kind: 'move', container, target: place });
+		return true;
 	}
 
 	function openCode(found: Resolved, code: string) {
-		if (found.kind === 'product')
-			return router.replace({
+		if (found.kind === 'product') {
+			router.replace({
 				pathname: '/space/[id]/product/[productId]',
 				params: {
 					id: spaceId,
@@ -132,8 +186,10 @@ export default function ScanScreen() {
 					...(found.unit && { unitId: found.unit.id }),
 				},
 			});
+			return true;
+		}
 		const notice = scanNotice(found, space);
-		if (notice) return setMessage({ ...notice, text: t(notice.text) });
+		if (notice) return refuse({ ...notice, text: t(notice.text) });
 		router.replace({
 			pathname: '/new-product',
 			params: {
@@ -145,13 +201,14 @@ export default function ScanScreen() {
 				}),
 			},
 		});
+		return true;
 	}
 
-	function onCamera(code: string) {
+	function onCamera(code: string, source: Source) {
 		// The guard first: it has to see every report.
 		if (!guard(code) || working.current || sheet) return;
 		Vibration.vibrate(60);
-		void lookup(code);
+		void lookup(code, source);
 	}
 
 	const close = () => setSheet(undefined);
@@ -225,7 +282,7 @@ export default function ScanScreen() {
 								</Button>
 							}
 						>
-							{t('label.scanTarget', { name: moving.name })}
+							{t('label.scanTarget', { name: moving.place.name })}
 						</Alert>
 					)}
 				</View>
@@ -234,14 +291,17 @@ export default function ScanScreen() {
 				className="rounded-t-[20px] border-t border-line-2 bg-card px-4 pt-5"
 				style={{ paddingBottom: bottom + 20 }}
 			>
-				<CodeEntry busy={busy} onCode={(code) => void lookup(code)} />
+				<CodeEntry
+					busy={busy}
+					onCode={(code) => lookup(code, 'typed')}
+				/>
 			</View>
 			{sheet?.kind === 'place' && (
 				<PlaceSheet
 					place={sheet.place}
 					switched={sheet.switched}
 					onMove={() => {
-						setMoving(sheet.place);
+						setMoving({ place: sheet.place, label: sheet.label });
 						close();
 					}}
 					onClose={close}
@@ -255,7 +315,12 @@ export default function ScanScreen() {
 					container={sheet.container}
 					target={sheet.target}
 					onMoved={() => {
-						setMoving(undefined);
+						const { id } = sheet.container;
+						// The sheet may be closed, and another one open.
+						setMoving((now) =>
+							now?.place.id === id ? undefined : now
+						);
+						setSheet((open) => (open === sheet ? undefined : open));
 						setMessage({
 							done: true,
 							text: t('label.moved', {
@@ -263,7 +328,6 @@ export default function ScanScreen() {
 								target: placeText(sheet.target),
 							}),
 						});
-						close();
 					}}
 					onOther={close}
 					onClose={close}

@@ -237,7 +237,9 @@ false)`: at the start, when the app comes to the foreground, when the network
   connected to and the path has to match exactly. A label of another origin is
   named as such; it and any other link or text is never requested or opened, and
   never becomes the code of a new product. A text that the copy knows as the code
-  of a product still opens it.
+  of a product still opens it. The rule for texts is for QR codes only: a
+  one-dimensional barcode is always a code, and typed text with spaces is one too.
+  The entry is emptied after a hit and keeps its text after a miss.
 - Labels carry `PUBLIC_URL` of the server. An app connected to the same server
   under another address (e.g. its LAN IP) takes them for labels of another server.
 - The codes of the labels are part of the offline copy (`labelCode`), so labels
@@ -248,11 +250,12 @@ false)`: at the start, when the app comes to the foreground, when the network
   and, for a movable one, "umziehen". One in another space switches the scanner to
   that space and says so. A product that the open space does not have offers the
   spaces that do.
-- **Moving a container**: after "umziehen" the next label is the target. Refused at
-  once are the container itself, a location inside it, where it already is, and
-  another space (`moveProblem` in `src/lib/places.ts`). Members and managers, online
-  only; the movement id belongs to the confirmation, so trying again after a
-  missing answer moves once.
+- **Moving a container**: after "umziehen" the next label is the target. The app
+  asks the server where both are now (`resolveLabel` with `fresh`). It refuses only
+  the container itself and another space (`moveProblem` in `src/lib/places.ts`);
+  the rest is up to the server, whose refusal is shown in words. Members and
+  managers, online only; the movement id belongs to the confirmation, so trying
+  again after a missing answer moves once.
 
 ## Scan mode
 
@@ -266,13 +269,18 @@ false)`: at the start, when the app comes to the foreground, when the network
 - An unknown code becomes a line that needs a name (with the suggestion of the
   product database); as long as one has none, nothing is booked. Offline only codes
   and labels of the copy count, others are left out with a message.
+- When the list opens and before booking, every line is compared with its product
+  in the copy, else on the server (`checkLines`). Names and packs are taken over, a
+  merged product becomes the kept one. A line whose unit changed or whose product
+  was deleted is marked and stops the booking until it was corrected or removed.
 - "Buchen" puts a receipt per line into the queue in one write, all or none, each
   with the id the line got when it was scanned. The list is empty after that, so a
-  second press books nothing.
-- The list is kept in the kv-store per space, for one account on one server. It
-  survives closing the app; leaving with lines asks whether to keep or discard them.
-  Signing out, changing the server and another account delete it, the settings ask
-  before.
+  second press books nothing. The booked lines are kept beside the list until they
+  are in the queue, so an app killed in between finishes them on its next start.
+- The list is kept in the kv-store per space, for one account on one server
+  (`scanKey`). It survives closing the app and an expired session; leaving with
+  lines asks whether to keep or discard them. Signing out by hand and changing the
+  server delete it, the settings ask before. Another account never sees it.
 
 ## Editing products
 

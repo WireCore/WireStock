@@ -36,6 +36,14 @@ export function getAccount(): string | null {
 	return session?.token ? session.account : null;
 }
 
+/// Where the lists of the scan mode of the signed-in account on this server are;
+/// null without one. Like the queue they outlive an expired session.
+export function scanKey(): string | null {
+	const account = getAccount();
+	const server = serverUrl();
+	return account && server ? `${SCAN_KEY}|${account}|${server}` : null;
+}
+
 export async function setToken(token: string): Promise<void> {
 	await SecureStore.setItemAsync(TOKEN_KEY, token);
 	update({ token, account: null });
@@ -43,8 +51,6 @@ export async function setToken(token: string): Promise<void> {
 
 /// Remembers the account of the token (cache buster) once `me` answered.
 export function setAccount(account: string): void {
-	if (storage.getItemSync(ACCOUNT_KEY) !== account)
-		storage.removeItemSync(SCAN_KEY);
 	storage.setItemSync(ACCOUNT_KEY, account);
 	update({ token: getToken(), account });
 }
@@ -53,7 +59,6 @@ export function setAccount(account: string): void {
 export async function clearSession(): Promise<void> {
 	await SecureStore.deleteItemAsync(TOKEN_KEY);
 	storage.removeItemSync(ACCOUNT_KEY);
-	storage.removeItemSync(SCAN_KEY);
 	update({ token: null, account: null });
 	openCopy(null);
 	await clearCache();
@@ -62,8 +67,9 @@ export async function clearSession(): Promise<void> {
 }
 
 /// Ends the app session on the server (best effort, also offline) and on
-/// the device.
+/// the device. The lists of the scan mode go with it.
 export async function signOut(): Promise<void> {
+	const scanned = scanKey();
 	const token = getToken();
 	const server = serverUrl();
 	if (token && server) {
@@ -93,6 +99,7 @@ export async function signOut(): Promise<void> {
 			clearTimeout(timer);
 		}
 	}
+	if (scanned) storage.removeItemSync(scanned);
 	await clearSession();
 }
 

@@ -3,22 +3,25 @@ import { useState } from 'react';
 import { View } from 'react-native';
 import { t } from '../../i18n';
 
-/// Types what the camera would read: a code or the link of a label.
+/// Types what the camera would read: a code or the link of a label. A hit empties
+/// the field for the next one, a miss gives the text back.
 export function CodeEntry({
 	busy,
 	onCode,
-	clears,
+	many,
 }: {
 	busy: boolean;
-	onCode: (code: string) => void;
-	/// Empties the field for the next one.
-	clears?: boolean;
+	/// Whether it was a hit.
+	onCode: (code: string) => Promise<boolean>;
+	/// For one after the other: the keyboard stays.
+	many?: boolean;
 }) {
 	const [code, setCode] = useState('');
-	function submit() {
-		if (!code.trim()) return;
-		onCode(code);
-		if (clears) setCode('');
+	async function submit() {
+		if (!code.trim() || busy) return;
+		setCode('');
+		// Unless the next one is being typed already.
+		if (!(await onCode(code))) setCode((now) => now || code);
 	}
 	return (
 		<View className="flex-row items-end gap-2">
@@ -31,8 +34,8 @@ export function CodeEntry({
 						autoCapitalize="none"
 						autoCorrect={false}
 						returnKeyType="search"
-						submitBehavior={clears ? 'submit' : undefined}
-						onSubmitEditing={submit}
+						submitBehavior={many ? 'submit' : undefined}
+						onSubmitEditing={() => void submit()}
 						size="lg"
 						mono
 						// JetBrains Mono's contextual ligatures draw "//" apart ("http: //").
@@ -45,9 +48,9 @@ export function CodeEntry({
 				size="lg"
 				loading={busy}
 				disabled={!code.trim()}
-				onPress={submit}
+				onPress={() => void submit()}
 			>
-				{t(clears ? 'scanMode.add' : 'scan.lookup')}
+				{t(many ? 'scanMode.add' : 'scan.lookup')}
 			</Button>
 		</View>
 	);

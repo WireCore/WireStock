@@ -89,7 +89,7 @@ describe('readScan', () => {
 		[` HTTPS://Stock.Example.com/q/l/${CODE.toUpperCase()}\n`, 'location'],
 		[`${OWN}:443/q/l/${CODE}`, 'location'],
 	])('%s is a label of this server', (raw, kind) => {
-		expect(readScan(raw, OWN)).toEqual({
+		expect(readScan(raw, 'qr', OWN)).toEqual({
 			kind: 'label',
 			label: { kind, code: CODE },
 		});
@@ -101,7 +101,7 @@ describe('readScan', () => {
 		[`${OWN}:8443/q/p/${CODE}`, `${OWN}:8443`],
 		[`${OWN}.evil.example/q/l/${CODE}`, `${OWN}.evil.example`],
 	])('%s is a label of another server', (raw, server) => {
-		expect(readScan(raw, OWN)).toEqual({ kind: 'foreign', server });
+		expect(readScan(raw, 'qr', OWN)).toEqual({ kind: 'foreign', server });
 	});
 
 	it.each([
@@ -123,20 +123,36 @@ describe('readScan', () => {
 		'Hello world',
 		'x'.repeat(65),
 	])('%s is neither', (raw) => {
-		expect(readScan(raw, OWN)).toEqual({ kind: 'other' });
+		expect(readScan(raw, 'qr', OWN)).toEqual({ kind: 'other' });
 	});
 
 	it.each(['4006381333931', '4 006381 333931', 'REGAL-A1', 'LOT:12'])(
 		'%s is a code',
 		(raw) => {
-			expect(readScan(raw, OWN)).toEqual({ kind: 'code', code: raw });
+			expect(readScan(raw, 'qr', OWN)).toEqual({
+				kind: 'code',
+				code: raw,
+			});
 		}
 	);
 
+	it('text with spaces is a code in a barcode and when typed', () => {
+		const code = { kind: 'code', code: 'ART 4711' };
+		expect(readScan('ART 4711', 'qr', OWN)).toEqual({ kind: 'other' });
+		expect(readScan('ART 4711', 'barcode', OWN)).toEqual(code);
+		expect(readScan('ART 4711', 'typed', OWN)).toEqual(code);
+		// The entry takes what a QR code holds, so a link is none.
+		expect(readScan('https://example.com/x', 'typed', OWN).kind).toBe(
+			'other'
+		);
+		expect(readScan(`${OWN}/q/l/${CODE}`, 'typed', OWN).kind).toBe('label');
+		expect(readScan('tel:12', 'barcode', OWN).kind).toBe('code');
+	});
+
 	it('a stored code stays one, whatever it looks like', () => {
 		keep('s1', { products: [product('p1', { codes: ['ShelfA1'] })] });
-		expect(readIn('s1', 'Shelf A1').kind).toBe('code');
-		expect(readIn('s1', 'Shelf A2').kind).toBe('other');
+		expect(readIn('s1', 'Shelf A1', 'qr').kind).toBe('code');
+		expect(readIn('s1', 'Shelf A2', 'qr').kind).toBe('other');
 	});
 });
 
@@ -211,6 +227,33 @@ describe('resolveLabel', () => {
 		});
 	});
 
+	it('for a move the server is asked although the copy knows the place', async () => {
+		keep('s1', { locations: [location('box', null, CODE)] });
+		answer({
+			data: {
+				labelTarget: {
+					location: {
+						id: 'box',
+						name: 'box',
+						movable: true,
+						path: [{ id: 'hall', name: 'hall' }],
+					},
+					product: null,
+					spaces: [{ id: 's1', name: 'One' }],
+				},
+			},
+		});
+		expect(await resolveLabel('s1', label, true, true)).toMatchObject({
+			place: { path: [{ id: 'hall' }] },
+		});
+		vi.stubGlobal('fetch', async () => {
+			throw new TypeError('Network failed');
+		});
+		expect(await resolveLabel('s1', label, true, true)).toMatchObject({
+			place: { path: [] },
+		});
+	});
+
 	it('says offline, not unknown, without a network', async () => {
 		expect(await resolveLabel('s1', label, false)).toEqual({
 			kind: 'offline',
@@ -222,7 +265,7 @@ describe('resolveLabel', () => {
 	});
 });
 
-it('a container goes neither into itself, nor below, nor elsewhere', () => {
+it('refuses a move only into itself and to another space, the rest is up to the server', () => {
 	const place = (
 		id: string,
 		path: string[] = [],
@@ -235,14 +278,14 @@ it('a container goes neither into itself, nor below, nor elsewhere', () => {
 		path: path.map((id) => ({ id, name: id })),
 	});
 	const box = place('box', ['hall']);
-	expect(moveProblem(box, place('shelf', ['hall']))).toBeNull();
 	expect(moveProblem(box, box)).toBe('self');
-	expect(moveProblem(box, place('tray', ['hall', 'box']))).toBe('inside');
-	expect(moveProblem(box, place('x', ['hall', 'box', 'tray']))).toBe(
-		'inside'
-	);
-	expect(moveProblem(box, place('hall'))).toBe('there');
 	expect(moveProblem(box, place('shelf', [], 's2'))).toBe('otherSpace');
+	for (const target of [
+		place('shelf', ['hall']),
+		place('hall'),
+		place('tray', ['hall', 'box']),
+	])
+		expect(moveProblem(box, target)).toBeNull();
 });
 
 it('a move is known at once with its label, and is sent again with its id', async () => {

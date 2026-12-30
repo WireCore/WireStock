@@ -369,9 +369,13 @@ function entryOf(b: Booking, occurredAt: string, locale: string): NewEntry {
 }
 
 /// Queues the bookings, all or none, and sends them; the shown stock has them at
-/// once (`stockOf`). A second submit of the same ones changes nothing.
-export function bookAll(bookings: Booking[], locale: string): void {
-	const occurredAt = new Date().toISOString();
+/// once (`stockOf`). A second submit of the same ones changes nothing; one that
+/// may have been sent already needs its `occurredAt` again.
+export function bookAll(
+	bookings: Booking[],
+	locale: string,
+	occurredAt = new Date().toISOString()
+): void {
 	enqueueAll(bookings.map((b) => entryOf(b, occurredAt, locale)));
 	void flush();
 }

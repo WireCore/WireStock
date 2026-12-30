@@ -40,6 +40,7 @@ export function PlaceField({
 	entry: { place, choose, isDefault },
 	missing,
 	label = t('booking.location'),
+	onCreating,
 }: {
 	spaceId: string;
 	locations: Location[];
@@ -47,6 +48,8 @@ export function PlaceField({
 	/// Tried to book without a place.
 	missing: boolean;
 	label?: string;
+	/// The sheet for a new place opened or closed.
+	onCreating?: (open: boolean) => void;
 }) {
 	const tree = useMemo(() => locationTree(locations), [locations]);
 	return (
@@ -73,7 +76,11 @@ export function PlaceField({
 					placeholder={t('booking.location')}
 				/>
 			</Field>
-			<NewPlace spaceId={spaceId} onCreated={choose} />
+			<NewPlace
+				spaceId={spaceId}
+				onCreated={choose}
+				onOpenChange={onCreating}
+			/>
 		</View>
 	);
 }

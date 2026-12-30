@@ -176,8 +176,7 @@ export const en: Record<keyof typeof de, string> = {
 	'label.moveRefused':
 		'The server refused this because the locations changed meanwhile. Scan the container again.',
 	'label.move.self': '“{name}” cannot move into itself.',
-	'label.move.inside': '“{target}” is itself inside “{name}”.',
-	'label.move.there': '“{name}” is already in “{target}”.',
+	'label.moveInside': '“{target}” is itself inside “{name}”.',
 	'label.move.otherSpace':
 		'“{target}” is in another space. Containers move only within a space.',
 	'scanMode.title': 'Scan mode',
@@ -193,11 +192,18 @@ export const en: Record<keyof typeof de, string> = {
 		'This code is not on the device. Without a network it is not added to the list.',
 	'scanMode.count': 'Products scanned: {count}',
 	'scanMode.book': 'Book products ({count})',
-	'scanMode.booked': 'Products stored: {count}.',
-	'scanMode.bookedOffline':
-		'Products stored: {count}. They are sent once you are online again.',
+	'scanMode.booked': 'Products booked: {count}.',
+	'scanMode.bookedUnsent':
+		'Products booked: {count}. Not everything has reached the server yet.',
 	'scanMode.noDate': 'no best-before date',
-	'scanMode.needsName': 'Unknown code, needs a name',
+	'scanMode.needsName': 'Unknown, please name it',
+	'scanMode.gone': 'Deleted, please remove',
+	'scanMode.goneText':
+		'This product does not exist any more. Remove it to book the others.',
+	'scanMode.changed': 'Unit is now {unit}, check the amount',
+	'scanMode.changedText':
+		'The amount was counted in “{before}”, the unit of the product is now “{unit}”. Check the amount and apply it.',
+	'scanMode.looksMissing': 'Check the products marked in red first.',
 	'scanMode.namesMissing': 'Name the unknown codes or remove them.',
 	'scanMode.nameOffline':
 		'Creating a product needs a network. The line stays on the list.',

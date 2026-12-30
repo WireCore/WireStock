@@ -186,8 +186,13 @@ export const canEdit = (
 	space: { readOnlyReason?: string | null; myRole: string } | null | undefined
 ) => !!space && !space.readOnlyReason && space.myRole === 'manager';
 
-export const useCreateProduct = (spaceId: string) =>
+/// `onCreated` also runs when the form was closed meanwhile.
+export const useCreateProduct = (
+	spaceId: string,
+	onCreated?: (product: CopyProduct) => void
+) =>
 	useMutation({
+		onSuccess: onCreated,
 		mutationFn: async (input: {
 			name: string;
 			baseUnit: string;

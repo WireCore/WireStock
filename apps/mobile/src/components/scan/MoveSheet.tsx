@@ -30,7 +30,7 @@ export function MoveSheet({
 }) {
 	const online = useOnline();
 	const [movementId] = useState(newMovementId);
-	const move = useMoveContainer();
+	const move = useMoveContainer(onMoved);
 	const stock = useStock(container.spaceId, {
 		locationId: container.id,
 		search: '',
@@ -62,15 +62,12 @@ export function MoveSheet({
 						loading={move.isPending}
 						onPress={() =>
 							!move.isPending &&
-							move.mutate(
-								{
-									spaceId: container.spaceId,
-									id: container.id,
-									movementId,
-									toParentId: target.id,
-								},
-								{ onSuccess: onMoved }
-							)
+							move.mutate({
+								spaceId: container.spaceId,
+								id: container.id,
+								movementId,
+								toParentId: target.id,
+							})
 						}
 					>
 						{t('label.move')}
@@ -99,7 +96,12 @@ export function MoveSheet({
 						{!refused
 							? t('label.moveNoAnswer')
 							: refused.code === 'VALIDATION'
-								? t('label.moveRefused')
+								? target.path.some((p) => p.id === container.id)
+									? t('label.moveInside', {
+											name: container.name,
+											target: target.name,
+										})
+									: t('label.moveRefused')
 								: errorText(refused)}
 					</Alert>
 				)}

@@ -17,17 +17,20 @@ import { LineRow, LineSheet } from '../../components/scan/ScanLines';
 import { Scanner } from '../../components/scan/Scanner';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { t, useLocale } from '../../i18n';
-import type { Notice } from '../../lib/labels';
+import type { Notice, Source } from '../../lib/labels';
 import { useOnline } from '../../lib/network';
+import { placesNow } from '../../lib/places';
 import { canCreate } from '../../lib/products';
-import { ask } from '../../lib/prompt';
+import { ask, usePrompt } from '../../lib/prompt';
+import { ofSpace, useQueue } from '../../lib/queue';
 import { codeGuard } from '../../lib/resolveCode';
 import {
 	bookScanList,
+	checkLines,
 	clearLines,
+	heldPlace,
 	isReady,
 	scanInto,
-	scanList,
 	setScanPlace,
 	useScanList,
 } from '../../lib/scanList';
@@ -61,12 +64,9 @@ export default function ScanMode() {
 	const [typing, setTyping] = useState(false);
 	const [touched, setTouched] = useState(false);
 	const [notice, setNotice] = useState<Notice | null>(() => {
-		const list = scanList(spaceId);
-		return placeId &&
-			list.lines.length &&
-			list.place &&
-			list.place.id !== placeId
-			? { text: t('scanMode.placeKept', { place: list.place.name }) }
+		const held = heldPlace(spaceId);
+		return placeId && held && held.id !== placeId
+			? { text: t('scanMode.placeKept', { place: held.name }) }
 			: null;
 	});
 	const [last, setLast] = useState<string>();
@@ -74,14 +74,21 @@ export default function ScanMode() {
 	const [failed, setFailed] = useState(false);
 	const [leaving, setLeaving] = useState(false);
 	const [editing, setEditing] = useState<string>();
+	const [booking, setBooking] = useState(false);
+	const [creating, setCreating] = useState(false);
+	const asked = usePrompt() !== null;
+	const { pending, failed: refused } = ofSpace(spaceId, useQueue());
 	const guard = useRef(codeGuard()).current;
 	const success = useResolveClassNames('text-success').color as string;
 
 	useEffect(() => {
-		const list = scanList(spaceId);
-		if (placeId && placeName && (!list.lines.length || !list.place))
+		if (placeId && placeName && !heldPlace(spaceId))
 			setScanPlace(spaceId, { id: placeId, name: placeName });
 	}, [spaceId, placeId, placeName]);
+	// What changed since the list was left; asked again before booking.
+	useEffect(() => {
+		void checkLines(spaceId, online).catch(() => undefined);
+	}, [spaceId, online]);
 
 	usePreventRemove(lines.length > 0 && !leaving, ({ repeat }) => {
 		void ask({ kind: 'scanList', count: lines.length }).then((drop) => {
@@ -93,40 +100,50 @@ export default function ScanMode() {
 		});
 	});
 
-	async function scan(content: string) {
-		if (!space) return;
+	/// Whether it was counted.
+	async function scan(content: string, source: Source): Promise<boolean> {
+		if (!space) return false;
 		setNotice(null);
 		setBooked(0);
 		setLooking((n) => n + 1);
-		const outcome = await scanInto(spaceId, space, content, online);
+		const outcome = await scanInto(spaceId, space, content, online, source);
 		setLooking((n) => n - 1);
-		if (!outcome) return;
+		if (!outcome) return false;
 		if (outcome.kind === 'notice') {
 			Vibration.vibrate(REFUSED);
 			setLast(undefined);
-			return setNotice(outcome.notice);
+			setNotice(outcome.notice);
+			return false;
 		}
 		Vibration.vibrate(60);
-		if (outcome.kind === 'place') return setLast(outcome.place.name);
+		if (outcome.kind === 'place') {
+			setLast(outcome.place.name);
+			return true;
+		}
 		const { product, suggestion, code, unit, quantity } = outcome.line;
 		const name = product?.name ?? suggestion?.name ?? code ?? '';
 		const amount = unit
 			? formatUnits(quantity, unit.name, locale)
 			: formatQuantity(quantity, product?.baseUnit ?? '', locale);
 		setLast(`${name} · ${amount.trimEnd()}`);
+		return true;
 	}
 
-	function onCamera(code: string) {
-		// The guard first: it has to see every report.
-		if (!guard(code) || editing) return;
-		void scan(code);
+	function onCamera(code: string, source: Source) {
+		// The guard first: it has to see every report. Behind a sheet or a
+		// question nothing counts.
+		// shortcut: the picker of an existing place does not tell that it is open,
+		// so scans count behind it; ignore them once WireLayer says so.
+		if (!guard(code) || editing || creating || asked || booking) return;
+		void scan(code, source);
 	}
 
-	function book() {
+	async function book() {
 		setTouched(true);
-		if (!place) return;
+		if (!place || booking) return;
+		setBooking(true);
 		try {
-			const count = bookScanList(spaceId, locale);
+			const count = await bookScanList(spaceId, locale, online);
 			if (!count) return;
 			setTouched(false);
 			setLast(undefined);
@@ -135,6 +152,8 @@ export default function ScanMode() {
 			setBooked(count);
 		} catch {
 			setFailed(true);
+		} finally {
+			setBooking(false);
 		}
 	}
 
@@ -176,8 +195,8 @@ export default function ScanMode() {
 						<View className="px-4 pb-3">
 							<CodeEntry
 								busy={false}
-								clears
-								onCode={(code) => void scan(code)}
+								many
+								onCode={(code) => scan(code, 'typed')}
 							/>
 						</View>
 					) : (
@@ -203,19 +222,22 @@ export default function ScanMode() {
 							<Text variant="muted">{t('scanMode.hint')}</Text>
 						)}
 					</View>
-					<ScrollView
-						className="flex-1"
-						contentContainerClassName="gap-4 px-4 pb-4"
-						keyboardShouldPersistTaps="handled"
-					>
-						{notice && (
+					{/* Not in the list, which may be scrolled away from it. */}
+					{notice && (
+						<View className="px-4 pb-3">
 							<Alert
 								status="warn"
 								title={notice.title && t(notice.title)}
 							>
 								{notice.text}
 							</Alert>
-						)}
+						</View>
+					)}
+					<ScrollView
+						className="flex-1"
+						contentContainerClassName="gap-4 px-4 pb-4"
+						keyboardShouldPersistTaps="handled"
+					>
 						{booked > 0 && (
 							<Alert
 								status="success"
@@ -238,9 +260,9 @@ export default function ScanMode() {
 								}
 							>
 								{t(
-									online
-										? 'scanMode.booked'
-										: 'scanMode.bookedOffline',
+									pending.length || refused.length
+										? 'scanMode.bookedUnsent'
+										: 'scanMode.booked',
 									{ count: String(booked) }
 								)}
 							</Alert>
@@ -250,11 +272,13 @@ export default function ScanMode() {
 							locations={locations ?? []}
 							label={t('scanMode.place')}
 							missing={touched && !place}
+							onCreating={setCreating}
 							entry={{
 								place,
 								isDefault: false,
 								choose: (id) => {
-									const next = locations?.find(
+									// One just created is not in `locations` yet.
+									const next = placesNow(spaceId)?.find(
 										(l) => l.id === id
 									);
 									if (next)
@@ -298,9 +322,11 @@ export default function ScanMode() {
 						{touched && lines.length > 0 && (!place || unready) && (
 							<Alert status="danger" variant="simple">
 								{t(
-									place
-										? 'scanMode.namesMissing'
-										: 'booking.locationMissing'
+									!place
+										? 'booking.locationMissing'
+										: lines.some((l) => !l.product)
+											? 'scanMode.namesMissing'
+											: 'scanMode.looksMissing'
 								)}
 							</Alert>
 						)}
@@ -308,7 +334,8 @@ export default function ScanMode() {
 							size="lg"
 							block
 							disabled={!lines.length || looking > 0}
-							onPress={book}
+							loading={booking}
+							onPress={() => void book()}
 						>
 							{t('scanMode.book', {
 								count: String(lines.length),
@@ -324,7 +351,12 @@ export default function ScanMode() {
 					space={space}
 					line={line}
 					online={online}
-					onClose={() => setEditing(undefined)}
+					onClose={() =>
+						// Not another one that was opened since.
+						setEditing((open) =>
+							open === line.id ? undefined : open
+						)
+					}
 				/>
 			)}
 		</KeyboardAvoidingView>

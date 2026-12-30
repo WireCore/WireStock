@@ -2,7 +2,13 @@ import type { VariablesOf } from '@graphql-typed-document-node/core';
 import { useMutation } from '@tanstack/react-query';
 import { gql, GqlError } from './api';
 import { locationsKey } from './context';
-import { copyDb, writeRows, type CopyLocation } from './copy';
+import {
+	copyDb,
+	copyLocations,
+	readableCopy,
+	writeRows,
+	type CopyLocation,
+} from './copy';
 import { syncSpace } from './copySync';
 import { queryClient } from './queryClient';
 import type { LabelledPlace } from './labels';
@@ -27,6 +33,13 @@ export const PLACE_TYPES = [
 	'container',
 	'other',
 ] as const satisfies readonly PlaceType[];
+
+/// The places of a space as they are known at this moment, also right after one
+/// was created; undefined when none were loaded.
+export const placesNow = (spaceId: string): CopyLocation[] | undefined =>
+	readableCopy(spaceId)
+		? copyLocations(spaceId)
+		: queryClient.getQueryData<CopyLocation[]>(locationsKey(spaceId));
 
 /// Sends a change of a place and puts the answer where the screens read it.
 async function send(
@@ -78,17 +91,14 @@ export const createPlace = (input: PlaceInput) =>
 				.createLocation
 	);
 
-/// Why a container cannot go to a target; null when it can. As the server
-/// decides it (`moveContainer` in LocationService.ts), which also refuses what
-/// changed since.
+/// Why a container can never go to a target, however old the places here are. The
+/// rest is up to the server (`moveContainer` in LocationService.ts).
 export function moveProblem(
 	container: LabelledPlace,
 	target: LabelledPlace
-): 'otherSpace' | 'self' | 'inside' | 'there' | null {
+): 'otherSpace' | 'self' | null {
 	if (target.spaceId !== container.spaceId) return 'otherSpace';
-	if (target.id === container.id) return 'self';
-	if (target.path.some((p) => p.id === container.id)) return 'inside';
-	return container.path.at(-1)?.id === target.id ? 'there' : null;
+	return target.id === container.id ? 'self' : null;
 }
 
 /// Moves a container with its content, online only. The server does it once per
@@ -116,8 +126,13 @@ export async function moveContainer({
 	}
 }
 
-export const useMoveContainer = () =>
-	useMutation({ mutationFn: moveContainer, networkMode: 'always' });
+/// `onMoved` also runs when the sheet was closed meanwhile.
+export const useMoveContainer = (onMoved: () => void) =>
+	useMutation({
+		mutationFn: moveContainer,
+		networkMode: 'always',
+		onSuccess: onMoved,
+	});
 
 /// Offline it fails at once instead of waiting for the network.
 export const useCreatePlace = () =>

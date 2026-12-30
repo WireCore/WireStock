@@ -3,6 +3,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { Camera } from 'lucide-react-native';
 import { Linking, View } from 'react-native';
 import { t } from '../../i18n';
+import type { Source } from '../../lib/labels';
 
 /// The camera over the free height with a frame and the supported code types;
 /// asks for permission first and explains why. Without permission the manual
@@ -14,7 +15,7 @@ export function Scanner({
 }: {
 	/// A strip above a list instead of the free height.
 	compact?: boolean;
-	onCode: (code: string) => void;
+	onCode: (code: string, source: Source) => void;
 }) {
 	const [permission, request] = useCameraPermissions();
 	const size = compact ? '' : 'flex-1';
@@ -68,7 +69,9 @@ export function Scanner({
 							'qr',
 						],
 					}}
-					onBarcodeScanned={({ data }) => onCode(data)}
+					onBarcodeScanned={({ data, type }) =>
+						onCode(data, type === 'qr' ? 'qr' : 'barcode')
+					}
 					accessibilityLabel={t('scan.hint')}
 				/>
 				{/* The frame where the code belongs; not a crop, the whole picture is read. */}
