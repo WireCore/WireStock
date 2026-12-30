@@ -101,6 +101,7 @@ export default function MergeEdit() {
 										: t(FIELD_LABELS[f.field])
 								}
 								required
+								orientation="vertical"
 								value={choices.get(f.key) ?? null}
 								onValueChange={(choice) =>
 									setChoices(
