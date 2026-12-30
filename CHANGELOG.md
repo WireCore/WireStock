@@ -64,11 +64,15 @@ All notable changes to WireStock. The format follows
   Closing books the differences as corrections, which the history shows as
   "Inventur" with a link; the result can be saved as a PDF. While a count is
   open, its locations and counted products cannot be deleted, and products
-  counted in it cannot be merged.
+  counted in it cannot be merged. Counting per date again starts with empty
+  fields and needs every date that was counted before.
 - App: stock counts at the shelf. The open counts of a space with their progress;
   scan the next product or tap it and enter the amount, in a unit or per
-  best-before date. Works offline, the counts are sent later. A summary shows the
+  best-before date, also for a date that is not in stock. Works offline, the counts
+  are sent later. A summary shows the
   differences and what was not counted before the count is handed in for checking.
+- Members of a space see, count and book the products they created themselves, also
+  before there is any stock of them (products created from this version on).
 - Change log for managers ("Änderungen" in the history of a space): who changed
   products, codes, units, minimum stock, locations, stock counts, permissions,
   invitations, imports and the settings of the space, and from what to what. It
@@ -121,7 +125,8 @@ All notable changes to WireStock. The format follows
 - API: `sentAt` when booking and counting, so that a wrong clock of a device does
   no harm.
 - API: `countSessions`, `countSession`, `startCount`, `countLine`, `submitCount`,
-  `reopenCount`, `closeCount`, `cancelCount`, `Movement.countSessionId` and
+  `reopenCount`, `closeCount`, `cancelCount`, `lines(countedOnly: true)` of a
+  count, `Movement.countSessionId` and
   `GET /api/v1/counts/:id/protocol.pdf`.
 - API: `GET /api/v1/chat-clients`, `DELETE /api/v1/chat-clients/:id`,
   `GET /api/v1/chat-clients/name`, and `mcpUrl` in `GET /api/v1/instance`.

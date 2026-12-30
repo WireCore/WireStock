@@ -289,18 +289,25 @@ false)`: at the start, when the app comes to the foreground, when the network
   stays in the web app. Members and managers of a writable space count and hand in,
   viewers only look.
 - The open counts belong to the offline copy: every sync loads them after the
-  changes (`src/lib/countData.ts`), the pages again every 30 s while open. Only
-  counted lines are stored. The open ones are what the shown stock, with the
+  changes (`src/lib/countData.ts`), the pages again every 30 s while open. If only
+  the counts do not load, the stock is up to date all the same. Only counted lines
+  are asked for (`lines(countedOnly: true)`) and stored. The open ones are what the shown stock, with the
   waiting bookings, has at the places of the count (`shownCount` in
   `src/lib/counts.ts`).
 - The next product is scanned (code, pack code or label) or tapped. The label of a
   location makes it the place of what follows. A product that is not on the list is
   found by its code or the search and counted at a location of the count, an
   unknown code can be created first (online). The list does not tell what is
-  expected before a line was counted.
+  expected before a line was counted. The location is preset only where it is clear
+  (`presetPlace`), otherwise saving asks for it. The answer of a scan that comes
+  while a sheet is open is dropped.
 - An amount goes in as a sum or, with several dates or opened packs, row by row, in
-  a unit of the product. 0 is a count, an empty field is none; rows left empty stay
-  as they are.
+  a unit of the product. 0 is a count, an empty field is none. "Anderes MHD" adds a
+  row for a date that is not in stock.
+- A recount starts with empty fields; the earlier amount is only a hint, since
+  stock may have been booked in between. Row by row every row counted before is
+  needed again, as the new count replaces the whole old one; rows nobody counted
+  may stay empty (`typedRows`).
 - A count goes into the queue (`countLine`) with its id, `countedAt` stored once and
   `sentAt` new per attempt, and with the line as it makes it: the amount expected is
   the stock at that moment, so later bookings do not change it. It changes no stock
@@ -312,8 +319,8 @@ false)`: at the start, when the app comes to the foreground, when the network
   online. While a count of this session waits or is in „Prüfen“, it is not handed
   in.
 - A count the server refuses for good (count closed, cancelled or handed in before,
-  location not part of it, product merged or deleted) goes to „Prüfen“ with what
-  happened to the amount. Only one that came after the hand-in can be sent again,
+  location not part of it, product merged, deleted or not visible) goes to „Prüfen“
+  with what happened to the amount. Only one that came after the hand-in can be sent again,
   for when a manager reopens the count.
 
 ## Editing products
