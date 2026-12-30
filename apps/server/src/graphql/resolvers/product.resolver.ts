@@ -1,3 +1,4 @@
+import { lastChanges } from '../../services/AuditService.js';
 import { imageUrl } from '../../services/FileService.js';
 import { withinLimit } from '../../services/LimitService.js';
 import * as MergeService from '../../services/MergeService.js';
@@ -12,6 +13,7 @@ import { assertRateLimit } from '../../lib/rateLimits.js';
 import { fileLocale } from '../../routes/export.route.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
+import { auditView } from '../policies/audit.policy.js';
 import { assertFileAttachable } from '../policies/file.policy.js';
 import {
 	assertCatalogRole,
@@ -86,6 +88,39 @@ export const productResolvers = {
 			await requireUser(ctx);
 			await assertProductRole(ctx, spaceId, productId, 'viewer');
 			return MinStockService.getSetting({ spaceId, productId });
+		},
+		productChanges: async (
+			_: unknown,
+			{ spaceId, productId }: OfProduct,
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			// The names follow the rules of the change log.
+			const view = await auditView(ctx, spaceId);
+			const ownerKey = await ownerOfSpace(spaceId);
+			const product = await ProductService.findProduct(
+				await visibleProductFilter(ctx, ownerKey),
+				ProductService.idOrMerged(productId)
+			);
+			if (!product) return { product, fields: [] };
+			const { minQuantity } = await MinStockService.getSetting({
+				spaceId,
+				productId: product.id,
+			});
+			return {
+				product,
+				fields: await lastChanges(view, product.id, {
+					name: product.name,
+					category: product.category,
+					shelfLifeDays: product.shelfLifeDays,
+					openedLifeDays: product.openedLifeDays,
+					// As `setSetting` records it.
+					minQuantity: minQuantity && {
+						amount: minQuantity.toString(),
+						unit: product.baseUnit,
+					},
+				}),
+			};
 		},
 		mergePreview: async (
 			_: unknown,

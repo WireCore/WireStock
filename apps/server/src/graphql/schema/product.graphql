@@ -134,7 +134,25 @@ input LinkProductInput {
 	replace: Boolean! = false
 }
 
+"Who gave a field the value it has now, and when."
+type ProductFieldChange {
+	"name, category, shelfLifeDays, openedLifeDays or minQuantity (of the space)."
+	field: String!
+	"Null for a person the caller may not know, and for a deleted account."
+	person: String
+	at: DateTime!
+}
+
+type ProductChanges {
+	"For a merged product the one that was kept, null for a deleted one."
+	product: Product
+	"Without the fields nothing is recorded for."
+	fields: [ProductFieldChange!]!
+}
+
 extend type Query {
+	"Manager, like the edits of a product. For an edit that was refused: what became of the product, and who changed it."
+	productChanges(spaceId: ID!, productId: ID!): ProductChanges!
 	"Manager. Refuses what mergeProducts refuses, except for too many units."
 	mergePreview(spaceId: ID!, keepId: ID!, dropId: ID!): MergePreview!
 	productSetting(spaceId: ID!, productId: ID!): ProductSpaceSetting!

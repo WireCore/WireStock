@@ -168,6 +168,8 @@ export type AuditFilter = {
 	personId?: string | null;
 	from?: Date | null;
 	to?: Date | null;
+	/// Not in the API.
+	targetId?: string;
 };
 
 const PAGE = 50;
@@ -214,11 +216,12 @@ export async function auditPage(
 	cursor?: string | null,
 	take = PAGE
 ) {
-	const { area, personId, from, to } = filter;
+	const { area, personId, from, to, targetId } = filter;
 	const where: Prisma.AuditEventWhereInput[] = [
 		{
 			...(area && { area }),
 			...(personId && { personId }),
+			...(targetId && { targetId }),
 			at: { ...(from && { gte: from }), ...(to && { lt: to }) },
 		},
 	];
@@ -271,6 +274,34 @@ export async function auditPage(
 export type AuditEntry = Awaited<
 	ReturnType<typeof auditPage>
 >['entries'][number];
+
+/// Who gave these fields of a product the value they have `now`, and when. A
+/// value that came another way (e.g. an import) has no entry: naming the person
+/// of the change before would be wrong.
+/// shortcut: looks at the last 50 changes of the product, page on when people
+/// miss names of older ones.
+export async function lastChanges(
+	view: AuditView,
+	productId: string,
+	now: Fields
+) {
+	const { entries } = await auditPage(view, { targetId: productId });
+	return Object.entries(now).flatMap(([field, value]) => {
+		const last = entries.find((e) => field in ((e.after ?? {}) as Fields));
+		if (!last) return [];
+		// eslint-disable-next-line security/detect-object-injection -- own keys
+		const recorded = (last.after as Fields)[field];
+		return changed({ [field]: recorded }, { [field]: value })
+			? []
+			: [
+					{
+						field,
+						person: last.hidden ? null : last.personName || null,
+						at: last.at,
+					},
+				];
+	});
+}
 
 /// The people the filter offers: those the caller may see a change of.
 export async function auditPeople(view: AuditView) {

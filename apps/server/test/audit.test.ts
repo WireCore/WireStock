@@ -369,6 +369,133 @@ describe('who sees what', () => {
 	});
 });
 
+describe('the last change of a product', () => {
+	const CHANGES = `query ($spaceId: ID!, $productId: ID!) {
+		productChanges(spaceId: $spaceId, productId: $productId) {
+			product { id }
+			fields { field person at }
+		}
+	}`;
+	type Changes = {
+		product: { id: string } | null;
+		fields: { field: string; person: string | null; at: string }[];
+	};
+	const of = async (auth: Auth, spaceId: string, productId: string) => {
+		const { product, fields } = await ok<Changes>(auth, CHANGES, {
+			spaceId,
+			productId,
+		});
+		return {
+			id: product?.id,
+			fields: fields.map((f) => `${f.field}: ${f.person}`),
+		};
+	};
+
+	it('is for who may edit it', async () => {
+		const { owner, spaceId, product } = await setup();
+		const { id: productId } = await product('Milch');
+		for (const [name, code] of [
+			['viewer', 'A-FORBIDDEN'],
+			['member', 'A-FORBIDDEN'],
+			['manager', undefined],
+			['stranger', 'NOT_FOUND'],
+		] as const) {
+			const who = await user(name);
+			if (name !== 'stranger') await grant(spaceId, who.userId, name);
+			const res = await gql(who, CHANGES, { spaceId, productId });
+			expect(res.errors?.[0]?.extensions.code, name).toBe(code);
+		}
+		const res = await gql(null, CHANGES, { spaceId, productId });
+		expect(res.errors?.[0]?.extensions.code).toBe('A-AUTH');
+		// A product of another owner is not there.
+		const other = await user('other');
+		const theirs = await spaceOf({ ownerUserId: other.userId }, 'Theirs');
+		expect(await of(other, theirs, productId)).toEqual({
+			id: undefined,
+			fields: [],
+		});
+		expect(await of(owner, spaceId, productId)).toEqual({
+			id: productId,
+			fields: [],
+		});
+	});
+
+	it('names who set the value of each field, not who changed something else', async () => {
+		const { owner, spaceId, product, call } = await setup();
+		const { id } = await product('Milch');
+		const paul = await user('paul');
+		await grant(spaceId, paul.userId, 'manager');
+		await ok(paul, M.updateProduct, {
+			spaceId,
+			id,
+			input: { category: 'Frische', shelfLifeDays: 28, revision: 1 },
+		});
+		await ok(paul, M.setProductSetting, {
+			spaceId,
+			productId: id,
+			input: { minQuantity: '2.50', revision: 0 },
+		});
+		await call('updateProduct', {
+			id,
+			input: { shelfLifeDays: null, revision: 2 },
+		});
+		await call('addProductCode', { id, code: '1' });
+		expect((await of(owner, spaceId, id)).fields).toEqual([
+			'category: paul@example.com',
+			'shelfLifeDays: owner@example.com',
+			'minQuantity: paul@example.com',
+		]);
+		// A value nobody is recorded for.
+		await prisma.product.update({
+			where: { id },
+			data: { category: 'Import' },
+		});
+		expect((await of(owner, spaceId, id)).fields).toEqual([
+			'shelfLifeDays: owner@example.com',
+			'minQuantity: paul@example.com',
+		]);
+	});
+
+	it('does not name people of spaces the caller cannot open', async () => {
+		const { owner, spaceId: shop, product } = await setup();
+		const { id } = await product('Milch');
+		const flat = await spaceOf({ ownerUserId: owner.userId }, 'Wohnung');
+		const [here, there] = [await user('here'), await user('there')];
+		await grant(shop, here.userId, 'manager');
+		await grant(flat, there.userId, 'manager');
+		await ok(there, M.updateProduct, {
+			spaceId: flat,
+			id,
+			input: { category: 'Frische', revision: 1 },
+		});
+		await ok(there, M.setProductSetting, {
+			spaceId: flat,
+			productId: id,
+			input: { minQuantity: '5', revision: 0 },
+		});
+		expect((await of(here, shop, id)).fields).toEqual(['category: null']);
+		expect((await of(owner, shop, id)).fields).toEqual([
+			'category: there@example.com',
+		]);
+	});
+
+	it('leads from a merged product to the kept one, from a deleted one nowhere', async () => {
+		const { owner, spaceId, product, call } = await setup();
+		const [keep, drop] = [await product('Hafer'), await product('Alt')];
+		await call('mergeProducts', { keepId: keep.id, dropId: drop.id });
+		expect((await of(owner, spaceId, drop.id)).id).toBe(keep.id);
+		const { revision } = await prisma.product.findUniqueOrThrow({
+			where: { id: keep.id },
+		});
+		await call('deleteProduct', { id: keep.id, revision });
+		for (const { id } of [keep, drop])
+			expect(await of(owner, spaceId, id)).toEqual({
+				id: undefined,
+				fields: [],
+			});
+	});
+});
+
 describe('what is recorded', () => {
 	it('products, their units, codes, picture and settings', async () => {
 		const { spaceId, call, product, place, file, recorded } = await setup();
