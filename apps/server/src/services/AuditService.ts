@@ -343,7 +343,7 @@ export async function tieInvites(db: Tx, userId?: string) {
 	// Read first: an UPDATE over the table would wait for every change that is
 	// just being recorded. The join by collation finds the account by its index,
 	// the binary one tells `a` from `á`.
-	// shortcut: reads the whole log, index `targetName` when that takes too long.
+	// The index gives the invitations of nobody yet, not the whole log.
 	const found = await db.$queryRaw<{ id: bigint; userId: string }[]>`
 		SELECT e.id, u.id AS userId FROM AuditEvent e
 		JOIN \`User\` u ON u.email = e.targetName

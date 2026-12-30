@@ -815,7 +815,8 @@ model AuditEvent {
   @@index([scope, at])
   @@index([scope, personId, at])
   @@index([personId])
-  @@index([targetUserId])
+  /// With the kind for `tieInvites`: invitations of no account yet.
+  @@index([targetUserId, targetKind])
   @@index([targetId])
 }
 
