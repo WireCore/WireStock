@@ -1162,6 +1162,19 @@ export async function bookIn(
 	let expiresOn = picked ? picked.expiresOn : (input.expiresOn ?? null);
 	let delta = q;
 	let first: Row | undefined;
+	// Goods without a number, marked before this booking.
+	const unnamed =
+		product.tracking === 'none' || !input.occurredAt
+			? []
+			: await tx.stockItem.findMany({
+					where: {
+						productId: product.id,
+						locationId: { in: to ? [at.id, to.id] : [at.id] },
+						lotId: null,
+						needsReview: true,
+						quantity: { gt: 0 },
+					},
+				});
 	const changes: RowChange[] = [];
 	switch (input.type) {
 		case 'receive': {
@@ -1310,13 +1323,14 @@ export async function bookIn(
 	});
 	if (input.occurredAt) {
 		// Same moment as the booking, so a count made later sees neither.
-		for (const late of await alreadyCounted(
+		const seen = await alreadyCounted(
 			tx,
 			input.productId ?? product.id,
 			product.id,
 			input.occurredAt,
 			changes
-		)) {
+		);
+		for (const late of seen) {
 			const { back, open } = await takenBack(
 				tx,
 				product.id,
@@ -1343,6 +1357,16 @@ export async function bookIn(
 					data: { needsReview: true },
 				});
 			}
+		}
+		// Taking it back says nothing about those; a count by hand does.
+		if (seen.length && !changes.some((c) => c.set)) {
+			await tx.stockItem.updateMany({
+				where: {
+					id: { in: unnamed.map((r) => r.id) },
+					quantity: { not: 0 },
+				},
+				data: { needsReview: true },
+			});
 		}
 	}
 	await assertSerials(tx, changes);

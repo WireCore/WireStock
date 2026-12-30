@@ -100,10 +100,11 @@ input CountRowInput {
 	all rows with these dates together; what is there beyond the known lots goes to
 	the row without one. A device is counted as 0 or 1 (SERIAL_COUNT).
 	Any lot of the product, also one this space never had: a device may turn up
-	here. With expiresOn (null too) and openedOn of a row that is there it is that
-	row. Without a date it is the lot's only row there; with several it is refused
-	(LOT_ROWS), without one it gets the lot's date. Another date than the lot's is
-	refused for an unopened row (LOT_DATE).
+	here. It finds the row that is there: by expiresOn (null too), by the lot's
+	date also the one without a date, else the only one. openedOn limits it to
+	unopened (null) or opened rows; left out it means any. Several are refused
+	(LOT_ROWS), and so is a date neither the lot nor a row has (LOT_DATE). A new
+	row only where the lot has none, or none opened so.
 	"""
 	lotId: ID
 	quantity: Decimal!

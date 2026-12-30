@@ -1066,6 +1066,160 @@ describe('stock counts', () => {
 		}
 	});
 
+	it('a batch dated later is counted where it lies, by its date too', async () => {
+		const t = await setup();
+		await t.book('receive', '5', { lotCode: 'A' });
+		await t.book('receive', '1', {
+			lotCode: 'A',
+			expiresOn: JAN,
+			locationId: t.other,
+		});
+		const id = await t.start();
+		await t.count(id, {
+			rows: [
+				{
+					lotId: await t.lotId('A'),
+					expiresOn: JAN,
+					quantity: '5',
+				},
+			],
+		});
+		await t.close(id);
+		expect(await t.stock()).toEqual(['A 5']);
+	});
+
+	it('whatever dates a count sends, it finds the row or is refused', async () => {
+		const t = await setup();
+		const { id: lotId } = await prisma.lot.create({
+			data: {
+				productId: t.salmon,
+				kind: 'batch',
+				code: 'A',
+				expiresOn: new Date(JAN),
+			},
+		});
+		const OPENED = '2026-12-01';
+		const OWN = '2026-12-31';
+		// The rows that can lie there: undated, dated, an opened pack with its own
+		// date and one without.
+		const ROWS = {
+			U: [null, null],
+			D: [JAN, null],
+			P: [OWN, OPENED],
+			Q: [null, OPENED],
+		} as const;
+		// One line for each openedOn: left out, null, that of the pack, another.
+		// In it expiresOn: left out, null, the lot's, another, that of the pack.
+		// R: LOT_ROWS, T: LOT_DATE, n: a new unopened row, o: a new opened one.
+		const table: Record<string, string[]> = {
+			'': ['nnnTT', 'nnnTT', 'ooooo', 'ooooo'],
+			U: ['UUUTT', 'UUUTT', 'ooooo', 'ooooo'],
+			D: ['DDDTT', 'DDDTT', 'ooooo', 'ooooo'],
+			UD: ['RUDTT', 'RUDTT', 'ooooo', 'ooooo'],
+			P: ['PPPTP', 'nnnTT', 'PPPTP', 'ooooo'],
+			UP: ['RUUTP', 'UUUTT', 'PPPTP', 'ooooo'],
+			DP: ['RRDTP', 'DDDTT', 'PPPTP', 'ooooo'],
+			UDP: ['RUDTP', 'RUDTT', 'PPPTP', 'ooooo'],
+			Q: ['QQQTT', 'nnnTT', 'QQQTT', 'ooooo'],
+			UQ: ['RRRTT', 'UUUTT', 'QQQTT', 'ooooo'],
+		};
+		const id = await t.start();
+		const found: typeof table = {};
+		for (const held of Object.keys(table)) {
+			await prisma.stockItem.deleteMany();
+			const rows = [...held].map((r) => ROWS[r as keyof typeof ROWS]);
+			await prisma.stockItem.createMany({
+				data: rows.map(([expiresOn, openedOn]) => ({
+					spaceId: t.spaceId,
+					productId: t.salmon,
+					locationId: t.shelf,
+					lotId,
+					expiresOn: expiresOn && new Date(expiresOn),
+					openedOn: openedOn && new Date(openedOn),
+					quantity: 5,
+				})),
+			});
+			found[held] = [];
+			for (const openedOn of [undefined, null, OPENED, '2026-12-02']) {
+				let cells = '';
+				for (const expiresOn of [undefined, null, JAN, FEB, OWN]) {
+					const input = t.countInput(id, {
+						rows: [{ lotId, expiresOn, openedOn, quantity: '5' }],
+					});
+					const reason = reasonOf(
+						await gql(t.owner, COUNT, { input })
+					);
+					if (reason) {
+						cells +=
+							{ LOT_ROWS: 'R', LOT_DATE: 'T' }[reason] ?? reason;
+						continue;
+					}
+					const entry = await prisma.countEntry.findUniqueOrThrow({
+						where: { id: input.id },
+					});
+					const [row] = entry.rows as RowChange[];
+					const at = rows.findIndex(
+						(r) => r[0] === row!.expiresOn && r[1] === row!.openedOn
+					);
+					if (at >= 0) cells += held.charAt(at);
+					else {
+						expect(row).toMatchObject({
+							expiresOn: expiresOn ?? JAN,
+							openedOn: openedOn ?? null,
+						});
+						cells += openedOn ? 'o' : 'n';
+					}
+				}
+				found[held].push(cells);
+			}
+		}
+		expect(found).toEqual(table);
+	});
+
+	it.each([true, false])(
+		'a late booking leaves review marks alone (%s)',
+		async (marked) => {
+			const t = await setup();
+			await t.book('receive', '5', {
+				expiresOn: JAN,
+				occurredAt: at(-59),
+			});
+			await t.book('receive', '5', {
+				lotCode: 'L1',
+				expiresOn: FEB,
+				occurredAt: at(-59),
+			});
+			const id = await t.start();
+			await t.count(id, { quantity: '7', countedAt: at(-30) });
+			await t.close(id);
+			const marks = async () =>
+				(
+					await prisma.stockItem.findMany({
+						where: { needsReview: true },
+					})
+				).map((r) => r.quantity.toString());
+			const mark = (quantity: string) => (marked ? [quantity] : []);
+			await t.book('receive', '1', { expiresOn: JAN });
+			if (!marked)
+				await prisma.stockItem.updateMany({
+					data: { needsReview: false },
+				});
+			await t.book('consume', '3', {
+				lotId: await t.lotId('L1'),
+				occurredAt: at(-40),
+			});
+			expect(await t.stock()).toEqual(['- 6', 'L1 2']);
+			expect(await marks()).toEqual(mark('6'));
+			// Here the booking itself makes the row negative for a moment.
+			await t.book('consume', '7', {
+				expiresOn: JAN,
+				occurredAt: at(-40),
+			});
+			expect(await t.stock()).toEqual(['- 6', 'L1 2']);
+			expect(await marks()).toEqual(mark('6'));
+		}
+	);
+
 	it('a batch without a date cannot get one by a count', async () => {
 		const t = await setup();
 		await t.book('receive', '5', { lotCode: 'A' });
@@ -1765,7 +1919,9 @@ describe('for any order of bookings', () => {
 					'countLate',
 				]);
 				if (type.startsWith('count')) {
-					const before = at(0);
+					// Just before this count, or before some earlier ones too.
+					const old = random(2) === 1;
+					const before = old ? at(-1) : at(0);
 					const id = await t.start([here]);
 					const rows =
 						type === 'countRows'
@@ -1858,6 +2014,8 @@ describe('for any order of bookings', () => {
 						await ok(t.owner, BOOK, { input });
 						lateBookings++;
 						if (
+							// By an earlier count or by hand it may be there since.
+							!old &&
 							late === 'consume' &&
 							gone?.kind === 'serial' &&
 							gone.id !== fixed?.lotId

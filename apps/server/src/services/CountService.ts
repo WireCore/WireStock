@@ -18,7 +18,7 @@ import {
 	openLines,
 	rowKey,
 	type RowKey,
-	rowsOfLot,
+	rowsHeld,
 	type StoredRow,
 } from './CountState.js';
 import type { ExportLocale } from './ExportService.js';
@@ -525,6 +525,9 @@ export async function countLine(
 		await assertNotMergedSince(tx, product, at);
 		const { base, ...sums } = await amounts(tx, product.id, input);
 		const place = { productId: product.id, locationId: input.locationId };
+		const held = input.rows?.some((r) => r.lotId)
+			? await rowsHeld(tx, spaceId, place, at)
+			: [];
 		const counted: CountedRow[] = [];
 		for (const [i, key] of (keys ?? []).entries()) {
 			const lotId = 'lotId' in key && key.lotId;
@@ -535,7 +538,7 @@ export async function countLine(
 				...(lot &&
 					datesOf(
 						lot,
-						await rowsOfLot(tx, spaceId, place, at, lot.id),
+						held.filter((r) => r.lotId === lot.id),
 						input.rows!.at(i)!
 					)),
 				...(lot && { lotId: lot.id }),
@@ -572,37 +575,36 @@ export async function countLine(
 	});
 }
 
-/// The dates of the row somebody counted of a lot. `held`: its rows there; one
-/// of them with exactly the dates sent (null is one, left out is not) is it.
-/// Without a date it is the only row, else the date belongs to the lot.
+/// The dates of the row somebody counted of a lot. `held`: its rows there. The
+/// date sent (null is one, left out is not) names the row that has it, else the
+/// lot's date names the undated one. Without a match it is the only row; a new
+/// one only where the lot has none, opened or unopened as sent.
 function datesOf(
 	lot: Lot,
 	held: RowKey[],
 	sent: { expiresOn?: Date | null; openedOn?: Date | null }
-) {
+): Pick<RowKey, 'expiresOn' | 'openedOn'> {
+	const lotDate = dayText(lot.expiresOn);
 	const expiresOn = dayText(sent.expiresOn ?? null);
 	const openedOn = dayText(sent.openedOn ?? null);
-	const dates = { expiresOn, openedOn };
-	const fits = held.filter(
+	const there = held.filter(
 		(r) => sent.openedOn === undefined || r.openedOn === openedOn
 	);
-	if (
-		sent.expiresOn !== undefined &&
-		fits.some((r) => r.expiresOn === expiresOn && r.openedOn === openedOn)
-	)
-		return dates;
-	if (expiresOn) {
-		if (!openedOn && expiresOn !== dayText(lot.expiresOn))
-			otherLotDate(lot);
-		return dates;
+	const dated = (date: string | null) =>
+		there.filter((r) => r.expiresOn === date);
+	let rows = sent.expiresOn === undefined ? [] : dated(expiresOn);
+	if (!rows.length && expiresOn && expiresOn !== lotDate) {
+		// Only an opened pack has a date of its own.
+		if (!openedOn || there.length) otherLotDate(lot);
+		return { expiresOn, openedOn };
 	}
-	if (fits.length > 1) {
+	if (!rows.length && expiresOn) rows = dated(null);
+	if (!rows.length) rows = there;
+	if (rows.length > 1) {
 		invalid('The lot lies in several rows here: name one', 'LOT_ROWS');
 	}
-	const [row] = fits;
-	return row
-		? { expiresOn: row.expiresOn, openedOn: row.openedOn }
-		: { expiresOn: dayText(lot.expiresOn), openedOn };
+	const [row = { expiresOn: lotDate, openedOn }] = rows;
+	return { expiresOn: row.expiresOn, openedOn: row.openedOn };
 }
 
 /// Somebody who counted before two products became one counted only one of
