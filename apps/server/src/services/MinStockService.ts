@@ -14,6 +14,7 @@ import {
 	unitsQuery,
 	withCodes,
 } from './ProductService.js';
+import { tellOthers } from './PushService.js';
 import { lockSpace } from './SpaceService.js';
 
 type Tx = Prisma.TransactionClient;
@@ -32,10 +33,54 @@ export const OPEN = { checkedAt: null, removedAt: null };
 /// Of every transaction that waits for the locks of a booking: closing a big
 /// stock count holds them for seconds. READ COMMITTED, so reads after a lock
 /// see what the previous holder committed.
-export const BOOKING_TX = {
+const BOOKING_TX = {
 	isolationLevel: 'ReadCommitted',
 	timeout: 30_000,
 } as const;
+
+/// What a booking transaction did so far: by how much it changed the stock of
+/// a product, and in which spaces who took one below its minimum.
+type Done = { changes: Map<string, Prisma.Decimal>; fell: Map<string, string> };
+const running = new WeakMap<Tx, Done>();
+
+/// The transaction of whatever may change stock. Tells the others of a product
+/// that fell below its minimum once it is committed.
+export async function bookingTransaction<T>(
+	work: (tx: Tx) => Promise<T>
+): Promise<T> {
+	const done: Done = { changes: new Map(), fell: new Map() };
+	const result = await prisma.$transaction((tx) => {
+		running.set(tx, done);
+		return work(tx);
+	}, BOOKING_TX);
+	for (const [spaceId, userId] of done.fell) {
+		tellOthers('minStock', spaceId, userId);
+	}
+	return result;
+}
+
+/// Every change of a stock row by a booking, a count or an import: what the
+/// stock was before says whether it fell below the minimum (`syncMinStock`).
+export function noteChange(tx: Tx, key: InSpace, delta: Prisma.Decimal) {
+	const changes = running.get(tx)?.changes;
+	const id = `${key.spaceId}:${key.productId}`;
+	changes?.set(id, delta.plus(changes.get(id) ?? 0));
+}
+
+/// Remembers when one of these products is below its minimum now and was not
+/// before the transaction.
+function noteFall(tx: Tx, userId: string, spaceId: string, settings: Level[]) {
+	const done = running.get(tx);
+	const fell = settings.some(({ productId, minQuantity, onHand }) => {
+		const change = done?.changes.get(`${spaceId}:${productId}`);
+		return (
+			change &&
+			minQuantity?.gt(onHand) &&
+			minQuantity.lte(onHand.minus(change))
+		);
+	});
+	if (fell) done?.fell.set(spaceId, userId);
+}
 
 /// Runs `work` under the locks of a booking, in its order: the space, then the
 /// catalog. Whatever may create an automatic shopping entry needs both: the
@@ -47,7 +92,7 @@ export function underBookingLocks<T>(
 	spaces: string | { ids: string[]; ownerKey: OwnerKey },
 	work: (tx: Tx) => Promise<T>
 ): Promise<T> {
-	return prisma.$transaction(async (tx) => {
+	return bookingTransaction(async (tx) => {
 		const ids = typeof spaces === 'string' ? [spaces] : spaces.ids;
 		for (const id of [...new Set(ids)].sort()) await lockSpace(tx, id);
 		await lockCatalog(
@@ -57,7 +102,7 @@ export function underBookingLocks<T>(
 				: spaces.ownerKey
 		);
 		return work(tx);
-	}, BOOKING_TX);
+	});
 }
 
 /// The settings of live products with the stock and what is missing to the
@@ -189,6 +234,7 @@ export async function syncMinStock(
 			.filter((l) => l.missing.gt(0))
 			.map((l) => [l.productId, l] as const)
 	);
+	if (userId) noteFall(tx, userId, spaceId, settings);
 	const wanted = active(await modulesOf(tx, spaceId))
 		? new Map(low)
 		: new Map<string, Level>();
@@ -449,7 +495,8 @@ export async function markAlmostEmpty(
 	spaceId: string,
 	{ id }: Pick<Product, 'id'>
 ) {
-	return underBookingLocks(spaceId, async (tx) => {
+	let added = false;
+	const item = await underBookingLocks(spaceId, async (tx) => {
 		const modules = await modulesOf(tx, spaceId);
 		if (!modules.includes('shopping')) invalid('The shopping list is off');
 		const product =
@@ -466,6 +513,7 @@ export async function markAlmostEmpty(
 			? await levels(tx, key)
 			: [];
 		const base = level && suggestion(level).base;
+		added = true;
 		return tx.shoppingItem.create({
 			data: {
 				id: randomUUID(),
@@ -477,4 +525,6 @@ export async function markAlmostEmpty(
 			},
 		});
 	});
+	if (added) tellOthers('shopping', spaceId, userId);
+	return item;
 }

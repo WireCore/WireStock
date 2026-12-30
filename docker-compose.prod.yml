@@ -34,6 +34,9 @@ services:
             WCPD_URL: ${WCPD_URL:-}
             # Read access for chat clients (docs/chat.md); `off` switches it off.
             MCP: ${MCP:-}
+            # Push messages through Expo (docs/self-hosting.md); only `on` sends.
+            EXPO_PUSH: ${EXPO_PUSH:-}
+            EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}
             # Sign-in through WireCloud (docs/wirecloud.md); local by default.
             # AUTH_MODE: ${AUTH_MODE:-local}
             # WIRECLOUD_ISSUER: ${WIRECLOUD_ISSUER}

@@ -9,6 +9,7 @@ import {
 	underBookingLocks,
 } from './MinStockService.js';
 import { idOrMerged, ownerOfSpace, ownerWhere } from './ProductService.js';
+import { tellOthers } from './PushService.js';
 import { book } from './StockService.js';
 
 /// The units of a shopping line: the list the app offers for products. Keep in
@@ -119,19 +120,22 @@ export async function add(ctx: Booker, input: AddInput) {
 			},
 		});
 	try {
-		if (!product) return await create(prisma, null);
-		return await underBookingLocks(input.spaceId, async (tx) => {
-			// It may have been merged since.
-			const { id } = await assertCatalogProduct(
-				input.spaceId,
-				product.id,
-				tx
-			);
-			const item = await create(tx, id);
-			// An automatic line of the product gives way to it.
-			await syncMinStock(tx, null, input.spaceId, [id]);
-			return item;
-		});
+		const added = !product
+			? await create(prisma, null)
+			: await underBookingLocks(input.spaceId, async (tx) => {
+					// It may have been merged since.
+					const { id } = await assertCatalogProduct(
+						input.spaceId,
+						product.id,
+						tx
+					);
+					const item = await create(tx, id);
+					// An automatic line of the product gives way to it.
+					await syncMinStock(tx, null, input.spaceId, [id]);
+					return item;
+				});
+		tellOthers('shopping', input.spaceId, userId);
+		return added;
 	} catch (error) {
 		if (
 			error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -289,17 +293,19 @@ export async function check(
 				revision: { increment: 1 },
 			},
 		});
+	const { spaceId } = item;
+	let checked = 0;
 	if (!receive) {
-		const { spaceId } = item;
 		if (item.productId) {
 			await underBookingLocks(spaceId, async (tx) => {
 				const productId = await productNow(tx, item);
-				const { count } = await mark(tx, null);
-				if (count) await snooze(tx, { spaceId, productId });
+				checked = (await mark(tx, null)).count;
+				if (checked) await snooze(tx, { spaceId, productId });
 			});
 		} else {
-			await mark(prisma);
+			checked = (await mark(prisma)).count;
 		}
+		if (checked) tellOthers('shopping', spaceId, userId);
 		const current = (await find(item.id)) ?? gone();
 		return current.removedAt
 			? { ...current, checkedAt: current.removedAt, checkedById: userId }
@@ -323,8 +329,8 @@ export async function check(
 		{
 			id: item.id,
 			onBooked: async (tx) => {
-				const { count } = await mark(tx);
-				if (!count) {
+				checked = (await mark(tx)).count;
+				if (!checked) {
 					invalid(
 						(await tx.shoppingItem.findUnique({
 							where: { id: item.id },
@@ -336,5 +342,7 @@ export async function check(
 			},
 		}
 	);
+	// None for a repeated request.
+	if (checked) tellOthers('shopping', spaceId, userId);
 	return (await find(item.id)) ?? gone();
 }

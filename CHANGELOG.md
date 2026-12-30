@@ -72,6 +72,13 @@ All notable changes to WireStock. The format follows
   names it and its host, and sees and revokes it in the settings, next to the
   last queries (tool, client and time). Needs a public `https` address; `MCP=off`
   switches it off. See `docs/chat.md`.
+- Push messages from the server, switched off by default (`EXPO_PUSH=on`): when
+  someone else adds to or checks off the shopping list, and when a product falls
+  below its minimum stock, for people who may book there. At most one message per
+  person, space and kind every 10 minutes, without product, amount, space or
+  person. The app does not register for them yet. See `docs/self-hosting.md`.
+- API: `registerPushToken`, `myPushPreferences`, `updatePushPreferences` and
+  `push` in `GET /api/v1/instance`.
 - API: `auditLog` and `GET /api/v1/spaces/:id/changes.csv`.
 - API: `sentAt` when booking and counting, so that a wrong clock of a device does
   no harm.

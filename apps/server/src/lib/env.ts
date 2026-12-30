@@ -95,6 +95,10 @@ export const env = {
 	/// Read access for chat clients (`/mcp`) and the sign-in for them; `off`
 	/// switches both off, as does a plain http `PUBLIC_URL`.
 	MCP: process.env.MCP !== 'off' && chatPossible,
+	/// `on` sends push messages to the app through Expo; off by default.
+	EXPO_PUSH: process.env.EXPO_PUSH === 'on',
+	/// Of the Expo account; needed once it demands one for sending.
+	EXPO_ACCESS_TOKEN: optional('EXPO_ACCESS_TOKEN'),
 	/// `wirecloud`: people sign in through WireCloud (OIDC), companies and teams
 	/// come from its contract; `local`: own accounts.
 	AUTH_MODE: authMode,

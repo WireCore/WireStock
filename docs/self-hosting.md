@@ -68,6 +68,7 @@ Compose passes these from `.env` (see `.env.example`):
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional. Without `SMTP_HOST` no mails go out: no e-mail verification, invitations show a link to copy. Port 465 uses TLS, others STARTTLS. |
 | `WCPD_URL`                                                          | Optional product database: barcode lookups, name search and pictures.                                                                       |
 | `MCP`                                                               | `off` removes the read access for chat clients such as Claude. See [chat.md](chat.md).                                                      |
+| `EXPO_PUSH`, `EXPO_ACCESS_TOKEN`                                    | `on` sends push messages to the app through Expo; off by default. See [Push messages](#push-messages).                                      |
 | `REMINDERS`                                                         | `off` switches the best-before digest off (not in `docker-compose.prod.yml`; add it to `environment` if needed).                            |
 
 With SMTP, the server checks every hour (first 30 s after the start) and mails
@@ -118,6 +119,41 @@ and takes companies, roles and plans from there; it is meant for the instances
 WireCore hosts and needs an instance registered in WireCloud. The
 `WIRECLOUD_*` settings are commented out in `.env.example` and
 `docker-compose.prod.yml`; see [wirecloud.md](wirecloud.md).
+
+### Push messages
+
+The server can tell the app that somebody else changed a shopping list, or that
+a product fell below its minimum stock. This is off by default, because the
+messages leave your server: they go to Expo's push service (`exp.host`, in the
+USA) and from there to Google or Apple. While it is off, no request is made, the
+app is told not to register, and stored push tokens are deleted at the start.
+
+What leaves the server with `EXPO_PUSH=on`: the push token of the phone, a fixed
+text such as "Shopping list changed", the kind of the message and the id of the
+space. Never a product, an amount, the name of a space or of a person. Whether
+the person may still see the space is checked right before sending. A message
+waits at most one hour for a phone that is off.
+
+To switch it on:
+
+1. The app must be a build whose Expo project has the push credentials of
+   Google (a Firebase project with an FCM V1 key) and, for iPhones, of Apple
+   (an APNs key). They belong to whoever builds the app and are stored at Expo,
+   not on this server.
+2. Set `EXPO_PUSH=on`. If that Expo project demands an access token for sending
+   ("enhanced push security"), also set `EXPO_ACCESS_TOKEN` to
+   one of its account; Expo then refuses every server without one.
+3. Let the server reach `https://exp.host` (port 443) and restart it. Phones
+   register when the app is opened next; the app gets this with one of its
+   next versions.
+
+A person gets at most one message per space and kind every 10 minutes, and a
+last one after a burst. What is waiting is kept in memory: a restart may lose a
+pending message, and the messages of several server processes would add up. If
+Expo does not answer, the server tries four times within about a minute and then
+drops the message; bookings never wait for it. Errors are logged as `push: …`
+with Expo's code and without the token; `InvalidCredentials` and
+`MismatchSenderId` mean that the credentials of step 1 are wrong.
 
 ### Never in production
 

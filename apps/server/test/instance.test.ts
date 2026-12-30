@@ -45,6 +45,7 @@ describe('instance and admin', () => {
 			smtp: false,
 			require2fa: false,
 			locale: 'de',
+			push: false,
 			apiVersion: 1,
 			apiRevision: 3,
 		});

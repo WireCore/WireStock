@@ -1,0 +1,28 @@
+"Which push messages the signed-in person wants, on all their devices."
+type PushPreferences {
+	"Someone else added to or checked off a shopping list the person can see."
+	shopping: Boolean!
+	"A product fell below its minimum in a space where the person may book."
+	minStock: Boolean!
+}
+
+"An absent field stays as it is."
+input UpdatePushPreferencesInput {
+	shopping: Boolean
+	minStock: Boolean
+}
+
+extend type Query {
+	"Both on when never saved."
+	myPushPreferences: PushPreferences!
+}
+
+extend type Mutation {
+	updatePushPreferences(input: UpdatePushPreferencesInput!): PushPreferences!
+	"""
+	The Expo push token of the app, for the session of this request: it replaces
+	the session's earlier token and leaves any other session that had it. False
+	(nothing stored) while the instance sends no push messages.
+	"""
+	registerPushToken(token: String!): Boolean!
+}

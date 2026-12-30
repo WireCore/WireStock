@@ -16,7 +16,8 @@ import {
 import { assertWithinLimit } from './LimitService.js';
 import * as LocationService from './LocationService.js';
 import {
-	BOOKING_TX,
+	bookingTransaction,
+	noteChange,
 	syncMinStock,
 	underBookingLocks,
 } from './MinStockService.js';
@@ -143,7 +144,7 @@ async function once<T>(
 ): Promise<T> {
 	LocationService.assertMovementId(movementId);
 	return idUnique(
-		prisma.$transaction(async (tx) => {
+		bookingTransaction(async (tx) => {
 			await lockSpace(tx, spaceId);
 			const done = await tx.movement.findUnique({
 				where: { id: movementId },
@@ -156,7 +157,7 @@ async function once<T>(
 				idTaken();
 			}
 			return replay(tx, done);
-		}, BOOKING_TX)
+		})
 	);
 }
 
@@ -272,6 +273,7 @@ const change = (
 	counted = false
 ) => {
 	changes.push({ ...changeOf(row, delta), ...(counted && { set: true }) });
+	noteChange(tx, row, delta);
 	const quantity = row.quantity.plus(delta);
 	return tx.stockItem.update({
 		where: { id: row.id },
@@ -306,6 +308,7 @@ export async function correctRow(
 	);
 	const delta = new Decimal(input.change.delta);
 	const quantity = row.quantity.plus(delta);
+	noteChange(tx, row, delta);
 	await tx.stockItem.updateMany({
 		where: { id: row.id },
 		data: { quantity, needsReview: quantity.isNeg() },

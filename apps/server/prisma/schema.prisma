@@ -57,6 +57,7 @@ model User {
   spaceGrants      SpaceGrant[]
   products         Product[]
   setting          UserSetting?
+  pushPreference   PushPreference?
   reminderLogs     ReminderLog[]
   mobileCodes      MobileConnectCode[]
   chatClients      OauthClient[]
@@ -86,9 +87,20 @@ model Session {
   deviceLabel          String?             @db.VarChar(64)
   chatRefresh          OauthRefreshToken[]
   chatAccess           OauthAccessToken[]
+  pushToken            PushToken?
 
   @@unique([token])
   @@index([userId])
+}
+
+/// Where Expo Push reaches the app of a session; goes with the session. A
+/// token belongs to one session only: the last one that registered it.
+model PushToken {
+  sessionId String   @id
+  session   Session  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  token     String   @unique @db.VarChar(191)
+  /// When the app registered it last.
+  createdAt DateTime
 }
 
 /// A one-time code of the connect page for the app, bound to its PKCE
@@ -744,6 +756,15 @@ model UserSetting {
   user         User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   expiryDigest Boolean @default(true)
   expiryDays   Int     @default(3)
+}
+
+/// Which push messages a person wants; without a row both. The names are those
+/// of the space modules.
+model PushPreference {
+  userId   String  @id
+  user     User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  shopping Boolean @default(true)
+  minStock Boolean @default(true)
 }
 
 /// One row per user and local day (time zone of the user's first space with the

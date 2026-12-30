@@ -40,6 +40,8 @@ export async function describe() {
 		smtp: Boolean(env.SMTP_HOST),
 		require2fa: await isRequired(),
 		locale: 'de',
+		// Whether the app can register for push messages.
+		push: env.EXPO_PUSH,
 		// The address for chat clients, absent while the access is off.
 		...(env.MCP && { mcpUrl: publicUrl('/mcp') }),
 		...(env.AUTH_MODE === 'wirecloud' && {
