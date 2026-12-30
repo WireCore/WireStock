@@ -931,8 +931,8 @@ describe('stock counts', () => {
 		const id = await t.start();
 		const line = await t.count(id, {
 			rows: [
-				{ expiresOn: JAN, lotId: L1, quantity: '3' },
-				{ expiresOn: JAN, lotId: L2, quantity: '8' },
+				{ expiresOn: JAN, openedOn: null, lotId: L1, quantity: '3' },
+				{ expiresOn: JAN, openedOn: null, lotId: L2, quantity: '8' },
 				{ expiresOn: JAN, lotId: null, quantity: '0' },
 			],
 		});
@@ -975,205 +975,376 @@ describe('stock counts', () => {
 			).toBe('VALIDATION');
 	});
 
-	it('take a named batch by its own date', async () => {
-		const t = await setup();
-		await t.book('receive', '5', { lotCode: 'A', expiresOn: JAN });
-		const lotId = await t.lotId('A');
-		let id = await t.start();
-		await t.count(id, { rows: [{ lotId, quantity: '5' }] });
-		expect(
-			(
-				await gql(t.owner, COUNT, {
-					input: t.countInput(id, {
-						rows: [{ lotId, expiresOn: FEB, quantity: '5' }],
-					}),
-				})
-			).errors![0]!.extensions
-		).toMatchObject({ reason: 'LOT_DATE', expiresOn: JAN });
-		// The same row twice.
-		expect(
-			reasonOf(
-				await gql(t.owner, COUNT, {
-					input: t.countInput(id, {
-						rows: [
-							{ lotId, quantity: '5' },
-							{ lotId, expiresOn: JAN, quantity: '5' },
-						],
-					}),
-				})
-			)
-		).toBe('VALIDATION');
-		await t.close(id);
-		expect(await t.stock()).toEqual(['A 5']);
-		// Rows with another date than the batch are there: counted as they are.
-		await prisma.stockItem.updateMany({ data: { expiresOn: null } });
-		await t.book('receive', '2', { lotCode: 'A' });
-		id = await t.start();
-		await t.count(id, {
-			rows: [
-				{ lotId, expiresOn: null, quantity: '4' },
-				{ lotId, expiresOn: JAN, quantity: '3' },
-			],
-		});
-		await t.close(id);
-		expect(await t.stock()).toEqual(['A 3', 'A 4']);
-		// An empty undated row is not where the batch lies now.
-		await prisma.stockItem.updateMany({
-			where: { expiresOn: null },
-			data: { quantity: 0 },
-		});
-		await prisma.movement.deleteMany();
-		id = await t.start();
-		await t.count(id, { rows: [{ lotId, quantity: '3' }] });
-		await t.close(id);
-		expect(await t.stock()).toEqual(['A 3']);
-	});
-
-	it('a batch in several rows is counted by the row', async () => {
-		const t = await setup();
-		await t.book('receive', '5', { lotCode: 'A' });
-		await t.book('receive', '3', { lotCode: 'A', expiresOn: JAN });
-		const lotId = await t.lotId('A');
-		let id = await t.start();
-		const tries = (row: object) =>
-			gql(t.owner, COUNT, {
-				input: t.countInput(id, {
-					rows: [{ lotId, quantity: '8', ...row }],
-				}),
+	/// Rows as text: the date (none, own: that of an opened pack), a star for
+	/// each day it was opened on (none: unopened), the amount.
+	const DATES = { none: null, jan: JAN, feb: FEB, own: '2026-12-31' };
+	const DAYS = [null, '2026-12-01', '2026-12-02'];
+	const rowsIn = (text: string) =>
+		text
+			.split(', ')
+			.filter(Boolean)
+			.map((row) => {
+				const [, date, stars, quantity] = /^([a-z]+)(\**) (\d+)$/.exec(
+					row
+				)!;
+				return {
+					expiresOn: DATES[date as keyof typeof DATES],
+					openedOn: DAYS[stars!.length]!,
+					quantity: quantity!,
+				};
 			});
-		expect(reasonOf(await tries({}))).toBe('LOT_ROWS');
-		expect(reasonOf(await tries({ openedOn: null }))).toBe('LOT_ROWS');
-		// By its key it is one of them.
-		expect(reasonOf(await tries({ expiresOn: null }))).toBeUndefined();
-		// An opened pack and an unopened one.
-		await prisma.stockItem.updateMany({
-			where: { expiresOn: null },
-			data: {
-				openedOn: new Date('2026-12-01'),
-				expiresOn: new Date(JAN),
-			},
-		});
-		expect(reasonOf(await tries({}))).toBe('LOT_ROWS');
-		await prisma.countSession.deleteMany();
-		// Only the opened pack is left: it is the batch, whatever is left out.
-		await prisma.stockItem.deleteMany({ where: { openedOn: null } });
-		await prisma.movement.deleteMany();
-		for (const row of [{ openedOn: '2026-12-01' }, {}]) {
-			id = await t.start();
-			expect(reasonOf(await tries(row))).toBeUndefined();
-			await t.close(id);
-			expect(await t.stock()).toEqual(['A 8']);
-		}
-	});
+	const sorted = (text: string) => text.split(', ').sort().join(', ');
 
-	it('a batch dated later is counted where it lies, by its date too', async () => {
-		const t = await setup();
-		await t.book('receive', '5', { lotCode: 'A' });
-		await t.book('receive', '1', {
-			lotCode: 'A',
-			expiresOn: JAN,
-			locationId: t.other,
-		});
-		const id = await t.start();
-		await t.count(id, {
-			rows: [
-				{
-					lotId: await t.lotId('A'),
-					expiresOn: JAN,
-					quantity: '5',
-				},
-			],
-		});
-		await t.close(id);
-		expect(await t.stock()).toEqual(['A 5']);
-	});
-
-	it('whatever dates a count sends, it finds the row or is refused', async () => {
+	/// The batch A with this date, to count from any stock.
+	async function batchAt(date: string | null) {
 		const t = await setup();
 		const { id: lotId } = await prisma.lot.create({
 			data: {
 				productId: t.salmon,
 				kind: 'batch',
 				code: 'A',
-				expiresOn: new Date(JAN),
+				expiresOn: date && new Date(date),
 			},
 		});
-		const OPENED = '2026-12-01';
-		const OWN = '2026-12-31';
-		// The rows that can lie there: undated, dated, an opened pack with its own
-		// date and one without.
-		const ROWS = {
-			U: [null, null],
-			D: [JAN, null],
-			P: [OWN, OPENED],
-			Q: [null, OPENED],
-		} as const;
-		// One line for each openedOn: left out, null, that of the pack, another.
-		// In it expiresOn: left out, null, the lot's, another, that of the pack.
-		// R: LOT_ROWS, T: LOT_DATE, n: a new unopened row, o: a new opened one.
-		const table: Record<string, string[]> = {
-			'': ['nnnTT', 'nnnTT', 'ooooo', 'ooooo'],
-			U: ['UUUTT', 'UUUTT', 'ooooo', 'ooooo'],
-			D: ['DDDTT', 'DDDTT', 'ooooo', 'ooooo'],
-			UD: ['RUDTT', 'RUDTT', 'ooooo', 'ooooo'],
-			P: ['PPPTP', 'nnnTT', 'PPPTP', 'ooooo'],
-			UP: ['RUUTP', 'UUUTT', 'PPPTP', 'ooooo'],
-			DP: ['RRDTP', 'DDDTT', 'PPPTP', 'ooooo'],
-			UDP: ['RUDTP', 'RUDTT', 'PPPTP', 'ooooo'],
-			Q: ['QQQTT', 'nnnTT', 'QQQTT', 'ooooo'],
-			UQ: ['RRRTT', 'UUUTT', 'QQQTT', 'ooooo'],
-		};
-		const id = await t.start();
-		const found: typeof table = {};
-		for (const held of Object.keys(table)) {
+		const left = async () =>
+			(
+				await prisma.stockItem.findMany({
+					where: { quantity: { not: 0 } },
+				})
+			)
+				.map((r) => {
+					const day = (d: Date | null) =>
+						d?.toISOString().slice(0, 10) ?? null;
+					const [name] = Object.entries(DATES).find(
+						([, d]) => d === day(r.expiresOn)
+					)!;
+					const stars = '*'.repeat(DAYS.indexOf(day(r.openedOn)));
+					return `${name}${stars} ${r.quantity.toString()}`;
+				})
+				.sort()
+				.join(', ');
+		/// The stock after the count was closed, or why it was refused.
+		const after = async (stock: string, rows: object[]) => {
+			await prisma.countSession.deleteMany();
+			await prisma.movement.deleteMany();
 			await prisma.stockItem.deleteMany();
-			const rows = [...held].map((r) => ROWS[r as keyof typeof ROWS]);
 			await prisma.stockItem.createMany({
-				data: rows.map(([expiresOn, openedOn]) => ({
+				data: rowsIn(stock).map((r) => ({
 					spaceId: t.spaceId,
 					productId: t.salmon,
 					locationId: t.shelf,
 					lotId,
-					expiresOn: expiresOn && new Date(expiresOn),
-					openedOn: openedOn && new Date(openedOn),
-					quantity: 5,
+					expiresOn: r.expiresOn && new Date(r.expiresOn),
+					openedOn: r.openedOn && new Date(r.openedOn),
+					quantity: r.quantity,
 				})),
 			});
-			found[held] = [];
-			for (const openedOn of [undefined, null, OPENED, '2026-12-02']) {
-				let cells = '';
-				for (const expiresOn of [undefined, null, JAN, FEB, OWN]) {
-					const input = t.countInput(id, {
-						rows: [{ lotId, expiresOn, openedOn, quantity: '5' }],
-					});
-					const reason = reasonOf(
-						await gql(t.owner, COUNT, { input })
-					);
-					if (reason) {
-						cells +=
-							{ LOT_ROWS: 'R', LOT_DATE: 'T' }[reason] ?? reason;
-						continue;
-					}
-					const entry = await prisma.countEntry.findUniqueOrThrow({
-						where: { id: input.id },
-					});
-					const [row] = entry.rows as RowChange[];
-					const at = rows.findIndex(
-						(r) => r[0] === row!.expiresOn && r[1] === row!.openedOn
-					);
-					if (at >= 0) cells += held.charAt(at);
-					else {
-						expect(row).toMatchObject({
-							expiresOn: expiresOn ?? JAN,
-							openedOn: openedOn ?? null,
-						});
-						cells += openedOn ? 'o' : 'n';
-					}
+			const id = await t.start();
+			const res = await gql(t.owner, COUNT, {
+				input: t.countInput(id, {
+					rows: rows.map((r) => ({ lotId, ...r })),
+				}),
+			});
+			if (res.errors) return reasonOf(res)!;
+			await t.close(id);
+			return left();
+		};
+		return { ...t, lotId, left, after };
+	}
+
+	// 7 are counted. One line for each openedOn: left out, null, * and **. In it
+	// expiresOn: left out, null, jan, feb, own.
+	it.each<{
+		name: string;
+		date: string | null;
+		table: Record<string, string>;
+	}>([
+		{
+			name: 'of 2027-01-01',
+			date: JAN,
+			table: {
+				'': `
+					jan 7 | jan 7 | jan 7 | LOT_DATE | LOT_DATE
+					jan 7 | jan 7 | jan 7 | LOT_DATE | LOT_DATE
+					jan* 7 | jan* 7 | jan* 7 | LOT_DATE | own* 7
+					jan** 7 | jan** 7 | jan** 7 | LOT_DATE | own** 7`,
+				'none 0': `
+					jan 7 | jan 7 | jan 7 | LOT_DATE | LOT_DATE
+					jan 7 | none 7 | jan 7 | LOT_DATE | LOT_DATE
+					jan* 7 | jan* 7 | jan* 7 | LOT_DATE | own* 7
+					jan** 7 | jan** 7 | jan** 7 | LOT_DATE | own** 7`,
+				'none 5': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none 7 | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none 5, jan* 7 | none 5, jan* 7 | LOT_DATE | none 5, own* 7
+					LOT_ROWS | none 5, jan** 7 | none 5, jan** 7 | LOT_DATE | none 5, own** 7`,
+				'jan 3': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | jan 7 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | jan 3, jan* 7 | jan 3, jan* 7 | LOT_DATE | jan 3, own* 7
+					LOT_ROWS | jan 3, jan** 7 | jan 3, jan** 7 | LOT_DATE | jan 3, own** 7`,
+				'none 5, jan 3': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none 7, jan 3 | none 5, jan 7 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none 5, jan 3, jan* 7 | none 5, jan 3, jan* 7 | LOT_DATE | none 5, jan 3, own* 7
+					LOT_ROWS | none 5, jan 3, jan** 7 | none 5, jan 3, jan** 7 | LOT_DATE | none 5, jan 3, own** 7`,
+				'none 0, jan 3': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none 7, jan 3 | jan 7 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | jan 3, jan* 7 | jan 3, jan* 7 | LOT_DATE | jan 3, own* 7
+					LOT_ROWS | jan 3, jan** 7 | jan 3, jan** 7 | LOT_DATE | jan 3, own** 7`,
+				'none 5, jan 0': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none 7 | none 5, jan 7 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none 5, jan* 7 | none 5, jan* 7 | LOT_DATE | none 5, own* 7
+					LOT_ROWS | none 5, jan** 7 | none 5, jan** 7 | LOT_DATE | none 5, own** 7`,
+				'own* 2': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | own* 2, jan 7 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | own* 7
+					LOT_ROWS | own* 2, jan** 7 | own* 2, jan** 7 | LOT_DATE | own* 2, own** 7`,
+				'none* 2': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | none* 2, jan 7 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none* 7 | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none* 2, jan** 7 | none* 2, jan** 7 | LOT_DATE | none* 2, own** 7`,
+				'jan 3, jan* 2': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | jan 7, jan* 2 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | jan 3, jan* 7 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | jan 3, jan* 2, jan** 7 | jan 3, jan* 2, jan** 7 | LOT_DATE | jan 3, jan* 2, own** 7`,
+				'jan 3, own* 0': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | jan 7 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | jan 3, jan* 7 | jan 3, jan* 7 | LOT_DATE | jan 3, own* 7
+					LOT_ROWS | jan 3, jan** 7 | jan 3, jan** 7 | LOT_DATE | jan 3, own** 7`,
+				'own* 2, own** 1': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | own* 2, own** 1, jan 7 | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | own* 7, own** 1
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | own* 2, own** 7`,
+			},
+		},
+		{
+			name: 'without a date',
+			date: null,
+			table: {
+				'': `
+					none 7 | none 7 | LOT_DATE | LOT_DATE | LOT_DATE
+					none 7 | none 7 | LOT_DATE | LOT_DATE | LOT_DATE
+					none* 7 | none* 7 | jan* 7 | feb* 7 | own* 7
+					none** 7 | none** 7 | jan** 7 | feb** 7 | own** 7`,
+				'none 5': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none 7 | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | none 5, none* 7 | none 5, jan* 7 | none 5, feb* 7 | none 5, own* 7
+					LOT_ROWS | none 5, none** 7 | none 5, jan** 7 | none 5, feb** 7 | none 5, own** 7`,
+				'own* 2': `
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | own* 2, none 7 | LOT_ROWS | LOT_ROWS | LOT_ROWS
+					LOT_ROWS | LOT_ROWS | LOT_ROWS | LOT_ROWS | own* 7
+					LOT_ROWS | own* 2, none** 7 | own* 2, jan** 7 | own* 2, feb** 7 | own* 2, own** 7`,
+			},
+		},
+	])(
+		'a count of a batch $name changes the row it names, or none',
+		async ({ date, table }) => {
+			const t = await batchAt(date);
+			for (const [stock, lines] of Object.entries(table)) {
+				const cells = lines
+					.trim()
+					.split('\n')
+					.map((line) => line.trim().split(' | ').map(sorted));
+				const found: string[][] = [];
+				for (const openedOn of [undefined, ...DAYS]) {
+					const line: string[] = [];
+					for (const expiresOn of [
+						undefined,
+						...Object.values(DATES),
+					])
+						line.push(
+							await t.after(stock, [
+								{ expiresOn, openedOn, quantity: '7' },
+							])
+						);
+					found.push(line);
 				}
-				found[held].push(cells);
+				expect(found, `in stock: ${stock}`).toEqual(cells);
 			}
+		},
+		180_000
+	);
+
+	it('several rows of a batch in one count leave what was counted', async () => {
+		const t = await batchAt(JAN);
+		// In stock, counted, in stock after it.
+		for (const [stock, counted, left] of [
+			['none 5, jan 0', 'jan 0, none 5', 'none 5'],
+			['none 5, jan 0', 'jan 0', 'none 5'],
+			['none 0, jan 3', 'none 0', 'jan 3'],
+			['none 0, jan 3', 'none 0, jan 2', 'jan 2'],
+			['none 5, jan 3', 'jan 0, none 8', 'none 8'],
+			['none 5, jan 3', 'none 0, jan 0', ''],
+			['jan 3', 'jan 2, jan* 1', 'jan 2, jan* 1'],
+			[
+				'jan 3, own* 2',
+				'jan 2, own* 1, own** 1',
+				'jan 2, own* 1, own** 1',
+			],
+			['own* 2', 'own* 0, jan 4', 'jan 4'],
+			['own* 0, jan 3', 'own* 0, jan 3', 'jan 3'],
+			['', 'jan 4, own* 1', 'jan 4, own* 1'],
+		] as const)
+			expect(
+				await t.after(stock, rowsIn(counted)),
+				`${stock} counted as ${counted}`
+			).toBe(sorted(left));
+		// Two entries that end at the same row.
+		expect(
+			await t.after('', [
+				{ quantity: '4' },
+				{ expiresOn: JAN, openedOn: null, quantity: '4' },
+			])
+		).toBe('VALIDATION');
+		// The refusal names the date the batch has.
+		const id = await t.start([t.other]);
+		expect(
+			(
+				await gql(t.owner, COUNT, {
+					input: t.countInput(id, {
+						locationId: t.other,
+						rows: [
+							{ lotId: t.lotId, expiresOn: FEB, quantity: '4' },
+						],
+					}),
+				})
+			).errors![0]!.extensions
+		).toMatchObject({ reason: 'LOT_DATE', expiresOn: JAN });
+	});
+
+	/// 5 of A without a date and 3 with one, as somebody books them.
+	async function twoRows() {
+		const t = await setup();
+		await t.book('receive', '5', { lotCode: 'A', occurredAt: at(-59) });
+		await t.book('receive', '3', {
+			lotCode: 'A',
+			expiresOn: JAN,
+			occurredAt: at(-59),
+		});
+		const lotId = await t.lotId('A');
+		const row = (expiresOn: string | null, quantity: string) => ({
+			lotId,
+			expiresOn,
+			openedOn: null,
+			quantity,
+		});
+		const useUp = async (expiresOn: string | null) => {
+			const { id } = await prisma.stockItem.findFirstOrThrow({
+				where: { expiresOn: expiresOn && new Date(expiresOn) },
+			});
+			await t.book('empty', undefined, { stockItemId: id });
+		};
+		return { ...t, lotId, row, useUp };
+	}
+
+	it.each([
+		[JAN, 'A 5'],
+		[null, 'A 3'],
+	])(
+		'a row used up and counted as 0 leaves the other (%s)',
+		async (date, left) => {
+			const t = await twoRows();
+			await t.useUp(date);
+			const id = await t.start();
+			await t.count(id, { rows: [t.row(date, '0')] });
+			await t.close(id);
+			expect(await t.stock()).toEqual([left]);
 		}
-		expect(found).toEqual(table);
+	);
+
+	it('a row used up between two counts can be counted again', async () => {
+		const t = await twoRows();
+		const id = await t.start();
+		await t.count(id, {
+			rows: [t.row(JAN, '3'), t.row(null, '5')],
+			countedAt: at(-30),
+		});
+		await t.useUp(JAN);
+		await t.count(id, { rows: [t.row(JAN, '0'), t.row(null, '5')] });
+		await t.close(id);
+		expect(await t.stock()).toEqual(['A 5']);
+	});
+
+	it('the date on the pack does not say which row it is', async () => {
+		const t = await twoRows();
+		const id = await t.start();
+		for (const dates of [{ expiresOn: JAN }, {}])
+			expect(
+				reasonOf(
+					await gql(t.owner, COUNT, {
+						input: t.countInput(id, {
+							rows: [{ lotId: t.lotId, ...dates, quantity: '8' }],
+						}),
+					})
+				)
+			).toBe('LOT_ROWS');
+		await t.count(id, { rows: [t.row(JAN, '3'), t.row(null, '5')] });
+		await t.close(id);
+		expect(await t.stock()).toEqual(['A 3', 'A 5']);
+	});
+
+	it('a row that was used up after the count still lies there', async () => {
+		const t = await twoRows();
+		await t.useUp(null);
+		await t.useUp(JAN);
+		const id = await t.start();
+		const res = await gql(t.owner, COUNT, {
+			input: t.countInput(id, {
+				rows: [{ lotId: t.lotId, quantity: '8' }],
+				countedAt: at(-30),
+			}),
+		});
+		expect(reasonOf(res)).toBe('LOT_ROWS');
+	});
+
+	it('a late count by hand of one row keeps the mark of another', async () => {
+		const t = await setup();
+		await t.book('receive', '5', { expiresOn: JAN, occurredAt: at(-59) });
+		await t.book('receive', '5', {
+			lotCode: 'L1',
+			expiresOn: FEB,
+			occurredAt: at(-59),
+		});
+		const id = await t.start();
+		await t.count(id, { quantity: '7', countedAt: at(-30) });
+		await t.close(id);
+		await prisma.stockItem.updateMany({
+			where: { lotId: null },
+			data: { needsReview: true },
+		});
+		await t.book('adjust', '2', {
+			lotId: await t.lotId('L1'),
+			occurredAt: at(-40),
+		});
+		expect(await t.stock()).toEqual(['- 5', 'L1 2']);
+		expect(
+			(
+				await prisma.stockItem.findMany({
+					where: { needsReview: true },
+				})
+			).map((r) => r.lotId)
+		).toEqual([null]);
+		// The row that was counted itself loses it.
+		const loose = await prisma.stockItem.findFirstOrThrow({
+			where: { lotId: null },
+		});
+		await t.book('adjust', '4', {
+			stockItemId: loose.id,
+			occurredAt: at(-39),
+		});
+		expect(
+			await prisma.stockItem.count({ where: { needsReview: true } })
+		).toBe(0);
 	});
 
 	it.each([true, false])(
@@ -1219,27 +1390,6 @@ describe('stock counts', () => {
 			expect(await marks()).toEqual(mark('6'));
 		}
 	);
-
-	it('a batch without a date cannot get one by a count', async () => {
-		const t = await setup();
-		await t.book('receive', '5', { lotCode: 'A' });
-		const id = await t.start();
-		expect(
-			reasonOf(
-				await gql(t.owner, COUNT, {
-					input: t.countInput(id, {
-						rows: [
-							{
-								lotId: await t.lotId('A'),
-								expiresOn: JAN,
-								quantity: '5',
-							},
-						],
-					}),
-				})
-			)
-		).toBe('LOT_DATE');
-	});
 
 	it('a named device that was withdrawn before stays out', async () => {
 		const t = await setup('serial');
@@ -1377,7 +1527,12 @@ describe('stock counts', () => {
 				const t = await counted();
 				await t.recount([
 					loose,
-					{ expiresOn: FEB, lotId: t.lotId, quantity: left },
+					{
+						expiresOn: FEB,
+						openedOn: null,
+						lotId: t.lotId,
+						quantity: left,
+					},
 				]);
 				await t.sync();
 				expect(await t.stock()).toEqual([FULL, ...LEFT]);
@@ -1422,7 +1577,14 @@ describe('stock counts', () => {
 				} else {
 					const next = await t.start();
 					await t.count(next, {
-						rows: [{ expiresOn: null, lotId, quantity }],
+						rows: [
+							{
+								expiresOn: null,
+								openedOn: null,
+								lotId,
+								quantity,
+							},
+						],
 					});
 					await t.close(next);
 				}
@@ -1487,7 +1649,9 @@ describe('stock counts', () => {
 		const [L1, L2] = [await t.lotId('L1'), await t.lotId('L2')];
 		const id = await t.start();
 		await t.count(id, {
-			rows: [{ lotId: L1, quantity: '3' }],
+			rows: [
+				{ expiresOn: null, openedOn: null, lotId: L1, quantity: '3' },
+			],
 			countedAt: at(-30),
 		});
 		await t.close(id);
@@ -1503,7 +1667,7 @@ describe('stock counts', () => {
 		const found = (id: string, quantity: string, locationId: string) =>
 			t.count(id, {
 				locationId,
-				rows: [{ lotId, quantity }],
+				rows: [{ expiresOn: null, openedOn: null, lotId, quantity }],
 				countedAt: at(-30),
 			});
 		const id = await t.start([t.other]);
@@ -1598,7 +1762,9 @@ describe('merging products', () => {
 		const id = await t.start();
 		await t.count(id, {
 			...ofDrop,
-			rows: [{ expiresOn: JAN, lotId: old, quantity: '3' }],
+			rows: [
+				{ expiresOn: JAN, openedOn: null, lotId: old, quantity: '3' },
+			],
 			countedAt: at(-30),
 		});
 		await t.close(id);
@@ -1746,6 +1912,7 @@ describe('reading', () => {
 				{
 					lotId: await t.lotId('A'),
 					expiresOn: null,
+					openedOn: null,
 					quantity: '4',
 				},
 			],

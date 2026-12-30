@@ -1358,11 +1358,21 @@ export async function bookIn(
 				});
 			}
 		}
-		// Taking it back says nothing about those; a count by hand does.
-		if (seen.length && !changes.some((c) => c.set)) {
+		// Taking it back says nothing about those; a count by hand does, of the
+		// row it counted.
+		if (seen.length) {
+			const set = changes.filter((c) => c.set);
+			const others = unnamed.filter(
+				(r) =>
+					!set.some(
+						(c) =>
+							c.locationId === r.locationId &&
+							rowKey(c) === rowKey(changeOf(r, r.quantity))
+					)
+			);
 			await tx.stockItem.updateMany({
 				where: {
-					id: { in: unnamed.map((r) => r.id) },
+					id: { in: others.map((r) => r.id) },
 					quantity: { not: 0 },
 				},
 				data: { needsReview: true },

@@ -371,17 +371,21 @@ function result(states: State[], entry: CountEntry) {
 	return { rows, skipped, expected, counted: entry.quantity };
 }
 
-/// The rows of the product at the place that held anything at `at` or do now.
-export async function rowsHeld(
+/// `held`: it held anything at the time of the count or does now.
+export type KnownRow = RowKey & { held: boolean };
+
+/// The rows of the product at the place, also the empty ones.
+export async function knownRows(
 	tx: Tx,
 	spaceId: string,
 	place: Only,
 	at: Date
-): Promise<RowKey[]> {
+): Promise<KnownRow[]> {
 	const state = await stockSince(tx, spaceId, [place.locationId], at, place);
-	return state
-		.rowsAt(place, at)
-		.filter((r) => !(r.now.isZero() && r.expected.isZero()));
+	return state.rowsAt(place, at).map((r) => ({
+		...r,
+		held: !(r.now.isZero() && r.expected.isZero()),
+	}));
 }
 
 /// Whether the rows somebody counted cover this one; a sum names none.
