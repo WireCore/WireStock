@@ -147,6 +147,9 @@ To switch it on:
    register when the app is opened next; the app gets this with one of its
    next versions.
 
+The tokens of expired sessions are deleted at the start and every hour;
+`REMINDERS=off` stops the hourly clean-up.
+
 A person gets at most one message per space and kind every 10 minutes, and a
 last one after a burst. What is waiting is kept in memory: a restart may lose a
 pending message, and the messages of several server processes would add up. If

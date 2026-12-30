@@ -29,11 +29,13 @@ export const settingsResolvers = {
 				expiryDays > 30
 			)
 				throw gqlError(ErrorCodes.VALIDATION, 'Invalid expiryDays');
-			return ctx.prisma.userSetting.upsert({
-				where: { userId: user.id },
-				create: { userId: user.id, expiryDigest, expiryDays },
-				update: { expiryDigest, expiryDays },
-			});
+			// One statement: parallel changes make an upsert fail.
+			await ctx.prisma.$executeRaw`
+				INSERT INTO UserSetting (userId, expiryDigest, expiryDays)
+				VALUES (${user.id}, ${expiryDigest}, ${expiryDays})
+				ON DUPLICATE KEY UPDATE
+					expiryDigest = ${expiryDigest}, expiryDays = ${expiryDays}`;
+			return { expiryDigest, expiryDays };
 		},
 	},
 };

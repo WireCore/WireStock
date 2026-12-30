@@ -18,13 +18,15 @@ vi.hoisted(() => {
 });
 
 import prisma from '../src/database.js';
+import { createResetLink } from '../src/lib/auth.js';
 import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
 import { underBookingLocks } from '../src/services/MinStockService.js';
-import { forgetTokensWhileOff } from '../src/services/PushService.js';
+import { purgeTokens } from '../src/services/PushService.js';
 import { type BookingInput, bookIn } from '../src/services/StockService.js';
 import { setRequired } from '../src/services/TwoFactorPolicyService.js';
 import { signOut } from '../src/wirecloud/events.js';
+import { tokenOf } from './helpers/auth.js';
 import { resetDb } from './helpers/db.js';
 import { fakeExpo, type Message, quiet } from './helpers/expo.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -347,6 +349,68 @@ describe('who gets a message', () => {
 		expect(await received()).toEqual(['manager']);
 	});
 
+	it('in a household: its owner and guests', async () => {
+		const person = async (name: string) => {
+			const user = await signUpAndSignIn(app, {
+				email: `${name}@example.com`,
+			});
+			await ok(user, REGISTER, { token: pushToken(name) });
+			return user;
+		};
+		const owner = await person('owner');
+		const guest = await person('guest');
+		await person('neighbour');
+		const { id: spaceId } = await prisma.space.create({
+			data: {
+				ownerUserId: owner.userId,
+				name: 'Home',
+				mode: 'household',
+				modules: ['shopping'],
+				grants: { create: { userId: guest.userId, role: 'viewer' } },
+			},
+		});
+		const add = () =>
+			ok(owner, ADD, {
+				input: { id: uuidv7(), spaceId, name: 'Brot' },
+			});
+		await add();
+		expect(await received()).toEqual(['guest']);
+		await prisma.spaceGrant.updateMany({
+			where: { userId: guest.userId },
+			data: { role: 'member' },
+		});
+		await ok(guest, ADD, {
+			input: { id: uuidv7(), spaceId, name: 'Eier' },
+		});
+		expect(await received()).toEqual(['owner']);
+	});
+
+	it('through a team, until the person leaves it', async () => {
+		const s = await setup();
+		const { organizationId } = await prisma.space.findUniqueOrThrow({
+			where: { id: s.spaceId },
+		});
+		const team = await prisma.team.create({
+			data: {
+				id: randomUUID(),
+				name: 'Lager',
+				organizationId: organizationId!,
+				createdAt: new Date(),
+				members: {
+					create: { id: randomUUID(), userId: s.outsider.userId },
+				},
+				spaceGrants: { create: { spaceId: s.spaceId, role: 'member' } },
+			},
+		});
+		await s.book(s.member, 'consume', '6');
+		expect(await received()).toEqual(['admin', 'manager', 'outsider']);
+		await prisma.teamMember.deleteMany({ where: { teamId: team.id } });
+		await pass(11 * MINUTE);
+		await s.book(s.member, 'receive', '6');
+		await s.book(s.member, 'consume', '6');
+		expect(await received()).toEqual(['admin', 'manager']);
+	});
+
 	it('nobody who switched the kind off, and none for a module that is off', async () => {
 		const s = await setup(['minStock']);
 		await ok(s.manager, SET_PREFS, { input: { minStock: false } });
@@ -536,6 +600,24 @@ describe('collecting', () => {
 		expect(await received()).toEqual([]);
 		await s.add(s.member);
 		expect(await received()).toEqual(['admin', 'manager', 'viewer']);
+	});
+
+	it('the last one about the minimum only while something is below it', async () => {
+		const s = await setup();
+		const eggs = await s.product('Eier');
+		await s.book(s.member, 'consume', '6');
+		expect(await received()).toEqual(['admin', 'manager']);
+		await s.book(s.member, 'consume', '6', { productId: eggs });
+		await s.book(s.member, 'receive', '6', { productId: eggs });
+		await s.book(s.member, 'receive', '6');
+		await pass(10 * MINUTE);
+		expect(await received()).toEqual([]);
+		// Nothing was sent, so the next fall does not have to wait.
+		await s.book(s.member, 'consume', '6');
+		expect(await received()).toEqual(['admin', 'manager']);
+		await s.book(s.member, 'consume', '6', { productId: eggs });
+		await pass(10 * MINUTE);
+		expect(await received()).toEqual(['admin', 'manager']);
 	});
 
 	it('own actions neither start nor extend a pause of the person', async () => {
@@ -787,6 +869,7 @@ describe('registering', () => {
 			'ExponentPushToken[a]b',
 			'xExponentPushToken[a]',
 			'ExponentPushToken[a b]',
+			'ExpoPushToken["<ü>\\]',
 			`ExponentPushToken[${'a'.repeat(200)}]`,
 			'fcm-device-token-1234',
 		]) {
@@ -829,6 +912,22 @@ describe('registering', () => {
 				prisma.$transaction((tx) => signOut(tx, [who.userId])),
 		],
 		[
+			'a password reset',
+			async () => {
+				const link = await createResetLink('a@example.com');
+				const res = await app.inject({
+					method: 'POST',
+					url: '/api/auth/reset-password',
+					headers: { origin: env.PUBLIC_URL },
+					payload: {
+						token: tokenOf(link, 'token'),
+						newPassword: 'another long password',
+					},
+				});
+				expect(res.statusCode).toBe(200);
+			},
+		],
+		[
 			'a deleted account',
 			(who: Auth) => prisma.user.delete({ where: { id: who.userId } }),
 		],
@@ -837,6 +936,38 @@ describe('registering', () => {
 		await ok(a, REGISTER, { token: pushToken('one') });
 		await end(a);
 		expect(await prisma.pushToken.count()).toBe(0);
+	});
+});
+
+describe('clean-up', () => {
+	it('deletes the tokens of expired sessions only', async () => {
+		const s = await setup();
+		await prisma.session.updateMany({
+			where: { userId: s.viewer.userId },
+			data: { expiresAt: new Date(Date.now() - 1000) },
+		});
+		await purgeTokens(new Date());
+		const left = await prisma.pushToken.findMany();
+		expect(left).toHaveLength(5);
+		expect(left.map((t) => t.token)).not.toContain(pushToken('viewer'));
+	});
+});
+
+describe('preferences', () => {
+	it('switched at the same time are both kept, for the first time and later', async () => {
+		const a = await signUpAndSignIn(app, { email: 'a@example.com' });
+		for (let i = 0; i < 20; i++) {
+			if (i < 10) await prisma.pushPreference.deleteMany();
+			const value = i >= 10 && i % 2 === 1;
+			await Promise.all([
+				ok(a, SET_PREFS, { input: { shopping: value } }),
+				ok(a, SET_PREFS, { input: { minStock: value } }),
+			]);
+			expect(await ok(a, PREFS)).toEqual({
+				shopping: value,
+				minStock: value,
+			});
+		}
 	});
 });
 
@@ -909,7 +1040,7 @@ describe('switched off', () => {
 		expect(await prisma.shoppingItem.count()).toBe(2);
 
 		// Tokens from before go with the next start.
-		await forgetTokensWhileOff();
+		await purgeTokens(new Date());
 		expect(await prisma.pushToken.count()).toBe(0);
 		expect(await ok(s.member, REGISTER, { token: pushToken('y') })).toBe(
 			false

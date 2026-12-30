@@ -341,4 +341,25 @@ describe('user settings', () => {
 			expect(bad.errors?.[0]?.extensions.code).toBe('VALIDATION');
 		}
 	});
+
+	it('two changes at the same time both succeed, for the first time and later', async () => {
+		const { token } = await signUpAndSignIn(app, {
+			email: 'ada@example.com',
+		});
+		const set = `mutation ($input: UpdateMySettingsInput!) {
+			updateMySettings(input: $input) { expiryDigest expiryDays } }`;
+		for (let i = 0; i < 20; i++) {
+			if (i < 10) await prisma.userSetting.deleteMany();
+			const inputs = [5, 6].map((days) => ({
+				expiryDigest: i % 2 === 0,
+				expiryDays: days + i,
+			}));
+			const answers = await Promise.all(
+				inputs.map((input) => gql(token, set, input))
+			);
+			expect(answers.map((a) => a.data?.updateMySettings)).toEqual(
+				inputs
+			);
+		}
+	});
 });

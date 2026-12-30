@@ -13,6 +13,7 @@ import {
 	type PushResult,
 	sendMessages,
 } from './ExpoPushClient.js';
+import { lowStock } from './MinStockService.js';
 import { requiresTwoFactor } from './TwoFactorPolicyService.js';
 
 /// Named as the space module and the field of `PushPreference`.
@@ -89,14 +90,26 @@ export function tellOthers(kind: PushKind, spaceId: string, actorId: string) {
 }
 
 /// Sends to these people and opens their pause. At its end those get a last
-/// message for whom something came meanwhile.
+/// message for whom something came meanwhile, about the minimum only while
+/// something is still below it.
 function start(kind: PushKind, spaceId: string, userIds: string[]) {
 	if (!userIds.length) return;
 	const keyOf = (id: string) => `${kind}:${spaceId}:${id}`;
 	for (const id of userIds) pauses.set(keyOf(id), false);
 	void deliver(kind, spaceId, userIds).then(async () => {
 		await wait(PAUSE_MS);
-		const again = userIds.filter((id) => pauses.get(keyOf(id)));
+		const waiting = userIds.filter((id) => pauses.get(keyOf(id)));
+		let current = true;
+		if (kind === 'minStock' && waiting.length) {
+			// What comes during the lookup is news in any case.
+			for (const id of waiting) pauses.set(keyOf(id), false);
+			await insist('stock lookup', async () => {
+				current = (await lowStock(spaceId)).length > 0;
+			});
+		}
+		const again = userIds.filter(
+			(id) => pauses.get(keyOf(id)) || (current && waiting.includes(id))
+		);
 		for (const id of userIds) pauses.delete(keyOf(id));
 		start(kind, spaceId, again);
 	});
@@ -242,7 +255,7 @@ async function forget(tokens: string[], before: Date) {
 
 /// Stores the token for the session; false while push is off.
 export async function registerToken(sessionId: string, token: string) {
-	if (!/^Expo(nent)?PushToken\[[^\s[\]]{1,150}\]$/.test(token)) {
+	if (!/^Expo(nent)?PushToken\[[\w-]{1,150}\]$/.test(token)) {
 		throw new HttpError(400, ErrorCodes.VALIDATION);
 	}
 	if (!env.EXPO_PUSH) return false;
@@ -252,9 +265,12 @@ export async function registerToken(sessionId: string, token: string) {
 	return true;
 }
 
-/// At the start: an instance that sends nothing keeps no tokens either.
-export async function forgetTokensWhileOff() {
-	if (!env.EXPO_PUSH) await prisma.pushToken.deleteMany();
+/// Deletes the tokens of expired sessions; an instance that sends nothing
+/// keeps none at all.
+export async function purgeTokens(now: Date) {
+	await prisma.pushToken.deleteMany({
+		where: env.EXPO_PUSH ? { session: { expiresAt: { lt: now } } } : {},
+	});
 }
 
 export const preferencesOf = async (userId: string) =>
@@ -263,17 +279,19 @@ export const preferencesOf = async (userId: string) =>
 		minStock: true,
 	};
 
-export const setPreferences = (
+/// One statement, so parallel first changes do not fail; what is not given
+/// stays as it is.
+export async function setPreferences(
 	userId: string,
 	input: { shopping?: boolean | null; minStock?: boolean | null }
-) => {
-	const data = {
-		shopping: input.shopping ?? undefined,
-		minStock: input.minStock ?? undefined,
-	};
-	return prisma.pushPreference.upsert({
-		where: { userId },
-		create: { userId, ...data },
-		update: data,
-	});
-};
+) {
+	const shopping = input.shopping ?? null;
+	const minStock = input.minStock ?? null;
+	await prisma.$executeRaw`
+		INSERT INTO PushPreference (userId, shopping, minStock)
+		VALUES (${userId}, COALESCE(${shopping}, TRUE), COALESCE(${minStock}, TRUE))
+		ON DUPLICATE KEY UPDATE
+			shopping = COALESCE(${shopping}, shopping),
+			minStock = COALESCE(${minStock}, minStock)`;
+	return preferencesOf(userId);
+}
