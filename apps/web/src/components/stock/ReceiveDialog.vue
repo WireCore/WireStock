@@ -32,6 +32,7 @@
 		toast,
 	} from '@wirecore/wirelayer-vue';
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
+	import PriceField from '../suppliers/PriceField.vue';
 	import TabularNum from '../TabularNum.vue';
 	import LotError from './LotError.vue';
 	import LotFields from './LotFields.vue';
@@ -40,6 +41,7 @@
 	import { devicesQuery, whereText } from '../../lib/devices';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { parsePrice } from '../../lib/prices';
 	import { useLotEntry } from '../../lib/lotEntry';
 	import type { Tracking } from '../../lib/lots';
 	import {
@@ -69,6 +71,8 @@
 		serials?: boolean;
 		/// The module `orders`: a batch can say who it came from.
 		orders?: boolean;
+		/// The person sets prices and the space has the module `valuation`.
+		prices?: boolean;
 	}>();
 	const emit = defineEmits<{
 		done: [];
@@ -128,6 +132,9 @@
 	// The date came from the product's shelf life (helper text).
 	const suggested = ref(false);
 	const note = ref('');
+	/// Per base unit, also when a pack is received.
+	const price = ref('');
+	const priceInvalid = ref(false);
 	const error = ref('');
 	const quantityError = ref(false);
 	const nameError = ref(false);
@@ -210,6 +217,8 @@
 		if (what.tracking === 'serial') quantity.value ||= '1';
 		else if (picked.value?.tracking === 'serial') quantity.value = '';
 		picked.value = what;
+		price.value = '';
+		priceInvalid.value = false;
 		unitId.value = codeUnitId ?? '';
 		void presetDefault(what);
 		productName.value = what.name;
@@ -591,8 +600,16 @@
 		const q = parseQuantity(quantity.value);
 		quantityError.value = q === null || Number(q) === 0;
 		nameError.value = changeable.value && !productName.value.trim();
+		priceInvalid.value =
+			!!price.value.trim() && parsePrice(price.value) === null;
 		const lotOk = lot.check();
-		if (q === null || quantityError.value || nameError.value || !lotOk)
+		if (
+			q === null ||
+			quantityError.value ||
+			nameError.value ||
+			priceInvalid.value ||
+			!lotOk
+		)
 			return;
 		book.mutate(q);
 	}
@@ -614,6 +631,9 @@
 					...entry.input.value,
 					...lot.input(),
 					...(expiresOn.value && { expiresOn: expiresOn.value }),
+					...(price.value.trim() && {
+						unitPrice: parsePrice(price.value),
+					}),
 					...(note.value && { note: note.value }),
 				},
 			}),
@@ -955,6 +975,12 @@
 						@update:model-value="setExpiresOn"
 					/>
 				</Field>
+				<PriceField
+					v-if="prices"
+					v-model="price"
+					:unit="picked.unit ?? t('catalog.unitBase')"
+					:invalid="priceInvalid"
+				/>
 				<Field :label="t('stock.note')" optional
 					><Input v-model="note" data-testid="note"
 				/></Field>

@@ -25,6 +25,7 @@
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
 	import LinkDialog from './LinkDialog.vue';
 	import MergeDialog from './MergeDialog.vue';
+	import ProductPrices from './ProductPrices.vue';
 	import ProductPurchase from './ProductPurchase.vue';
 	import ProductSetting from './ProductSetting.vue';
 	import ProductUnits from './ProductUnits.vue';
@@ -57,6 +58,8 @@
 		trackings?: Tracking[];
 		/// The person sees and sets prices.
 		prices?: boolean;
+		/// The person sees what it cost in this space (module `valuation`).
+		valuation?: boolean;
 	}>();
 	const emit = defineEmits<{ done: []; label: [] }>();
 	const { t, locale } = useI18n();
@@ -630,6 +633,17 @@
 			}"
 			:can-edit="canEdit"
 			:prices="prices"
+		/>
+
+		<ProductPrices
+			v-if="valuation"
+			:space-id="spaceId"
+			:product="{
+				id: product.id,
+				name: savedName,
+				baseUnit: saved.baseUnit,
+			}"
+			:can-edit="canEdit"
 		/>
 
 		<div v-if="!canEdit">

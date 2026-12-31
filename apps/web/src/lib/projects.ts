@@ -14,6 +14,9 @@ export const projectFields = graphql(`
 	}
 `);
 export type ProjectRow = ResultOf<typeof projectFields>;
+export type ListedProject = ResultOf<
+	typeof projectsQuery
+>['projects']['projects'][number];
 /// What a booking says of its project.
 export type ProjectName = Pick<ProjectRow, 'id' | 'name' | 'number'>;
 
@@ -34,6 +37,10 @@ export const projectsQuery = graphql(`
 		) {
 			projects {
 				...ProjectFields
+				materialValue {
+					value
+					incomplete
+				}
 			}
 			hasMore
 			lastUsed {
@@ -49,6 +56,10 @@ export const projectQuery = graphql(`
 	query Project($spaceId: ID!, $id: ID!) {
 		project(spaceId: $spaceId, id: $id) {
 			...ProjectFields
+			materialValue {
+				value
+				incomplete
+			}
 		}
 	}
 `);
@@ -65,6 +76,9 @@ export const projectMaterialQuery = graphql(`
 				}
 				gone
 				quantity
+				averagePrice
+				value
+				valueIncomplete
 				lastWithdrawal {
 					at
 					user {

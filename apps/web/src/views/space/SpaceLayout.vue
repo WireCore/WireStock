@@ -102,6 +102,9 @@
 	const projects = computed(
 		() => space.value?.modules.includes('projects') ?? false
 	);
+	const valuation = computed(
+		() => space.value?.modules.includes('valuation') ?? false
+	);
 	const tabs = computed(() => [
 		{ name: 'space', label: t('stock.tab') },
 		...(shopping.value
@@ -130,6 +133,9 @@
 			: []),
 		{ name: 'space-history', label: t('history.tab') },
 		{ name: 'catalog', label: t('catalog.title') },
+		...(role.value === 'manager' && valuation.value
+			? [{ name: 'space-value', label: t('valuation.tab') }]
+			: []),
 		...(role.value === 'manager'
 			? [
 					{ name: 'space-members', label: t('spaces.members') },
@@ -154,6 +160,7 @@
 			'space-receive',
 			'space-projects',
 			'space-project',
+			'space-value',
 		].includes(String(route.name))
 	);
 	const changes = computed(
@@ -523,6 +530,7 @@
 			:batches="space.modules.includes('batches')"
 			:serials="space.modules.includes('serials')"
 			:orders="orders"
+			:prices="space.canSeePrices && valuation"
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"

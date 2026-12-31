@@ -41,6 +41,8 @@
 	import { errorText } from '../../lib/errorText';
 	import { gql, type GqlError } from '../../lib/graphql';
 	import { lotRoute } from '../../lib/lots';
+	import { moneyText } from '../../lib/orders';
+	import { priceText } from '../../lib/prices';
 	import {
 		deleteProjectMutation,
 		projectBadge,
@@ -194,6 +196,8 @@
 			!devices.value?.assignments.length
 	);
 
+	/// Null for everyone who sees no prices, and while the module is off.
+	const values = computed(() => project.value?.materialValue);
 	const materialId = (m: MaterialRow) => m.product.id;
 	const materialColumns = computed<DataTableColumn<MaterialRow>[]>(() => [
 		{
@@ -208,6 +212,24 @@
 			cellClass:
 				'max-sm:row-start-1 max-sm:col-start-2 max-sm:text-end sm:whitespace-nowrap',
 		},
+		...(values.value
+			? [
+					{
+						id: 'price',
+						header: t('valuation.averagePrice'),
+						align: 'end' as const,
+						cellClass:
+							'max-sm:row-start-3 max-sm:text-start max-sm:text-muted sm:whitespace-nowrap',
+					},
+					{
+						id: 'value',
+						header: t('valuation.value'),
+						align: 'end' as const,
+						cellClass:
+							'max-sm:row-start-3 max-sm:col-start-2 max-sm:text-end sm:whitespace-nowrap',
+					},
+				]
+			: []),
 		{
 			id: 'last',
 			header: t('projects.lastTaken'),
@@ -372,6 +394,27 @@
 					</dd>
 				</div>
 			</dl>
+			<dl v-if="values" data-testid="project-value">
+				<dt class="text-sm text-muted">
+					{{ t('valuation.materialValue') }}
+				</dt>
+				<dd class="text-2xl font-semibold">
+					<TabularNum
+						:text="
+							values.value == null ? '–' : moneyText(values.value)
+						"
+					/>
+				</dd>
+				<dd v-if="values.incomplete" class="text-sm text-muted">
+					{{
+						t(
+							values.value == null
+								? 'valuation.withoutText'
+								: 'valuation.incompleteText'
+						)
+					}}
+				</dd>
+			</dl>
 			<section
 				class="flex min-w-0 flex-col gap-3"
 				data-testid="project-material"
@@ -414,6 +457,34 @@
 								)
 							"
 					/></template>
+					<template #cell-price="{ row }"
+						><TabularNum
+							:text="
+								row.averagePrice == null
+									? '–'
+									: priceText(
+											row.averagePrice,
+											row.product.baseUnit
+										)
+							"
+					/></template>
+					<template #cell-value="{ row }"
+						><TabularNum
+							:text="
+								row.value == null ? '–' : moneyText(row.value)
+							"
+						/><span
+							v-if="row.valueIncomplete"
+							class="block text-[13px] text-muted"
+							>{{
+								t(
+									row.value == null
+										? 'valuation.without'
+										: 'valuation.incomplete'
+								)
+							}}</span
+						></template
+					>
 					<template #cell-last="{ row }"
 						><TabularNum
 							:text="

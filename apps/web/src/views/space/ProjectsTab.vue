@@ -22,10 +22,12 @@
 	import { useDebounced } from '../../lib/debounced';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { moneyText } from '../../lib/orders';
 	import {
 		projectBadge,
 		projectRoute,
 		projectsQuery,
+		type ListedProject,
 		type ProjectRow,
 	} from '../../lib/projects';
 	import { localDayText } from '../../lib/stock';
@@ -72,8 +74,11 @@
 		(data.value?.pages ?? []).flatMap((p) => p.projects.projects)
 	);
 
-	const rowId = (p: ProjectRow) => p.id;
-	const columns = computed<DataTableColumn<ProjectRow>[]>(() => [
+	const values = computed(
+		() => space.prices.value && space.modules.value.includes('valuation')
+	);
+	const rowId = (p: ListedProject) => p.id;
+	const columns = computed<DataTableColumn<ListedProject>[]>(() => [
 		{
 			id: 'name',
 			header: t('projects.one'),
@@ -96,6 +101,17 @@
 					? 'max-sm:row-start-3 max-sm:col-span-2 max-sm:text-muted'
 					: 'max-sm:hidden!',
 		},
+		...(values.value
+			? [
+					{
+						id: 'material',
+						header: t('projects.material'),
+						align: 'end' as const,
+						cellClass:
+							'max-sm:row-start-4 max-sm:col-span-2 max-sm:text-start sm:whitespace-nowrap',
+					},
+				]
+			: []),
 		{
 			id: 'status',
 			header: t('projects.status'),
@@ -192,6 +208,27 @@
 								: '–'
 						"
 					/>
+				</template>
+				<template #cell-material="{ row }">
+					<span class="text-muted sm:hidden" aria-hidden="true"
+						>{{ t('projects.material') }}{{ ' ' }}</span
+					><TabularNum
+						:text="
+							row.materialValue?.value == null
+								? '–'
+								: moneyText(row.materialValue.value)
+						"
+					/><span
+						v-if="row.materialValue?.incomplete"
+						class="block text-[13px] text-muted"
+						>{{
+							t(
+								row.materialValue.value == null
+									? 'valuation.without'
+									: 'valuation.incomplete'
+							)
+						}}</span
+					>
 				</template>
 				<template #cell-status="{ row }">
 					<Badge :variant="projectBadge[row.status]">{{

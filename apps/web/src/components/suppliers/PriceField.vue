@@ -9,6 +9,7 @@
 		unit: string;
 		/// What was typed is no price.
 		invalid?: boolean;
+		required?: boolean;
 	}>();
 	const text = defineModel<string>({ required: true });
 	const { t } = useI18n();
@@ -22,11 +23,12 @@
 <template>
 	<Field
 		:label="t('suppliers.price')"
-		optional
+		:optional="!required"
 		:helper-text="read ?? t('suppliers.priceHint')"
 		:error="invalid ? t('suppliers.priceInvalid') : undefined"
 		><Input
 			v-model="text"
+			:required="required"
 			inputmode="decimal"
 			autocomplete="off"
 			:suffix="`€ / ${unit}`"

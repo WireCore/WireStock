@@ -132,6 +132,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 									import('./views/space/ProjectView.vue'),
 							},
 							{
+								path: 'value',
+								name: 'space-value',
+								component: () =>
+									import('./views/space/ValueTab.vue'),
+							},
+							{
 								path: 'orders/:orderId/receive',
 								name: 'space-receive',
 								component: () =>
