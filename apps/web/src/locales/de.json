@@ -926,7 +926,10 @@
 			"manufacturerNumber": "Herstellernummer",
 			"shelfLifeDays": "Haltbarkeit in Tagen",
 			"openedLifeDays": "Haltbarkeit nach dem Öffnen",
-			"openedOn": "Geöffnet am"
+			"openedOn": "Geöffnet am",
+			"batch": "Charge",
+			"serials": "Seriennummern",
+			"price": "Einkaufspreis netto"
 		},
 		"needName": "Ordne eine Spalte dem Namen oder dem Code zu.",
 		"noQuantity": "Ohne Menge werden nur Artikel angelegt und ergänzt, nichts eingelagert.",
@@ -1040,7 +1043,19 @@
 			"FIELD_GONE": "Dieses eigene Feld gibt es nicht mehr",
 			"FIELD_NUMBER": "Keine Zahl im gewählten Format mit höchstens 12 Stellen vor und 3 nach dem Komma",
 			"FIELD_CHOICE": "Diesen Auswahlwert gibt es nicht",
-			"FIELD_BOOLEAN": "Weder Ja noch Nein"
+			"FIELD_BOOLEAN": "Weder Ja noch Nein",
+			"PRICE": "Preis ist keine Zahl im gewählten Format mit höchstens 4 Nachkommastellen",
+			"NOT_TRACKED": "Der Artikel wird nicht mit solchen Nummern geführt",
+			"TRACK_NEW": "Neuer Artikel ohne Verfolgung. Gehe zurück und schalte „Neue Artikel nach Charge oder Seriennummer führen“ ein",
+			"LOT_BOTH": "Charge und Seriennummern in einer Zeile gehen nicht zusammen",
+			"LOT_NEEDED": "Hier liegt Bestand mit Nummern, die Zeile nennt keine. Ergänze sie in der Datei oder wähle Dazuzählen oder Überspringen",
+			"LOT_DATE": "Die Charge oder das Gerät hat ein anderes Haltbarkeitsdatum",
+			"MODULE_OFF": "Für neue Nummern ist das Modul in diesem Bereich aus",
+			"SERIAL_COUNT": "Anzahl der Seriennummern passt nicht zur Menge",
+			"SERIALS_MANY": "Mehr als 200 Seriennummern in einer Zeile",
+			"SERIAL_TWICE": "Seriennummer steht mehrfach in der Datei",
+			"SERIAL_IN_STOCK": "Seriennummer ist schon im Bestand",
+			"SERIAL_ISSUED": "Gerät ist ausgegeben"
 		},
 		"format": "Zahlenformat",
 		"formatChoose": "Bitte wählen",
@@ -1053,7 +1068,23 @@
 		"replaceTitle": "Unfertigen Import ersetzen?",
 		"replaceText": "Der Import von {name} ist nicht fertig. Wenn du jetzt diese Datei importierst, kannst du ihn nicht mehr fortsetzen.",
 		"replace": "Ersetzen",
-		"keep": "Abbrechen"
+		"keep": "Abbrechen",
+		"trackNew": "Neue Artikel nach Charge oder Seriennummer führen",
+		"trackHint": "Gilt für Artikel, die der Import anlegt oder von denen noch nie etwas gebucht wurde. Ohne Haken werden solche Zeilen als Fehler gemeldet.",
+		"tracking": {
+			"batch": "wird nach Charge geführt",
+			"serial": "wird nach Seriennummer geführt"
+		},
+		"price": "Einkauf zu {price}",
+		"startPrice": "Startpreis {price}",
+		"pricesTitle": "Preise werden nicht übernommen",
+		"pricesIgnored": {
+			"RIGHT": "Du darfst in diesem Bereich keine Preise sehen. Alles andere wird importiert.",
+			"MODULE": "Das Modul Bewertung ist in diesem Bereich aus. Alles andere wird importiert."
+		},
+		"otherLoose": "{quantity} ohne Nummer bleiben daneben.",
+		"leftover": "{n} Gerät, das nicht in der Datei steht, wird ausgebucht | {n} Geräte, die nicht in der Datei stehen, werden ausgebucht",
+		"leftoverCut": "{n} weitere bleiben: ein Import bucht je Ort höchstens 200 aus."
 	},
 	"labels": {
 		"tab": "Etiketten",

@@ -50,6 +50,8 @@
 	const locationId = defineModel<string>('locationId', { required: true });
 	/// Chosen by the person; '' takes the detected one.
 	const format = defineModel<NumberFormat | ''>('format', { required: true });
+	/// New products are tracked by the numbers of their lines.
+	const trackNew = defineModel<boolean>('trackNew', { required: true });
 	const { t, locale } = useI18n();
 
 	const rows = computed(() =>
@@ -110,7 +112,7 @@
 		const { example } = props.detected;
 		const label = (sample: string, f: NumberFormat) => {
 			if (!example) return sample;
-			const value = readNumber(example, f);
+			const value = readNumber(example, f, 4);
 			return value === null
 				? t('import.formatNot', { sample, example })
 				: t('import.formatGives', {
@@ -118,7 +120,7 @@
 						example,
 						value: new Intl.NumberFormat(locale.value, {
 							useGrouping: false,
-							maximumFractionDigits: 3,
+							maximumFractionDigits: 4,
 						}).format(value),
 					});
 		};
@@ -217,6 +219,15 @@
 				>{{ t('import.createLocations') }}</Checkbox
 			>
 			<p class="text-[13px] text-muted">{{ t('import.createHint') }}</p>
+		</div>
+		<div v-if="manager && (has('batch') || has('serials'))">
+			<Checkbox
+				v-model:checked="trackNew"
+				:classes="{ base: 'max-sm:min-h-11' }"
+				data-testid="import-track-new"
+				>{{ t('import.trackNew') }}</Checkbox
+			>
+			<p class="text-[13px] text-muted">{{ t('import.trackHint') }}</p>
 		</div>
 		<Field
 			v-if="has('quantity')"

@@ -926,7 +926,10 @@
 			"manufacturerNumber": "Manufacturer number",
 			"shelfLifeDays": "Shelf life in days",
 			"openedLifeDays": "Days after opening",
-			"openedOn": "Opened on"
+			"openedOn": "Opened on",
+			"batch": "Batch",
+			"serials": "Serial numbers",
+			"price": "Net purchase price"
 		},
 		"needName": "Match a column to the name or the code.",
 		"noQuantity": "Without a quantity, items are only created and completed; nothing is put in stock.",
@@ -1040,7 +1043,19 @@
 			"FIELD_GONE": "This custom field no longer exists",
 			"FIELD_NUMBER": "Not a number in the chosen format with at most 12 digits before and 3 after the decimal point",
 			"FIELD_CHOICE": "There is no such choice",
-			"FIELD_BOOLEAN": "Neither yes nor no"
+			"FIELD_BOOLEAN": "Neither yes nor no",
+			"PRICE": "Price is not a number in the chosen format with at most 4 decimals",
+			"NOT_TRACKED": "The item is not tracked by such numbers",
+			"TRACK_NEW": "New item without tracking. Go back and switch on “Track new items by batch or serial number”",
+			"LOT_BOTH": "Batch and serial numbers do not go together in one line",
+			"LOT_NEEDED": "There is stock with numbers here, and the line names none. Add them in the file, or choose Add to stock or Skip",
+			"LOT_DATE": "The batch or device has another best-before date",
+			"MODULE_OFF": "The module for new numbers is off in this space",
+			"SERIAL_COUNT": "The number of serial numbers does not match the quantity",
+			"SERIALS_MANY": "More than 200 serial numbers in one line",
+			"SERIAL_TWICE": "Serial number is in the file more than once",
+			"SERIAL_IN_STOCK": "Serial number is in stock already",
+			"SERIAL_ISSUED": "Device is handed out"
 		},
 		"format": "Number format",
 		"formatChoose": "Please choose",
@@ -1053,7 +1068,23 @@
 		"replaceTitle": "Replace the unfinished import?",
 		"replaceText": "The import of {name} is not finished. If you import this file now, you cannot continue it any more.",
 		"replace": "Replace",
-		"keep": "Cancel"
+		"keep": "Cancel",
+		"trackNew": "Track new items by batch or serial number",
+		"trackHint": "For items the import creates, or of which nothing was ever booked. Without it such lines are reported as errors.",
+		"tracking": {
+			"batch": "will be tracked by batch",
+			"serial": "will be tracked by serial number"
+		},
+		"price": "Bought at {price}",
+		"startPrice": "Starting price {price}",
+		"pricesTitle": "Prices are not taken over",
+		"pricesIgnored": {
+			"RIGHT": "You may not see prices in this space. Everything else is imported.",
+			"MODULE": "The module Valuation is off in this space. Everything else is imported."
+		},
+		"otherLoose": "{quantity} without a number stay beside it.",
+		"leftover": "{n} device that is not in the file will be booked out | {n} devices that are not in the file will be booked out",
+		"leftoverCut": "{n} more stay: an import books out at most 200 per location."
 	},
 	"labels": {
 		"tab": "Labels",

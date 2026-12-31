@@ -15,6 +15,8 @@ export type ImportDraft = {
 	createLocations: boolean;
 	locationId: string | null;
 	numberFormat: NumberFormat | null;
+	/// Missing in one of an older version.
+	trackNew?: boolean;
 };
 
 /// Far below the 90 days the server remembers lines for.

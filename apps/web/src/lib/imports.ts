@@ -1,7 +1,7 @@
 import type { ResultOf, VariablesOf } from '@graphql-typed-document-node/core';
 import { graphql } from '@wirestock/api-types';
 import { i18n } from '../i18n';
-import { CsvError, customKey, type ImportField } from './csvImport';
+import { CsvError, customKey, serialsOf, type ImportField } from './csvImport';
 
 export const importPreviewQuery = graphql(`
 	query ImportPreview(
@@ -10,6 +10,7 @@ export const importPreviewQuery = graphql(`
 		$createLocations: Boolean
 		$locationId: ID
 		$numberFormat: ImportNumberFormat
+		$trackNew: Boolean
 	) {
 		importPreview(
 			spaceId: $spaceId
@@ -17,8 +18,15 @@ export const importPreviewQuery = graphql(`
 			createLocations: $createLocations
 			locationId: $locationId
 			numberFormat: $numberFormat
+			trackNew: $trackNew
 		) {
 			productsLeft
+			pricesIgnored
+			leftover {
+				stockKey
+				serials
+				total
+			}
 			rows {
 				line
 				action
@@ -36,6 +44,16 @@ export const importPreviewQuery = graphql(`
 				otherStock
 				kept
 				unchanged
+				batch
+				tracking
+				devicesHere
+				addReason
+				addField
+				setReason
+				setField
+				price
+				startsPrice
+				averagePrice
 			}
 		}
 	}
@@ -56,9 +74,9 @@ export const importRowsMutation = graphql(`
 type Input = VariablesOf<typeof importRowsMutation>['input']['rows'];
 /// A line as the server takes it.
 export type ImportRow = Extract<Input, unknown[]>[number];
-export type PreviewRow = ResultOf<
-	typeof importPreviewQuery
->['importPreview']['rows'][number];
+export type Preview = ResultOf<typeof importPreviewQuery>['importPreview'];
+export type PreviewRow = Preview['rows'][number];
+export type Leftover = Preview['leftover'][number];
 export type ImportResult = ResultOf<
 	typeof importRowsMutation
 >['importRows'][number];
@@ -67,14 +85,35 @@ export type Mode = 'add' | 'set' | 'skip';
 /// Lines per page of the overview and of the result.
 export const PAGE = 50;
 
-/// Each batch holds the locks of the space for well under a second, so people
+/// Each batch holds the locks of the space for about a second at most, so people
 /// can book in between (a booking gives up after 5 s).
 export const BATCH = 50;
+/// For the same reason: serial numbers per batch. A line may have 200, and book
+/// out as many.
+const DEVICES = 400;
+export function nextBatch(
+	rows: readonly ImportRow[],
+	from: number
+): ImportRow[] {
+	const next = rows.slice(from, from + BATCH);
+	let devices = 0;
+	const end = next.findIndex((r, i) => {
+		devices += serialsOf(r.serials).length + (r.removes?.length ?? 0);
+		return i > 0 && devices > DEVICES;
+	});
+	return end < 0 ? next : next.slice(0, end);
+}
 
 /// A line of the overview: the preview, the texts of the file and the choice.
-/// A second `set` for one stock row is an error too, but can still be chosen
+/// What only one way to book refuses is an error too, but can still be chosen
 /// differently (`open`).
 export type ReviewRow = PreviewRow & {
+	/// The other devices of the place, at the first line that sets those there.
+	leftover?: Leftover & {
+		/// Names the decision, also while the choices change.
+		group: number;
+		out: boolean;
+	};
 	open: boolean;
 	row: ImportRow;
 	mode: Mode;
@@ -89,10 +128,17 @@ const milli = (n: string) => Math.round(Number(n) * 1000);
 export function review(
 	seen: readonly PreviewRow[],
 	rows: ReadonlyMap<number, ImportRow>,
-	modes: ReadonlyMap<number, Mode>
+	modes: ReadonlyMap<number, Mode>,
+	leftover: readonly Leftover[] = [],
+	/// The groups of devices that stay although the file does not have them.
+	stays: ReadonlySet<number> = new Set()
 ): ReviewRow[] {
 	const stock = new Map<string, number>();
 	const counted = new Set<string>();
+	const others = new Map(leftover.map((l) => [l.stockKey, l]));
+	const groups = new Map<string, number>();
+	for (const { stockKey, line } of seen)
+		if (stockKey && !groups.has(stockKey)) groups.set(stockKey, line);
 	return seen.map((s) => {
 		const mode = modes.get(s.line) ?? 'add';
 		const shown = {
@@ -101,10 +147,25 @@ export function review(
 			mode,
 			open: s.action !== 'error',
 		};
+		const problem =
+			mode === 'add'
+				? { reason: s.addReason, field: s.addField }
+				: mode === 'set'
+					? { reason: s.setReason, field: s.setField }
+					: null;
+		if (problem?.reason)
+			return {
+				...shown,
+				...problem,
+				action: 'error',
+				now: null,
+				after: null,
+			};
 		if (!s.stockKey || s.stockNow == null || s.quantity == null)
 			return { ...shown, now: null, after: null };
 		const now = stock.get(s.stockKey) ?? milli(s.stockNow);
-		if (mode === 'set' && counted.has(s.stockKey))
+		const devices = s.devicesHere != null;
+		if (mode === 'set' && !devices && counted.has(s.stockKey))
 			return {
 				...shown,
 				action: 'error',
@@ -112,21 +173,38 @@ export function review(
 				now: null,
 				after: null,
 			};
+		const first = mode === 'set' && !counted.has(s.stockKey);
 		if (mode === 'set') counted.add(s.stockKey);
 		const q = milli(s.quantity);
-		const after = mode === 'add' ? now + q : mode === 'set' ? q : now;
+		const more = first ? others.get(s.stockKey) : undefined;
+		const group = groups.get(s.stockKey)!;
+		const beside = more && { ...more, group, out: !stays.has(group) };
+		const after =
+			mode === 'add'
+				? now + q
+				: mode === 'skip'
+					? now
+					: devices
+						? now +
+							q -
+							1000 *
+								(s.devicesHere! +
+									(beside?.out ? beside.serials.length : 0))
+						: q;
 		stock.set(s.stockKey, after);
-		return { ...shown, now: now / 1000, after: after / 1000 };
+		return {
+			...shown,
+			now: now / 1000,
+			after: after / 1000,
+			...(beside && { leftover: beside }),
+		};
 	});
 }
 
 /// Whether the overview no longer holds: the stock a line starts from is
 /// another one, a line became an error or stopped being one, or it now means
 /// another product, place or amount.
-export function changed(
-	before: readonly PreviewRow[],
-	after: readonly PreviewRow[]
-): boolean {
+export function changed(before: Preview, after: Preview): boolean {
 	// Only the first line of a row has the real stock, the others count on.
 	const starts = (rows: readonly PreviewRow[]) => {
 		const known = new Set<string>();
@@ -139,11 +217,24 @@ export function changed(
 				r.quantity && Number(r.quantity),
 				r.productName?.toLowerCase(),
 				r.locationPath?.toLowerCase(),
+				r.addReason,
+				r.setReason,
+				r.devicesHere,
+				r.tracking,
+				r.startsPrice,
 			].join('|');
 		});
 	};
-	const now = starts(after);
-	return starts(before).some((s, i) => s !== now.at(i));
+	const now = starts(after.rows);
+	const beside = ({ leftover, pricesIgnored }: Preview) =>
+		JSON.stringify([
+			leftover.map((l) => [l.serials, l.total]),
+			pricesIgnored,
+		]);
+	return (
+		beside(before) !== beside(after) ||
+		starts(before.rows).some((s, i) => s !== now.at(i))
+	);
 }
 
 /// "Menge ist keine Zahl: ca. 12"
@@ -164,7 +255,9 @@ export function problemText(
 		return [names.get(at), text, cell?.value].filter(Boolean).join(': ');
 	}
 	const value = at && row[at as ImportField];
-	return value ? `${text}: ${value}` : text;
+	if (!value) return text;
+	// A cell may have 200 serial numbers.
+	return `${text}: ${value.length > 100 ? `${value.slice(0, 100)}…` : value}`;
 }
 
 /// Saves a file; text is CSV.

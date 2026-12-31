@@ -89,7 +89,7 @@ mode) — and for working on it.
 - **CSV export** of stock, movements and products, and **CSV import** of
   products and stock (up to 5,000 lines) with a preview and a choice per line:
   add, set or skip. The exports of products and stock can be imported as they
-  are.
+  are, with batches, serial numbers and prices.
 - **Sign-in** with accounts of its own (two-factor login, invitations) or
   through WireCloud.
 - **German and English** in the web app, the mobile app and the mails.
@@ -187,14 +187,15 @@ the setup, the variables, a reverse proxy, backups and updates are in
 
 ## Documentation
 
-| Document                                         | Content                                                 |
-| ------------------------------------------------ | ------------------------------------------------------- |
-| [docs/self-hosting.md](docs/self-hosting.md)     | Running your own instance with Docker Compose           |
-| [docs/wirecloud.md](docs/wirecloud.md)           | WireCloud mode: registration, variables, events, limits |
-| [docs/chat.md](docs/chat.md)                     | Stock in the chat: connecting Claude, what it sees      |
-| [docs/mobile.md](docs/mobile.md)                 | The mobile app: connecting, offline queue, store builds |
-| [docs/security-notes.md](docs/security-notes.md) | Reverse proxy, request protection, dependency audit     |
-| [CHANGELOG.md](CHANGELOG.md)                     | What changed in each release                            |
+| Document                                         | Content                                                  |
+| ------------------------------------------------ | -------------------------------------------------------- |
+| [docs/self-hosting.md](docs/self-hosting.md)     | Running your own instance with Docker Compose            |
+| [docs/wirecloud.md](docs/wirecloud.md)           | WireCloud mode: registration, variables, events, limits  |
+| [docs/chat.md](docs/chat.md)                     | Stock in the chat: connecting Claude, what it sees       |
+| [docs/import.md](docs/import.md)                 | The CSV import: columns, batches, serial numbers, prices |
+| [docs/mobile.md](docs/mobile.md)                 | The mobile app: connecting, offline queue, store builds  |
+| [docs/security-notes.md](docs/security-notes.md) | Reverse proxy, request protection, dependency audit      |
+| [CHANGELOG.md](CHANGELOG.md)                     | What changed in each release                             |
 
 ## Contributing
 

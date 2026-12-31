@@ -9,6 +9,7 @@ import {
 	problemCsv,
 	readCsv,
 	readNumber,
+	serialsOf,
 	suggest,
 	toFile,
 	toRows,
@@ -176,6 +177,69 @@ describe('our own exports', () => {
 				'Product,Location,Quantity,Unit,Best before,Needs review,Opened on\r\nTea,Hall,2.5,Pack,2030-01-31,,\r\n'
 			)
 		).toEqual([{ ...row, quantity: '2.5', expiresOn: '2030-01-31' }]);
+	});
+});
+
+describe('batch, serial numbers and price', () => {
+	const row = { line: 2, name: 'Glue', location: 'Hall', unit: 'Pc' };
+	it('come back from our own export in both languages', () => {
+		expect(
+			rowsOf(
+				'Produkt;Lagerort;Menge;Einheit;Mindestens haltbar bis;Prüfen;Geöffnet am;Charge;Seriennummer;Durchschnittspreis netto in EUR\r\nGlue;Hall;2;Pc;;;;L1;;3,1234\r\n'
+			)
+		).toEqual([
+			{
+				...row,
+				quantity: '2',
+				openedOn: '',
+				batch: 'L1',
+				serials: '',
+				price: '3,1234',
+			},
+		]);
+		expect(
+			rowsOf(
+				'Product,Location,Quantity,Unit,Best before,Needs review,Opened on,Batch,Serial number,Average net price in EUR\r\nGlue,Hall,1,Pc,,,,,S1,3.1234\r\n'
+			)
+		).toEqual([
+			{
+				...row,
+				quantity: '1',
+				openedOn: '',
+				batch: '',
+				serials: 'S1',
+				price: '3.1234',
+			},
+		]);
+	});
+	it.each([
+		[['Chargennummer', 'Seriennummern', 'EK-Preis']],
+		[['Lot number', 'Serial numbers', 'Purchase price']],
+		[['Losnummer', 'Serials', 'Einkaufspreis (netto)']],
+	])('are known as %j', (header) => {
+		expect(suggest(header, FIELDS)).toEqual(['batch', 'serials', 'price']);
+	});
+	it('stay ours beside custom fields of such names', () => {
+		const custom = [{ id: 'c', name: 'Charge', type: 'text' as const }];
+		expect(
+			suggest(['Charge', 'Charge (eigenes Feld)'], FIELDS, custom)
+		).toEqual(['batch', 'custom:c']);
+	});
+	it('prices have four decimals, quantities three', () => {
+		expect(readNumber('1,2345', 'comma')).toBeNull();
+		expect(readNumber('1,2345', 'comma', 4)).toBe(1.2345);
+		const file = toFile('a', 'Name\tPreis\nx\t1,2345');
+		expect(numberFormat(file, ['name', 'price']).format).toBe('comma');
+		expect(hasNumbers(['price'])).toBe(true);
+	});
+	it('several numbers in one cell are read as the server does', () => {
+		expect(serialsOf(' A1, B 2;C3\n\tD4,, ')).toEqual([
+			'A1',
+			'B 2',
+			'C3',
+			'D4',
+		]);
+		expect(serialsOf(undefined)).toEqual([]);
 	});
 });
 

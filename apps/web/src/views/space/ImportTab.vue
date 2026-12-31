@@ -49,11 +49,11 @@
 		type ImportDraft,
 	} from '../../lib/importDraft';
 	import {
-		BATCH,
 		changed,
 		download,
 		importPreviewQuery,
 		importRowsMutation,
+		nextBatch,
 		persistently,
 		previewRows,
 		problemText,
@@ -61,7 +61,7 @@
 		type ImportResult,
 		type ImportRow,
 		type Mode,
-		type PreviewRow,
+		type Preview,
 	} from '../../lib/imports';
 	import { useLeaveGuard } from '../../lib/leaveGuard';
 	import { meDocument } from '../../lib/me';
@@ -104,6 +104,16 @@
 		if (!modules.includes('expiry')) off.add('expiresOn').add('openedOn');
 		if (!modules.includes('minStock')) off.add('minQuantity');
 		if (!modules.includes('units')) off.add('units');
+		// A file that has them is not read as if it did not: known batches stay
+		// bookable, and what is refused or left out is said.
+		const has = suggest(file.value?.header ?? [], FIELDS);
+		for (const [field, module] of [
+			['batch', 'batches'],
+			['serials', 'serials'],
+			['price', 'valuation'],
+		] as const)
+			if (!modules.includes(module) && !has.includes(field))
+				off.add(field);
 		return FIELDS.filter((f) => !off.has(f));
 	});
 	const customQuery = {
@@ -117,6 +127,7 @@
 	);
 	const mapping = ref<(Target | '')[]>([]);
 	const createLocations = ref(true);
+	const trackNew = ref(false);
 	const locationId = ref('');
 	const detected = computed(() =>
 		numberFormat(file.value!, mapping.value, custom.value)
@@ -136,6 +147,8 @@
 			file.value = next;
 			mapping.value = suggest(next.header, fields.value, custom.value);
 			modes.value = new Map();
+			stays.value = new Set();
+			trackNew.value = false;
 			chosenFormat.value = '';
 			step.value = 'map';
 		} catch (e) {
@@ -152,16 +165,25 @@
 
 	// 2. and 3. What would happen
 	const sent = shallowRef<ImportRow[]>([]);
-	const seen = shallowRef<PreviewRow[]>([]);
-	const productsLeft = ref<number | null>(null);
+	const seen = shallowRef<Preview>();
 	/// The choices other than "add", by line.
 	const modes = shallowRef(new Map<number, Mode>());
+	/// Devices of a place that stay although the file does not have them.
+	const stays = shallowRef(new Set<number>());
+	function stay(group: number, on: boolean) {
+		const next = new Set(stays.value);
+		if (on) next.add(group);
+		else next.delete(group);
+		stays.value = next;
+	}
 	const outdated = ref(false);
 	const rows = computed(() =>
 		review(
-			seen.value,
+			seen.value?.rows ?? [],
 			new Map(sent.value.map((r) => [r.line, r])),
-			modes.value
+			modes.value,
+			seen.value?.leftover,
+			stays.value
 		)
 	);
 	const options = () => ({
@@ -169,6 +191,11 @@
 		locationId: locationId.value || null,
 		numberFormat:
 			(hasNumbers(mapping.value, custom.value) && format.value) || null,
+		trackNew:
+			manager.value &&
+			trackNew.value &&
+			(mapping.value.includes('batch') ||
+				mapping.value.includes('serials')),
 	});
 	async function preview() {
 		const { importPreview } = await gql(importPreviewQuery, {
@@ -176,8 +203,7 @@
 			rows: previewRows(sent.value, modes.value),
 			...options(),
 		});
-		productsLeft.value = importPreview.productsLeft ?? null;
-		return importPreview.rows;
+		return importPreview;
 	}
 	/// Runs `work` with the buttons off; false when it failed.
 	async function guarded(work: () => Promise<void>) {
@@ -281,7 +307,7 @@
 				return;
 			outdated.value = false;
 			const fresh = await preview();
-			const stale = changed(seen.value, fresh);
+			const stale = changed(seen.value!, fresh);
 			seen.value = fresh;
 			outdated.value = stale;
 			if (stale) return;
@@ -289,14 +315,18 @@
 			const taken = rows.value.filter(
 				(r) => r.action !== 'error' && r.mode !== 'skip'
 			);
-			const bySeen = new Map(fresh.map((r) => [r.line, r]));
+			const bySeen = new Map(fresh.rows.map((r) => [r.line, r]));
 			const next: ImportDraft = {
 				importId: newMovementId(),
 				startedAt: Date.now(),
 				fileName: file.value!.name,
 				header: file.value!.header,
-				rows: taken.map(({ line, row, mode }) => ({
-					row: { ...row, mode },
+				rows: taken.map(({ line, row, mode, leftover }) => ({
+					row: {
+						...row,
+						mode,
+						...(leftover?.out && { removes: leftover.serials }),
+					},
 					cells: cells.get(line)!,
 					seen: bySeen.get(line)!,
 				})),
@@ -326,6 +356,7 @@
 		if (error.value) root.value?.focus();
 		error.value = undefined;
 		running.value = true;
+		const lines = all.map((r) => r.row);
 		try {
 			// After a reload from the first line again: the server answers for
 			// what it has done already.
@@ -334,10 +365,11 @@
 				const input = {
 					importId,
 					spaceId: space.id,
-					rows: all.slice(at, at + BATCH).map((r) => r.row),
+					rows: nextBatch(lines, at),
 					createLocations: rest.createLocations,
 					locationId: rest.locationId,
 					numberFormat: rest.numberFormat,
+					...(rest.trackNew && { trackNew: true }),
 				};
 				const { importRows } = await persistently(
 					() => gql(importRowsMutation, { input }),
@@ -479,6 +511,7 @@
 			v-model:create-locations="createLocations"
 			v-model:location-id="locationId"
 			v-model:format="chosenFormat"
+			v-model:track-new="trackNew"
 			:detected="detected"
 			:file="file"
 			:fields="fields"
@@ -493,13 +526,15 @@
 			v-else-if="step === 'check'"
 			:rows="rows"
 			:names="names"
-			:products-left="productsLeft"
+			:products-left="seen?.productsLeft ?? null"
+			:prices-ignored="seen?.pricesIgnored ?? null"
 			:outdated="outdated"
 			:busy="busy"
 			@back="step = 'map'"
 			@start="start"
 			@errors="saveErrors"
 			@choose="choose"
+			@stay="stay"
 		/>
 		<ImportResultView
 			v-else-if="draft && done"

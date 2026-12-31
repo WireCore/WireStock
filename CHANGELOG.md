@@ -100,6 +100,17 @@ All notable changes to WireStock. The format follows
   The export of products has a column for each field, the import fills empty ones.
   Merging fills what the kept article lacks, the preview says so, also what its
   category will hide. The history names changes of fields and values.
+- History: filters by kind, item, location, person, project, day and by what the
+  reference says (order, delivery note, supplier, project, person, batch or serial
+  number). They stand in the address, so a view can be reloaded and shared. The
+  column "Verweis" links to order, project, batch and stock count; "Auswahl als CSV"
+  exports exactly what is shown. Older bookings can be loaded, the list no longer
+  ends after 50.
+- Import of batches, serial numbers and purchase prices, with checks per line before
+  anything is booked; the export of stock has the average price for those who see
+  prices and can be imported again. A line that sets devices names the others at the
+  location, and the person decides whether they are booked out. New items are tracked
+  by their numbers only when a manager switches it on. See `docs/import.md`.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get
@@ -145,6 +156,11 @@ All notable changes to WireStock. The format follows
   change), the filter `customField` of `products`, `ImportRowInput.customFields`,
   `MergePreview.customFieldsFilled` and `customFieldsKept`, `Changes.customFields`
   and `deletedCustomFieldIds`. Chat clients see the fields that are set.
+- API: `movements` takes `kinds`, `projectId`, `reference`, `from` and `to`, and so
+  does `movements.csv`; `movementProducts` and `movementProjects` are the choices.
+  `ImportRowInput` takes `batch`, `serials`, `price` and `removes`, the import
+  `trackNew`; `ImportPreview` has `leftover` and `pricesIgnored`. A line with mode
+  `set` that names no batch is refused where the product has batches (`LOT_NEEDED`).
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

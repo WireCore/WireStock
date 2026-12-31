@@ -7,6 +7,7 @@
 		Alert,
 		Badge,
 		Button,
+		Checkbox,
 		Menu,
 		NativeSelect,
 		Pagination,
@@ -15,6 +16,8 @@
 		DataTable,
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
+	import { lotText } from '../../lib/lots';
+	import { priceText } from '../../lib/prices';
 	import TabularNum from '../TabularNum.vue';
 	import {
 		PAGE,
@@ -28,6 +31,8 @@
 		rows: ReviewRow[];
 		/// New products the plan still allows; null: no limit.
 		productsLeft: number | null;
+		/// Why the prices of the file are left out.
+		pricesIgnored: 'RIGHT' | 'MODULE' | null;
 		/// The stock is another one than when the overview was made.
 		outdated: boolean;
 		busy: boolean;
@@ -39,6 +44,8 @@
 		start: [];
 		errors: [];
 		choose: [lines: number[], mode: Mode];
+		/// The other devices of a place stay, or go.
+		stay: [group: number, on: boolean];
 	}>();
 	const { t, locale } = useI18n();
 	// "Start" is below up to 50 lines, the warning above them.
@@ -176,6 +183,33 @@
 			: r.unchanged && r.mode !== 'set'
 				? 'unchanged'
 				: r.action;
+	/// A count is no purchase: its price only starts one.
+	const priceKept = (r: ReviewRow) =>
+		r.mode === 'set' &&
+		r.price != null &&
+		!r.startsPrice &&
+		Number(r.price) !== Number(r.averagePrice);
+	const perUnit = (price: string, r: ReviewRow) =>
+		priceText(price, r.baseUnit ?? r.row.unit ?? '');
+	const priceOf = (r: ReviewRow) =>
+		r.price == null || r.mode === 'skip' || r.kept.includes('price')
+			? ''
+			: r.mode === 'add'
+				? t('import.price', { price: perUnit(r.price, r) })
+				: r.startsPrice
+					? t('import.startPrice', { price: perUnit(r.price, r) })
+					: '';
+	const keptOf = (r: ReviewRow) => [
+		...r.kept,
+		...(priceKept(r) && !r.kept.includes('price') ? ['price'] : []),
+	];
+	/// There can be 200.
+	const SHOWN = 5;
+	const unfolded = ref(new Set<number>());
+	const namesOf = (r: ReviewRow) => {
+		const all = r.leftover!.serials;
+		return unfolded.value.has(r.line) ? all : all.slice(0, SHOWN);
+	};
 	const VARIANTS: Record<string, 'success' | 'info' | 'danger'> = {
 		create: 'success',
 		update: 'info',
@@ -222,6 +256,13 @@
 			status="warn"
 			:title="t('import.limitTitle')"
 			>{{ t('import.limitText', productsLeft ?? 0) }}</Alert
+		>
+		<Alert
+			v-if="pricesIgnored"
+			status="info"
+			:title="t('import.pricesTitle')"
+			data-testid="import-prices"
+			>{{ t(`import.pricesIgnored.${pricesIgnored}`) }}</Alert
 		>
 		<Alert
 			v-if="errors"
@@ -283,13 +324,25 @@
 					<span class="text-[13px] text-muted sm:hidden">{{
 						t('import.lineOf', { n: row.line })
 					}}</span>
+					<span v-if="row.batch" class="text-[13px] text-muted">{{
+						lotText({ code: row.batch, kind: 'batch' })
+					}}</span>
 					<span
-						v-if="row.kept.length"
+						v-if="row.tracking"
+						class="text-[13px] text-muted"
+						data-testid="import-tracking"
+						>{{ t(`import.tracking.${row.tracking}`) }}</span
+					>
+					<span v-if="priceOf(row)" class="text-[13px] text-muted">{{
+						priceOf(row)
+					}}</span>
+					<span
+						v-if="keptOf(row).length"
 						class="text-[13px] text-muted"
 						data-testid="import-kept"
 						>{{
 							t('import.kept', {
-								fields: row.kept
+								fields: keptOf(row)
 									.map(
 										(f) =>
 											names.get(f) ??
@@ -351,11 +404,75 @@
 						v-if="row.otherStock"
 						class="text-[13px] text-muted"
 						>{{
-							t('import.other', {
-								quantity: quantity(Number(row.otherStock), row),
-							})
+							t(
+								row.batch || row.devicesHere != null
+									? 'import.otherLoose'
+									: 'import.other',
+								{
+									quantity: quantity(
+										Number(row.otherStock),
+										row
+									),
+								}
+							)
 						}}</span
 					>
+					<span
+						v-if="row.leftover"
+						class="flex max-w-80 flex-col items-start text-[13px]"
+						data-testid="import-leftover"
+					>
+						<Checkbox
+							:checked="row.leftover.out"
+							:classes="{ base: 'max-sm:min-h-11' }"
+							@update:checked="
+								(on) =>
+									emit(
+										'stay',
+										row.leftover!.group,
+										on !== true
+									)
+							"
+							>{{
+								t(
+									'import.leftover',
+									{ n: plain(row.leftover.serials.length) },
+									row.leftover.serials.length
+								)
+							}}</Checkbox
+						>
+						<span class="text-muted wrap-anywhere">{{
+							namesOf(row).join(', ')
+						}}</span>
+						<Button
+							v-if="
+								namesOf(row).length <
+								row.leftover.serials.length
+							"
+							variant="text"
+							size="sm"
+							@click="unfolded.add(row.line)"
+							>{{
+								t('history.moreLots', {
+									n: row.leftover.serials.length - SHOWN,
+								})
+							}}</Button
+						>
+						<span
+							v-if="
+								row.leftover.total > row.leftover.serials.length
+							"
+							class="text-muted"
+							>{{
+								t('import.leftoverCut', {
+									n: plain(
+										row.leftover.total -
+											row.leftover.serials.length
+									),
+								})
+							}}</span
+						>
+					</span>
 				</span>
 				<template v-else>–</template>
 			</template>

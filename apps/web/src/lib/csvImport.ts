@@ -132,13 +132,14 @@ export type NumberFormat = 'comma' | 'point';
 /// Thousands separators only where they belong; `0.500` has none. The number
 /// as `1234.5`, or null. Keep in step with the
 /// function of this name in apps/server/src/services/ImportService.ts.
-function plainNumber(text: string, comma: boolean): string | null {
+function plainNumber(text: string, comma: boolean, digits = 3): string | null {
 	const [group, point] = comma ? ['.', ','] : [',', '.'];
 	const [whole = '', fraction, ...more] = text.split(point);
 	const [first = '', ...groups] = whole.split(group);
 	const ok =
 		!more.length &&
-		(fraction === undefined || /^\d{1,3}$/.test(fraction)) &&
+		(fraction === undefined ||
+			(/^\d+$/.test(fraction) && fraction.length <= digits)) &&
 		(groups.length
 			? /^[1-9]\d{0,2}$/.test(first) &&
 				groups.every((g) => /^\d{3}$/.test(g))
@@ -147,12 +148,21 @@ function plainNumber(text: string, comma: boolean): string | null {
 }
 
 /// The number a text is in a format, null when it does not fit.
-export function readNumber(text: string, format: NumberFormat): number | null {
-	const plain = plainNumber(text, format === 'comma');
+export function readNumber(
+	text: string,
+	format: NumberFormat,
+	digits?: number
+): number | null {
+	const plain = plainNumber(text, format === 'comma', digits);
 	return plain === null ? null : Number(plain);
 }
 
-const NUMBERS = new Set<Target | ''>(['quantity', 'minQuantity', 'units']);
+const NUMBERS = new Set<Target | ''>([
+	'quantity',
+	'minQuantity',
+	'units',
+	'price',
+]);
 /// Whether a column holds numbers; custom fields know it themselves.
 const isNumber = (target: Target | '', custom: readonly CustomColumn[]) =>
 	NUMBERS.has(target) ||
@@ -188,8 +198,9 @@ export function numberFormat(
 					? [...cell.matchAll(/=([\d.,]+)/g)].map((m) => m[1]!)
 					: [cell];
 			for (const text of texts) {
-				const c = readNumber(text, 'comma');
-				const p = readNumber(text, 'point');
+				const digits = field === 'price' ? 4 : undefined;
+				const c = readNumber(text, 'comma', digits);
+				const p = readNumber(text, 'point', digits);
 				if (c === p) continue;
 				if (c !== null && p !== null) either ??= text;
 				else if (c !== null) comma ??= text;
@@ -210,7 +221,7 @@ export function numberFormat(
 
 export type ImportField = Exclude<
 	keyof ImportRow,
-	'line' | 'mode' | 'customFields'
+	'line' | 'mode' | 'customFields' | 'removes'
 >;
 /// What a column goes to: a field of ours or a custom one.
 export type Target = ImportField | `custom:${string}`;
@@ -238,6 +249,10 @@ const NAMES: Record<ImportField, string> = {
 	minQuantity: 'mindestbestand meldebestand minimumstock minstock minimum',
 	note: 'notiz bemerkung kommentar note notes comment',
 	units: 'einheiten units',
+	batch: 'charge chargen chargennummer chargennr batch batchnumber lot lotnumber los losnummer',
+	serials:
+		'seriennummer seriennummern seriennr serialnumber serialnumbers serial serials',
+	price: 'preis nettopreis nettopreisineur einkaufspreis einkaufspreisnetto ekpreis ek durchschnittspreisnettoineur price netprice netpriceineur purchaseprice averagenetpriceineur',
 };
 export const FIELDS = Object.keys(NAMES) as ImportField[];
 
@@ -245,8 +260,8 @@ export const FIELDS = Object.keys(NAMES) as ImportField[];
 /// `OWN_FIELD` behind it there (`fieldTitles` in ExportService.ts).
 const EXPORTED = new Set(
 	(
-		'name kategorie tags codes basiseinheit hersteller herstellernummer haltbarkeitintagen einheiten mindestbestand standardort haltbarkeitnachdemöffnenintagen produkt lagerort menge einheit mindestenshaltbarbis geöffnetam ' +
-		'category baseunit manufacturer manufacturernumber shelflifedays units minimumstock defaultlocation daysafteropening product location quantity unit bestbefore openedon'
+		'name kategorie tags codes basiseinheit hersteller herstellernummer haltbarkeitintagen einheiten mindestbestand standardort haltbarkeitnachdemöffnenintagen produkt lagerort menge einheit mindestenshaltbarbis geöffnetam charge seriennummer durchschnittspreisnettoineur ' +
+		'category baseunit manufacturer manufacturernumber shelflifedays units minimumstock defaultlocation daysafteropening product location quantity unit bestbefore openedon batch serialnumber averagenetpriceineur'
 	).split(' ')
 );
 // eslint-disable-next-line security/detect-unsafe-regex -- one optional group, no nesting
@@ -295,15 +310,28 @@ export function suggest(
 	});
 }
 
-/// The lines as the server takes them; empty cells are left out.
+/// Several serial numbers in one cell; as the server reads them.
+export const serialsOf = (text: string | null | undefined) =>
+	(text ?? '')
+		.split(/[\r\n\t,;]+/)
+		.map((s) => s.trim())
+		.filter(Boolean);
+
+/// The lines as the server takes them; empty cells are left out, but for those
+/// that say "without a batch", "without a number" and "not opened".
 export const toRows = (
 	file: CsvFile,
 	mapping: readonly (Target | '')[]
-): ImportRow[] =>
-	file.lines.map(({ line, cells }) => {
+): ImportRow[] => {
+	const told = new Set<Target | ''>([
+		'batch',
+		'serials',
+		...(mapping.includes('batch') ? (['openedOn'] as const) : []),
+	]);
+	return file.lines.map(({ line, cells }) => {
 		const given = mapping
-			.map((field, i) => [field, cells.at(i)?.trim()] as const)
-			.filter(([field, value]) => field && value);
+			.map((field, i) => [field, cells.at(i)?.trim() ?? ''] as const)
+			.filter(([field, value]) => field && (value || told.has(field)));
 		const customFields = given
 			.filter(([field]) => field.startsWith('custom:'))
 			.map(([field, value]) => ({
@@ -318,6 +346,7 @@ export const toRows = (
 			...(customFields.length && { customFields }),
 		};
 	});
+};
 
 /// Lines of the file with what is wrong with them, to correct and import again.
 export const problemCsv = (

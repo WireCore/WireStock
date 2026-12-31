@@ -17,12 +17,21 @@ import { spaceKey } from './context';
 import ImportTab from './ImportTab.vue';
 
 type Vars = Record<string, unknown>;
-type Sent = { line: number; name?: string; quantity?: string; mode: string };
+type Sent = {
+	line: number;
+	name?: string;
+	quantity?: string;
+	mode: string;
+	removes?: string[];
+};
 const state = vi.hoisted(() => ({
 	previews: [] as Record<string, unknown>[],
 	batches: [] as Record<string, unknown>[],
 	/// The stock of every product.
 	stock: 5,
+	/// What the preview says beside the lines, and more of each line by name.
+	beside: null as Record<string, unknown> | null,
+	more: null as Record<string, object> | null,
 	fail: 0,
 	down: false,
 	gate: null as Promise<void> | null,
@@ -57,6 +66,9 @@ vi.mock('../../lib/graphql', () => ({
 			return {
 				importPreview: {
 					productsLeft: null,
+					pricesIgnored: null,
+					leftover: [],
+					...state.beside,
 					rows: (vars.rows as Sent[]).map((r) => {
 						const bad = r.quantity === 'ca. 12';
 						return {
@@ -80,6 +92,7 @@ vi.mock('../../lib/graphql', () => ({
 							otherStock: null,
 							kept: [],
 							unchanged: false,
+							...state.more?.[r.name ?? ''],
 						};
 					}),
 				},
@@ -112,6 +125,8 @@ vi.mock('../../lib/graphql', () => ({
 beforeEach(() => {
 	Object.assign(state, {
 		stock: 5,
+		beside: null,
+		more: null,
 		fail: 0,
 		down: false,
 		gate: null,
@@ -511,4 +526,196 @@ it('drops an unfinished import on request', async () => {
 	await flushPromises();
 	expect(has(w, 'import-draft')).toBe(false);
 	expect(state.drafts.size).toBe(0);
+});
+
+const TRACKED = ['units', 'batches', 'serials', 'valuation'];
+const DEVICES = 'Produkt;Menge;Seriennummer;Preis\nDrill;2;A1, B1;3,5';
+/// The drill has A1, C1 to C6 on the shelf; the file has A1 and B1.
+function drills() {
+	state.stock = 7;
+	state.more = {
+		Drill: {
+			devicesHere: 1,
+			batch: null,
+			tracking: null,
+			addReason: 'SERIAL_IN_STOCK',
+			addField: 'serials',
+			price: '3.5',
+			startsPrice: false,
+			averagePrice: '4',
+		},
+	};
+	state.beside = {
+		leftover: [
+			{
+				stockKey: 'Drill',
+				serials: ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'],
+				total: 6,
+			},
+		],
+	};
+}
+
+it('offers batch, numbers and price with their modules, or when the file has them', async () => {
+	const { wrapper: w } = await open('manager', TRACKED);
+	const offered = () =>
+		get(w, 'import-field')
+			.findAll('option')
+			.map((o) => o.element.value);
+	await choose(w, CSV);
+	expect(offered()).toEqual(
+		expect.arrayContaining(['batch', 'serials', 'price'])
+	);
+	w.unmount();
+	const { wrapper: off } = await open('manager', []);
+	await choose(off, CSV);
+	const values = get(off, 'import-field')
+		.findAll('option')
+		.map((o) => o.element.value);
+	for (const field of ['batch', 'serials', 'price'])
+		expect(values).not.toContain(field);
+	off.unmount();
+	// Never read as if the column were not there.
+	const { wrapper: has } = await open('manager', []);
+	await choose(has, DEVICES);
+	expect(
+		all(has, 'import-field').map(
+			(f) => (f.element as HTMLSelectElement).value
+		)
+	).toEqual(['name', 'quantity', 'serials', 'price']);
+});
+
+it('lets a person match a column to the batch by hand', async () => {
+	const { wrapper: w } = await open('manager', TRACKED);
+	await choose(w, 'Name;Menge;Nr.\nGlue;2;L1\nTape;1;');
+	expect(has(w, 'import-track-new')).toBe(false);
+	await all(w, 'import-field')[2]!.setValue('batch');
+	await next(w);
+	// An empty cell is sent: this line has no batch.
+	expect(state.previews[0]!.rows).toMatchObject([
+		{ name: 'Glue', batch: 'L1' },
+		{ name: 'Tape', batch: '' },
+	]);
+	expect(state.previews[0]).toMatchObject({ trackNew: false });
+});
+
+it('tracks new products only when a manager says so', async () => {
+	const { wrapper: w } = await open('manager', TRACKED);
+	await choose(w, DEVICES);
+	const box = get(w, 'import-track-new');
+	expect((box.element as HTMLInputElement).checked).toBe(false);
+	await box.trigger('click');
+	await next(w);
+	expect(state.previews[0]).toMatchObject({ trackNew: true });
+	await click(w, 'import-start');
+	expect(state.batches[0]).toMatchObject({ trackNew: true });
+	w.unmount();
+	const { wrapper: member } = await open('member', TRACKED);
+	await choose(member, DEVICES);
+	expect(has(member, 'import-track-new')).toBe(false);
+});
+
+it('names the devices that are not in the file and books out what the person leaves chosen', async () => {
+	drills();
+	const { wrapper: w } = await open('manager', TRACKED);
+	await choose(w, DEVICES);
+	await next(w);
+	// Adding is refused, with its line; setting is not.
+	expect(w.text()).toContain('Serial number is in stock already: A1, B1');
+	expect(has(w, 'import-leftover')).toBe(false);
+	await get(w, 'import-mode').setValue('set');
+	const box = () => get(w, 'import-leftover');
+	expect(tidy(box().text())).toContain(
+		'6 devices that are not in the file will be booked out'
+	);
+	expect(box().text()).toContain('C1, C2, C3, C4, C5');
+	expect(box().text()).not.toContain('C6');
+	await box().get('button').trigger('click');
+	expect(box().text()).toContain('C6');
+	expect(changes(w)).toEqual(['from 7 → to 2 pc']);
+	// The price of a count changes no average: said, not dropped.
+	expect(get(w, 'import-kept').text()).toContain('Net purchase price');
+
+	await box().get('input').trigger('click');
+	expect(changes(w)).toEqual(['from 7 → to 8 pc']);
+	// Another choice and back keeps the decision.
+	await get(w, 'import-mode').setValue('skip');
+	await get(w, 'import-mode').setValue('set');
+	expect((box().get('input').element as HTMLInputElement).checked).toBe(
+		false
+	);
+	await box().get('input').trigger('click');
+	await click(w, 'import-start');
+	expect(state.batches[0]!.rows).toMatchObject([
+		{ mode: 'set', removes: ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'] },
+	]);
+});
+
+it('sends no devices to book out when they stay', async () => {
+	drills();
+	const { wrapper: w } = await open('manager', TRACKED);
+	await choose(w, DEVICES);
+	await next(w);
+	await get(w, 'import-mode').setValue('set');
+	await get(w, 'import-leftover').get('input').trigger('click');
+	await click(w, 'import-start');
+	expect((state.batches[0]!.rows as Sent[])[0]).not.toHaveProperty('removes');
+});
+
+it('stops when another device came since the check', async () => {
+	drills();
+	const { wrapper: w } = await open('manager', TRACKED);
+	await choose(w, DEVICES);
+	await next(w);
+	await get(w, 'import-mode').setValue('set');
+	state.beside = {
+		leftover: [{ stockKey: 'Drill', serials: ['D1'], total: 1 }],
+	};
+	await click(w, 'import-start');
+	expect(has(w, 'import-changed')).toBe(true);
+	expect(state.batches).toHaveLength(0);
+	expect(get(w, 'import-leftover').text()).toContain('D1');
+});
+
+it('says what an import does not book out at once', async () => {
+	drills();
+	(state.beside!.leftover as { total: number }[])[0]!.total = 250;
+	const { wrapper: w } = await open('manager', TRACKED);
+	await choose(w, DEVICES);
+	await next(w);
+	await get(w, 'import-mode').setValue('set');
+	expect(get(w, 'import-leftover').text()).toContain('244 more stay');
+});
+
+it.each([
+	['RIGHT', 'You may not see prices in this space.'],
+	['MODULE', 'The module Valuation is off in this space.'],
+])('says why the prices are left out: %s', async (pricesIgnored, text) => {
+	state.beside = { pricesIgnored };
+	const { wrapper: w } = await open('manager', TRACKED);
+	await choose(w, DEVICES);
+	await next(w);
+	expect(get(w, 'import-prices').text()).toContain(text);
+	expect(get(w, 'import-start').attributes('disabled')).toBeUndefined();
+});
+
+it('shows batch, tracking and price of a line', async () => {
+	state.more = {
+		Milk: {
+			batch: 'L1',
+			tracking: 'batch',
+			price: '3.5',
+			startsPrice: true,
+		},
+	};
+	const { wrapper: w } = await open('manager', TRACKED);
+	await choose(w, 'Name;Menge;Charge;Preis\nMilk;2;L1;3,5');
+	await next(w);
+	const text = () => tidy(w.get('tbody').text()).replace(/\u00a0/g, ' ');
+	expect(text()).toContain('L1');
+	expect(get(w, 'import-tracking').text()).toBe('will be tracked by batch');
+	expect(text()).toMatch(/Bought at .*3\.50/);
+	await get(w, 'import-mode').setValue('set');
+	expect(text()).toMatch(/Starting price .*3\.50/);
+	expect(has(w, 'import-kept')).toBe(false);
 });
