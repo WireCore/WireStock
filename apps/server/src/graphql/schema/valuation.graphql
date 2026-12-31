@@ -86,7 +86,17 @@ type LastPurchase {
 	order: PriceStepOrder
 }
 
+enum ProductGone {
+	deleted
+	"What it had is with the product that was kept."
+	merged
+}
+
 type ProductPrices {
+	"Null: it is there. Otherwise its price cannot be set any more."
+	gone: ProductGone
+	"Of a merged one the product that was kept; null when the caller cannot see it."
+	keptName: String
 	"Null: no price was entered yet."
 	averagePrice: Price
 	stock: Decimal!

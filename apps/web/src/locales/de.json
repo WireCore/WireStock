@@ -1717,6 +1717,9 @@
 		"incomplete": "teils ohne Preis",
 		"incompleteText": "Ein Teil wurde entnommen, bevor es einen Einkaufspreis gab. Er zählt hier nicht mit.",
 		"without": "ohne Preis",
-		"withoutText": "Das Material wurde entnommen, bevor es einen Einkaufspreis gab."
+		"withoutText": "Das Material wurde entnommen, bevor es einen Einkaufspreis gab.",
+		"goneMerged": "Der Artikel wurde mit {name} zusammengeführt. Bestand, Preis und Preisverlauf stehen jetzt dort.",
+		"goneMergedUnseen": "Der Artikel wurde mit einem anderen zusammengeführt. Bestand, Preis und Preisverlauf stehen jetzt dort.",
+		"goneDeleted": "Der Artikel wurde gelöscht. Sein Preis lässt sich nicht mehr ändern."
 	}
 }

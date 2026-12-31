@@ -69,6 +69,15 @@
 		formatQuantity(Number(quantity), unit.value, locale.value);
 	const priceOf = (price: string | null | undefined) =>
 		price == null ? '–' : priceText(price, unit.value);
+	/// Nothing can be set any more.
+	const gone = computed(() => {
+		const { gone, keptName } = now.value ?? {};
+		if (!gone) return '';
+		if (gone === 'deleted') return t('valuation.goneDeleted');
+		return keptName
+			? t('valuation.goneMerged', { name: keptName })
+			: t('valuation.goneMergedUnseen');
+	});
 	const inStock = computed(() => Number(now.value?.stock ?? 0) > 0);
 
 	/// Correcting is asked for; a starting price stands there by itself.
@@ -76,6 +85,7 @@
 	const starting = computed(
 		() =>
 			props.canEdit &&
+			!gone.value &&
 			!!now.value &&
 			now.value.averagePrice == null &&
 			inStock.value
@@ -192,7 +202,13 @@
 					errorText(error)
 				}}</Alert>
 				<template v-if="now">
-					<dl class="flex flex-wrap gap-x-10 gap-y-3">
+					<Alert v-if="gone" status="info" data-testid="price-gone">{{
+						gone
+					}}</Alert>
+					<dl
+						v-if="now.gone !== 'merged'"
+						class="flex flex-wrap gap-x-10 gap-y-3"
+					>
 						<div class="flex flex-col">
 							<dt class="text-sm text-muted">
 								{{ t('valuation.average') }}
@@ -220,7 +236,7 @@
 						>{{ errorText(save.error.value) }}</Alert
 					>
 					<form
-						v-if="starting || correcting"
+						v-if="starting || (correcting && !gone)"
 						:id="formId"
 						ref="form"
 						class="flex flex-col gap-4 border-y border-line py-4"
@@ -288,7 +304,7 @@
 						</div>
 					</form>
 					<Button
-						v-else-if="canEdit && now.averagePrice != null"
+						v-else-if="canEdit && !gone && now.averagePrice != null"
 						variant="outline"
 						size="sm"
 						class="self-start"
@@ -298,7 +314,7 @@
 						>{{ t('valuation.correct') }}</Button
 					>
 					<p
-						v-else-if="now.averagePrice == null"
+						v-else-if="!gone && now.averagePrice == null"
 						class="text-sm text-muted"
 						data-testid="price-none"
 					>
@@ -339,7 +355,7 @@
 						@click="fetchNextPage()"
 						>{{ t('projects.more') }}</Button
 					>
-					<p class="text-sm text-muted">
+					<p v-if="steps.length" class="text-sm text-muted">
 						{{ t('valuation.historyHint') }}
 					</p>
 				</template>

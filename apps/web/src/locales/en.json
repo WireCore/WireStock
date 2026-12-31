@@ -1717,6 +1717,9 @@
 		"incomplete": "partly without a price",
 		"incompleteText": "Part of it was withdrawn before there was a purchase price. It is not included here.",
 		"without": "without a price",
-		"withoutText": "The material was withdrawn before there was a purchase price."
+		"withoutText": "The material was withdrawn before there was a purchase price.",
+		"goneMerged": "The item was merged into {name}. Its stock, price and price history are there now.",
+		"goneMergedUnseen": "The item was merged into another one. Its stock, price and price history are there now.",
+		"goneDeleted": "The item was deleted. Its price cannot be changed any more."
 	}
 }

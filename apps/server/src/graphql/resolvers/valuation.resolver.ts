@@ -26,18 +26,30 @@ async function assertPriced(
 	const user = await requireUser(ctx);
 	await assertValuation(ctx, spaceId, read);
 	const ownerKey = await assertCatalogRole(ctx, spaceId, 'manager', read);
+	const visible = await visibleProductFilter(ctx, ownerKey);
 	const product = await ctx.prisma.product.findFirst({
 		where: {
-			AND: [
-				await visibleProductFilter(ctx, ownerKey),
-				{ id: productId },
-				read ? {} : { deletedAt: null },
-			],
+			id: productId,
+			// The bookings of a merged one are with the kept one.
+			...(read
+				? { OR: [visible, { mergedInto: { is: visible } }] }
+				: { AND: [visible, { deletedAt: null }] }),
 		},
-		select: { id: true },
+		select: { deletedAt: true, mergedIntoId: true },
 	});
 	if (!product) throw gqlError(ErrorCodes.NOT_FOUND);
-	return { userId: user.id, spaceId };
+	const kept =
+		product.mergedIntoId &&
+		(await ctx.prisma.product.findFirst({
+			where: { AND: [visible, { id: product.mergedIntoId }] },
+			select: { name: true },
+		}));
+	return {
+		by: { userId: user.id, spaceId },
+		gone:
+			product.deletedAt && (product.mergedIntoId ? 'merged' : 'deleted'),
+		keptName: kept ? kept.name : null,
+	};
 }
 
 export const valuationResolvers = {
@@ -69,13 +81,14 @@ export const valuationResolvers = {
 			{ take, skip, ...of }: OfProduct & Page,
 			ctx: Context
 		) => {
-			await assertPriced(ctx, of, true);
-			return withHttpErrors(
+			const { gone, keptName } = await assertPriced(ctx, of, true);
+			const history = await withHttpErrors(
 				ValuationService.priceHistory(of.spaceId, of.productId, {
 					take,
 					skip,
 				})
 			);
+			return { ...history, gone, keptName };
 		},
 	},
 	Mutation: {
@@ -84,7 +97,7 @@ export const valuationResolvers = {
 			{ price, ...of }: OfProduct & { price: string },
 			ctx: Context
 		) => {
-			const by = await assertPriced(ctx, of);
+			const { by } = await assertPriced(ctx, of);
 			return withHttpErrors(
 				ValuationService.setPrice(by, of.productId, { price })
 			);
@@ -103,7 +116,7 @@ export const valuationResolvers = {
 			},
 			ctx: Context
 		) => {
-			const by = await assertPriced(ctx, of);
+			const { by } = await assertPriced(ctx, of);
 			return withHttpErrors(
 				ValuationService.setPrice(by, of.productId, {
 					price,

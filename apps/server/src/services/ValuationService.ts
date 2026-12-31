@@ -17,7 +17,6 @@ import { assertModule } from './modules.js';
 import { text } from './ProductService.js';
 import { dayIn } from './StockService.js';
 
-type Tx = Prisma.TransactionClient;
 type Decimal = Prisma.Decimal;
 const { Decimal, sql } = Prisma;
 const ZERO = new Decimal(0);
@@ -296,8 +295,8 @@ export function replay(steps: Step[]) {
 
 /// Everything that changed stock or average of a product, in the order it was
 /// booked, with what a merge brought.
-async function stepsOf(db: Tx, spaceId: string, productId: string) {
-	const movements = await db.movement.findMany({
+async function stepsOf(spaceId: string, productId: string) {
+	const movements = await prisma.movement.findMany({
 		where: {
 			spaceId,
 			productId,
@@ -325,7 +324,7 @@ async function stepsOf(db: Tx, spaceId: string, productId: string) {
 	});
 	// With the products that went into it, also over several merges.
 	const ids = [productId];
-	const merges = await db.priceChange.findMany({
+	const merges = await prisma.priceChange.findMany({
 		where: { spaceId, kind: 'merge' },
 		select: { productId: true, fromId: true },
 	});
@@ -333,7 +332,7 @@ async function stepsOf(db: Tx, spaceId: string, productId: string) {
 		ids.push(
 			...merges.flatMap((m) => (m.productId === id ? m.fromId! : []))
 		);
-	const changes = await db.priceChange.findMany({
+	const changes = await prisma.priceChange.findMany({
 		where: {
 			spaceId,
 			productId: { in: ids },
@@ -372,18 +371,17 @@ async function stepsOf(db: Tx, spaceId: string, productId: string) {
 export async function priceHistory(
 	spaceId: string,
 	productId: string,
-	page: Page,
-	db: Tx = prisma
+	page: Page
 ) {
 	assertPage(page);
-	const steps = replay(await stepsOf(db, spaceId, productId)).reverse();
-	const [stock] = await onHand(db, [{ spaceId, productId }]);
+	const steps = replay(await stepsOf(spaceId, productId)).reverse();
+	const [stock] = await onHand(prisma, [{ spaceId, productId }]);
 	const last = steps.find((s) => s.type === 'receive' && s.price);
 	const { take, skip } = page;
 	const shown = steps.slice(skip, skip + take);
 	const names = new Map(
 		(
-			await db.product.findMany({
+			await prisma.product.findMany({
 				where: {
 					id: {
 						in: shown.flatMap((s) => [
@@ -397,7 +395,7 @@ export async function priceHistory(
 		).map((p) => [p.id, p.name])
 	);
 	return {
-		average: await averageOf(db, spaceId, productId),
+		average: await averageOf(prisma, spaceId, productId),
 		stock: stock!,
 		lastPurchase: last && {
 			price: last.price!,
@@ -432,7 +430,7 @@ export async function setPrice(
 	const { correct } = input;
 	const note = correct ? text(correct.note, 'note', 1000) : null;
 	const kind = correct ? 'correction' : 'start';
-	return underBookingLocks(spaceId, async (tx) => {
+	await underBookingLocks(spaceId, async (tx) => {
 		await assertModule(tx, spaceId, 'valuation');
 		const product = await tx.product.findUniqueOrThrow({
 			where: { id: productId },
@@ -442,15 +440,13 @@ export async function setPrice(
 			where: { spaceId, productId },
 			orderBy: { id: 'desc' },
 		});
-		const history = () =>
-			priceHistory(spaceId, productId, { take: 50, skip: 0 }, tx);
 		if (
 			last?.kind === kind &&
 			last.userId === userId &&
 			last.note === note &&
 			last.price?.eq(price)
 		)
-			return history();
+			return;
 		const average = last?.average ?? null;
 		if (correct) {
 			if (!average) invalid('There is no price yet', 'NO_PRICE');
@@ -487,6 +483,7 @@ export async function setPrice(
 				after: { ...said(price), ...(note && { note }) },
 			}
 		);
-		return history();
 	});
+	// Not under the locks: every booking of the space waits for them.
+	return priceHistory(spaceId, productId, { take: 50, skip: 0 });
 }

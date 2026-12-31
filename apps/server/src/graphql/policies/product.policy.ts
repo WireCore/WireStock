@@ -86,7 +86,9 @@ export async function canSeePrices(ctx: PolicyContext, ownerKey: OwnerKey) {
 }
 
 /// Whether a page or file of the space tells averages and values: to those who
-/// see prices, while its module `valuation` is on.
+/// see prices, while its module `valuation` is on. The module counts for the space
+/// whose page is open: a project opened there also shows the value of what came
+/// from a space without it.
 export const showsValues = async (
 	ctx: PolicyContext,
 	ownerKey: OwnerKey,

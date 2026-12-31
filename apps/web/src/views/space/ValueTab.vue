@@ -1,9 +1,9 @@
 <script setup lang="ts">
-	import { computed, inject, ref } from 'vue';
+	import { computed, inject, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { keepPreviousData, useInfiniteQuery } from '@tanstack/vue-query';
 	import { Download, FileText } from '@lucide/vue';
-	import { formatQuantity } from '@wirestock/client';
+	import { formatQuantity, todayIso } from '@wirestock/client';
 	import {
 		Alert,
 		Button,
@@ -73,6 +73,21 @@
 			enabled: allowed,
 		});
 	const value = computed(() => data.value?.pages[0]?.stockValue);
+	/// What can be chosen stays when an answer fails.
+	const today = ref(todayIso(new Date()));
+	const known = ref<(string | null)[]>([]);
+	watch(value, (v) => {
+		if (!v) return;
+		today.value = v.today;
+		known.value = v.categories;
+	});
+	/// Also the chosen one, where the day or the location has none of it.
+	const categories = computed(() => {
+		const chosen = filter.value.category;
+		return chosen === null || known.value.includes(chosen || null)
+			? known.value
+			: [chosen || null, ...known.value];
+	});
 	const lines = computed(() =>
 		(data.value?.pages ?? []).flatMap((p) => p.stockValue.lines)
 	);
@@ -155,14 +170,12 @@
 		<div class="flex flex-wrap items-end gap-3">
 			<Field :label="t('valuation.day')" class="w-full sm:w-48">
 				<DatePicker
-					:model-value="day ?? value?.today ?? null"
-					:max="value?.today"
+					:model-value="day ?? today"
+					:max="today"
 					:clearable="false"
 					:locale="locale"
 					data-testid="value-day"
-					@update:model-value="
-						(d) => (day = d === value?.today ? null : d)
-					"
+					@update:model-value="(d) => (day = d === today ? null : d)"
 				/>
 			</Field>
 			<Field :label="t('stock.location')" class="w-full sm:w-56">
@@ -184,7 +197,7 @@
 					data-testid="value-category"
 					:items="[
 						{ value: '', label: t('valuation.allCategories') },
-						...(value?.categories ?? []).map((c) => ({
+						...categories.map((c) => ({
 							value: `=${c ?? ''}`,
 							label: categoryName(c),
 						})),

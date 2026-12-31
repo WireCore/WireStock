@@ -61,6 +61,8 @@ export const productPricesQuery = graphql(`
 			take: $take
 			skip: $skip
 		) {
+			gone
+			keptName
 			averagePrice
 			stock
 			lastPurchase {

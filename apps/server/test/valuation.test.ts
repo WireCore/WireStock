@@ -4,8 +4,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@better-auth/cimd/node', () => import('./helpers/mcp.js'));
 
+// Passes everything on, and says which connection the stock was read with.
+vi.mock('../src/services/MinStockService.js', async (importOriginal) => {
+	const all =
+		await importOriginal<
+			typeof import('../src/services/MinStockService.js')
+		>();
+	return { ...all, onHand: vi.fn(all.onHand) };
+});
+
 import prisma from '../src/database.js';
+import { Prisma } from '../src/generated/prisma/client.js';
 import { buildServer } from '../src/server.js';
+import { onHand } from '../src/services/MinStockService.js';
 import { dayStart } from '../src/services/ValuationService.js';
 import { connectChat, resetMcp, rpc } from './helpers/mcp.js';
 import { signUpAndSignIn } from './helpers/session.js';
@@ -38,6 +49,8 @@ type Prices = {
 	lastPurchase: { price: string; order: object | null } | null;
 	steps: Step[];
 	hasMore: boolean;
+	gone: string | null;
+	keptName: string | null;
 };
 type Value = {
 	day: string;
@@ -80,7 +93,7 @@ const reasonOf = (res: Res) => {
 	return e && (e.reason ?? e.code);
 };
 
-const ALL = `{ averagePrice stock lastPurchase { price order { number } } hasMore
+const ALL = `{ averagePrice stock lastPurchase { price order { number } } hasMore gone keptName
 	steps { id kind at user { name } quantity price averagePrice stock note mergedName order { number } project { name } } }`;
 const PRICES = `query ($spaceId: ID!, $productId: ID!, $take: Int, $skip: Int) {
 	productPrices(spaceId: $spaceId, productId: $productId, take: $take, skip: $skip) ${ALL} }`;
@@ -341,17 +354,22 @@ async function sameAnew(t: Setup, productId: string) {
 	expect(steps[0]?.stock ?? '0').toBe(stock);
 }
 
-/// Moves everything booked so far into the past, by `days`.
+/// Noon of the day the tests began. Past days are counted from there: at noon a
+/// day is the same in UTC and in Berlin, also across midnight and when the clocks
+/// change.
+const NOON = new Date(
+	`${new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date())}T12:00:00Z`
+);
+/// Moves everything booked so far into the past, by `days`; what was booked just
+/// now counts as booked at noon.
 async function age(days: number) {
-	for (const table of ['Movement', 'PriceChange'])
-		await prisma.$executeRawUnsafe(
-			`UPDATE \`${table}\` SET createdAt = createdAt - INTERVAL ${days} DAY`
-		);
+	for (const table of ['Movement', 'PriceChange'].map((t) => Prisma.raw(t)))
+		await prisma.$executeRaw`
+			UPDATE ${table} SET createdAt =
+				IF(createdAt > ${NOON} - INTERVAL 1 DAY, ${NOON}, createdAt) - INTERVAL ${days} DAY`;
 }
 const daysAgo = (days: number) =>
-	new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(
-		new Date(Date.now() - days * 86_400_000)
-	);
+	new Date(NOON.getTime() - days * 86_400_000).toISOString().slice(0, 10);
 
 describe('the average price', () => {
 	it('follows the worked examples', async () => {
@@ -716,6 +734,30 @@ describe('a merge', () => {
 		expect((await t.prices(a)).stock).toBe('36');
 	});
 
+	it('leaves a word on what went into another one or was deleted', async () => {
+		const t = await setup();
+		const [a, b] = [await t.product('A'), await t.product('B')];
+		await t.book('receive', b, '5', { unitPrice: '3' });
+		expect(await t.prices(b)).toMatchObject({ gone: null, keptName: null });
+		await ok(t.owner, MERGE, { spaceId: t.spaceId, keepId: a, dropId: b });
+		// A manager of this space alone sees no product without bookings.
+		for (const auth of [t.owner, await t.guest('manager')])
+			expect(
+				await ok<Prices>(auth, PRICES, {
+					spaceId: t.spaceId,
+					productId: b,
+				})
+			).toMatchObject({ gone: 'merged', keptName: 'A' });
+		await prisma.product.update({
+			where: { id: a },
+			data: { deletedAt: new Date() },
+		});
+		expect(await t.prices(a)).toMatchObject({
+			gone: 'deleted',
+			keptName: null,
+		});
+	});
+
 	it('takes the only price there is', async () => {
 		const t = await setup();
 		const [a, b] = [await t.product('A'), await t.product('B')];
@@ -772,6 +814,21 @@ describe('a price set by hand', () => {
 				what: ['Startpreis gesetzt: 2,00\u00a0€ / Stück'],
 			},
 		]);
+	});
+
+	it('works the history out only after the locks are gone', async () => {
+		const t = await setup();
+		const box = await t.product('Dose');
+		await t.book('receive', box, '20', { unitPrice: '2' });
+		vi.mocked(onHand).mockClear();
+		const { data } = await t.correct(box, '3', '2');
+		expect(data!.correctPrice).toMatchObject({
+			averagePrice: '3',
+			steps: [{ kind: 'correction' }, { kind: 'receive' }],
+		});
+		const read = vi.mocked(onHand).mock.calls;
+		expect(read).toHaveLength(1);
+		expect(read[0]![0] === prisma).toBe(true);
 	});
 
 	it('of two managers at once is set by one', async () => {
@@ -890,9 +947,60 @@ describe('the report', () => {
 		const pdf = await t.pdf('value.pdf?locale=de');
 		for (const text of ['Lagerwert', 'Bohrer', '49,80 €', '53,79 €'])
 			expect(pdf.replaceAll('\u00a0', ' ')).toContain(text);
-		expect(await t.pdf('value.pdf?locale=en&category=')).toContain(
-			'no category'
-		);
+		const english = await t.pdf('value.pdf?locale=en&category=');
+		expect(english).toContain('no category');
+		// As the page says it.
+		expect(english).toContain('Items');
+		expect(english).not.toContain('Product');
+		expect((await t.csv('value.csv?locale=en'))[0]![0]).toMatch(/^Item\b/);
+	});
+
+	it.each([
+		['on any day', '2026-07-01', '2026-07-02', '2026-07-02T04:00:00.000Z'],
+		[
+			'as the clocks go forward',
+			'2026-03-08',
+			'2026-03-09',
+			'2026-03-09T04:00:00.000Z',
+		],
+		[
+			'as they go back',
+			'2026-11-01',
+			'2026-11-02',
+			'2026-11-02T05:00:00.000Z',
+		],
+	])('ends in the time zone of the space, %s', async (_, day, next, end) => {
+		const t = await setup();
+		await prisma.space.update({
+			where: { id: t.spaceId },
+			data: { timezone: 'America/New_York' },
+		});
+		const box = await t.product('Dose');
+		const at = async (price: string, ms: number) => {
+			await t.book('receive', box, '1', { unitPrice: price });
+			const { seq } = await prisma.movement.findFirstOrThrow({
+				orderBy: { seq: 'desc' },
+			});
+			const createdAt = new Date(Date.parse(end) + ms);
+			await prisma.movement.updateMany({
+				where: { seq },
+				data: { createdAt },
+			});
+			await prisma.priceChange.updateMany({
+				where: { seq },
+				data: { createdAt },
+			});
+		};
+		await at('2', -1);
+		await at('4', 0);
+		expect(await t.value({ day })).toMatchObject({
+			total: '2',
+			lines: [{ quantity: '1', averagePrice: '2' }],
+		});
+		expect(await t.value({ day: next })).toMatchObject({
+			total: '6',
+			lines: [{ quantity: '2', averagePrice: '3' }],
+		});
 	});
 
 	it('takes only days up to today and places of the space', async () => {

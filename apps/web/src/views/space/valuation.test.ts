@@ -116,7 +116,14 @@ const step = (kind: string, more: object = {}) => ({
 let modules: string[];
 let role: string;
 let canSeePrices: boolean;
-let prices: { averagePrice: string | null; stock: string; steps: object[] };
+let prices: {
+	averagePrice: string | null;
+	stock: string;
+	steps: object[];
+	gone?: string;
+	keptName?: string;
+};
+let valueFails: boolean;
 let materialValue: object | null;
 let hasMore: boolean;
 let wrapper: VueWrapper;
@@ -190,6 +197,7 @@ beforeEach(() => {
 	role = 'manager';
 	canSeePrices = true;
 	hasMore = false;
+	valueFails = false;
 	prices = { averagePrice: null, stock: '120', steps: [] };
 	materialValue = { value: '14.40', incomplete: true };
 	state.answers = {
@@ -213,24 +221,33 @@ beforeEach(() => {
 			locations: [{ id: 'h1', name: 'Hall', path: [] }],
 		}),
 		AssignmentCounts: () => ({ assignments: { open: 0, overdue: 0 } }),
-		StockValue: ({ unpriced }) => ({
-			stockValue: {
-				day: '2026-12-31',
-				today: '2026-12-31',
-				total: '86.40',
-				articles: 2,
-				unpriced: 1,
-				byCategory: [
-					{ category: 'Wires', articles: 1, value: '86.40' },
-					{ category: null, articles: 1, value: null },
-				],
-				categories: [null, 'Wires'],
-				lines: unpriced ? [clamp] : [cable, clamp],
-				hasMore,
-			},
-		}),
+		StockValue: ({ unpriced, locationId }) => {
+			if (valueFails) throw new Error('down');
+			return {
+				stockValue: {
+					day: '2026-12-31',
+					today: '2026-12-31',
+					total: '86.40',
+					articles: 2,
+					unpriced: 1,
+					byCategory: [
+						{ category: 'Wires', articles: 1, value: '86.40' },
+						{ category: null, articles: 1, value: null },
+					],
+					categories: locationId ? [null] : [null, 'Wires'],
+					lines: unpriced ? [clamp] : [cable, clamp],
+					hasMore,
+				},
+			};
+		},
 		ProductPrices: () => ({
-			productPrices: { ...prices, lastPurchase: null, hasMore: false },
+			productPrices: {
+				gone: null,
+				keptName: null,
+				...prices,
+				lastPurchase: null,
+				hasMore: false,
+			},
 		}),
 		SetStartingPrice: ({ price }) => {
 			prices.averagePrice = String(price);
@@ -390,6 +407,32 @@ describe('the stock value', () => {
 		expect(sent('StockValue').at(-1)).toMatchObject({ day: null });
 	});
 
+	it('keeps a category that the chosen location has nothing of', async () => {
+		await open('/s/s1/value');
+		await set('value-category', '=Wires');
+		await set('value-location', 'h1');
+		const select = get('value-category').element as HTMLSelectElement;
+		expect(select.value).toBe('=Wires');
+		expect(select.options).toHaveLength(3);
+	});
+
+	it('keeps what was chosen when the answer fails', async () => {
+		await open('/s/s1/value');
+		await set('value-category', '=Wires');
+		valueFails = true;
+		await set('value-location', 'h1');
+		expect(has('value-total')).toBe(false);
+		const { value, selectedOptions } = get('value-category')
+			.element as HTMLSelectElement;
+		expect(value).toBe('=Wires');
+		expect(tidy(selectedOptions[0]!.text)).toBe('Wires');
+		const field = wrapper.findComponent(DatePicker as Component);
+		expect(field.props()).toMatchObject({
+			modelValue: '2026-12-31',
+			max: '2026-12-31',
+		});
+	});
+
 	it('shows which have no price, and all again', async () => {
 		await open('/s/s1/value');
 		expect(text('value-lines')).toContain('Cable');
@@ -460,6 +503,26 @@ describe('the price of a product', () => {
 				note: 'Typing error',
 			}))
 		);
+	});
+	it.each([
+		['merged', 'Cable', t('valuation.goneMerged', { name: 'Cable' })],
+		['merged', undefined, t('valuation.goneMergedUnseen')],
+		['deleted', undefined, t('valuation.goneDeleted')],
+	])('is not set any more once it is %s', async (gone, keptName, says) => {
+		// With a price to correct, and with stock to give a first one.
+		for (const averagePrice of ['3', null]) {
+			prices = { averagePrice, stock: '5', steps: [], gone, keptName };
+			await openClamp();
+			expect(text('price-gone')).toBe(says);
+			expect(has('price-correct')).toBe(false);
+			expect(has('price-form')).toBe(false);
+			expect(has('price-none')).toBe(false);
+			// The figures went to the other one.
+			expect(has('average-price')).toBe(gone === 'deleted');
+			wrapper.unmount();
+			document.body.innerHTML = '';
+		}
+		await open('/s/s1');
 	});
 	it('needs something in stock', async () => {
 		prices.stock = '0';
