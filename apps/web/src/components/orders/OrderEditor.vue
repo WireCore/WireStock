@@ -1,6 +1,7 @@
 <script setup lang="ts">
 	import { computed, nextTick, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
+	import { RouterLink } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { FileText, Plus, ShoppingCart } from '@lucide/vue';
 	import {
@@ -8,6 +9,7 @@
 		newMovementId,
 		parseQuantity,
 		toBaseQuantity,
+		todayIso,
 	} from '@wirestock/client';
 	import {
 		Alert,
@@ -62,7 +64,8 @@
 		shopping: boolean;
 		locations: LocationRow[];
 	}>();
-	const emit = defineEmits<{ saved: [order: SavedOrder] }>();
+	/// `missed`: the order was there already, without what is typed here now.
+	const emit = defineEmits<{ saved: [order: SavedOrder, missed?: string] }>();
 	const lines = defineModel<DraftLine[]>('lines', { required: true });
 	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
@@ -163,38 +166,71 @@
 			unitId: r.line.unitId || null,
 		})),
 	});
-	const before = JSON.stringify(content());
-	const dirty = () => JSON.stringify(content()) !== before;
+	/// As it was opened or last saved.
+	const before = ref(JSON.stringify(content()));
+	const dirty = () => JSON.stringify(content()) !== before.value;
 	defineExpose({ dirty });
 
 	const invalid = ref(false);
 	const theirs = ref<SavedDraft>();
-	/// A retry of the same content must not create a second order.
-	let request = { key: '', id: '' };
-	const save = useMutation({
-		mutationFn: async (place: boolean) => {
-			const input = content();
-			if (props.order)
-				return (
+	/// One per page: after a lost answer a second try never makes a second order.
+	const newId = newMovementId();
+	/// The saved draft; of a new order once the server says that it has it.
+	let draftId = props.order?.id;
+	let sent: ReturnType<typeof content> | undefined;
+	async function request(input: ReturnType<typeof content>, place: boolean) {
+		const { spaceId } = props;
+		return draftId
+			? (
 					await gql(updateOrderMutation, {
-						spaceId: props.spaceId,
-						id: props.order.id,
+						spaceId,
+						id: draftId,
 						input: { ...input, revision: revision.value },
 						place,
 					})
-				).updateOrder;
-			const key = JSON.stringify({ input, place });
-			if (key !== request.key) request = { key, id: newMovementId() };
+				).updateOrder
+			: (
+					await gql(createOrderMutation, {
+						spaceId,
+						input: { ...input, id: newId },
+						place,
+					})
+				).createOrder;
+	}
+	const isSame = (saved: SavedDraft, input: ReturnType<typeof content>) =>
+		saved.supplier.id === input.supplierId &&
+		saved.deliveryOn === input.deliveryOn &&
+		saved.locationId === input.locationId &&
+		saved.note === input.note &&
+		saved.lines.length === input.lines.length &&
+		input.lines.every((l, i) => {
+			const line = saved.lines.at(i)!;
 			return (
-				await gql(createOrderMutation, {
-					spaceId: props.spaceId,
-					input: { ...input, id: request.id },
-					place,
-				})
-			).createOrder;
+				line.productId === l.productId &&
+				line.unitId === l.unitId &&
+				Number(l.unitId ? line.unitQuantity : line.quantity) ===
+					Number(l.quantity)
+			);
+		});
+	const save = useMutation({
+		mutationFn: async (place: boolean) => {
+			const input = content();
+			const last = sent;
+			sent = input;
+			try {
+				return await request(input, place);
+			} catch (error) {
+				const saved = savedDraft(error);
+				if (!saved || !last || !isSame(saved, last)) throw error;
+				// What this page sent before arrived, only the answer was lost.
+				revision.value = saved.revision;
+				return request(input, place);
+			}
 		},
 		onSuccess: async (saved, place) => {
 			const productIds = chosen.value.map((r) => r.id);
+			before.value = JSON.stringify(sent);
+			revision.value = saved.revision;
 			toast({
 				type: 'success',
 				title: place
@@ -215,13 +251,16 @@
 				return;
 			}
 			theirs.value = undefined;
-			// The page then shows the order as it is; the reason stays.
-			if (
-				['ORDER_NOT_DRAFT', 'NOT_FOUND'].includes(
-					(error as GqlError).reason ?? (error as GqlError).code
-				)
-			)
+			const { code, order } = error as GqlError;
+			if (order?.status === 'draft') {
+				draftId = order.id;
+				revision.value = order.revision;
+			} else if (order) emit('saved', order, typedText());
+			else if (code === 'NOT_FOUND') {
+				// Deleted: the page says so, a new one is created again.
 				toast({ type: 'warn', title: errorText(error) });
+				draftId = props.order?.id;
+			}
 			// What was deleted meanwhile is not offered again.
 			for (const queryKey of [
 				...orderKeys(props.spaceId),
@@ -232,8 +271,8 @@
 				void queryClient.invalidateQueries({ queryKey });
 		},
 	});
-	const theirText = computed(() => {
-		const d = theirs.value!;
+	/// An order in words.
+	function wordsOf(d: Omit<SavedDraft, 'revision'>) {
 		const place = props.locations.find((l) => l.id === d.locationId);
 		return [
 			d.supplier.name,
@@ -261,6 +300,25 @@
 				: []),
 			...(d.note ? [`${t('stock.note')} ${d.note}`] : []),
 		].join(', ');
+	}
+	const typedText = () =>
+		wordsOf({
+			...content(),
+			supplier: {
+				id: supplierId.value,
+				name: supplierName.value ?? props.supplier.name,
+			},
+			lines: chosen.value.map(({ line, quantity }) => ({
+				...line,
+				quantity: quantity ?? '0',
+				unitName: unitOf(line)?.name ?? null,
+				unitQuantity: quantity,
+			})),
+		});
+	/// The first request arrived: saving goes on with that draft.
+	const storedDraft = computed(() => {
+		const stored = (save.error.value as GqlError | null)?.order;
+		return stored?.status === 'draft' ? stored : undefined;
 	});
 
 	async function send(place: boolean) {
@@ -419,6 +477,16 @@
 							})
 						"
 					/>
+					<TabularNum
+						v-if="line.low.inDrafts"
+						class="text-[13px] text-muted"
+						data-testid="line-in-drafts"
+						:text="
+							t('orders.inDrafts', {
+								amount: amount(line.low.inDrafts),
+							})
+						"
+					/>
 				</div>
 			</template>
 			<template #cell-quantity="{ row: { line, quantity } }">
@@ -512,9 +580,11 @@
 				:label="t('orders.deliveryOn')"
 				optional
 				:helper-text="
-					!deliveryOn && expected
-						? t('orders.byLeadTime', { date: expected })
-						: undefined
+					deliveryOn
+						? deliveryOn < todayIso(new Date())
+							? t('orders.deliveryPast')
+							: undefined
+						: expected && t('orders.byLeadTime', { date: expected })
 				"
 				data-testid="order-delivery"
 				><DatePicker v-model="deliveryOn" :locale="locale" clearable
@@ -543,7 +613,25 @@
 			status="warn"
 			:title="t('orders.conflictTitle')"
 			data-testid="order-conflict"
-			>{{ t('orders.conflict', { values: theirText }) }}</Alert
+			>{{ t('orders.conflict', { values: wordsOf(theirs) }) }}</Alert
+		>
+		<Alert
+			v-else-if="storedDraft"
+			status="warn"
+			:title="t('orders.storedDraftTitle')"
+			data-testid="order-stored"
+			>{{ t('orders.storedDraft') }}
+			<template #actions>
+				<Button as-child variant="outline" size="sm"
+					><RouterLink
+						:to="{
+							name: 'space-order',
+							params: { id: spaceId, orderId: storedDraft.id },
+						}"
+						>{{ t('orders.open') }}</RouterLink
+					></Button
+				>
+			</template></Alert
 		>
 		<Alert
 			v-else-if="save.error.value"

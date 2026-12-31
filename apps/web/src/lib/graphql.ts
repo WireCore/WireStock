@@ -19,7 +19,15 @@ export class GqlError extends Error {
 		/// `extensions.expiresOn` of LOT_DATE: the date the batch has.
 		readonly expiresOn?: string,
 		/// `extensions.codes`: the serial numbers a booking was refused for.
-		readonly codes?: string[]
+		readonly codes?: string[],
+		/// `extensions.order` of ORDER_STORED and ORDER_NOT_DRAFT: the order that
+		/// is there already.
+		readonly order?: {
+			id: string;
+			number: string | null;
+			status: string;
+			revision: number;
+		}
 	) {
 		super(message);
 	}
@@ -75,7 +83,8 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 			typeof first?.extensions?.expiresOn === 'string'
 				? first.extensions.expiresOn
 				: undefined,
-			first?.extensions?.codes as GqlError['codes']
+			first?.extensions?.codes as GqlError['codes'],
+			first?.extensions?.order as GqlError['order']
 		);
 	}
 }

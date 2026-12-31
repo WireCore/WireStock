@@ -44,7 +44,6 @@
 		type DraftLine,
 		type Order,
 		type OrderLine,
-		type SavedOrder,
 	} from '../../lib/orders';
 	import { priceText } from '../../lib/prices';
 	import { canBook, dateTimeText, locationLabel } from '../../lib/stock';
@@ -119,10 +118,8 @@
 		},
 		{ immediate: true }
 	);
-	/// Saved: the next answer is the new start.
-	function saved({ status }: SavedOrder) {
-		if (status === 'draft') editing.value = undefined;
-	}
+	/// Typed, but not in the order: it was ordered already.
+	const missed = ref<string>();
 	const leaving = ref(false);
 	useLeaveGuard(
 		() => !leaving.value && editable.value && !!editor.value?.dirty(),
@@ -367,6 +364,9 @@
 					>
 				</div>
 			</div>
+			<Alert v-if="missed" status="warn" data-testid="order-missed">{{
+				t('orders.missed', { number: order.number, values: missed })
+			}}</Alert>
 			<Alert v-if="actionError" status="danger">{{
 				errorText(actionError)
 			}}</Alert>
@@ -383,7 +383,7 @@
 					:units="space.modules.value.includes('units')"
 					:shopping="space.modules.value.includes('shopping')"
 					:locations="space.locations.value"
-					@saved="saved"
+					@saved="(_, typed) => (missed = typed)"
 				>
 					<template #actions>
 						<Button

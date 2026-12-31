@@ -62,6 +62,8 @@
 		supplier: { id: string; name: string; leadTimeDays?: number | null };
 		lines: DraftLine[];
 		saved?: SavedOrder;
+		/// Typed, but not in the order: it was there already.
+		missed?: string;
 	};
 	const groups = ref<Group[]>([]);
 	/// Without a preferred supplier.
@@ -88,6 +90,7 @@
 				onHand: Number(low.onHand),
 				min: Number(low.minQuantity),
 				onOrder: Number(low.onOrder),
+				inDrafts: Number(low.inDrafts),
 			},
 		};
 	}
@@ -114,9 +117,11 @@
 		{ immediate: true }
 	);
 
-	async function focusGroup(supplierId: string) {
+	async function focusGroup(group: Group) {
 		await nextTick();
-		document.getElementById(`order-for-${supplierId}`)?.focus();
+		document
+			.getElementById(`order-for-${groups.value.indexOf(group)}`)
+			?.focus();
 	}
 	function assign(line: DraftLine, supplierId: string) {
 		const supplier = suppliers.value.find((s) => s.id === supplierId);
@@ -124,19 +129,19 @@
 		loose.value = loose.value.filter((l) => l !== line);
 		const group = groupOf(supplier);
 		group.lines = [...group.lines, line];
-		void focusGroup(supplierId);
+		void focusGroup(group);
 	}
 	const extra = ref('');
 	function start() {
 		const supplier = suppliers.value.find((s) => s.id === extra.value);
 		if (!supplier) return;
-		groupOf(supplier);
 		extra.value = '';
-		void focusGroup(supplier.id);
+		void focusGroup(groupOf(supplier));
 	}
-	function done(group: Group, order: SavedOrder) {
+	function done(group: Group, order: SavedOrder, missed?: string) {
 		group.saved = order;
-		void focusGroup(group.supplier.id);
+		group.missed = missed;
+		void focusGroup(group);
 	}
 
 	const editors = ref<{ dirty: () => boolean }[]>([]);
@@ -184,12 +189,12 @@
 			v-for="(group, i) in groups"
 			:key="`${group.supplier.id}:${i}`"
 			class="flex min-w-0 flex-col gap-3"
-			:aria-labelledby="`order-for-${group.supplier.id}`"
+			:aria-labelledby="`order-for-${i}`"
 			data-testid="order-group"
 		>
 			<div class="flex flex-wrap items-baseline gap-x-3">
 				<h3
-					:id="`order-for-${group.supplier.id}`"
+					:id="`order-for-${i}`"
 					tabindex="-1"
 					class="text-base font-semibold outline-none wrap-anywhere"
 				>
@@ -202,11 +207,20 @@
 					{{ t('suppliers.days', group.supplier.leadTimeDays) }}</span
 				>
 			</div>
-			<Alert v-if="group.saved" status="success" data-testid="order-done">
+			<Alert
+				v-if="group.saved"
+				:status="group.missed ? 'warn' : 'success'"
+				data-testid="order-done"
+			>
 				{{
-					group.saved.number
-						? t('orders.placed', { number: group.saved.number })
-						: t('orders.draftSaved')
+					group.missed
+						? t('orders.missed', {
+								number: group.saved.number,
+								values: group.missed,
+							})
+						: group.saved.number
+							? t('orders.placed', { number: group.saved.number })
+							: t('orders.draftSaved')
 				}}
 				<template #actions>
 					<Button as-child variant="outline" size="sm"
@@ -241,7 +255,7 @@
 				:units="units"
 				:shopping="space.modules.value.includes('shopping')"
 				:locations="space.locations.value"
-				@saved="(order) => done(group, order)"
+				@saved="(order, missed) => done(group, order, missed)"
 			/>
 		</section>
 		<section
@@ -282,6 +296,15 @@
 										? t('orders.onOrder', {
 												amount: formatQuantity(
 													line.low!.onOrder,
+													'',
+													locale
+												).trim(),
+											})
+										: '',
+									line.low!.inDrafts
+										? t('orders.inDrafts', {
+												amount: formatQuantity(
+													line.low!.inDrafts,
 													'',
 													locale
 												).trim(),

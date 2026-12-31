@@ -85,7 +85,8 @@ test('low stock, proposal, another amount, order, file, list', async ({
 	await expect(question).toContainText('schickt nichts an den Lieferanten');
 	await question.getByRole('button', { name: 'Bestellen' }).click();
 	const done = page.getByTestId('order-done');
-	const number = `B-${new Date().getFullYear()}-`;
+	// The year is the one of the space's time zone.
+	const number = /B-\d{4}-\d{3}/;
 	await expect(done).toContainText(number);
 
 	await done.getByTestId('order-open').click();

@@ -121,6 +121,7 @@ export const createOrderMutation = graphql(`
 			id
 			number
 			status
+			revision
 		}
 	}
 `);
@@ -135,10 +136,14 @@ export const updateOrderMutation = graphql(`
 			id
 			number
 			status
+			revision
 		}
 	}
 `);
-export type SavedOrder = ResultOf<typeof updateOrderMutation>['updateOrder'];
+export type SavedOrder = Pick<
+	ResultOf<typeof updateOrderMutation>['updateOrder'],
+	'id' | 'number'
+>;
 export const deleteOrderMutation = graphql(`
 	mutation DeleteOrder($spaceId: ID!, $id: ID!, $revision: Int!) {
 		deleteOrder(spaceId: $spaceId, id: $id, revision: $revision)
@@ -169,6 +174,7 @@ export const orderProposalQuery = graphql(`
 			onHand
 			minQuantity
 			onOrder
+			inDrafts
 			suggestedQuantity
 			suggestedUnit {
 				id
@@ -214,8 +220,9 @@ export type DraftLine = {
 	on: boolean;
 	text: string;
 	unitId: string;
-	/// Of the proposal: the stock and its minimum, and what is on its way.
-	low?: { onHand: number; min: number; onOrder: number };
+	/// Of the proposal: the stock and its minimum, what is on its way and what is
+	/// in drafts.
+	low?: { onHand: number; min: number; onOrder: number; inDrafts: number };
 };
 
 /// An amount as it would be typed: no grouping, which would read as decimals.
@@ -282,7 +289,7 @@ export async function supplierOffer(spaceId: string, supplierId: string) {
 }
 
 /// Ordering takes nothing off the shopping list by itself but the automatic
-/// entries: asks about those a person made for the ordered products.
+/// entries: asks about the others for the ordered products.
 export async function askShoppingList(
 	queryClient: QueryClient,
 	spaceId: string,
@@ -311,7 +318,7 @@ export async function askShoppingList(
 		)
 			return;
 		for (const { id } of left)
-			await gql(removeShoppingItemMutation, { id });
+			await gql(removeShoppingItemMutation, { id, ordered: true });
 	} catch (e) {
 		toast({ type: 'error', title: errorText(e) });
 	}
@@ -326,9 +333,11 @@ export type SavedDraft = {
 	locationId: string | null;
 	note: string | null;
 	lines: {
+		productId: string;
 		name: string;
 		baseUnit: string;
 		quantity: string;
+		unitId: string | null;
 		unitName: string | null;
 		unitQuantity: string | null;
 	}[];

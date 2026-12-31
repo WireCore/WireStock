@@ -53,11 +53,12 @@ All notable changes to WireStock. The format follows
 - Orders (same module): "Neue Bestellung" proposes what is below its minimum, one
   order for each preferred supplier; amounts can be changed, articles left out or
   added. A draft can be changed freely. Ordering gives the number (`B-2026-001`,
-  counted per organization or account without gaps) and keeps supplier, order
-  numbers and prices as they are then; managers can cancel while nothing has
-  arrived. WireStock sends nothing to the supplier, it offers the order as a PDF.
+  counted per organization or account without gaps) and keeps supplier, names,
+  units, order numbers and prices as they are then; managers can cancel while
+  nothing has arrived. A second try after a lost connection never orders twice. WireStock sends nothing to the supplier, it offers the order as a PDF.
 - What is on order counts for the proposal and the shopping list: both show the
   amount, and an automatic entry stays away while an order covers what is missing.
+  The proposal also names what is in drafts.
   An article on an open order cannot be deleted.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
@@ -78,7 +79,8 @@ All notable changes to WireStock. The format follows
   `cancelOrder`; `Space.hasOrders`, `LowStock.onOrder` and `preferredSupplier`,
   `ShoppingItem.onOrder`; `GET /api/v1/spaces/:id/orders/:orderId/order.pdf` and the
   export `orders.csv` with one line per article, both also with the module off.
-  `LowStock.suggestedQuantity` leaves out what is on order.
+  `LowStock.suggestedQuantity` leaves out what is on order, `LowStock.inDrafts`
+  names what is in drafts, and `removeShoppingItem` takes `ordered`.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

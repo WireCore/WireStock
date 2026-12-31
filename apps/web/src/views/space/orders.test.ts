@@ -91,6 +91,7 @@ const low = (id: string, name: string, more: object = {}) => ({
 	onHand: '8',
 	minQuantity: '30',
 	onOrder: '0',
+	inDrafts: '0',
 	suggestedQuantity: '22',
 	suggestedUnit: null as object | null,
 	preferredSupplier: { supplier: nord } as object | null,
@@ -304,6 +305,7 @@ beforeEach(() => {
 				id: (input as { id: string }).id,
 				number: place ? 'B-2026-001' : null,
 				status: place ? 'ordered' : 'draft',
+				revision: 4,
 			},
 		}),
 		UpdateOrder: ({ place }) => ({
@@ -311,6 +313,7 @@ beforeEach(() => {
 				id: 'o1',
 				number: place ? 'B-2026-001' : null,
 				status: place ? 'ordered' : 'draft',
+				revision: 4,
 			},
 		}),
 		DeleteOrder: () => ({ deleteOrder: true }),
@@ -467,6 +470,108 @@ describe('from the proposal', () => {
 		expect(confirm).not.toHaveBeenCalled();
 	});
 
+	const typed = (name: string) =>
+		(
+			sent(name) as {
+				id?: string;
+				input: { id?: string; revision?: number };
+				place: boolean;
+			}[]
+		).map((v) => ({ ...v, orderId: v.id ?? v.input.id }));
+
+	it('ordered already, the answer was lost: shows the order and what is not in it', async () => {
+		await open('/s/s1/orders/new');
+		state.errors = [{ code: 'INTERNAL' }];
+		await click('order-place');
+		await get('line-amount').setValue('23');
+		state.errors = [
+			{
+				code: 'VALIDATION',
+				reason: 'ORDER_STORED',
+				order: {
+					id: 'o7',
+					number: 'B-2026-007',
+					status: 'ordered',
+					revision: 1,
+				},
+			},
+		];
+		await click('order-place');
+		const [first, second] = typed('CreateOrder');
+		expect(second!.orderId).toBe(first!.orderId);
+		expect(has('order-editor')).toBe(false);
+		expect(text('order-done')).toContain('B-2026-007');
+		expect(text('order-done')).toContain('Breaker 23 pcs');
+		expect(get('order-open').attributes('href')).toBe('/s/s1/orders/o7');
+	});
+
+	it('saved as a draft already, the answer was lost: goes on with that draft', async () => {
+		await open('/s/s1/orders/new');
+		state.errors = [{ code: 'INTERNAL' }];
+		await click('order-save');
+		await get('line-amount').setValue('23');
+		const id = typed('CreateOrder')[0]!.orderId;
+		state.errors = [
+			{
+				code: 'VALIDATION',
+				reason: 'ORDER_STORED',
+				order: { id, number: null, status: 'draft', revision: 1 },
+			},
+		];
+		await click('order-place');
+		expect(typed('CreateOrder')[1]!.orderId).toBe(id);
+		expect(text('order-stored')).toContain(t('orders.storedDraftTitle'));
+		expect(values('line-amount')).toEqual(['23']);
+		await click('order-place');
+		expect(sent('CreateOrder')).toHaveLength(2);
+		expect(sent('UpdateOrder')).toMatchObject([
+			{
+				id,
+				input: { revision: 1, lines: [{ quantity: '23' }] },
+				place: true,
+			},
+		]);
+		expect(text('order-done')).toContain('B-2026-001');
+	});
+
+	it('that draft is gone meanwhile: the next try creates it', async () => {
+		await open('/s/s1/orders/new');
+		state.errors = [
+			{
+				code: 'VALIDATION',
+				reason: 'ORDER_STORED',
+				order: { id: 'x', number: null, status: 'draft', revision: 1 },
+			},
+			{ code: 'NOT_FOUND' },
+		];
+		await click('order-save');
+		await click('order-save');
+		await click('order-save');
+		expect(sent('CreateOrder')).toHaveLength(2);
+		expect(has('order-done')).toBe(true);
+	});
+
+	it('a second order for the same supplier has its own heading and the focus', async () => {
+		await open('/s/s1/orders/new');
+		await click('order-place');
+		await get('other-supplier').setValue('a');
+		await click('other-start');
+		const headings = all('order-group').map((g) => g.find('h3').element);
+		expect(new Set(headings.map((h) => h.id)).size).toBe(2);
+		expect(document.activeElement).toBe(headings[1]);
+	});
+
+	it('names what is in drafts, and proposes it all the same', async () => {
+		proposal = [
+			low('Breaker', 'Breaker', { inDrafts: '15' }),
+			low('Tape', 'Tape', { inDrafts: '7', preferredSupplier: null }),
+		];
+		await open('/s/s1/orders/new');
+		expect(texts('line-in-drafts')).toEqual(['15 in drafts']);
+		expect(values('line-amount')).toEqual(['22']);
+		expect(text('order-loose')).toContain('7 in drafts');
+	});
+
 	it('starts an empty order for a supplier', async () => {
 		proposal = [];
 		await open('/s/s1/orders/new');
@@ -533,9 +638,11 @@ describe('ordering and the shopping list', () => {
 		await open('/s/s1/orders/new');
 		await click('order-place');
 		expect(sent('RemoveShoppingItem')).toEqual([
-			{ id: 'i1' },
-			{ id: 'i2' },
+			{ id: 'i1', ordered: true },
+			{ id: 'i2', ordered: true },
 		]);
+		// "Almost empty" is nothing a person entered.
+		expect(t('orders.listText')).not.toContain('by hand');
 	});
 
 	it('says what is on its way', async () => {
@@ -686,17 +793,94 @@ describe('a draft', () => {
 		]);
 	});
 
-	it('ordered by somebody else: says so and shows the order', async () => {
+	it('ordered already: shows the order and what is not in it', async () => {
 		await open('/s/s1/orders/o1');
 		await get('line-amount').setValue('10');
 		order = placed();
-		state.errors = [{ code: 'VALIDATION', reason: 'ORDER_NOT_DRAFT' }];
+		state.errors = [
+			{
+				code: 'VALIDATION',
+				reason: 'ORDER_NOT_DRAFT',
+				order: {
+					id: 'o1',
+					number: 'B-2026-031',
+					status: 'ordered',
+					revision: 4,
+				},
+			},
+		];
 		await click('order-save');
 		await vi.waitFor(() => expect(has('order-editor')).toBe(false));
-		expect(toast).toHaveBeenCalledWith({
-			type: 'warn',
-			title: t('errors.reasons.ORDER_NOT_DRAFT'),
+		expect(text('order-missed')).toContain('B-2026-031');
+		expect(text('order-missed')).toContain('Breaker 10 pcs');
+	});
+
+	it('saved already, only the answer was lost: no word of somebody else', async () => {
+		await open('/s/s1/orders/o1');
+		await get('line-amount').setValue('10');
+		state.errors = [{ code: 'INTERNAL' }];
+		await click('order-save');
+		await get('line-amount').setValue('11');
+		state.errors = [
+			{
+				code: 'CONFLICT',
+				current: {
+					revision: 4,
+					supplier: { id: 'a', name: 'Nord' },
+					deliveryOn: null,
+					locationId: null,
+					note: null,
+					lines: [
+						{
+							productId: 'Breaker',
+							name: 'Breaker',
+							baseUnit: 'pcs',
+							quantity: '10',
+							unitId: null,
+							unitName: null,
+							unitQuantity: null,
+						},
+					],
+				},
+			},
+		];
+		await click('order-save');
+		expect(has('order-conflict')).toBe(false);
+		expect(sent('UpdateOrder')).toMatchObject([
+			{ input: { revision: 3, lines: [{ quantity: '10' }] } },
+			{ input: { revision: 3, lines: [{ quantity: '11' }] } },
+			{ input: { revision: 4, lines: [{ quantity: '11' }] } },
+		]);
+	});
+
+	it('stays on the page when it cannot be loaded again after saving', async () => {
+		const { router } = await open('/s/s1/orders/o1');
+		await get('line-amount').setValue('10');
+		state.answers.Order = () => {
+			throw new Error('offline');
+		};
+		await click('order-save');
+		await vi.waitFor(() => expect(sent('Order')).toHaveLength(2));
+		await flushPromises();
+		expect(values('line-amount')).toEqual(['10']);
+		// Saved: the next one goes on from there, and leaving asks nothing.
+		await get('line-amount').setValue('12');
+		await click('order-save');
+		expect(sent('UpdateOrder')[1]).toMatchObject({
+			input: { revision: 4 },
 		});
+		await router.push('/s/s1/orders');
+		expect(confirm).not.toHaveBeenCalled();
+	});
+
+	it('warns of a delivery date that has passed', async () => {
+		order = makeOrder({ deliveryOn: '2020-01-05' });
+		const first = await open('/s/s1/orders/o1');
+		expect(text('order-delivery')).toContain(t('orders.deliveryPast'));
+		first.wrapper.unmount();
+		order = makeOrder({ deliveryOn: '2999-01-05' });
+		await open('/s/s1/orders/o1');
+		expect(text('order-delivery')).not.toContain(t('orders.deliveryPast'));
 	});
 
 	it('a deleted article is left out, a deleted supplier replaced', async () => {

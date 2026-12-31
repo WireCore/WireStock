@@ -94,8 +94,8 @@ export const uncheckShoppingItemMutation = graphql(`
 `);
 
 export const removeShoppingItemMutation = graphql(`
-	mutation RemoveShoppingItem($id: ID!) {
-		removeShoppingItem(id: $id)
+	mutation RemoveShoppingItem($id: ID!, $ordered: Boolean) {
+		removeShoppingItem(id: $id, ordered: $ordered)
 	}
 `);
 
