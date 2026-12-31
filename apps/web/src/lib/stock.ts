@@ -202,12 +202,26 @@ export const movementsQuery = graphql(`
 		$productId: ID
 		$locationId: ID
 		$userId: ID
+		$projectId: ID
+		$kinds: [MovementKind!]
+		$reference: String
+		$from: Date
+		$to: Date
+		$take: Int
+		$before: ID
 	) {
 		movements(
 			spaceId: $spaceId
 			productId: $productId
 			locationId: $locationId
 			userId: $userId
+			projectId: $projectId
+			kinds: $kinds
+			reference: $reference
+			from: $from
+			to: $to
+			take: $take
+			before: $before
 		) {
 			id
 			type

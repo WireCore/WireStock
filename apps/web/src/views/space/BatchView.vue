@@ -33,6 +33,7 @@
 	import { signed } from '../../lib/counts';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { kindText } from '../../lib/history';
 	import { receiptText } from '../../lib/orders';
 	import {
 		dayText,
@@ -127,8 +128,12 @@
 					datetime: m.occurredAt,
 					icon: m.countSessionId ? ClipboardCheck : icons[m.type],
 					title: [
-						t(
-							`history.types.${m.countSessionId ? 'count' : isNaming(m, q !== 0) ? 'identify' : m.type}`
+						kindText(
+							m.countSessionId
+								? 'count'
+								: isNaming(m, q !== 0)
+									? 'identify'
+									: m.type
 						),
 						// A count tells the difference, the others an amount; what
 						// emptying below zero adds was not used either.

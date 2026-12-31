@@ -32,6 +32,8 @@ export interface SpaceContext {
 	/// The person sees and sets prices; for the others they are null.
 	prices: ComputedRef<boolean>;
 	locations: ComputedRef<LocationRow[]>;
+	/// Something was booked on a project, or could be.
+	projects: ComputedRef<boolean>;
 	/// `project`: chosen in the dialog at first.
 	book: (
 		type: BookingKind,

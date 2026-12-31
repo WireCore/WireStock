@@ -525,7 +525,8 @@
 			"count": "Stock count",
 			"identify": "Number given",
 			"issue": "Handed out",
-			"return": "Returned"
+			"return": "Returned",
+			"other": "Other booking"
 		},
 		"emptyText": "This shows who received, used or moved what, and when.",
 		"type": "Booking",
@@ -533,7 +534,21 @@
 		"location": "Location",
 		"quantity": "Quantity",
 		"person": "Person",
-		"time": "Time"
+		"time": "Time",
+		"kind": "Kind",
+		"project": "Project",
+		"reference": "Reference",
+		"from": "From",
+		"to": "To",
+		"referenceHint": "Order, delivery note, project, number, recipient",
+		"noMatch": "No bookings in this selection.",
+		"clear": "Reset filters",
+		"csv": "Selection as CSV",
+		"more": "Show more",
+		"unknown": "Unknown",
+		"toPerson": "to {name}",
+		"fromPerson": "from {name}",
+		"kindsChosen": "{n} kinds"
 	},
 	"audit": {
 		"tab": "Changes",

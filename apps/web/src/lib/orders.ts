@@ -395,6 +395,16 @@ export const receiptText = (r: {
 	}`;
 };
 
+/// The same with all it can be found by.
+export const receiptFullText = (r: Parameters<typeof receiptText>[0]) =>
+	[
+		r.supplierName,
+		i18n.global.t('receipts.order', { number: r.orderNumber }),
+		...(r.deliveryNote
+			? [i18n.global.t('receipts.note', { number: r.deliveryNote })]
+			: []),
+	].join(', ');
+
 const supplierLeadTimeQuery = graphql(`
 	query SupplierLeadTime($spaceId: ID!, $id: ID!) {
 		supplier(spaceId: $spaceId, id: $id) {

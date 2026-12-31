@@ -525,7 +525,8 @@
 			"count": "Inventur",
 			"identify": "Nummer vergeben",
 			"issue": "Ausgegeben",
-			"return": "Zurückgegeben"
+			"return": "Zurückgegeben",
+			"other": "Andere Buchung"
 		},
 		"emptyText": "Hier steht, wer wann was eingelagert, verbraucht oder verschoben hat.",
 		"type": "Buchung",
@@ -533,7 +534,21 @@
 		"location": "Ort",
 		"quantity": "Menge",
 		"person": "Person",
-		"time": "Zeitpunkt"
+		"time": "Zeitpunkt",
+		"kind": "Art",
+		"project": "Projekt",
+		"reference": "Verweis",
+		"from": "Von",
+		"to": "Bis",
+		"referenceHint": "Bestellung, Lieferschein, Projekt, Nummer, Empfänger",
+		"noMatch": "Keine Buchungen in dieser Auswahl.",
+		"clear": "Filter zurücksetzen",
+		"csv": "Auswahl als CSV",
+		"more": "Weitere anzeigen",
+		"unknown": "Unbekannt",
+		"toPerson": "an {name}",
+		"fromPerson": "von {name}",
+		"kindsChosen": "{n} Arten"
 	},
 	"audit": {
 		"tab": "Änderungen",

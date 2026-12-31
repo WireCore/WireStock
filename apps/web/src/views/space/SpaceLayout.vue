@@ -102,6 +102,9 @@
 	const projects = computed(
 		() => space.value?.modules.includes('projects') ?? false
 	);
+	const onProjects = computed(
+		() => projects.value || !!space.value?.hasProjects
+	);
 	const valuation = computed(
 		() => space.value?.modules.includes('valuation') ?? false
 	);
@@ -220,9 +223,7 @@
 				...(orders.value || space.value?.hasOrders
 					? (['orders'] as const)
 					: []),
-				...(projects.value || space.value?.hasProjects
-					? (['projects'] as const)
-					: []),
+				...(onProjects.value ? (['projects'] as const) : []),
 			] as const
 		).map((kind) => ({
 			value: kind,
@@ -277,6 +278,7 @@
 		modules: computed(() => space.value?.modules ?? []),
 		prices: computed(() => space.value?.canSeePrices ?? false),
 		locations,
+		projects: onProjects,
 		book,
 		issue: (device) => (issue.value = { device }),
 		giveBack: (assignment, options = {}) =>

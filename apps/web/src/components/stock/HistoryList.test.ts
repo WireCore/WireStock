@@ -1,27 +1,65 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { createMemoryHistory, createRouter } from 'vue-router';
-import { VueQueryPlugin } from '@tanstack/vue-query';
+import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatQuantity } from '@wirestock/client';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import HistoryList from './HistoryList.vue';
 
-const state = vi.hoisted(() => ({ movements: [] as unknown[] }));
-vi.mock('../../lib/graphql', () => ({
-	gql: vi.fn((document: TypedDocumentNode) =>
-		Promise.resolve(
-			operationName(document) === 'MovementUsers'
-				? {
-						movementUsers: [
-							{ id: 'u1', name: 'Ada Lovelace' },
-							{ id: 'u2', name: 'Bob' },
-						],
-					}
-				: { movements: state.movements }
-		)
+type Vars = Record<string, unknown>;
+const state = vi.hoisted(() => ({
+	movements: [] as unknown[],
+	asked: [] as Record<string, unknown>[],
+	fails: false,
+}));
+const named = (
+	items: { id: string; name: string }[],
+	{ ids, search }: Vars
+) => ({
+	items: items.filter(
+		(i) =>
+			(!ids || (ids as string[]).includes(i.id)) &&
+			(!search || i.name.includes(search as string))
 	),
+	hasMore: false,
+});
+vi.mock('../../lib/graphql', () => ({
+	gql: vi.fn((document: TypedDocumentNode, vars: Vars) => {
+		const name = operationName(document);
+		if (name === 'MovementUsers')
+			return Promise.resolve({
+				movementUsers: [
+					{ id: 'u1', name: 'Ada Lovelace' },
+					{ id: 'u2', name: 'Bob' },
+				],
+			});
+		if (name === 'MovementProducts')
+			return Promise.resolve({
+				movementProducts: named([{ id: 'p', name: 'Milk' }], vars),
+			});
+		if (name === 'MovementProjects')
+			return Promise.resolve({
+				movementProjects: named(
+					[{ id: 'pr', name: 'Neubau, P-1' }],
+					vars
+				),
+			});
+		state.asked.push(vars);
+		if (state.fails) return Promise.reject(new Error('offline'));
+		const from = vars.before
+			? state.movements.findIndex(
+					(m) => (m as { id: string }).id === vars.before
+				) + 1
+			: 0;
+		return Promise.resolve({
+			movements: state.movements.slice(
+				from,
+				from + (vars.take as number)
+			),
+		});
+	}),
 }));
 
 const consume = {
@@ -46,25 +84,69 @@ const move = {
 	toLocation: { id: 'l2', name: 'Cellar' },
 };
 
-const mountList = () =>
-	mount(HistoryList, {
-		props: { spaceId: 's', locations: [], meId: 'u1' },
-		global: { plugins: [VueQueryPlugin, i18n] },
+const page = { template: '<i />' };
+async function mountList(props: object = {}, query = '') {
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: '/s/:id/history', component: page },
+			{
+				path: '/s/:id/batches/:lotId',
+				name: 'space-batch',
+				component: page,
+			},
+			{
+				path: '/s/:id/devices/:lotId',
+				name: 'space-device',
+				component: page,
+			},
+			{
+				path: '/s/:id/orders/:orderId',
+				name: 'space-order',
+				component: page,
+			},
+			{
+				path: '/s/:id/counts/:countId',
+				name: 'space-count',
+				component: page,
+			},
+			{
+				path: '/s/:id/projects/:projectId',
+				name: 'space-project',
+				component: page,
+			},
+		],
 	});
+	await router.push(`/s/s/history${query}`);
+	const queryClient = new QueryClient({
+		defaultOptions: { queries: { retry: false } },
+	});
+	const wrapper = mount(HistoryList, {
+		attachTo: document.body,
+		props: { spaceId: 's', locations: [], meId: 'u1', ...props },
+		global: { plugins: [[VueQueryPlugin, { queryClient }], i18n, router] },
+	});
+	await flushPromises();
+	return Object.assign(wrapper, { router });
+}
+const id = (name: string) => `[data-testid="${name}"]`;
 
 beforeEach(() => {
 	state.movements = [consume, move];
+	state.asked = [];
+	state.fails = false;
+	document.body.innerHTML = '';
 });
 
 it('history is a table with booking, item, place, quantity, person, time', async () => {
-	const wrapper = mountList();
-	await flushPromises();
+	const wrapper = await mountList();
 	const t = i18n.global.t;
 	expect(wrapper.findAll('thead th').map((th) => th.text())).toEqual([
 		t('history.type'),
 		t('history.product'),
 		t('history.location'),
 		t('history.quantity'),
+		t('history.reference'),
 		t('history.person'),
 		t('history.time'),
 	]);
@@ -81,8 +163,7 @@ it('history is a table with booking, item, place, quantity, person, time', async
 });
 
 it('the quantity is signed with a typographic minus', async () => {
-	const wrapper = mountList();
-	await flushPromises();
+	const wrapper = await mountList();
 	const [first, second] = wrapper.findAll('tbody tr');
 	expect(first!.text()).toContain(formatQuantity(-1, 'l', 'en'));
 	expect(first!.text()).toContain('\u22121');
@@ -97,8 +178,7 @@ it('a count reads +n for a gain and ±0 without a change', async () => {
 		{ ...move, id: 'a3', type: 'adjust', quantity: '0', toLocation: null },
 		{ ...consume, id: 'e1', type: 'empty', quantity: '0' },
 	];
-	const wrapper = mountList();
-	await flushPromises();
+	const wrapper = await mountList();
 	const cells = wrapper
 		.findAll('tbody tr')
 		.map((tr) => tr.findAll('td')[3]!.text());
@@ -109,25 +189,10 @@ it('a correction of a stock count is named as such and leads to it', async () =>
 	state.movements = [
 		{ ...move, type: 'adjust', quantity: '-2', countSessionId: 'c1' },
 	];
-	const wrapper = mount(HistoryList, {
-		props: { spaceId: 's', locations: [], meId: 'u1' },
-		global: {
-			plugins: [VueQueryPlugin, i18n],
-			stubs: {
-				RouterLink: {
-					props: ['to'],
-					template: '<a :data-to="JSON.stringify(to)"><slot /></a>',
-				},
-			},
-		},
-	});
-	await flushPromises();
+	const wrapper = await mountList();
 	const link = wrapper.get('[data-testid="history-count"]');
 	expect(link.text()).toBe('Stock count');
-	expect(JSON.parse(link.attributes('data-to')!)).toEqual({
-		name: 'space-count',
-		params: { id: 's', countId: 'c1' },
-	});
+	expect(link.attributes('href')).toBe('/s/s/counts/c1');
 });
 
 it('a receipt of an order names supplier and delivery note and leads there', async () => {
@@ -146,33 +211,17 @@ it('a receipt of an order names supplier and delivery note and leads there', asy
 			receipt: { ...receipt, deliveryNote: null },
 		},
 	];
-	const wrapper = mount(HistoryList, {
-		props: { spaceId: 's', locations: [], meId: 'u1' },
-		global: {
-			plugins: [VueQueryPlugin, i18n],
-			stubs: {
-				RouterLink: {
-					props: ['to'],
-					template: '<a :data-to="JSON.stringify(to)"><slot /></a>',
-				},
-			},
-		},
-	});
-	await flushPromises();
+	const wrapper = await mountList();
 	const links = wrapper.findAll('[data-testid="history-receipt"]');
 	expect(links.map((l) => l.text())).toEqual([
-		'Nordfisch, Delivery note 88213',
+		'Nordfisch, Order B-2026-031, Delivery note 88213',
 		'Nordfisch, Order B-2026-031',
 	]);
-	expect(JSON.parse(links[0]!.attributes('data-to')!)).toEqual({
-		name: 'space-order',
-		params: { id: 's', orderId: 'o1' },
-	});
+	expect(links[0]!.attributes('href')).toBe('/s/s/orders/o1');
 });
 
 it('offers every booking user as filter', async () => {
-	const wrapper = mountList();
-	await flushPromises();
+	const wrapper = await mountList();
 	const options = wrapper.find('[data-testid="filter-user"]').text();
 	expect(options).toContain(i18n.global.t('history.you'));
 	expect(options).toContain('Bob');
@@ -180,8 +229,7 @@ it('offers every booking user as filter', async () => {
 
 it('no bookings show the dashed empty state', async () => {
 	state.movements = [];
-	const wrapper = mountList();
-	await flushPromises();
+	const wrapper = await mountList();
 	expect(wrapper.text()).toContain(i18n.global.t('history.empty'));
 	expect(wrapper.text()).toContain(i18n.global.t('history.emptyText'));
 	expect(wrapper.find('table').exists()).toBe(false);
@@ -196,11 +244,7 @@ it('a booking in a unit names it, except a count and without the module', async 
 		{ ...move, ...unit, id: 'a', product, type: 'adjust', quantity: '-3' },
 	];
 	const cells = async (units: boolean) => {
-		const wrapper = mount(HistoryList, {
-			props: { spaceId: 's', locations: [], meId: 'u1', units },
-			global: { plugins: [VueQueryPlugin, i18n] },
-		});
-		await flushPromises();
+		const wrapper = await mountList({ units });
 		return wrapper
 			.findAll('tbody tr')
 			.map((tr) => tr.findAll('td')[3]!.text());
@@ -221,8 +265,7 @@ it('an opening reads "Opened" with the amount', async () => {
 	state.movements = [
 		{ ...move, id: 'o', type: 'open', quantity: '1', toLocation: null },
 	];
-	const wrapper = mountList();
-	await flushPromises();
+	const wrapper = await mountList();
 	const line = wrapper.find('tbody tr');
 	expect(line.text()).toContain('Opened');
 	expect(line.text()).toContain('1 l');
@@ -254,26 +297,7 @@ it('names the batch of a booking, several with their amounts', async () => {
 			],
 		},
 	];
-	const router = createRouter({
-		history: createMemoryHistory(),
-		routes: [
-			{
-				path: '/s/:id/batches/:lotId',
-				name: 'space-batch',
-				component: {},
-			},
-			{
-				path: '/s/:id/devices/:lotId',
-				name: 'space-device',
-				component: {},
-			},
-		],
-	});
-	const wrapper = mount(HistoryList, {
-		props: { spaceId: 's', locations: [], meId: 'u1' },
-		global: { plugins: [VueQueryPlugin, i18n, router] },
-	});
-	await flushPromises();
+	const wrapper = await mountList();
 	const [one, two, none, serial] = wrapper
 		.findAll('tbody tr')
 		.map((r) => r.text().replace(/\s+/g, ' '));
@@ -307,14 +331,7 @@ it('giving numbers to goods in stock is no correction', async () => {
 			],
 		},
 	];
-	const wrapper = mount(HistoryList, {
-		props: { spaceId: 's', locations: [], meId: 'u1' },
-		global: {
-			plugins: [VueQueryPlugin, i18n],
-			stubs: { RouterLink: true },
-		},
-	});
-	await flushPromises();
+	const wrapper = await mountList();
 	const [right, naming] = wrapper.findAll('tbody tr').map((r) => r.text());
 	expect(right).toContain(i18n.global.t('history.types.adjust'));
 	expect(naming).toContain(i18n.global.t('history.types.identify'));
@@ -331,14 +348,7 @@ it('a booking of many devices shows a few, the others on request', async () => {
 			})),
 		},
 	];
-	const wrapper = mount(HistoryList, {
-		props: { spaceId: 's', locations: [], meId: 'u1' },
-		global: {
-			plugins: [VueQueryPlugin, i18n],
-			stubs: { RouterLink: { template: '<a><slot /></a>' } },
-		},
-	});
-	await flushPromises();
+	const wrapper = await mountList();
 	const shown = () => wrapper.findAll('[data-testid="history-lot"]');
 	expect(shown().map((l) => l.text())).toEqual(
 		[1, 2, 3, 4, 5].map((n) => `Serial number S${n}`)
@@ -350,4 +360,164 @@ it('a booking of many devices shows a few, the others on request', async () => {
 	expect(wrapper.find('[data-testid="history-more-lots"]').exists()).toBe(
 		false
 	);
+});
+
+it('a kind this version does not know gets a name, not its key', async () => {
+	state.movements = [{ ...consume, type: 'teleport' }];
+	const wrapper = await mountList();
+	const cell = wrapper.get('tbody td').text();
+	expect(cell).toBe('Other booking');
+	expect(wrapper.text()).not.toContain('teleport');
+});
+
+it('says who got a device, who gave it back, and for which project', async () => {
+	const project = { id: 'pr', name: 'Neubau', number: 'P-1' };
+	const assignment = { person: { name: 'Karl Weber' } };
+	state.movements = [
+		{ ...consume, id: 'i', type: 'issue', assignment, project },
+		{ ...consume, id: 'r', type: 'return', assignment },
+	];
+	const wrapper = await mountList();
+	expect(wrapper.findAll(id('history-holder')).map((h) => h.text())).toEqual([
+		'to Karl Weber',
+		'from Karl Weber',
+	]);
+	expect(wrapper.get(id('history-project')).attributes('href')).toBe(
+		'/s/s/projects/pr'
+	);
+	expect(wrapper.get('tbody').text()).toContain('Neubau, P-1');
+});
+
+describe('the filters', () => {
+	it('come from the address, with their names, and go into request and file', async () => {
+		const wrapper = await mountList(
+			{ projects: true },
+			'?kind=issue,return,nonsense&product=p&person=u2&project=pr&reference=P-1&from=2026-02-01&to=2026-02-30'
+		);
+		// What is no kind and no day is no filter.
+		const filter = {
+			kinds: ['issue', 'return'],
+			productId: 'p',
+			userId: 'u2',
+			projectId: 'pr',
+			reference: 'P-1',
+			from: '2026-02-01',
+		};
+		expect(state.asked).toEqual([
+			{ spaceId: 's', take: 51, before: null, ...filter },
+		]);
+		const url = new URL(
+			wrapper.get(id('history-csv')).attributes('href')!,
+			'http://x'
+		);
+		expect(url.pathname).toBe('/api/v1/spaces/s/export/movements.csv');
+		expect(Object.fromEntries(url.searchParams)).toEqual({
+			...filter,
+			kinds: 'issue,return',
+			locale: 'en',
+		});
+		const value = (name: string) => {
+			const at = wrapper.get(id(name)).element;
+			return (
+				at instanceof HTMLInputElement ? at : at.querySelector('input')!
+			).value;
+		};
+		expect(value('filter-product')).toBe('Milk');
+		expect(value('filter-project')).toBe('Neubau, P-1');
+		expect(value('filter-reference')).toBe('P-1');
+	});
+
+	it('go into the address, keep what else is there, and are taken back', async () => {
+		vi.useFakeTimers();
+		try {
+			const wrapper = await mountList({}, '?view=bookings');
+			await wrapper.get(id('filter-user')).setValue('u2');
+			await vi.runAllTimersAsync();
+			await wrapper.get(id('filter-reference')).setValue(' HX-1 ');
+			await vi.runAllTimersAsync();
+			expect(wrapper.router.currentRoute.value.query).toEqual({
+				view: 'bookings',
+				person: 'u2',
+				reference: 'HX-1',
+			});
+			expect(state.asked.at(-1)).toMatchObject({
+				userId: 'u2',
+				reference: 'HX-1',
+			});
+			await wrapper.get(id('filter-clear')).trigger('click');
+			await vi.runAllTimersAsync();
+			expect(wrapper.router.currentRoute.value.query).toEqual({
+				view: 'bookings',
+			});
+			expect(
+				(
+					wrapper.get(id('filter-reference'))
+						.element as HTMLInputElement
+				).value
+			).toBe('');
+			expect(wrapper.find(id('filter-clear')).exists()).toBe(false);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it('of something that is gone stay, and say so', async () => {
+		const wrapper = await mountList({}, '?location=gone&project=gone');
+		const select = wrapper.get(id('filter-location'));
+		const box = select.element as HTMLSelectElement;
+		expect(box.value).toBe('gone');
+		expect(box.selectedOptions[0]!.text).toBe('Unknown');
+		// Also without the module: it filters.
+		expect(wrapper.find(id('filter-project')).exists()).toBe(true);
+	});
+
+	it('that find nothing stay on the page', async () => {
+		state.movements = [];
+		const wrapper = await mountList({}, '?reference=nothing');
+		expect(wrapper.get(id('history-none')).text()).toBe(
+			'No bookings in this selection.'
+		);
+		expect(wrapper.find(id('filter-clear')).exists()).toBe(true);
+	});
+
+	it('stay when the answer fails', async () => {
+		state.fails = true;
+		const wrapper = await mountList({}, '?reference=HX-1');
+		expect(wrapper.find('[role="alert"]').exists()).toBe(true);
+		expect(wrapper.find(id('history-none')).exists()).toBe(false);
+		expect(wrapper.find(id('filter-reference')).exists()).toBe(true);
+	});
+
+	it('show a looked for number before the others of its booking', async () => {
+		state.movements = [
+			{
+				...consume,
+				parts: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+					lot: { id: `S${n}`, code: `S${n}`, kind: 'serial' },
+					quantity: '1',
+				})),
+			},
+		];
+		const wrapper = await mountList({}, '?reference=s7');
+		expect(wrapper.get(id('history-lot')).text()).toBe('Serial number S7');
+	});
+});
+
+it('shows 50 and the others on request, none twice', async () => {
+	state.movements = Array.from({ length: 101 }, (_, i) => ({
+		...consume,
+		id: `m${i}`,
+		note: `note ${i}.`,
+	}));
+	const wrapper = await mountList();
+	const rows = () => wrapper.findAll('tbody tr').length;
+	expect(rows()).toBe(50);
+	await wrapper.get(id('history-more')).trigger('click');
+	await flushPromises();
+	expect(rows()).toBe(100);
+	await wrapper.get(id('history-more')).trigger('click');
+	await flushPromises();
+	expect(rows()).toBe(101);
+	expect(wrapper.text().match(/note \d+\./g)).toHaveLength(101);
+	expect(wrapper.find(id('history-more')).exists()).toBe(false);
 });

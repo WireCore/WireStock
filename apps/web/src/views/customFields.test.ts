@@ -130,6 +130,7 @@ async function open(path: string, client = newClient()) {
 				modules: computed(() => []),
 				prices: computed(() => false),
 				locations: computed(() => []),
+				projects: computed(() => false),
 				book: () => {},
 				issue: () => {},
 				giveBack: () => {},

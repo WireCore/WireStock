@@ -28,7 +28,11 @@
 				: 'bookings',
 		set: (value) =>
 			void router.replace({
-				query: value === 'changes' ? { view: value } : {},
+				// The filters of the bookings are there again afterwards.
+				query: {
+					...route.query,
+					view: value === 'changes' ? value : undefined,
+				},
 			}),
 	});
 </script>
@@ -66,6 +70,7 @@
 			:locations="space.locations.value"
 			:me-id="me?.me.id"
 			:units="space.modules.value.includes('units')"
+			:projects="space.projects.value"
 		/>
 	</div>
 </template>

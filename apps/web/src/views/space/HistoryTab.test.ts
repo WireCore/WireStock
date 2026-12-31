@@ -61,7 +61,8 @@ vi.mock('../../lib/graphql', () => ({
 		}
 		return Promise.resolve({
 			locations: [],
-			movements: { items: [], nodes: [], cursor: null },
+			movements: [],
+			movementUsers: [],
 			spaceMembers: [],
 		});
 	}),
@@ -131,11 +132,14 @@ it.each(['viewer', 'member'])(
 
 it('a manager switches to the changes, also in a read-only space', async () => {
 	readOnlyReason = 'SUSPENDED';
-	const { wrapper, router } = await open('/spaces/s1/history');
+	const { wrapper, router } = await open('/spaces/s1/history?person=u1');
 	expect(logs).toEqual([]);
 	await wrapper.get(id('view-changes')).trigger('click');
 	await flushPromises();
-	expect(router.currentRoute.value.query).toEqual({ view: 'changes' });
+	expect(router.currentRoute.value.query).toEqual({
+		view: 'changes',
+		person: 'u1',
+	});
 	const rows = wrapper.findAll('tbody tr').map((r) => r.text());
 	expect(rows).toHaveLength(2);
 	expect(rows[0]).toContain('You');
@@ -149,6 +153,8 @@ it('a manager switches to the changes, also in a read-only space', async () => {
 	await flushPromises();
 	expect(wrapper.find(id('audit-csv')).exists()).toBe(false);
 	expect(wrapper.find(id('export')).exists()).toBe(true);
+	// With the filters they had.
+	expect(router.currentRoute.value.query).toEqual({ person: 'u1' });
 });
 
 it('starts with 30 days, filters, and exports what it shows', async () => {
