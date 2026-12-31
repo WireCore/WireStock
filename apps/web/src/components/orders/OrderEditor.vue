@@ -36,6 +36,7 @@
 		lineCents,
 		moneyText,
 		orderKeys,
+		orderQuery,
 		pdfLink,
 		savedDraft,
 		supplierOffer,
@@ -197,6 +198,37 @@
 					})
 				).createOrder;
 	}
+	/// Ordered before, by a request whose answer was lost or by somebody else:
+	/// says what of the input is not in it, and asks about the shopping list.
+	async function alreadyOrdered(found: SavedOrder & { status: string }) {
+		const typed = typedText();
+		const input = sent!;
+		const stored = await gql(orderQuery, {
+			spaceId: props.spaceId,
+			id: found.id,
+		}).then(
+			(d) => d.order,
+			() => undefined
+		);
+		const same =
+			!!stored &&
+			isSame(
+				{
+					...stored,
+					locationId: stored.location?.id ?? null,
+					// An empty one was filled in when it was ordered.
+					deliveryOn: input.deliveryOn && stored.deliveryOn,
+				},
+				input
+			);
+		emit('saved', found, same ? undefined : typed);
+		if (found.status === 'ordered' && props.shopping)
+			await askShoppingList(
+				queryClient,
+				props.spaceId,
+				(stored ?? input).lines.map((l) => l.productId)
+			);
+	}
 	const isSame = (saved: SavedDraft, input: ReturnType<typeof content>) =>
 		saved.supplier.id === input.supplierId &&
 		saved.deliveryOn === input.deliveryOn &&
@@ -220,6 +252,14 @@
 			try {
 				return await request(input, place);
 			} catch (error) {
+				const { order } = error as GqlError;
+				if (order?.status === 'draft' && order.revision > 1) {
+					// This page made the first one, somebody else changed it since:
+					// the server refuses and names what is saved now.
+					draftId = order.id;
+					revision.value = 1;
+					return request(input, place);
+				}
 				const saved = savedDraft(error);
 				if (!saved || !last || !isSame(saved, last)) throw error;
 				// What this page sent before arrived, only the answer was lost.
@@ -243,7 +283,7 @@
 			if (place && props.shopping)
 				await askShoppingList(queryClient, props.spaceId, productIds);
 		},
-		onError: (error) => {
+		onError: async (error) => {
 			const saved = savedDraft(error);
 			if (saved) {
 				theirs.value = saved;
@@ -255,7 +295,7 @@
 			if (order?.status === 'draft') {
 				draftId = order.id;
 				revision.value = order.revision;
-			} else if (order) emit('saved', order, typedText());
+			} else if (order) await alreadyOrdered(order);
 			else if (code === 'NOT_FOUND') {
 				// Deleted: the page says so, a new one is created again.
 				toast({ type: 'warn', title: errorText(error) });

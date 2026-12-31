@@ -47,7 +47,7 @@ vi.mock('../../lib/graphql', () => ({
 			([key]) => key === name
 		)?.[1];
 		return answer
-			? Promise.resolve(structuredClone(answer(vars)))
+			? Promise.resolve().then(() => structuredClone(answer(vars)))
 			: new Promise(() => undefined);
 	}),
 }));
@@ -534,6 +534,67 @@ describe('from the proposal', () => {
 		expect(text('order-done')).toContain('B-2026-001');
 	});
 
+	it('ordered already just as it is typed: no word of lost input, asks about the list', async () => {
+		shopping = [shoppingItem('i1', 'Breaker')];
+		order = placed({
+			// Filled in by ordering.
+			deliveryOn: '2027-01-03',
+			lines: [line('Breaker', { quantity: '22' })],
+		});
+		await open('/s/s1/orders/new');
+		state.errors = [
+			{
+				code: 'VALIDATION',
+				reason: 'ORDER_STORED',
+				order: {
+					id: 'o1',
+					number: 'B-2026-031',
+					status: 'ordered',
+					revision: 1,
+				},
+			},
+		];
+		await click('order-save');
+		expect(text('order-done')).toContain(
+			t('orders.placed', { number: 'B-2026-031' })
+		);
+		expect(sent('RemoveShoppingItem')).toEqual([
+			{ id: 'i1', ordered: true },
+		]);
+	});
+
+	it('that draft was changed by somebody else: names what is saved', async () => {
+		await open('/s/s1/orders/new');
+		const id = 'x';
+		state.errors = [
+			{
+				code: 'VALIDATION',
+				reason: 'ORDER_STORED',
+				order: { id, number: null, status: 'draft', revision: 5 },
+			},
+			{
+				code: 'CONFLICT',
+				current: {
+					revision: 5,
+					supplier: { id: 'a', name: 'Nord' },
+					deliveryOn: null,
+					locationId: null,
+					note: 'Theirs',
+					lines: [],
+				},
+			},
+		];
+		await click('order-save');
+		expect(text('order-conflict')).toContain('Theirs');
+		expect(has('order-stored')).toBe(false);
+		expect(values('line-amount')).toEqual(['22']);
+		await click('order-save');
+		expect(sent('UpdateOrder')).toMatchObject([
+			{ id, input: { revision: 1 } },
+			{ id, input: { revision: 5 } },
+		]);
+	});
+
 	it('that draft is gone meanwhile: the next try creates it', async () => {
 		await open('/s/s1/orders/new');
 		state.errors = [
@@ -809,7 +870,14 @@ describe('a draft', () => {
 				},
 			},
 		];
+		// Loading it again fails: the page still has the draft.
+		state.answers.Order = () => {
+			throw new Error('offline');
+		};
 		await click('order-save');
+		expect(text('order-missed')).toContain('B-2026-031');
+		state.answers.Order = () => ({ order });
+		await client.invalidateQueries({ queryKey: ['orders'] });
 		await vi.waitFor(() => expect(has('order-editor')).toBe(false));
 		expect(text('order-missed')).toContain('B-2026-031');
 		expect(text('order-missed')).toContain('Breaker 10 pcs');

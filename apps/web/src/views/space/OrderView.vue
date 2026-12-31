@@ -119,7 +119,7 @@
 		{ immediate: true }
 	);
 	/// Typed, but not in the order: it was ordered already.
-	const missed = ref<string>();
+	const missed = ref<{ number?: string | null; values: string }>();
 	const leaving = ref(false);
 	useLeaveGuard(
 		() => !leaving.value && editable.value && !!editor.value?.dirty(),
@@ -365,7 +365,7 @@
 				</div>
 			</div>
 			<Alert v-if="missed" status="warn" data-testid="order-missed">{{
-				t('orders.missed', { number: order.number, values: missed })
+				t('orders.missed', missed)
 			}}</Alert>
 			<Alert v-if="actionError" status="danger">{{
 				errorText(actionError)
@@ -383,7 +383,10 @@
 					:units="space.modules.value.includes('units')"
 					:shopping="space.modules.value.includes('shopping')"
 					:locations="space.locations.value"
-					@saved="(_, typed) => (missed = typed)"
+					@saved="
+						({ number }, values) =>
+							(missed = values ? { number, values } : undefined)
+					"
 				>
 					<template #actions>
 						<Button
