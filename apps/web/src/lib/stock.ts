@@ -234,6 +234,11 @@ export const movementsQuery = graphql(`
 					name
 				}
 			}
+			project {
+				id
+				name
+				number
+			}
 			product {
 				id
 				name

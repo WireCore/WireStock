@@ -46,6 +46,7 @@
 	import { labelsPdf, type LabelFormat } from '../../lib/labels';
 	import { dayText, isNaming, lotTraceQuery } from '../../lib/lots';
 	import { receiptText } from '../../lib/orders';
+	import { projectText } from '../../lib/projects';
 	import { canBook, dateTimeText, localDayText } from '../../lib/stock';
 	import { spaceKey } from './context';
 
@@ -122,6 +123,15 @@
 								: t('assignments.noDate'),
 							testId: 'device-due',
 						},
+						...(a.project
+							? [
+									{
+										label: t('projects.one'),
+										text: projectText(a.project),
+										testId: 'device-project',
+									},
+								]
+							: []),
 						...(a.note
 							? [
 									{
@@ -235,6 +245,8 @@
 							: (to ?? from ?? '')
 					),
 					m.receipt && receiptText(m.receipt),
+					m.project &&
+						t('projects.named', { name: projectText(m.project) }),
 					due && t('assignments.until', { date: dayText(due) }),
 					m.user.name,
 					m.note && `„${m.note}“`,

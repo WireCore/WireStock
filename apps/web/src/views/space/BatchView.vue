@@ -40,6 +40,7 @@
 		lotTraceQuery,
 		type LotTrace,
 	} from '../../lib/lots';
+	import { projectRoute, projectText } from '../../lib/projects';
 	import { dateTimeText } from '../../lib/stock';
 	import { spaceKey } from './context';
 
@@ -138,6 +139,10 @@
 					].join(', '),
 					description: [
 						m.receipt && receiptText(m.receipt),
+						m.project &&
+							t('projects.named', {
+								name: projectText(m.project),
+							}),
 						m.note,
 						inSpace(
 							m.spaceId,
@@ -175,14 +180,15 @@
 		{
 			id: 'note',
 			header: t('lots.use'),
-			accessor: (u) => u.note ?? t('lots.noNote'),
 			cellClass: (u: Use) =>
-				u.note ? 'wrap-anywhere' : 'text-muted wrap-anywhere',
+				u.note || u.project
+					? 'wrap-anywhere'
+					: 'text-muted wrap-anywhere',
 		},
 		{ ...quantity, header: t('stock.quantity') },
 	]);
 	const placeId = (p: Place) => p.location.id;
-	const useIdOf = (u: Use) => u.note ?? '';
+	const useIdOf = (u: Use) => `${u.project?.id ?? ''}:${u.note ?? ''}`;
 	const files = [
 		{ type: 'csv', icon: Download },
 		{ type: 'pdf', icon: FileText },
@@ -327,6 +333,21 @@
 							:caption="t('lots.uses')"
 							:get-row-id="useIdOf"
 						>
+							<template #cell-note="{ row }"
+								><RouterLink
+									v-if="row.project"
+									:to="projectRoute(space.id, row.project.id)"
+									class="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
+									data-testid="use-project"
+									>{{
+										t('projects.named', {
+											name: projectText(row.project),
+										})
+									}}</RouterLink
+								><template v-else>{{
+									row.note ?? t('lots.noNote')
+								}}</template></template
+							>
 							<template #cell-quantity="{ row }"
 								><TabularNum :text="amount(row.quantity)"
 							/></template>

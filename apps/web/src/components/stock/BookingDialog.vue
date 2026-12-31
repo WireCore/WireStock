@@ -40,7 +40,9 @@
 		stockQuery,
 		type LocationRow,
 	} from '../../lib/stock';
+	import type { ProjectName } from '../../lib/projects';
 	import { useEntryUnit } from '../../lib/units';
+	import ProjectField from '../projects/ProjectField.vue';
 	import type { BookingKind, StockRow, TakeFrom } from './types';
 
 	const props = defineProps<{
@@ -55,6 +57,10 @@
 		shopping?: boolean;
 		/// The space has the module `units`: a unit can be chosen.
 		units?: boolean;
+		/// The space has the module `projects`: a withdrawal can be for one.
+		projects?: boolean;
+		/// Chosen at first.
+		project?: ProjectName;
 	}>();
 	const emit = defineEmits<{ done: []; cancel: [] }>();
 	const { t, locale } = useI18n();
@@ -200,6 +206,8 @@
 	});
 	const toLocation = ref('');
 	const note = ref('');
+	const project = ref<ProjectName | null>(props.project ?? null);
+	const projectField = ref<{ ready: () => boolean }>();
 	const error = ref('');
 	const quantityError = ref(false);
 
@@ -355,6 +363,7 @@
 				return;
 			}
 		}
+		if (projectField.value?.ready() === false) return;
 		book.mutate(q);
 	}
 
@@ -373,6 +382,7 @@
 					}),
 					...(q !== null && { quantity: q, ...entry.input.value }),
 					...(note.value && { note: note.value }),
+					...(project.value && { projectId: project.value.id }),
 				},
 			}),
 		onSuccess: async ({ book }) => {
@@ -526,6 +536,12 @@
 						usedUp.join(' ')
 					}}</Alert>
 				</template>
+				<ProjectField
+					v-if="type === 'consume' && projects"
+					ref="projectField"
+					v-model="project"
+					:space-id="spaceId"
+				/>
 				<Field :label="t('stock.note')" optional
 					><Input
 						v-model="note"

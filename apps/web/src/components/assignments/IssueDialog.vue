@@ -41,8 +41,10 @@
 		stockQuery,
 		type LocationRow,
 	} from '../../lib/stock';
+	import type { ProjectName } from '../../lib/projects';
 	import type { IssueTarget } from '../../views/space/context';
 	import PickList from '../catalog/PickList.vue';
+	import ProjectField from '../projects/ProjectField.vue';
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
 	import ReturnButton from '../stock/ReturnButton.vue';
 
@@ -52,6 +54,8 @@
 		locations: LocationRow[];
 		/// The device it was opened for.
 		device?: IssueTarget;
+		/// The space has the module `projects`: it can be for one.
+		projects?: boolean;
 	}>();
 	const emit = defineEmits<{ done: []; cancel: [] }>();
 	const { t, locale } = useI18n();
@@ -227,6 +231,8 @@
 	const dueOn = ref<string | null>(null);
 	watch(dueOn, () => (duePast.value = false));
 	const note = ref('');
+	const project = ref<ProjectName | null>(null);
+	const projectField = ref<{ ready: () => boolean }>();
 
 	function submit() {
 		if (book.isPending.value) return;
@@ -237,7 +243,8 @@
 				: person.value === FREE && !name.value.trim()
 					? 'name'
 					: '';
-		if (!missing.value) book.mutate(device.value!);
+		if (missing.value || projectField.value?.ready() === false) return;
+		book.mutate(device.value!);
 	}
 	const book = useMutation({
 		mutationFn: (d: Device) =>
@@ -251,6 +258,7 @@
 						: { userId: person.value }),
 					...(dueOn.value && { dueOn: dueOn.value }),
 					...(note.value.trim() && { note: note.value }),
+					...(project.value && { projectId: project.value.id }),
 				},
 			}),
 		onSuccess: async ({ issueDevice: a }) => {
@@ -473,6 +481,12 @@
 					data-testid="issue-due"
 					><DatePicker v-model="dueOn" :locale="locale" clearable
 				/></Field>
+				<ProjectField
+					v-if="projects"
+					ref="projectField"
+					v-model="project"
+					:space-id="spaceId"
+				/>
 				<Field :label="t('stock.note')" optional
 					><Input
 						v-model="note"

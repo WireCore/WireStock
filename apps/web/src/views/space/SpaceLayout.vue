@@ -6,6 +6,7 @@
 	import {
 		ClipboardCheck,
 		Download,
+		FolderPlus,
 		HandHelping,
 		PackagePlus,
 		QrCode,
@@ -26,6 +27,7 @@
 	import IssueDialog from '../../components/assignments/IssueDialog.vue';
 	import ReturnDialog from '../../components/assignments/ReturnDialog.vue';
 	import NewCountDialog from '../../components/counts/NewCountDialog.vue';
+	import ProjectDialog from '../../components/projects/ProjectDialog.vue';
 	import BookingDialog from '../../components/stock/BookingDialog.vue';
 	import DeviceBookingDialog from '../../components/stock/DeviceBookingDialog.vue';
 	import OpenDialog from '../../components/stock/OpenDialog.vue';
@@ -41,6 +43,11 @@
 	} from '../../lib/assignments';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import {
+		projectRoute,
+		type ProjectName,
+		type ProjectRow,
+	} from '../../lib/projects';
 	import { addShoppingItemMutation } from '../../lib/shopping';
 	import { effectiveRole, spaceQuery } from '../../lib/spaces';
 	import { canBook, locationsQuery } from '../../lib/stock';
@@ -92,6 +99,9 @@
 	const orders = computed(
 		() => space.value?.modules.includes('orders') ?? false
 	);
+	const projects = computed(
+		() => space.value?.modules.includes('projects') ?? false
+	);
 	const tabs = computed(() => [
 		{ name: 'space', label: t('stock.tab') },
 		...(shopping.value
@@ -99,6 +109,9 @@
 			: []),
 		...(orders.value || space.value?.hasOrders
 			? [{ name: 'space-orders', label: t('orders.tab') }]
+			: []),
+		...(projects.value
+			? [{ name: 'space-projects', label: t('projects.tab') }]
 			: []),
 		...(space.value?.modules.includes('batches')
 			? [{ name: 'space-batches', label: t('lots.tab') }]
@@ -139,6 +152,8 @@
 			'space-order-new',
 			'space-order',
 			'space-receive',
+			'space-projects',
+			'space-project',
 		].includes(String(route.name))
 	);
 	const changes = computed(
@@ -160,12 +175,18 @@
 			].includes(name)
 		)
 			return 'space-orders';
+		if (name === 'space-project') return 'space-projects';
 		if (name === 'space-device') return 'catalog';
 		return ['space-import', 'space-labels', 'space-location'].includes(name)
 			? 'space'
 			: name;
 	});
 	const newCount = ref(false);
+	const newProject = ref(false);
+	function projectCreated({ id: projectId }: ProjectRow) {
+		newProject.value = false;
+		void router.push(projectRoute(id, projectId));
+	}
 	// The strip scrolls inside itself on phones; the current tab stays in view.
 	const strip = ref<HTMLElement>();
 	watch(
@@ -192,6 +213,9 @@
 				...(orders.value || space.value?.hasOrders
 					? (['orders'] as const)
 					: []),
+				...(projects.value || space.value?.hasProjects
+					? (['projects'] as const)
+					: []),
 			] as const
 		).map((kind) => ({
 			value: kind,
@@ -206,14 +230,20 @@
 				type: Exclude<BookingKind, 'receive'>;
 				item: StockRow;
 				take?: TakeFrom;
+				project?: ProjectName;
 		  }
 		| null
 	>(null);
-	function book(type: BookingKind, item?: StockRow, take?: TakeFrom) {
+	function book(
+		type: BookingKind,
+		item?: StockRow,
+		take?: TakeFrom,
+		project?: ProjectName
+	) {
 		booking.value =
 			type === 'receive' || !item
 				? { type: 'receive', mode: 'search' }
-				: { type, item, take };
+				: { type, item, take, project };
 	}
 	function receive(mode: 'search' | 'code') {
 		booking.value = { type: 'receive', mode };
@@ -325,7 +355,8 @@
 					(route.name === 'space-assignments' &&
 						writable &&
 						issuing) ||
-					(route.name === 'space-orders' && writable && orders)
+					(route.name === 'space-orders' && writable && orders) ||
+					(route.name === 'space-projects' && writable && projects)
 				"
 				#actions
 			>
@@ -337,6 +368,13 @@
 					data-testid="issue-device"
 					@click="issue = {}"
 					>{{ t('assignments.issueTitle') }}</Button
+				>
+				<Button
+					v-else-if="route.name === 'space-projects'"
+					:leading-icon="FolderPlus"
+					data-testid="project-new"
+					@click="newProject = true"
+					>{{ t('projects.new') }}</Button
 				>
 				<Button v-else-if="route.name === 'space-orders'" as-child
 					><RouterLink
@@ -512,6 +550,8 @@
 			:space-id="id"
 			:type="booking.type"
 			:item="booking.item"
+			:projects="projects"
+			:project="booking.project"
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"
@@ -525,6 +565,8 @@
 			:take="booking.take"
 			:shopping="shopping"
 			:units="space.modules.includes('units')"
+			:projects="projects"
+			:project="booking.project"
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"
@@ -534,6 +576,7 @@
 			:space-id="id"
 			:locations="locations"
 			:device="issue.device"
+			:projects="projects"
 			@done="issue = undefined"
 			@cancel="issue = undefined"
 		/>
@@ -554,6 +597,12 @@
 			:locations="locations"
 			@done="newCount = false"
 			@cancel="newCount = false"
+		/>
+		<ProjectDialog
+			v-if="newProject"
+			:space-id="id"
+			@done="projectCreated"
+			@cancel="newProject = false"
 		/>
 		<!-- A new tab page per path: tabs read their route params once. -->
 		<RouterView v-slot="{ Component, route: r }">

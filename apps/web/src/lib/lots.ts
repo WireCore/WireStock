@@ -104,6 +104,11 @@ export const lotTraceQuery = graphql(`
 						}
 						dueOn
 					}
+					project {
+						id
+						name
+						number
+					}
 					user {
 						id
 						name
@@ -131,6 +136,11 @@ export const lotTraceQuery = graphql(`
 				}
 			}
 			uses {
+				project {
+					id
+					name
+					number
+				}
 				note
 				quantity
 			}

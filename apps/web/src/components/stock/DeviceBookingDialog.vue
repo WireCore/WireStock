@@ -30,6 +30,8 @@
 		stockQuery,
 		type LocationRow,
 	} from '../../lib/stock';
+	import type { ProjectName } from '../../lib/projects';
+	import ProjectField from '../projects/ProjectField.vue';
 	import FindDevice from './FindDevice.vue';
 	import ReturnButton from './ReturnButton.vue';
 	import type { StockRow } from './types';
@@ -41,6 +43,9 @@
 		locations: LocationRow[];
 		/// The row the dialog was opened from.
 		item: StockRow;
+		/// As in BookingDialog.
+		projects?: boolean;
+		project?: ProjectName;
 	}>();
 	const emit = defineEmits<{ done: []; cancel: [] }>();
 	const { t, locale } = useI18n();
@@ -128,6 +133,8 @@
 
 	const toLocation = ref('');
 	const note = ref('');
+	const project = ref<ProjectName | null>(props.project ?? null);
+	const projectField = ref<{ ready: () => boolean }>();
 	const error = ref('');
 	/// Handed out meanwhile.
 	const issued = ref<AssignmentRow[]>([]);
@@ -177,7 +184,8 @@
 			invalid.value = 'quantity';
 		else if (props.type === 'move' && !toLocation.value)
 			invalid.value = 'location';
-		if (!invalid.value) book.mutate();
+		if (invalid.value || projectField.value?.ready() === false) return;
+		book.mutate();
 	}
 	const book = useMutation({
 		mutationFn: () =>
@@ -201,6 +209,7 @@
 						toLocationId: toLocation.value,
 					}),
 					...(note.value && { note: note.value }),
+					...(project.value && { projectId: project.value.id }),
 				},
 			}),
 		onSuccess: async () => {
@@ -410,6 +419,12 @@
 						}}
 					</p>
 				</template>
+				<ProjectField
+					v-if="type === 'consume' && projects"
+					ref="projectField"
+					v-model="project"
+					:space-id="spaceId"
+				/>
 				<Field :label="t('stock.note')" optional
 					><Input v-model="note" data-testid="note"
 				/></Field>

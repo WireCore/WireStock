@@ -70,6 +70,16 @@ All notable changes to WireStock. The format follows
   arrived is cancelled instead. The order lists its receipts, and its course shows
   them and what was closed; history, batches, change log and exports name supplier and delivery note.
   Goods on open orders can be received with the module off.
+- Projects (module "Projekte"): the tab "Projekte" lists jobs with number, customer
+  and state. A withdrawal can name a project; the last one chosen is offered, never
+  set by itself. The page of a project shows its material over all spaces one may
+  read, with who took it last, says when there is more in other spaces, and exports
+  it as CSV and PDF. "Zurück ins Lager" brings back what is left over, with its batch
+  and best-before date, into any space one books in. A closed project takes no more
+  material; a withdrawal made before and sent late still counts. Devices handed out
+  for a project are listed there, not as material. History, batches and change log
+  name the project, and "Wohin sie ging" groups by it. What was booked stays readable
+  with the module off.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get
@@ -97,6 +107,13 @@ All notable changes to WireStock. The format follows
   `Space.canSeePrices`). `movements.csv` gets the columns order, supplier and delivery
   note once a space has receipts, for those who see prices also the net price;
   `trace.csv` gets order, delivered by and delivery note.
+- API: `projects`, `project`, `projectMaterial`, `projectParts`, `projectDevices`,
+  `createProject`, `updateProject`, `setProjectClosed` and `deleteProject`;
+  `BookingInput.projectId` for withdrawals and returns and `takenFromSpaceId` for
+  returns, `Movement.project`, `Assignment.project`, `Space.hasProjects`;
+  `GET /api/v1/spaces/:id/projects/:projectId/material.csv` and `material.pdf`, and
+  the export `projects.csv`. `movements.csv`, `assignments.csv` and `trace.csv` get
+  the column project once there is one.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

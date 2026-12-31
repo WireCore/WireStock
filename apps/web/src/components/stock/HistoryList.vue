@@ -39,6 +39,7 @@
 		withoutText,
 	} from '../../lib/lots';
 	import { receiptText } from '../../lib/orders';
+	import { projectRoute, projectText } from '../../lib/projects';
 	import TabularNum from '../TabularNum.vue';
 	import {
 		dateTimeText,
@@ -385,6 +386,20 @@
 						class="block w-fit text-[13px] text-muted underline max-sm:flex max-sm:min-h-11 max-sm:items-center"
 						data-testid="history-receipt"
 						>{{ receiptText(row.receipt) }}</RouterLink
+					>
+					<RouterLink
+						v-if="row.project"
+						:to="projectRoute(spaceId, row.project.id)"
+						class="block w-fit text-[13px] text-muted underline max-sm:flex max-sm:min-h-11 max-sm:items-center"
+						data-testid="history-project"
+						>{{
+							t(
+								row.type === 'receive'
+									? 'projects.returnedFrom'
+									: 'projects.named',
+								{ name: projectText(row.project) }
+							)
+						}}</RouterLink
 					>
 					<template v-if="row.note">
 						<br />

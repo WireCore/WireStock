@@ -97,6 +97,7 @@ export const spaceQuery = graphql(`
 			canSeePrices
 			hasSuppliers
 			hasOrders
+			hasProjects
 			timezone
 			owner {
 				kind

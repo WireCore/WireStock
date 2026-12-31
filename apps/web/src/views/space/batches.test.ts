@@ -76,6 +76,11 @@ async function open(component: typeof BatchesTab, role = 'member') {
 				name: 'space-count',
 				component: stub,
 			},
+			{
+				path: '/s/:id/projects/:projectId',
+				name: 'space-project',
+				component: stub,
+			},
 		],
 	});
 	await router.push('/s/s1/batches/lot-L1');
@@ -310,6 +315,27 @@ it('traces a batch: figures, way, places and uses', async () => {
 		expect(
 			wrapper.get(`[data-testid="trace-${type}"]`).attributes('href')
 		).toBe(`/api/v1/spaces/s1/lots/lot-L1/trace.${type}?locale=en`);
+});
+
+it('says on which project a batch went, before the note', async () => {
+	const project = { id: 'p1', name: 'Lime Court', number: 'P-118' };
+	api.trace = trace({
+		steps: [step('consume', '-2.3', { fromLocation: fridge, project })],
+		uses: [
+			{ note: null, project, quantity: '2.3' },
+			{ note: 'Buffet', project: null, quantity: '1' },
+		],
+	});
+	const wrapper = await open(BatchView);
+	const link = wrapper.get('[data-testid="use-project"]');
+	expect(tidy(link.text())).toBe('Project Lime Court, P-118');
+	expect(link.attributes('href')).toBe('/s/s1/projects/p1');
+	expect(tidy(wrapper.get('[data-testid="uses"]').text())).toContain(
+		'Buffet1 kg'
+	);
+	expect(tidy(wrapper.get('[data-testid="way"]').text())).toContain(
+		'Project Lime Court, P-118'
+	);
 });
 
 it('shows corrections, other spaces and that some are not shown', async () => {

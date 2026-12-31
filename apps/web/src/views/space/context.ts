@@ -7,6 +7,7 @@ import type {
 import type { AssignmentRow } from '../../lib/assignments';
 import type { DeviceRow } from '../../lib/devices';
 import type { LabelKind } from '../../lib/labels';
+import type { ProjectName } from '../../lib/projects';
 import type { LocationRow } from '../../lib/stock';
 
 /// A device in stock, to hand it out.
@@ -31,7 +32,13 @@ export interface SpaceContext {
 	/// The person sees and sets prices; for the others they are null.
 	prices: ComputedRef<boolean>;
 	locations: ComputedRef<LocationRow[]>;
-	book: (type: BookingKind, item?: StockRow, take?: TakeFrom) => void;
+	/// `project`: chosen in the dialog at first.
+	book: (
+		type: BookingKind,
+		item?: StockRow,
+		take?: TakeFrom,
+		project?: ProjectName
+	) => void;
 	/// Opens the dialog to hand a device out, or to take it back.
 	issue: (device?: IssueTarget) => void;
 	giveBack: (assignment: AssignmentRow, options?: ReturnOptions) => void;

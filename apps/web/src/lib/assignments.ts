@@ -24,6 +24,11 @@ export const assignmentFields = graphql(`
 		dueOn
 		overdueDays
 		note
+		project {
+			id
+			name
+			number
+		}
 		issuedAt
 		from {
 			id

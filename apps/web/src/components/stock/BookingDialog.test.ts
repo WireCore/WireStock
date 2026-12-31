@@ -30,7 +30,17 @@ vi.mock('../../lib/graphql', () => ({
 						)
 					: Promise.resolve({ book: { movement: { id: 'm' } } });
 			}
-			return Promise.resolve({});
+			return Promise.resolve(
+				operationName(document) === 'Projects'
+					? {
+							projects: {
+								projects: [],
+								hasMore: false,
+								lastUsed: null,
+							},
+						}
+					: {}
+			);
 		}
 	),
 }));
@@ -306,6 +316,20 @@ it('no unit select without the module, without units, or for empty', async () =>
 		await submit();
 		expect(calls.books.at(-1)).not.toHaveProperty('unitId');
 		expect(calls.books.at(-1)).not.toHaveProperty('unitFactor');
+		wrapper.unmount();
+	}
+});
+
+it('only a withdrawal with the module asks for a project', async () => {
+	for (const [type, projects, shown] of [
+		['consume', true, true],
+		['consume', false, false],
+		['move', true, false],
+		['adjust', true, false],
+		['empty', true, false],
+	] as const) {
+		const wrapper = await open(type, { projects });
+		expect(body.find('[data-testid="project"]').exists()).toBe(shown);
 		wrapper.unmount();
 	}
 });
