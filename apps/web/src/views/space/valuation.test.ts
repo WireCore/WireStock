@@ -124,10 +124,13 @@ let prices: {
 	keptName?: string;
 };
 let valueFails: boolean;
+let today: string;
 let materialValue: object | null;
 let hasMore: boolean;
 let wrapper: VueWrapper;
-async function open(path: string) {
+const newClient = () =>
+	new QueryClient({ defaultOptions: { queries: { retry: false } } });
+async function open(path: string, queryClient = newClient()) {
 	setActivePinia(createPinia());
 	const stub = { template: '<i data-testid="other" />' };
 	const router = createRouter({
@@ -177,9 +180,7 @@ async function open(path: string) {
 				[
 					VueQueryPlugin,
 					{
-						queryClient: new QueryClient({
-							defaultOptions: { queries: { retry: false } },
-						}),
+						queryClient,
 					},
 				] as never,
 				i18n,
@@ -198,6 +199,7 @@ beforeEach(() => {
 	canSeePrices = true;
 	hasMore = false;
 	valueFails = false;
+	today = '2026-12-31';
 	prices = { averagePrice: null, stock: '120', steps: [] };
 	materialValue = { value: '14.40', incomplete: true };
 	state.answers = {
@@ -226,7 +228,7 @@ beforeEach(() => {
 			return {
 				stockValue: {
 					day: '2026-12-31',
-					today: '2026-12-31',
+					today,
 					total: '86.40',
 					articles: 2,
 					unpriced: 1,
@@ -414,6 +416,26 @@ describe('the stock value', () => {
 		const select = get('value-category').element as HTMLSelectElement;
 		expect(select.value).toBe('=Wires');
 		expect(select.options).toHaveLength(3);
+	});
+
+	it('offers the same when it is opened again from the cache', async () => {
+		// The day of the space, not the one of the browser.
+		today = '2026-02-03';
+		const client = newClient();
+		for (let i = 0; i < 2; i++) {
+			await open('/s/s1/value', client);
+			const { options } = get('value-category')
+				.element as HTMLSelectElement;
+			expect([...options].map((o) => tidy(o.text))).toEqual([
+				t('valuation.allCategories'),
+				t('valuation.noCategory'),
+				'Wires',
+			]);
+			expect(
+				wrapper.findComponent(DatePicker as Component).props()
+			).toMatchObject({ modelValue: today, max: today });
+			if (!i) wrapper.unmount();
+		}
 	});
 
 	it('keeps what was chosen when the answer fails', async () => {

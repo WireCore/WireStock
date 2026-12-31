@@ -76,11 +76,16 @@
 	/// What can be chosen stays when an answer fails.
 	const today = ref(todayIso(new Date()));
 	const known = ref<(string | null)[]>([]);
-	watch(value, (v) => {
-		if (!v) return;
-		today.value = v.today;
-		known.value = v.categories;
-	});
+	// Immediate: opened again, the answer is there from the cache.
+	watch(
+		value,
+		(v) => {
+			if (!v) return;
+			today.value = v.today;
+			known.value = v.categories;
+		},
+		{ immediate: true }
+	);
 	/// Also the chosen one, where the day or the location has none of it.
 	const categories = computed(() => {
 		const chosen = filter.value.category;
