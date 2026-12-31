@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, useId, watch } from 'vue';
+	import { computed, ref, shallowRef, useId, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { Undo2 } from '@lucide/vue';
 	import {
@@ -20,7 +20,7 @@
 		toast,
 	} from '@wirecore/wirelayer-vue';
 	import { errorText } from '../../lib/errorText';
-	import { gql } from '../../lib/graphql';
+	import { gql, type GqlError } from '../../lib/graphql';
 	import { bestBefore, dayText, lotLabel } from '../../lib/lots';
 	import {
 		projectPartsQuery,
@@ -69,8 +69,15 @@
 				productId: props.product.id,
 			}),
 	});
+	/// Sent and not refused: it may be booked, and what is out then says so. The
+	/// form stays on what it was filled in for, to send the same again.
+	const unanswered = ref(false);
+	const known = shallowRef(partData.value);
+	watch([partData, unanswered], () => {
+		if (!unanswered.value) known.value = partData.value;
+	});
 	const parts = computed(() => {
-		const all = partData.value?.projectParts ?? [];
+		const all = known.value?.projectParts ?? [];
 		const several = new Set(all.map((p) => p.space.id)).size > 1;
 		return all.map((p) => {
 			const until = bestBefore(p);
@@ -103,9 +110,7 @@
 		},
 		{ immediate: true }
 	);
-	const gone = computed(
-		() => !!partData.value && !!chosen.value && !part.value
-	);
+	const gone = computed(() => !!known.value && !!chosen.value && !part.value);
 	const device = computed(() => part.value?.lot?.kind === 'serial');
 	const quantity = ref<number | null>(null);
 
@@ -158,7 +163,7 @@
 	);
 	const invalid = ref<'' | 'part' | 'quantity' | 'most' | 'location'>('');
 	watch([chosen, quantity, location], () => (invalid.value = ''));
-	const none = computed(() => !!partData.value && !parts.value.length);
+	const none = computed(() => !!known.value && !parts.value.length);
 
 	const book = useMutation({
 		mutationFn: (q: string) =>
@@ -192,8 +197,12 @@
 				await queryClient.invalidateQueries({ queryKey: [key] });
 			emit('done');
 		},
-		onError: (e) => {
+		onMutate: () => {
+			unanswered.value = true;
+		},
+		onError: (e: GqlError) => {
 			error.value = errorText(e);
+			unanswered.value = !e.code || e.code === 'INTERNAL';
 			// What is out changed meanwhile, or the place went.
 			for (const key of ['movements', 'locations'])
 				void queryClient.invalidateQueries({ queryKey: [key] });

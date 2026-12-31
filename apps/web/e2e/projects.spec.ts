@@ -138,6 +138,7 @@ test('material goes on a project, a part comes back', async ({ page }) => {
 	await expect(status).toHaveText('abgeschlossen');
 	await expect(page.getByTestId('project-take')).toHaveCount(0);
 	await page.getByTestId('project-all').click();
+	await page.getByTestId('project-search').fill(name);
 	await expect(page.getByTestId('projects-none')).toBeVisible();
 	await page.getByTestId('projects-closed').click();
 	await expect(page.getByTestId('project-link')).toHaveText(name);

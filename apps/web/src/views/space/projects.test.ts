@@ -399,7 +399,7 @@ describe('the field of a withdrawal', () => {
 	});
 
 	it('sends the same content again after a lost answer', async () => {
-		state.errors = [{ code: 'NETWORK' }];
+		state.errors = [{}];
 		await takeOn();
 		await click('book-submit');
 		await click('book-submit');
@@ -579,7 +579,7 @@ describe('the return', () => {
 	});
 
 	it('keeps the form after a lost answer and sends the same again', async () => {
-		state.errors = [{ code: 'NETWORK' }];
+		state.errors = [{}];
 		await back();
 		await amount(4);
 		await set('back-location', 'h1');
@@ -591,6 +591,22 @@ describe('the return', () => {
 		await click('back-submit');
 		const [first, second] = inputs('Book');
 		expect(second).toEqual(first);
+	});
+
+	it('can be sent again when only the answer of the first try was lost', async () => {
+		await back();
+		await amount(18.5);
+		await set('back-location', 'h1');
+		state.errors = [{}];
+		// Booked: nothing is out any more, which a reload shows.
+		parts = [];
+		await click('back-submit');
+		await client.invalidateQueries();
+		await flushPromises();
+		await click('back-submit');
+		const [first, second] = inputs('Book');
+		expect(second).toEqual(first);
+		await vi.waitFor(() => expect(has('back-form')).toBe(false));
 	});
 
 	it('says when it is gone meanwhile and does not take another part', async () => {
@@ -756,7 +772,7 @@ describe('the list', () => {
 		await set('project-name', ' Clinic ');
 		await set('project-number', 'P-121');
 		state.errors = [
-			{ code: 'NETWORK' },
+			{},
 			{ code: 'CONFLICT', reason: 'PROJECT_NUMBER_TAKEN' },
 		];
 		await click('project-submit');
