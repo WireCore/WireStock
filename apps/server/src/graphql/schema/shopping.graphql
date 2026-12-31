@@ -109,9 +109,10 @@ extend type Mutation {
 	markAlmostEmpty(spaceId: ID!, productId: ID!): ShoppingItem!
 	"""
 	Member. While the product is below its minimum, no minStock line comes after
-	this until the stock has reached the minimum once.
+	this until the stock has reached the minimum once. With ordered (it goes
+	because an order was placed) one comes for what is missing all the same.
 	"""
-	removeShoppingItem(id: ID!): Boolean!
+	removeShoppingItem(id: ID!, ordered: Boolean! = false): Boolean!
 	"""
 	Member. With receive it books a receipt of the item's product (a name-only
 	item finds or creates the product) and checks the item in one transaction.

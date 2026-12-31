@@ -114,8 +114,12 @@ const EXPECTED = {
 } satisfies Prisma.PurchaseOrderLineWhereInput;
 
 /// What is still to come on open orders of the space, in base units. Also with
-/// the module off: the goods arrive all the same.
-export async function onOrder(db: Tx, keys: readonly InSpace[]) {
+/// the module off: the goods arrive all the same. `status`: of other orders.
+export async function onOrder(
+	db: Tx,
+	keys: readonly InSpace[],
+	status: Prisma.EnumOrderStatusFilter = EXPECTED.order.status
+) {
 	const sums = new Map<string, Prisma.Decimal>();
 	if (keys.length) {
 		const productIds = [...new Set(keys.map((k) => k.productId))];
@@ -123,7 +127,7 @@ export async function onOrder(db: Tx, keys: readonly InSpace[]) {
 		const lines = await db.purchaseOrderLine.findMany({
 			where: {
 				...EXPECTED,
-				order: { ...EXPECTED.order, spaceId },
+				order: { status, spaceId },
 				...(productIds.length <= 1000 && {
 					productId: { in: productIds },
 				}),

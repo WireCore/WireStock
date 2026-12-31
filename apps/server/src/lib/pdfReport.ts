@@ -25,6 +25,8 @@ export type Cell = {
 	style?: TextStyle;
 	color?: string;
 	lines?: number;
+	/// How many columns it takes.
+	span?: number;
 };
 /// `end`: numbers, on the right.
 export type Column = { width: number; end?: boolean };
@@ -49,18 +51,23 @@ export function newReport(options: {
 
 	/// Cells side by side, each wrapped in its column.
 	const row = (cells: Cell[], columns: Column[]) => {
-		const blocks = cells.map((cell, i) => {
+		let next = 0;
+		const blocks = cells.map((cell) => {
+			const taken = columns.slice(next, (next += cell.span ?? 1));
+			const width = taken.reduce((sum, c) => sum + c.width, 0);
 			const style = {
 				...(cell.style ?? BODY),
 				direction: directionOf(cell.text),
 			};
 			return {
 				...cell,
+				width,
+				end: taken.at(-1)!.end,
 				style,
 				lines: wrapText(
 					doc,
 					cell.text,
-					columns.at(i)!.width - mm(3),
+					width - mm(3),
 					cell.lines ?? 4,
 					style
 				),
@@ -73,8 +80,8 @@ export function newReport(options: {
 			fits: y + height + mm(3) <= BOTTOM,
 			draw: () => {
 				let x = MARGIN;
-				for (const [i, b] of blocks.entries()) {
-					const { width, end } = columns.at(i)!;
+				for (const b of blocks) {
+					const { width, end } = b;
 					doc.fillColor(b.color ?? 'black');
 					for (const [n, text] of b.lines.entries())
 						drawText(

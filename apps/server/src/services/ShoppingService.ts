@@ -201,7 +201,9 @@ async function snooze(
 	await tx.shoppingSnooze.createMany({ data: [key], skipDuplicates: true });
 }
 
-export async function remove(item: Item) {
+/// `orderedBy`: the person placed an order for it, which decides nothing about
+/// what the order leaves missing.
+export async function remove(item: Item, orderedBy?: string) {
 	const { id, spaceId } = item;
 	if (item.productId) {
 		await underBookingLocks(spaceId, async (tx) => {
@@ -209,7 +211,10 @@ export async function remove(item: Item) {
 			const { count } = await tx.shoppingItem.deleteMany({
 				where: { id, ...OPEN },
 			});
-			if (count) await snooze(tx, { spaceId, productId });
+			if (!count) return;
+			if (orderedBy)
+				await syncMinStock(tx, orderedBy, spaceId, [productId]);
+			else await snooze(tx, { spaceId, productId });
 		});
 	}
 	await prisma.shoppingItem.deleteMany({ where: { id, removedAt: null } });

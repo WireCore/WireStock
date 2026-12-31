@@ -243,7 +243,7 @@ export type CreateLocationInput = {
 export type CreateOrderInput = {
   /** Null: when it is ordered, today plus the longest lead time of its lines. */
   deliveryOn?: string | null | undefined;
-  /** Client-generated UUID; the same id again changes nothing and gives the order as it is. */
+  /** Client-generated UUID; the same request again changes nothing and gives the order as it is. Other content or another place under the id is refused: ORDER_STORED, with extensions.order { id number status revision }. */
   id: string | number;
   /** At most 500. */
   lines: Array<OrderLineInput>;

@@ -109,9 +109,13 @@ export const shoppingResolvers = {
 		},
 		removeShoppingItem: async (
 			_: unknown,
-			{ id }: { id: string },
+			{ id, ordered }: { id: string; ordered: boolean },
 			ctx: Context
-		) => ShoppingService.remove(await itemFor(ctx, id)),
+		) =>
+			ShoppingService.remove(
+				await itemFor(ctx, id),
+				ordered ? ctx.user!.id : undefined
+			),
 		checkShoppingItem: async (
 			_: unknown,
 			{

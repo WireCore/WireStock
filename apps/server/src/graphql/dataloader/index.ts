@@ -118,6 +118,12 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 			(keys: readonly InSpace[]) => onOrder(prisma, keys),
 			{ cache: false }
 		),
+		/// What of a product is in drafts of orders.
+		inDrafts: new DataLoader(
+			(keys: readonly InSpace[]) =>
+				onOrder(prisma, keys, { equals: 'draft' }),
+			{ cache: false }
+		),
 		/// The product at its preferred supplier; null while the space has no
 		/// orders. For products the caller sees, else null.
 		preferredSupplier: new DataLoader(async (keys: readonly InSpace[]) => {

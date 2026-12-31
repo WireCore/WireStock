@@ -515,6 +515,10 @@ model PurchaseOrder {
   cancelledById  String?             @db.VarChar(64)
   cancelledAt    DateTime?
   revision       Int                 @default(1)
+  /// Of the requests that created and last changed it: tells a retry after a lost
+  /// answer from other content.
+  createHash     String?             @db.Char(64)
+  updateHash     String?             @db.Char(64)
   updatedAt      DateTime            @updatedAt
   lines          PurchaseOrderLine[]
 
@@ -531,6 +535,10 @@ model PurchaseOrderLine {
   position     Int
   productId    String
   product      Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  /// Name and base unit when it was ordered, as the supplier got them; null in a
+  /// draft.
+  productName  String?       @db.VarChar(255)
+  baseUnit     String?       @db.VarChar(32)
   /// In base units, like `received`.
   quantity     Decimal       @db.Decimal(18, 3)
   /// Set when entered in a unit: its name and the amount as entered.

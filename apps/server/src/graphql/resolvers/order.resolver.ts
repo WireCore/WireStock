@@ -47,6 +47,11 @@ export const orderResolvers = {
 		hasOrders: ({ id }: { id: string }) => OrderService.hasOrders(id),
 	},
 	LowStock: {
+		inDrafts: (
+			{ spaceId, product }: InSpace & { product: { id: string } },
+			_: unknown,
+			ctx: Context
+		) => ctx.loaders.inDrafts.load({ spaceId, productId: product.id }),
 		preferredSupplier: (
 			{ spaceId, product }: InSpace & { product: { id: string } },
 			_: unknown,

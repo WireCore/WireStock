@@ -12,7 +12,7 @@ import {
 	toBase,
 	unitOf,
 } from './ProductService.js';
-import { dayIn, liveLocation } from './StockService.js';
+import { dayIn, hashOf, liveLocation } from './StockService.js';
 
 type Tx = Prisma.TransactionClient;
 const { Decimal } = Prisma;
@@ -20,11 +20,21 @@ const { Decimal } = Prisma;
 export const MAX_LINES = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function invalid(message: string, reason?: string): never {
-	throw Object.assign(new HttpError(400, ErrorCodes.VALIDATION, reason), {
-		message,
-	});
+function invalid(
+	message: string,
+	reason?: string,
+	extra?: Record<string, unknown>
+): never {
+	throw Object.assign(
+		new HttpError(400, ErrorCodes.VALIDATION, reason, extra),
+		{ message }
+	);
 }
+
+/// For a refusal: the order that is there already.
+const named = ({ id, number, status, revision }: Row) => ({
+	order: { id, number, status, revision },
+});
 
 /// What the caller may do and see: `prices` is `canSeePrices`, `visible` the
 /// products they may add.
@@ -75,7 +85,7 @@ async function entriesOf(db: Tx, rows: Row[]) {
 
 /// Orders as everybody is told of them: the one place that adds up, and that
 /// leaves out what is not for a caller without `prices`. A draft says what the
-/// supplier says now, an ordered one what it said then.
+/// supplier and the catalog say now, an ordered one what they said then.
 export async function tell(db: Tx, rows: Row[], prices: boolean) {
 	const entryOf = await entriesOf(db, rows);
 	return rows.map((order) => {
@@ -90,8 +100,8 @@ export async function tell(db: Tx, rows: Row[], prices: boolean) {
 					: line.price;
 			return {
 				...line,
-				name: product.name,
-				baseUnit: product.baseUnit,
+				name: line.productName ?? product.name,
+				baseUnit: line.baseUnit ?? product.baseUnit,
 				gone: product.deletedAt !== null,
 				orderNumber: draft
 					? (entry?.orderNumber ?? null)
@@ -189,6 +199,7 @@ export async function listOrders(
 					{ supplierName: { contains } },
 					{ supplierName: null, supplier: { name: { contains } } },
 					{ lines: { some: { product: { name: { contains } } } } },
+					{ lines: { some: { productName: { contains } } } },
 				],
 			}),
 		},
@@ -299,6 +310,7 @@ async function place(tx: Tx, by: By, ownerKey: OwnerKey, order: Row) {
 	const now = new Date();
 	const today = dayIn(order.space.timezone, now, 0);
 	const year = today.getUTCFullYear();
+	// No unique index: numbers are only given here, under the catalog lock.
 	const { last } = await tx.orderCounter.upsert({
 		where: { ownerKey_year: { ownerKey, year } },
 		create: { ownerKey, year, last: 1 },
@@ -306,14 +318,18 @@ async function place(tx: Tx, by: By, ownerKey: OwnerKey, order: Row) {
 	});
 	const entryOf = await entriesOf(tx, [order]);
 	const leadTimes: number[] = [];
-	for (const { id, productId } of lines) {
+	for (const { id, productId, product } of lines) {
 		const entry = entryOf(order, productId);
 		const days = entry?.leadTimeDays ?? supplier.leadTimeDays;
 		if (days !== null) leadTimes.push(days);
-		if (!entry) continue;
 		await tx.purchaseOrderLine.update({
 			where: { id },
-			data: { orderNumber: entry.orderNumber, price: entry.price },
+			data: {
+				productName: product.name,
+				baseUnit: product.baseUnit,
+				orderNumber: entry?.orderNumber,
+				price: entry?.price,
+			},
 		});
 	}
 	const deliveryOn =
@@ -347,7 +363,24 @@ async function place(tx: Tx, by: By, ownerKey: OwnerKey, order: Row) {
 const told = async (tx: Tx, row: Row, { prices }: Pick<Caller, 'prices'>) =>
 	(await tell(tx, [row], prices))[0]!;
 
-/// Idempotent on the id: a retry gives the order as it is.
+/// What a request asks for, however its amounts are written.
+const requestHash = (
+	{ userId }: By,
+	{ lines, ...input }: { lines?: LineInput[] | null },
+	order: boolean
+) =>
+	hashOf(userId, [
+		order,
+		Object.entries(input).sort(([a], [b]) => (a < b ? -1 : 1)),
+		lines?.map((l) => [
+			l.productId,
+			new Decimal(l.quantity).toString(),
+			l.unitId ?? null,
+		]),
+	]);
+
+/// Idempotent on the id: a retry gives the order as it is, other content under
+/// it is refused with the order that is there (ORDER_STORED).
 export async function createOrder(
 	by: Caller,
 	input: OrderFields & { id: string; supplierId: string; lines: LineInput[] },
@@ -357,6 +390,7 @@ export async function createOrder(
 	const { id, supplierId, deliveryOn, locationId } = input;
 	if (!UUID.test(id)) invalid('Invalid id');
 	const note = noteOf(input.note);
+	const createHash = requestHash(by, input, order);
 	return underBookingLocks(spaceId, async (tx) => {
 		await assertModule(tx, spaceId, 'orders');
 		const stored = await tx.purchaseOrder.findUnique({
@@ -366,6 +400,8 @@ export async function createOrder(
 		if (stored) {
 			if (stored.spaceId !== spaceId || stored.createdById !== userId)
 				invalid('Id already used');
+			if (stored.createHash !== createHash)
+				invalid('Already saved', 'ORDER_STORED', named(stored));
 			return told(tx, stored, by);
 		}
 		await assertSupplier(tx, ownerKey, supplierId);
@@ -380,6 +416,7 @@ export async function createOrder(
 				locationId: locationId ?? null,
 				note,
 				createdById: userId,
+				createHash,
 				lines: { createMany: { data: lines } },
 			},
 			include: whole,
@@ -415,9 +452,10 @@ async function current(
 			note: now.note,
 			lines: now.lines.map((l) => ({
 				productId: l.productId,
-				name: l.product.name,
-				baseUnit: l.product.baseUnit,
+				name: l.productName ?? l.product.name,
+				baseUnit: l.baseUnit ?? l.product.baseUnit,
 				quantity: l.quantity.toString(),
+				unitId: l.unitId,
 				unitName: l.unitName,
 				unitQuantity: l.unitQuantity?.toString() ?? null,
 			})),
@@ -425,10 +463,12 @@ async function current(
 	return now;
 }
 
-function assertDraft({ status }: Row) {
-	if (status !== 'draft') invalid('Already ordered', 'ORDER_NOT_DRAFT');
+function assertDraft(order: Row) {
+	if (order.status !== 'draft')
+		invalid('Already ordered', 'ORDER_NOT_DRAFT', named(order));
 }
 
+/// The same request once more, after a lost answer, gives the order as it is.
 export async function updateOrder(
 	by: Caller,
 	id: string,
@@ -438,8 +478,11 @@ export async function updateOrder(
 	const { spaceId, ownerKey } = by;
 	const { deliveryOn, locationId } = input;
 	const note = noteOf(input.note);
+	const updateHash = requestHash(by, input, order);
 	return underBookingLocks(spaceId, async (tx) => {
 		await assertModule(tx, spaceId, 'orders');
+		const before = await findRow(tx, spaceId, id);
+		if (before?.updateHash === updateHash) return told(tx, before, by);
 		const now = await current(tx, by, id, input.revision, assertDraft);
 		// A deleted one may stay until it is ordered.
 		const supplierId = input.supplierId ?? now.supplierId;
@@ -465,6 +508,7 @@ export async function updateOrder(
 				...(deliveryOn !== undefined && { deliveryOn }),
 				...(locationId !== undefined && { locationId }),
 				...(input.note !== undefined && { note }),
+				updateHash,
 				revision: { increment: 1 },
 			},
 			include: whole,

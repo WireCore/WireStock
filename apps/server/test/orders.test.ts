@@ -26,13 +26,19 @@ type Res = {
 	data?: Record<string, unknown> | null;
 	errors?: {
 		message: string;
-		extensions: { code: string; reason?: string; current?: object };
+		extensions: {
+			code: string;
+			reason?: string;
+			current?: object;
+			order?: object;
+		};
 	}[];
 };
 type Line = {
 	id: string;
 	product: { id: string } | null;
 	name: string;
+	baseUnit: string;
 	gone: boolean;
 	quantity: string;
 	unitName: string | null;
@@ -82,7 +88,7 @@ const reasonOf = (res: Res) => {
 
 const ORDER = `{ id status number supplier { name customerNumber gone } deliveryOn overdue
 	location { name } note orderedBy { name } cancelledBy { name }
-	lines { id product { id } name gone quantity unitName unitQuantity received closed
+	lines { id product { id } name baseUnit gone quantity unitName unitQuantity received closed
 		orderNumber price sum leadTimeDays }
 	lineCount receivedCount total unpricedLines revision }`;
 const LIST = `query ($spaceId: ID!, $search: String, $status: [OrderStatus!], $take: Int, $skip: Int) {
@@ -471,6 +477,113 @@ describe('the number', () => {
 			input: same,
 		});
 		expect(reasonOf(taken)).toBe('VALIDATION');
+		expect(taken.errors![0]!.extensions.order).toBeUndefined();
+	});
+
+	it('other content under the same id is refused and names the stored order', async () => {
+		const t = await setup();
+		const [nord, cable] = [
+			await t.supplier('Nord', { leadTimeDays: 2 }),
+			await t.product('Kabel'),
+		];
+		const first = t.input(nord, { [cable]: '22' });
+		const stored = await t.create(first, { place: true });
+		const again = async (change: object, place: boolean) =>
+			(
+				await gql(t.owner, CREATE, {
+					spaceId: t.spaceId,
+					input: { ...first, ...change },
+					place,
+				})
+			).errors?.[0]?.extensions;
+		const other = { lines: [{ productId: cable, quantity: '23' }] };
+		const named = {
+			reason: 'ORDER_STORED',
+			order: {
+				id: stored.id,
+				number: stored.number,
+				status: 'ordered',
+				revision: 1,
+			},
+		};
+		expect(await again(other, true)).toMatchObject(named);
+		expect(await again({ note: 'x' }, true)).toMatchObject(named);
+		// The same as a draft is something else too.
+		expect(await again({}, false)).toMatchObject(named);
+		// An amount written in another way is the same.
+		expect(
+			await again(
+				{ lines: [{ productId: cable, quantity: '22.0' }] },
+				true
+			)
+		).toBeUndefined();
+
+		const draft = t.input(nord, { [cable]: '5' });
+		await t.create(draft);
+		const placed = await gql(t.owner, CREATE, {
+			spaceId: t.spaceId,
+			input: draft,
+			place: true,
+		});
+		expect(placed.errors![0]!.extensions).toMatchObject({
+			reason: 'ORDER_STORED',
+			order: { id: draft.id, number: null, status: 'draft' },
+		});
+		expect(await prisma.purchaseOrder.count()).toBe(2);
+		expect(await prisma.orderCounter.findFirstOrThrow()).toMatchObject({
+			last: 1,
+		});
+		// The first request gives its answer also after the draft changed.
+		await t.update(draft.id, { revision: 1, note: 'later' });
+		expect(await t.create(draft)).toMatchObject({ note: 'later' });
+	});
+
+	it('ordering a draft again after a lost answer gives the order', async () => {
+		const t = await setup();
+		const [nord, cable] = [
+			await t.supplier('Nord', { leadTimeDays: 2 }),
+			await t.product('Kabel'),
+		];
+		const draft = await t.create(t.input(nord, { [cable]: '1' }));
+		const change = {
+			revision: 1,
+			note: 'Tor 2',
+			lines: [{ productId: cable, quantity: '4' }],
+		};
+		const first = await t.update(draft.id, change, true);
+		const second = await t.update(draft.id, change, true);
+		expect(second).toEqual(first);
+		expect(second.data!.updateOrder).toMatchObject({
+			status: 'ordered',
+			number: `B-${year()}-001`,
+		});
+		// Changed since: refused, with the order there is.
+		const third = await t.update(
+			draft.id,
+			{ ...change, note: 'Tor 3' },
+			true
+		);
+		expect(third.errors![0]!.extensions).toMatchObject({
+			reason: 'ORDER_NOT_DRAFT',
+			order: {
+				id: draft.id,
+				number: `B-${year()}-001`,
+				status: 'ordered',
+			},
+		});
+	});
+
+	it('saving a draft again after a lost answer is no conflict', async () => {
+		const t = await setup();
+		const [nord, cable] = [
+			await t.supplier('Nord'),
+			await t.product('Kabel'),
+		];
+		const draft = await t.create(t.input(nord, { [cable]: '1' }));
+		const change = { revision: 1, note: 'Tor 2' };
+		const first = await t.update(draft.id, change);
+		expect(await t.update(draft.id, change)).toEqual(first);
+		expect((await t.one(draft.id)).revision).toBe(2);
 	});
 });
 
@@ -534,6 +647,53 @@ describe('ordering', () => {
 		expect(shown(placed)).toEqual(now);
 		expect(placed.supplier.gone).toBe(true);
 		expect((await t.list()).orders.map(shown)).toEqual([now]);
+	});
+
+	it('keeps the names and base units of that moment, also in the files', async () => {
+		const t = await setup();
+		const nord = await t.supplier('Nord');
+		const cable = await t.product('Kabel', 200, { baseUnit: 'm' });
+		await t.assign(nord, cable, { price: '2' });
+		const roll = await prisma.productUnit.create({
+			data: { productId: cable, name: 'Ring', factor: '50' },
+		});
+		const lines = { [cable]: ['2', roll.id] as [string, string] };
+		const [draft, placed, cancelled] = [
+			await t.create(t.input(nord, lines)),
+			await t.create(t.input(nord, lines), { place: true }),
+			await t.create(t.input(nord, lines), { place: true }),
+		];
+		await ok(t.owner, CANCEL, {
+			spaceId: t.spaceId,
+			id: cancelled.id,
+			revision: 1,
+		});
+		await prisma.product.update({
+			where: { id: cable },
+			data: { name: 'Leitung', baseUnit: 'km' },
+		});
+		const named = async (id: string) => {
+			const [l] = (await t.one(id)).lines;
+			return [l!.name, l!.baseUnit, l!.quantity];
+		};
+		expect(await named(draft.id)).toEqual(['Leitung', 'km', '100']);
+		expect(await named(placed.id)).toEqual(['Kabel', 'm', '100']);
+		expect(await named(cancelled.id)).toEqual(['Kabel', 'm', '100']);
+		const { text } = await t.pdf(placed.id);
+		expect(text).toContain('Kabel');
+		expect(text).toContain('2 Ring (100 m)');
+		expect(text).toContain('/ m ');
+		expect(text).not.toMatch(/Leitung|km/);
+		const rows = (await t.csv()).filter((l) => l.startsWith('B-'));
+		expect(rows).toHaveLength(2);
+		for (const row of rows) expect(row).toContain(';Kabel;;100;m;');
+		// Found by the name on the paper and by the present one.
+		for (const search of ['Kabel', 'Leitung'])
+			expect(
+				(await t.list({ search })).orders.map((o) => o.id)
+			).toContain(placed.id);
+		// Only the word changed: the open amount is the same number.
+		expect((await t.low())[0]!.onOrder).toBe('100');
 	});
 
 	it('rounds each line to cents and adds up what is shown', async () => {
@@ -773,7 +933,9 @@ describe('the status', () => {
 		];
 		const draft = await t.create(t.input(nord, { [cable]: '1' }));
 		const both = await Promise.all(
-			[1, 2].map(() => t.update(draft.id, { revision: 1 }, true))
+			[t.owner, await t.guest('member')].map((auth) =>
+				t.update(draft.id, { revision: 1 }, true, auth)
+			)
 		);
 		expect(both.map(reasonOf).filter(Boolean)).toEqual(['ORDER_NOT_DRAFT']);
 		expect(await prisma.orderCounter.findFirstOrThrow()).toMatchObject({
@@ -981,6 +1143,47 @@ describe('what is on its way', () => {
 		});
 		expect((await t.shopping()).map((i) => i.source)).toEqual(['minStock']);
 	});
+
+	it('what an order leaves missing comes back when its line goes', async () => {
+		const t = await setup();
+		const [nord, cable] = [
+			await t.supplier('Nord'),
+			await t.product('Kabel', 20),
+		];
+		const id = uuidv7();
+		await ok(
+			t.owner,
+			`mutation ($input: AddShoppingItemInput!) { addShoppingItem(input: $input) { id } }`,
+			{ input: { id, spaceId: t.spaceId, productId: cable } }
+		);
+		await t.create(t.input(nord, { [cable]: '5' }), { place: true });
+		await ok(
+			t.owner,
+			`mutation ($id: ID!) { removeShoppingItem(id: $id, ordered: true) }`,
+			{ id }
+		);
+		expect(await t.shopping()).toMatchObject([
+			{ source: 'minStock', quantity: '15', onOrder: '5' },
+		]);
+		expect(await prisma.shoppingSnooze.count()).toBe(0);
+	});
+
+	it('the proposal names what is in drafts and does not take it off', async () => {
+		const t = await setup();
+		const [nord, cable] = [
+			await t.supplier('Nord'),
+			await t.product('Kabel', 20),
+		];
+		await t.create(t.input(nord, { [cable]: '15' }));
+		await t.create(t.input(nord, { [cable]: '3' }), { place: true });
+		expect(
+			await ok(
+				t.owner,
+				`query ($spaceId: ID!) { lowStock(spaceId: $spaceId) { suggestedQuantity onOrder inDrafts } }`,
+				{ spaceId: t.spaceId }
+			)
+		).toEqual([{ suggestedQuantity: '17', onOrder: '3', inDrafts: '15' }]);
+	});
 });
 
 describe('the list', () => {
@@ -1148,6 +1351,10 @@ describe('deleting', () => {
 			[keep, '5', null, null, '3'],
 			[keep, '1', null, null, '2'],
 		]);
+		expect((await t.one(placed.id)).lines.map((l) => l.name)).toEqual([
+			'Kable',
+			'Kabel',
+		]);
 		// Both count, and who has a draft open learns of it.
 		expect((await t.low())[0]!.onOrder).toBe('6');
 		expect((await t.one(mixed.id)).revision).toBe(2);
@@ -1221,6 +1428,26 @@ describe('files', () => {
 		expect((await t.pdf(order.id, t.owner, 'en')).text).toContain(
 			'Purchase order'
 		);
+	});
+
+	it('the PDF cuts no name, no order number and no large total', async () => {
+		const t = await setup();
+		const nord = await t.supplier('Nord');
+		const cable = await t.product('Kabel '.repeat(40) + 'ENDE');
+		const lamp = await t.product('Lampe');
+		await t.assign(nord, cable, {
+			orderNumber: 'EN-10315-'.repeat(26) + 'ZZZ',
+			price: '12345678.9',
+		});
+		const order = await t.create(
+			t.input(nord, { [cable]: '10', [lamp]: '1' }),
+			{ place: true }
+		);
+		const { text } = await t.pdf(order.id);
+		expect(text).toContain('ENDE');
+		expect(text.replace(/\s/g, '')).toContain('ZZZ');
+		expect(text).toContain('Gesamt netto (1 Position ohne Preis)');
+		expect(text).toMatch(/123\.456\.789,00 €\s+Seite/);
 	});
 
 	it('the PDF of a draft and of a cancelled one says so', async () => {

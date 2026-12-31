@@ -23,6 +23,7 @@ type PurchaseOrderLine {
 	productId: ID!
 	"Null once it is deleted, and where the caller does not see it in the catalog."
 	product: Product
+	"Name and base unit as they were when it was ordered; of a draft the present ones."
 	name: String!
 	baseUnit: String!
 	"The product was deleted. A draft with it cannot be ordered."
@@ -91,7 +92,7 @@ input OrderLineInput {
 }
 
 input CreateOrderInput {
-	"Client-generated UUID; the same id again changes nothing and gives the order as it is."
+	"Client-generated UUID; the same request again changes nothing and gives the order as it is. Other content or another place under the id is refused: ORDER_STORED, with extensions.order { id number status revision }."
 	id: ID!
 	supplierId: ID!
 	"Null: when it is ordered, today plus the longest lead time of its lines."
@@ -122,6 +123,8 @@ extend type Space {
 extend type LowStock {
 	"On open orders of the space, in base units. suggestedQuantity leaves it out and is 0 when it covers what is missing."
 	onOrder: Decimal!
+	"In drafts of orders of the space, in base units. suggestedQuantity does not leave it out."
+	inDrafts: Decimal!
 	"The product at its preferred supplier; null without one and with the module orders off."
 	preferredSupplier: SupplierProduct
 }
@@ -160,8 +163,9 @@ extend type Mutation {
 		place: Boolean! = false
 	): PurchaseOrder!
 	"""
-	Member, module orders. Changes a draft (ORDER_NOT_DRAFT) and with place orders
-	it, as createOrder; both or nothing.
+	Member, module orders. Changes a draft (else ORDER_NOT_DRAFT, with
+	extensions.order as ORDER_STORED) and with place orders it, as createOrder;
+	both or nothing. The same request again gives the order as it is.
 	"""
 	updateOrder(
 		spaceId: ID!

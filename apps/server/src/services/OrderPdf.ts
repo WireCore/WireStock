@@ -52,7 +52,8 @@ const TEXTS = {
 	},
 };
 
-/// Notes have up to 1,000 characters.
+/// Notes have up to 1,000 characters; names and order numbers 255, in narrow
+/// columns.
 const LINES = 30;
 
 /// What goes to the supplier. `prices` is `canSeePrices`: without it the file has
@@ -155,25 +156,24 @@ export async function orderPdf(
 							euro(l.sum, 2),
 						]
 					: []),
-			].map((text) => ({ text })),
+			].map((text) => ({ text, lines: LINES })),
 		]);
 	if (prices && order.total !== null) {
-		const bold = (text: string): Cell => ({
+		const bold = (text: string, span: number): Cell => ({
 			text,
 			style: { size: 9, bold: true },
+			span,
 		});
 		await row([
 			[
-				bold(''),
-				bold(t.total),
-				{
-					text: order.unpricedLines
-						? t.unpriced(order.unpricedLines)
-						: '',
-				},
-				bold(''),
-				bold(''),
-				bold(euro(order.total, 2)),
+				bold('', 1),
+				bold(
+					order.unpricedLines
+						? `${t.total} (${t.unpriced(order.unpricedLines)})`
+						: t.total,
+					2
+				),
+				bold(euro(order.total, 2), 3),
 			],
 		]);
 	}
