@@ -40,6 +40,9 @@ export type CountedRow = RowKey & {
 	quantity: string;
 	/// Counted by an app that knows no lots: all rows with these dates together.
 	allLots?: true;
+	/// All unopened goods of the lot together, whatever row they are booked in;
+	/// `expiresOn` is the date a new row gets.
+	unopenedOfLot?: true;
 	/// The lot is a device.
 	serial?: true;
 };
@@ -245,6 +248,7 @@ function takeFrom(rows: (LineRow & State)[], amount: Decimal) {
 /// same dates as one. The known lots get what they should have as far as it
 /// goes, the row without a lot gets the rest.
 function spread(states: State[], row: CountedRow): CountedRow[] {
+	if (row.unopenedOfLot) return spreadPile(states, row);
 	if (!row.allLots) return [row];
 	const { expiresOn, openedOn } = row;
 	let rest = new Decimal(row.quantity);
@@ -259,6 +263,42 @@ function spread(states: State[], row: CountedRow): CountedRow[] {
 		});
 	if (lots.length && rest.isZero() && same.every((r) => r.lotId)) return lots;
 	return [...lots, { expiresOn, openedOn, quantity: rest.toString() }];
+}
+
+/// The unopened goods of a lot on its rows as they are at the time of the
+/// count: each gets what it should have, the rest goes to the earliest date.
+/// Those with a date first, so that the order never depends on ids.
+function spreadPile(states: State[], pile: CountedRow): CountedRow[] {
+	const { lotId, expiresOn } = pile;
+	let rest = new Decimal(pile.quantity);
+	const same = fefo(
+		states
+			.filter((r) => r.lotId === lotId && !r.openedOn)
+			.sort((a, b) => Number(!a.expiresOn) - Number(!b.expiresOn))
+	);
+	const parts = new Map<string, { key: RowKey; quantity: Decimal }>(
+		same.map((r) => {
+			const take = Decimal.min(Decimal.max(r.expected, 0), rest);
+			rest = rest.minus(take);
+			return [rowKey(r), { key: r, quantity: take }];
+		})
+	);
+	if (!rest.isZero() || !same.length) {
+		// Goods are not found where nothing lies any more.
+		const held = same.filter(
+			(r) => !(r.expected.isZero() && r.now.isZero())
+		);
+		const key = held.find((r) => r.expiresOn) ??
+			held[0] ?? { lotId, expiresOn, openedOn: null };
+		const known = parts.get(rowKey(key))?.quantity ?? ZERO;
+		parts.set(rowKey(key), { key, quantity: rest.plus(known) });
+	}
+	return [...parts.values()].map(({ key, quantity }) => ({
+		expiresOn: key.expiresOn,
+		openedOn: null,
+		lotId,
+		quantity: quantity.toString(),
+	}));
 }
 
 /// What a count means for the rows. A row counted by hand after it already has
@@ -394,9 +434,12 @@ export const namesRow = (
 	counted: CountedRow[] | null | undefined,
 	row: RowKey
 ) =>
-	!!counted?.some((r) =>
-		r.allLots ? datesKey(r) === datesKey(row) : rowKey(r) === rowKey(row)
-	);
+	!!counted?.some((r) => {
+		if (r.unopenedOfLot) return r.lotId === row.lotId && !row.openedOn;
+		return r.allLots
+			? datesKey(r) === datesKey(row)
+			: rowKey(r) === rowKey(row);
+	});
 
 /// The rows of the same lot, or of no lot, this count adds goods to, if it did
 /// not name `row` (one of a lot) itself: they may be the goods that lie in `row`.
@@ -638,8 +681,9 @@ export async function alreadyCounted(
 		.map(({ change, count }) => ({
 			change,
 			count,
-			named: !!(count.rows as CountedRow[] | null)?.some(
-				(r) => !r.allLots && rowKey(r) === rowKey(change)
+			named: namesRow(
+				(count.rows as CountedRow[] | null)?.filter((r) => !r.allLots),
+				change
 			),
 		}));
 }

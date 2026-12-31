@@ -18,10 +18,10 @@
 	} from '@wirecore/wirelayer-vue';
 	import {
 		countLineMutation,
+		isPile,
 		keyOf,
 		piles,
 		rowText,
-		splitPile,
 		type CountLine,
 		type CountRow,
 	} from '../../lib/counts';
@@ -161,33 +161,22 @@
 		}
 	);
 
-	/// Exactly the rows behind the fields, null included: the server takes no
-	/// other one instead.
+	/// A pile as one amount, the server spreads it. Else exactly the rows on the
+	/// screen, null included: the server takes no other one instead.
 	function countedRows() {
-		const typedIn = shown.value.flatMap((pile) => {
-			const quantity = parseQuantity(textOf(pile));
-			return quantity ? [{ pile, quantity }] : [];
+		const rows = shown.value.flatMap((r) => {
+			const quantity = parseQuantity(textOf(r));
+			const { expiresOn, openedOn, lot } = r;
+			if (!quantity) return [];
+			const input = isPile(r)
+				? { lotId: lot!.id, unopenedOfLot: true, quantity }
+				: { expiresOn, openedOn, lotId: lot?.id ?? null, quantity };
+			return [{ row: r, input }];
 		});
-		// What the rows of a pile hold is no whole number of boxes.
-		const split = typedIn.some(({ pile }) => pile.rows.length > 1);
-		const rows = typedIn
-			.flatMap(({ pile, quantity }) =>
-				split
-					? splitPile(pile, entry.toBase(Number(quantity)))
-					: [{ row: pile.rows[0]!, quantity }]
-			)
-			.map(({ row, quantity }) => ({
-				row,
-				input: {
-					expiresOn: row.expiresOn,
-					openedOn: row.openedOn,
-					lotId: row.lot?.id ?? null,
-					quantity,
-				},
-			}));
 		// A row only an earlier count found is taken back by leaving it out.
 		const kept = rows.filter(
 			({ row, input }) =>
+				isPile(row) ||
 				!(
 					row.lot &&
 					row.counted != null &&
@@ -195,10 +184,7 @@
 					Number(input.quantity) === 0
 				)
 		);
-		return {
-			rows: (kept.length ? kept : rows).map((r) => r.input),
-			...(!split && entry.input.value),
-		};
+		return (kept.length ? kept : rows).map((r) => r.input);
 	}
 
 	const error = ref('');
@@ -245,16 +231,8 @@
 				return false;
 			}
 			const content = now.value;
-			const counted = single.value
-				? countedRows()
-				: {
-						quantity: parseQuantity(sum.value),
-						...entry.input.value,
-					};
-			// The rows of a pile may be others by now.
-			const payload = JSON.stringify([content, counted]);
-			if (sent.content !== payload)
-				sent = { content: payload, id: newMovementId() };
+			if (sent.content !== content)
+				sent = { content, id: newMovementId() };
 			try {
 				await gql(countLineMutation, {
 					input: {
@@ -262,7 +240,10 @@
 						countId: props.countId,
 						productId: props.line.product.id,
 						locationId: props.line.location.id,
-						...counted,
+						...(single.value
+							? { rows: countedRows() }
+							: { quantity: parseQuantity(sum.value) }),
+						...entry.input.value,
 					},
 				});
 			} catch (e) {

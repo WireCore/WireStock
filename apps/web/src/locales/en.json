@@ -1083,6 +1083,7 @@
 		},
 		"lotsLeft": "Not counted yet: {rows}. What you leave out stays as it is.",
 		"changed": "The stock has changed meanwhile and the items were reloaded. Check your numbers and save again.",
+		"undated": "booked without a date of its own",
 		"addLot": "Found another batch",
 		"addLotHint": "Known batches only. Store a new one first, then count it.",
 		"addLotOpened": "Opened on",

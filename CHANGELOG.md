@@ -31,6 +31,8 @@ All notable changes to WireStock. The format follows
   lot, and `withdrawalPlan` shows what a withdrawal would take from which batch.
   `lookupCode` finds serial numbers. A receipt without its number (older apps) is
   accepted and marked for review. `apiRevision` is 4.
+- API: `CountRowInput.unopenedOfLot` counts all unopened goods of a batch at a
+  location as one amount, in whatever rows they are booked.
 - Exports of stock and bookings get the columns batch and serial number once there
   are any. Chat clients see them with the stock.
 

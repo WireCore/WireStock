@@ -188,23 +188,31 @@ export function rowText(
 			? t('counts.until', { date: dayText(until) })
 			: t('counts.noDate'),
 		row.openedOn ? t('stock.opened', { date: dayText(row.openedOn) }) : '',
+		// Else it could read like another pack opened on the same day.
+		row.openedOn && row.lot?.expiresOn && !row.expiresOn
+			? t('counts.undated')
+			: '',
 	]
 		.filter(Boolean)
 		.join(', ');
 }
 
-/// Tells the rows of a line apart as the person can: the unopened ones of a
-/// batch are one pile, booked with its date or before it had one.
+/// The unopened goods of a batch are one pile for the person, booked with its
+/// date or before it had one.
+export const isPile = (r: CountRow) => r.lot?.kind === 'batch' && !r.openedOn;
+
+/// Tells the rows of a line apart, a pile as one.
 export const keyOf = (r: CountRow) =>
-	r.lot
-		? `${r.lot.id}|${r.openedOn}|${r.openedOn && bestBefore(r)}`
-		: `${r.expiresOn}|${r.openedOn}`;
+	isPile(r)
+		? `${r.lot!.id}|pile`
+		: `${r.expiresOn}|${r.openedOn}|${r.lot?.id}`;
 
 /// The rows that are one for the person, with their sums.
 export type CountPile = CountRow & { rows: CountRow[] };
-const rounded = (n: number) => Math.round(n * 1000) / 1000;
 const sumOf = (amounts: string[]) =>
-	String(rounded(amounts.reduce((sum, n) => sum + Number(n), 0)));
+	String(
+		Math.round(amounts.reduce((sum, n) => sum + Number(n), 0) * 1000) / 1000
+	);
 
 export function piles(rows: readonly CountRow[]): CountPile[] {
 	const found = new Map<string, CountRow[]>();
@@ -219,23 +227,6 @@ export function piles(rows: readonly CountRow[]): CountPile[] {
 			rows: same,
 		};
 	});
-}
-
-/// The counted amount of a pile on its rows: each gets what it should hold,
-/// the rest goes to the one with the date. In base units.
-export function splitPile({ rows }: CountPile, quantity: number) {
-	let rest = quantity;
-	const parts = rows.map((row) => {
-		const take = Math.min(rest, Math.max(Number(row.expected), 0));
-		rest = rounded(rest - take);
-		return { row, quantity: take };
-	});
-	// A new amount cannot go to a row that holds nothing any more.
-	const held = parts.filter((p) => Number(p.row.expected) !== 0);
-	const open = held.length ? held : parts;
-	const last = open.find((p) => p.row.expiresOn) ?? open[0]!;
-	last.quantity = rounded(last.quantity + rest);
-	return parts.map((p) => ({ ...p, quantity: String(p.quantity) }));
 }
 
 /// A counted line with a difference, in any of its rows.

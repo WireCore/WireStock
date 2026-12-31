@@ -1083,6 +1083,7 @@
 		},
 		"lotsLeft": "Noch nicht gezählt: {rows}. Was du auslässt, bleibt, wie es ist.",
 		"changed": "Der Bestand hat sich inzwischen geändert, die Positionen sind neu geladen. Prüfe deine Zahlen und speichere noch einmal.",
+		"undated": "ohne eigenes Datum gebucht",
 		"addLot": "Weitere Charge gefunden",
 		"addLotHint": "Nur bekannte Chargen. Eine neue lagerst du zuerst ein, gezählt wird sie danach.",
 		"addLotOpened": "Geöffnet am",

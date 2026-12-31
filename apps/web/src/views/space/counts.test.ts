@@ -793,6 +793,12 @@ const salmon = (rows: object[], more: object = {}) => {
 	return { ...plain, product: { ...plain.product, tracking: 'batch' } };
 };
 const sent = () => input('CountLine').map((i) => i.rows);
+/// The unopened goods of a batch, as the server is told.
+const pile = (quantity: string, lotId = 'lotA') => ({
+	lotId,
+	unopenedOfLot: true,
+	quantity,
+});
 
 it('counts two batches of the same date each for itself', async () => {
 	state.session.lines = [
@@ -815,22 +821,15 @@ it('counts two batches of the same date each for itself', async () => {
 	expect(state.calls).toEqual([]);
 	await get(wrapper, 'count-without').trigger('click');
 	await flushPromises();
-	expect(sent()).toEqual([
-		[
-			{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '4' },
-			{ expiresOn: DAY, openedOn: null, lotId: 'lotB', quantity: '5' },
-		],
-	]);
+	expect(sent()).toEqual([[pile('4', 'lotA'), pile('5', 'lotB')]]);
 });
 
-it('sends the dates of the row itself, an undated one shows that of its batch', async () => {
+it('an undated row shows the date of its batch', async () => {
 	state.session.lines = [salmon([lotRow(A, '4', { expiresOn: null })])];
 	const { wrapper } = await open(CountView);
 	expect(tidy(wrapper.text())).toContain('Batch A, Best before 01/05/2027');
 	await type(wrapper, 'count-row', '4');
-	expect(sent()).toEqual([
-		[{ expiresOn: null, openedOn: null, lotId: 'lotA', quantity: '4' }],
-	]);
+	expect(sent()).toEqual([[pile('4', 'lotA')]]);
 });
 
 it('stock that changed meanwhile is loaded again, what was typed stays', async () => {
@@ -860,7 +859,7 @@ it('stock that changed meanwhile is loaded again, what was typed stays', async (
 	await get(wrapper, 'count-remove-date').trigger('click');
 	await type(wrapper, 'count-row', '1', 1);
 	expect(sent()[1]).toEqual([
-		{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '4' },
+		pile('4', 'lotA'),
 		{
 			expiresOn: '2026-12-04',
 			openedOn: '2026-12-01',
@@ -909,8 +908,8 @@ it('adds a known batch that was found, an unknown one is received first', async 
 	await type(wrapper, 'count-row', '1', 2);
 	expect(sent()).toEqual([
 		[
-			{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '3' },
-			{ expiresOn: null, openedOn: null, lotId: 'lotC', quantity: '2' },
+			pile('3', 'lotA'),
+			pile('2', 'lotC'),
 			{
 				expiresOn: DAY,
 				openedOn: '2026-12-02',
@@ -958,9 +957,7 @@ it('a row only an earlier count found is taken back by leaving it out', async ()
 	await type(wrapper, 'count-row', '4');
 	expect(state.calls).toEqual([]);
 	await type(wrapper, 'count-row', '0', 1);
-	expect(sent()).toEqual([
-		[{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '4' }],
-	]);
+	expect(sent()).toEqual([[pile('4', 'lotA')]]);
 });
 
 it('a tracked product not on the list is added with its batch', async () => {
@@ -986,9 +983,7 @@ it('a tracked product not on the list is added with its batch', async () => {
 	await flushPromises();
 	const [first] = input('CountLine');
 	expect(first).not.toHaveProperty('quantity');
-	expect(first!.rows).toEqual([
-		{ expiresOn: DAY, openedOn: null, lotId: 'lotA', quantity: '4' },
-	]);
+	expect(first!.rows).toEqual([pile('4', 'lotA')]);
 });
 
 it('the check names the batch, also a single one', async () => {
@@ -1005,30 +1000,55 @@ it('the check names the batch, also a single one', async () => {
 /// Booked before the batch had a date, and after: one pile on the shelf.
 const undated = (expected: string, more: object = {}) =>
 	lotRow(A, expected, { expiresOn: null, ...more });
-const part = (expiresOn: string | null, quantity: string) => ({
-	expiresOn,
-	openedOn: null,
-	lotId: 'lotA',
-	quantity,
+
+it('a batch booked with and without its date is one field and one amount', async () => {
+	state.modules.push('units');
+	const both = salmon([undated('3'), lotRow(A, '5')]);
+	Object.assign(both.product, {
+		units: [{ id: 'u', name: 'Box', factor: '4' }],
+	});
+	state.session.lines = [both];
+	const { wrapper } = await open(CountView);
+	expect(rowFields(wrapper)).toEqual(['']);
+	await get(wrapper, 'count-unit').setValue('u');
+	await type(wrapper, 'count-row', '2');
+	expect(sent()).toEqual([[pile('2')]]);
+	// As it was typed: the server spreads it.
+	expect(input('CountLine')[0]).toMatchObject({
+		unitId: 'u',
+		unitFactor: '4',
+	});
+	expect(has(wrapper, 'count-without')).toBe(false);
 });
 
-it.each([
-	['8', '3', '5'],
-	['9.5', '3', '6.5'],
-	['4', '3', '1'],
-	['2', '2', '0'],
-	['0', '0', '0'],
-])(
-	'a batch booked with and without its date is one field: %s',
-	async (typed, without, dated) => {
-		state.session.lines = [salmon([undated('3'), lotRow(A, '5')])];
-		const { wrapper } = await open(CountView);
-		expect(rowFields(wrapper)).toEqual(['']);
-		await type(wrapper, 'count-row', typed);
-		expect(sent()).toEqual([[part(null, without), part(DAY, dated)]]);
-		expect(has(wrapper, 'count-without')).toBe(false);
-	}
-);
+it('a pile counted as 0 is sent, also where only a count had found it', async () => {
+	state.session.lines = [
+		salmon([lotRow(A, '0', { counted: '4' })], counted('4', '4')),
+	];
+	const { wrapper } = await open(CountView);
+	await type(wrapper, 'count-row', '0');
+	expect(sent()).toEqual([[pile('0')]]);
+});
+
+it('opened packs of the same day are told apart', async () => {
+	const openedOn = '2026-12-01';
+	state.session.lines = [
+		salmon([undated('1', { openedOn }), lotRow(A, '2', { openedOn })]),
+	];
+	const { wrapper } = await open(CountView);
+	expect(rowFields(wrapper)).toEqual(['', '']);
+	expect(
+		tidy(wrapper.text()).match(/booked without a date of its own/g)
+	).toHaveLength(1);
+	await type(wrapper, 'count-row', '1');
+	await type(wrapper, 'count-row', '2', 1);
+	expect(sent()).toEqual([
+		[
+			{ expiresOn: null, openedOn, lotId: 'lotA', quantity: '1' },
+			{ expiresOn: DAY, openedOn, lotId: 'lotA', quantity: '2' },
+		],
+	]);
+});
 
 it('the pile is named once when left out, opened packs on their own', async () => {
 	const openedOn = '2026-12-01';
@@ -1050,26 +1070,11 @@ it('the pile is named once when left out, opened packs on their own', async () =
 	await type(wrapper, 'count-row', '8', 1);
 	expect(sent()).toEqual([
 		[
-			{ ...part(DAY, '1'), openedOn },
-			part(null, '3'),
-			part(DAY, '5'),
-			{ ...part(DAY, '2'), lotId: 'lotB' },
+			{ expiresOn: DAY, openedOn, lotId: 'lotA', quantity: '1' },
+			pile('8'),
+			pile('2', 'lotB'),
 		],
 	]);
-});
-
-it('a pile counted in a unit is split in the base unit', async () => {
-	state.modules.push('units');
-	const pile = salmon([undated('3'), lotRow(A, '5')]);
-	Object.assign(pile.product, {
-		units: [{ id: 'u', name: 'Box', factor: '4' }],
-	});
-	state.session.lines = [pile];
-	const { wrapper } = await open(CountView);
-	await get(wrapper, 'count-unit').setValue('u');
-	await type(wrapper, 'count-row', '2');
-	expect(sent()).toEqual([[part(null, '3'), part(DAY, '5')]]);
-	expect(input('CountLine')[0]).not.toHaveProperty('unitId');
 });
 
 it('a second row of the pile that appears meanwhile keeps what is typed', async () => {
@@ -1082,7 +1087,7 @@ it('a second row of the pile that appears meanwhile keeps what is typed', async 
 	await flushPromises();
 	expect(rowFields(wrapper)).toEqual(['8']);
 	await type(wrapper, 'count-row', '8');
-	expect(sent()).toEqual([[part(null, '3'), part(DAY, '5')]]);
+	expect(sent()).toEqual([[pile('8')]]);
 });
 
 it('the last count and the check show the pile as one', async () => {
@@ -1120,7 +1125,7 @@ it('an opening day goes when another batch is chosen', async () => {
 	await type(wrapper, 'count-row', '1', 1);
 	expect(sent()).toEqual([
 		[
-			part(DAY, '4'),
+			pile('4'),
 			{ expiresOn: null, openedOn: null, lotId: null, quantity: '1' },
 		],
 	]);

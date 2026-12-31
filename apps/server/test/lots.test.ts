@@ -984,9 +984,8 @@ describe('stock counts', () => {
 			.split(', ')
 			.filter(Boolean)
 			.map((row) => {
-				const [, date, stars, quantity] = /^([a-z]+)(\**) (\d+)$/.exec(
-					row
-				)!;
+				const [, date, stars, quantity] =
+					/^([a-z]+)(\**) (-?\d+)$/.exec(row)!;
 				return {
 					expiresOn: DATES[date as keyof typeof DATES],
 					openedOn: DAYS[stars!.length]!,
@@ -1261,6 +1260,221 @@ describe('stock counts', () => {
 			expect(await t.stock()).toEqual([left]);
 		}
 	);
+
+	/// All unopened goods of the batch together, as somebody sees them.
+	const pile = (quantity: string) => ({ unopenedOfLot: true, quantity });
+
+	it('the unopened goods of a batch are counted as one amount', async () => {
+		const t = await batchAt(JAN);
+		// In stock, counted, in stock after it.
+		for (const [stock, quantity, left] of [
+			['none 5, jan 3', '8', 'none 5, jan 3'],
+			['none 5, jan 3', '10', 'none 5, jan 5'],
+			['none 5, jan 3', '6', 'none 3, jan 3'],
+			['none 5, jan 3', '2', 'jan 2'],
+			['none 5, jan 3', '0', ''],
+			['none -2, jan 5', '3', 'jan 3'],
+			['none 5', '7', 'none 7'],
+			['none 5, jan 0', '7', 'none 7'],
+			['none 0, jan 3', '7', 'jan 7'],
+			['', '7', 'jan 7'],
+			['', '0', ''],
+			['none 0', '7', 'jan 7'],
+			['none 0, jan 0', '7', 'jan 7'],
+			// Opened packs are another matter.
+			['jan* 2', '7', 'jan* 2, jan 7'],
+			['none 5, own* 2', '4', 'none 4, own* 2'],
+		] as const)
+			expect(
+				await t.after(stock, [pile(quantity)]),
+				`${stock} counted as ${quantity}`
+			).toBe(sorted(left));
+		expect(
+			await t.after('none 5, jan 3, own* 2', [
+				pile('7'),
+				...rowsIn('own* 1, jan** 1'),
+			])
+		).toBe(sorted('none 4, jan 3, own* 1, jan** 1'));
+		// Not together with one of its rows, a date, or without a batch.
+		for (const rows of [
+			[pile('4'), ...rowsIn('none 4')],
+			[pile('4'), ...rowsIn('jan 4')],
+			[pile('4'), { quantity: '4' }],
+			[pile('4'), pile('4')],
+			[{ ...pile('4'), expiresOn: JAN }],
+			[{ ...pile('4'), openedOn: '2026-12-01' }],
+			[{ ...pile('4'), lotId: null }],
+		])
+			expect(await t.after('none 5, jan 3', rows)).toBe('VALIDATION');
+	});
+
+	it('a batch without a date that is found gets a row without one', async () => {
+		const t = await batchAt(null);
+		expect(await t.after('', [pile('7')])).toBe('none 7');
+	});
+
+	it('devices are not counted as an amount', async () => {
+		const t = await setup('serial');
+		await t.book('receive', '1', { lotCodes: ['S1'] });
+		const id = await t.start();
+		const input = t.countInput(id, {
+			rows: [{ lotId: await t.lotId('S1'), ...pile('1') }],
+		});
+		expect(reasonOf(await gql(t.owner, COUNT, { input }))).toBe(
+			'SERIAL_COUNT'
+		);
+	});
+
+	const toCheck = () =>
+		prisma.stockItem.count({ where: { needsReview: true } });
+
+	/// `twoRows` with a count of all 8 that is not closed yet.
+	async function countedPile() {
+		const t = await twoRows();
+		const id = await t.start();
+		const count = (quantity: string, more: object = {}) =>
+			t.count(id, {
+				rows: [{ lotId: t.lotId, ...pile(quantity) }],
+				...more,
+			});
+		await count('8', { countedAt: at(-30) });
+		const left = async () =>
+			(await prisma.stockItem.findMany()).reduce(
+				(sum, r) => sum + r.quantity.toNumber(),
+				0
+			);
+		return { ...t, id, count, left, close: () => t.close(id) };
+	}
+
+	it.each([null, JAN])(
+		'a pile is counted again after one of its rows was used up (%s)',
+		async (date) => {
+			const t = await countedPile();
+			await t.useUp(date);
+			await t.count('6');
+			await t.close();
+			expect(await t.left()).toBe(6);
+		}
+	);
+
+	it('a pile that was used up and is found again', async () => {
+		const t = await countedPile();
+		await t.useUp(JAN);
+		await t.useUp(null);
+		await t.count('4');
+		await t.close();
+		expect(await t.stock()).toEqual(['A 4']);
+	});
+
+	it('a pile counted again after one row was used up and came in again', async () => {
+		const t = await countedPile();
+		await t.useUp(JAN);
+		await t.count('5', { countedAt: at(0) });
+		await t.book('receive', '3', { lotCode: 'A', expiresOn: JAN });
+		await t.count('8');
+		await t.close();
+		expect(await t.stock()).toEqual(['A 3', 'A 5']);
+	});
+
+	it('bookings made after the count of a pile still count', async () => {
+		const t = await countedPile();
+		await t.book('consume', '4', { lotId: t.lotId });
+		await t.book('receive', '1', { lotCode: 'A', expiresOn: JAN });
+		await t.close();
+		expect(await t.left()).toBe(5);
+	});
+
+	it.each([true, false])(
+		'late bookings of a counted pile change nothing (closed first: %s)',
+		async (first) => {
+			for (const [type, quantity, input] of [
+				['receive', '2', { lotCode: 'A' }],
+				['receive', '2', { lotCode: 'A', expiresOn: JAN }],
+				['consume', '6', {}],
+			] as const) {
+				await resetDb();
+				const t = await countedPile();
+				if (first) await t.close();
+				await t.book(type, quantity, {
+					...(type === 'consume' && { lotId: t.lotId }),
+					...input,
+					occurredAt: at(-40),
+				});
+				if (!first) await t.close();
+				expect(await t.left(), type).toBe(8);
+				expect(await toCheck()).toBe(0);
+			}
+		}
+	);
+
+	it.each([true, false])(
+		'a late receipt into a row the pile did not have yet (closed first: %s)',
+		async (first) => {
+			const t = await setup();
+			await t.book('receive', '5', { lotCode: 'A', occurredAt: at(-59) });
+			const id = await t.start();
+			await t.count(id, {
+				rows: [{ lotId: await t.lotId('A'), ...pile('8') }],
+				countedAt: at(-30),
+			});
+			if (first) await t.close(id);
+			await t.book('receive', '3', {
+				lotCode: 'A',
+				expiresOn: JAN,
+				occurredAt: at(-40),
+			});
+			if (!first) await t.close(id);
+			const amounts = (await t.stock()).map((r) => Number(r.slice(2)));
+			expect(amounts.reduce((a, b) => a + b, 0)).toBe(8);
+			expect(await toCheck()).toBe(0);
+		}
+	);
+
+	it('a pile stays counted when its product is merged', async () => {
+		const t = await setup();
+		const drop = await t.product('Wildlachs');
+		const ofDrop = { productId: drop, lotCode: 'l1' };
+		await t.book('receive', '4', { lotCode: 'L1', expiresOn: JAN });
+		await t.book('receive', '3', { ...ofDrop, occurredAt: at(-59) });
+		const old = await t.lotId('l1', drop);
+		const id = await t.start();
+		await t.count(id, {
+			productId: drop,
+			rows: [{ lotId: old, ...pile('2') }],
+			countedAt: at(-30),
+		});
+		await t.close(id);
+		await ok(t.owner, MERGE, {
+			spaceId: t.spaceId,
+			keepId: t.salmon,
+			dropId: drop,
+		});
+		expect(await t.stock()).toEqual(['L1 2', 'L1 4']);
+		await t.book('receive', '1', { ...ofDrop, occurredAt: at(-40) });
+		await t.book('consume', '1', {
+			productId: drop,
+			lotId: old,
+			occurredAt: at(-40),
+		});
+		expect(await t.stock()).toEqual(['L1 2', 'L1 4']);
+	});
+
+	it('a retry of a pile counts once, and is no count of a row', async () => {
+		const t = await countedPile();
+		const input = t.countInput(t.id, {
+			rows: [{ lotId: t.lotId, ...pile('7') }],
+		});
+		await ok(t.owner, COUNT, { input });
+		await ok(t.owner, COUNT, { input });
+		expect(await prisma.countEntry.count()).toBe(2);
+		expect(
+			reasonOf(
+				await gql(t.owner, COUNT, {
+					input: { ...input, rows: [t.row(null, '7')] },
+				})
+			)
+		).toBe('VALIDATION');
+	});
 
 	it('a row used up between two counts can be counted again', async () => {
 		const t = await twoRows();
@@ -2272,33 +2486,50 @@ describe('reading', () => {
 		expect(text).not.toContain('ohne MHD');
 	});
 
-	it('a batch booked with and without its date is one entry in the report', async () => {
-		const t = await setup();
-		await t.book('receive', '3', { lotCode: 'A' });
-		await t.book('receive', '5', { lotCode: 'A', expiresOn: JAN });
-		const lotId = await t.lotId('A');
-		const id = await t.start();
-		await t.count(id, {
-			rows: [
-				{ lotId, expiresOn: null, openedOn: null, quantity: '3' },
-				{ lotId, expiresOn: JAN, openedOn: null, quantity: '4' },
-			],
-		});
-		await t.close(id);
-		const pdf = await app.inject({
-			url: `/api/v1/counts/${id}/protocol.pdf`,
-			headers: { authorization: `Bearer ${t.owner.token}` },
-		});
-		const text = mupdf.Document.openDocument(
-			pdf.rawPayload,
-			'application/pdf'
-		)
-			.loadPage(0)
-			.toStructuredText('')
-			.asText();
-		expect(text.match(/Charge A/g)).toHaveLength(1);
-		expect(text).toMatch(/Charge A, MHD 01\.01\.2027\s+8\s+7\s+\u22121/);
-	});
+	it.each([true, false])(
+		'a batch booked with and without its date is one entry in the report (%s)',
+		async (pile) => {
+			const t = await setup();
+			await t.book('receive', '3', { lotCode: 'A' });
+			await t.book('receive', '5', { lotCode: 'A', expiresOn: JAN });
+			const lotId = await t.lotId('A');
+			const id = await t.start();
+			await t.count(id, {
+				rows: pile
+					? [{ lotId, unopenedOfLot: true, quantity: '7' }]
+					: [
+							{
+								lotId,
+								expiresOn: null,
+								openedOn: null,
+								quantity: '3',
+							},
+							{
+								lotId,
+								expiresOn: JAN,
+								openedOn: null,
+								quantity: '4',
+							},
+						],
+			});
+			await t.close(id);
+			const pdf = await app.inject({
+				url: `/api/v1/counts/${id}/protocol.pdf`,
+				headers: { authorization: `Bearer ${t.owner.token}` },
+			});
+			const text = mupdf.Document.openDocument(
+				pdf.rawPayload,
+				'application/pdf'
+			)
+				.loadPage(0)
+				.toStructuredText('')
+				.asText();
+			expect(text.match(/Charge A/g)).toHaveLength(1);
+			expect(text).toMatch(
+				/Charge A, MHD 01\.01\.2027\s+8\s+7\s+\u22121/
+			);
+		}
+	);
 
 	it('exports get two columns at the end once there are lots', async () => {
 		const t = await setup();
@@ -2821,6 +3052,7 @@ describe('for any order of bookings', () => {
 			let lateBookings = 0;
 			let corrected = 0;
 			let doubled = 0;
+			let latePiles = 0;
 			for (let i = 0; i < 200; i++) {
 				const here = pick(places);
 				const there = places.find((p) => p !== here)!;
@@ -2840,7 +3072,7 @@ describe('for any order of bookings', () => {
 					'count',
 					'countRows',
 					'countLate',
-					...(tracking === 'batch' ? ['found'] : []),
+					...(tracking === 'batch' ? ['found', 'countPiles'] : []),
 				]);
 				if (type === 'found') {
 					// A batch turns up where it does not lie; what brought it
@@ -2908,7 +3140,7 @@ describe('for any order of bookings', () => {
 					const before = old ? at(-1) : at(0);
 					const id = await t.start([here]);
 					const rows =
-						type === 'countRows'
+						type === 'countRows' || type === 'countPiles'
 							? await prisma.stockItem.findMany({
 									where: {
 										locationId: here,
@@ -2933,12 +3165,32 @@ describe('for any order of bookings', () => {
 							)
 						),
 					}));
+					// The unopened rows of a batch as one amount.
+					const piles = new Map<string, number>();
+					if (type === 'countPiles')
+						for (const r of counted)
+							if (r.lotId && !r.openedOn)
+								piles.set(
+									r.lotId,
+									Number(r.quantity) +
+										(piles.get(r.lotId) ?? 0)
+								);
+					const named = [
+						...counted.filter(
+							(r) => r.openedOn || !piles.has(r.lotId ?? '')
+						),
+						...[...piles].map(([lotId, sum]) => ({
+							lotId,
+							unopenedOfLot: true,
+							quantity: String(sum),
+						})),
+					];
 					const quantity = String(
 						Math.max(held.get(here)! + 1 - random(4), 0)
 					);
 					await t.count(id, {
 						locationId: here,
-						...(rows.length ? { rows: counted } : { quantity }),
+						...(rows.length ? { rows: named } : { quantity }),
 					});
 					await t.close(id);
 					held.set(
@@ -2950,6 +3202,23 @@ describe('for any order of bookings', () => {
 								)
 							: Number(quantity)
 					);
+					if (piles.size) {
+						// Made before the count, arrives after it: of a pile that
+						// was counted, so nothing changes.
+						const lotId = pick([...piles.keys()]);
+						const { code } = await prisma.lot.findUniqueOrThrow({
+							where: { id: lotId },
+						});
+						const late = random(2) ? 'receive' : 'consume';
+						await t.book(late, '1', {
+							locationId: here,
+							occurredAt: before,
+							...(late === 'receive'
+								? { lotCode: code }
+								: { lotId }),
+						});
+						latePiles++;
+					}
 					if (type !== 'countLate') continue;
 					// Made before the count, arrives after it: what is there
 					// was counted, only the lots get known.
@@ -3098,7 +3367,10 @@ describe('for any order of bookings', () => {
 			});
 			expect(lateBookings).toBeGreaterThan(0);
 			expect(corrected).toBeGreaterThan(0);
-			if (tracking === 'batch') expect(doubled).toBeGreaterThan(0);
+			if (tracking === 'batch') {
+				expect(doubled).toBeGreaterThan(0);
+				expect(latePiles).toBeGreaterThan(0);
+			}
 			const keys = rows.map((r) =>
 				keyOf({
 					...r,

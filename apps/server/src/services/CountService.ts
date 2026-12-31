@@ -380,6 +380,8 @@ export type CountInput = {
 				/// Null: the row without a lot. Absent (an app that knows no
 				/// lots): all rows with these dates together.
 				lotId?: string | null;
+				/// All unopened goods of the lot together, without dates.
+				unopenedOfLot?: boolean | null;
 				quantity: string;
 		  }[]
 		| null;
@@ -433,6 +435,13 @@ function checkedCount(input: CountInput) {
 	if (rows && (!rows.length || rows.length > MAX_ROWS)) {
 		invalid('Invalid rows');
 	}
+	if (
+		rows?.some(
+			(r) => r.unopenedOfLot && (!r.lotId || r.expiresOn || r.openedOn)
+		)
+	) {
+		invalid('Invalid rows');
+	}
 	const keys = rows?.map((r) => ({
 		expiresOn: dayText(r.expiresOn ?? null),
 		openedOn: dayText(r.openedOn ?? null),
@@ -474,6 +483,7 @@ export async function countLine(
 			// eslint-disable-next-line security/detect-object-injection -- array index
 			rowKey(keys![i]!),
 			new Decimal(r.quantity).toString(),
+			...(r.unopenedOfLot ? ['unopened'] : []),
 		]) ?? null,
 		input.unitId ?? null,
 		input.unitFactor == null
@@ -537,9 +547,17 @@ export async function countLine(
 			const lotId = 'lotId' in key && key.lotId;
 			const lot = lotId ? await lotOf(tx, product.id, lotId) : null;
 			assertDevices(product, base.at(i)!, lot);
+			const pile = !!input.rows!.at(i)!.unopenedOfLot;
+			if (pile && lot!.kind === 'serial')
+				invalid('One serial number for each device', 'SERIAL_COUNT');
 			counted.push({
 				...key,
+				...(pile && {
+					expiresOn: dayText(lot!.expiresOn),
+					unopenedOfLot: true as const,
+				}),
 				...(lot &&
+					!pile &&
 					datesOf(
 						lot,
 						known.filter((r) => r.lotId === lot.id),
@@ -551,7 +569,14 @@ export async function countLine(
 				quantity: base.at(i)!.toString(),
 			});
 		}
-		if (new Set(counted.map(rowKey)).size < counted.length) {
+		const twice = (pile: CountedRow) =>
+			counted.some(
+				(r) => r !== pile && !r.openedOn && r.lotId === pile.lotId
+			);
+		if (
+			new Set(counted.map(rowKey)).size < counted.length ||
+			counted.some((r) => r.unopenedOfLot && twice(r))
+		) {
 			invalid('Invalid rows');
 		}
 		if (!keys) assertDevices(product, sums.quantity);

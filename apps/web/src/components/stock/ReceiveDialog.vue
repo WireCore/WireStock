@@ -216,6 +216,8 @@
 	function bookWithout() {
 		if (refused.value === 'NOT_TRACKED')
 			picked.value = { ...picked.value!, tracking: 'none' };
+		// The date on the screen stays, whatever the batch had replaced.
+		lotBrought.value = undefined;
 		lotCode.value = '';
 		submit();
 	}

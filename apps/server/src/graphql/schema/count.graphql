@@ -113,6 +113,14 @@ input CountRowInput {
 	taken back by leaving it out of the new count, not by sending 0.
 	"""
 	lotId: ID
+	"""
+	With lotId alone, without the dates: quantity is all unopened goods of this
+	batch at the location, in whatever rows they are booked. The server spreads it
+	over the rows as they were at countedAt, so it never answers LOT_ROWS. Not
+	together with an unopened row of the same batch, and not for a device
+	(SERIAL_COUNT).
+	"""
+	unopenedOfLot: Boolean
 	quantity: Decimal!
 }
 

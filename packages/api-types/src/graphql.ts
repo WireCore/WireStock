@@ -187,6 +187,14 @@ export type CountRowInput = {
   lotId?: string | number | null | undefined;
   openedOn?: string | null | undefined;
   quantity: string;
+  /**
+   * With lotId alone, without the dates: quantity is all unopened goods of this
+   * batch at the location, in whatever rows they are booked. The server spreads it
+   * over the rows as they were at countedAt, so it never answers LOT_ROWS. Not
+   * together with an unopened row of the same batch, and not for a device
+   * (SERIAL_COUNT).
+   */
+  unopenedOfLot?: boolean | null | undefined;
 };
 
 export type CountSkip =

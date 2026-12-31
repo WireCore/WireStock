@@ -86,9 +86,9 @@
 	function lotRow() {
 		const lot = lots.value.find((l) => l.id === lotId.value);
 		return {
-			expiresOn: lot?.expiresOn ?? null,
-			openedOn: null,
-			lotId: lot?.id ?? null,
+			...(lot
+				? { lotId: lot.id, unopenedOfLot: true }
+				: { expiresOn: null, openedOn: null, lotId: null }),
 			quantity: quantity.value!,
 		};
 	}

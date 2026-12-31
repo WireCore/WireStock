@@ -254,6 +254,19 @@ it('an untracked product has no field; stock left without a batch is told', asyn
 	);
 });
 
+it('books without the batch, but with the date on the screen', async () => {
+	const wrapper = await open();
+	await code(wrapper, 'L1');
+	api.error = { code: 'VALIDATION', reason: 'NOT_TRACKED' };
+	await submit();
+	const shown = date(wrapper);
+	expect(shown).toBe('2026-12-27');
+	await field('book-without').trigger('click');
+	await flushPromises();
+	expect(api.books[1]).toMatchObject({ expiresOn: shown });
+	expect(api.books[1]).not.toHaveProperty('lotCode');
+});
+
 const switchedOff = { code: 'VALIDATION', reason: 'MODULE_OFF' };
 
 it('module switched off meanwhile: books without a batch, all else stays', async () => {
