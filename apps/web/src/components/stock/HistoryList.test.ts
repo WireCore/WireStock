@@ -273,3 +273,35 @@ it('giving numbers to goods in stock is no correction', async () => {
 		i18n.global.t('history.types.identify')
 	);
 });
+
+it('a booking of many devices shows a few, the others on request', async () => {
+	state.movements = [
+		{
+			...consume,
+			quantity: '-7',
+			parts: [1, 2, 3, 4, 5, 6, 7].map((n) => ({
+				lot: { id: `S${n}`, code: `S${n}`, kind: 'serial' },
+				quantity: '1',
+			})),
+		},
+	];
+	const wrapper = mount(HistoryList, {
+		props: { spaceId: 's', locations: [], meId: 'u1' },
+		global: {
+			plugins: [VueQueryPlugin, i18n],
+			stubs: { RouterLink: { template: '<a><slot /></a>' } },
+		},
+	});
+	await flushPromises();
+	const shown = () => wrapper.findAll('[data-testid="history-lot"]');
+	expect(shown().map((l) => l.text())).toEqual(
+		[1, 2, 3, 4, 5].map((n) => `Serial number S${n}`)
+	);
+	const more = wrapper.get('[data-testid="history-more-lots"]');
+	expect(more.text()).toBe('Show 2 more');
+	await more.trigger('click');
+	expect(shown()).toHaveLength(7);
+	expect(wrapper.find('[data-testid="history-more-lots"]').exists()).toBe(
+		false
+	);
+});

@@ -893,6 +893,10 @@ describe('the serial numbers of a product', () => {
 			await flushPromises();
 			expect(has('view-serials')).toBe(tab);
 			expect(has('figures')).toBe(tab);
+			// The form is out of sight beside the serial numbers.
+			expect(
+				(get('product-data').element as HTMLElement).style.display
+			).toBe(tab ? 'none' : '');
 		}
 	);
 });

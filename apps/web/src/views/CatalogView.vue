@@ -133,19 +133,25 @@
 				:product="selected"
 			/>
 			<!-- Kept while the serial numbers are shown, with what was typed. -->
-			<ProductEditor
+			<!-- On an element: the editor has several roots, v-show needs one. -->
+			<div
 				v-show="!hasSerials || view === 'data'"
-				:key="selected.id"
-				:space-id="space.id"
-				:product="selected"
-				:can-edit="canEdit"
-				:space-name="space.name.value"
-				:modules="space.modules.value"
-				:locations="space.locations.value"
-				:trackings="trackings"
-				@done="selected = null"
-				@label="space.printLabels('product', [selected.id])"
-			/>
+				class="flex min-w-0 flex-col gap-5"
+				data-testid="product-data"
+			>
+				<ProductEditor
+					:key="selected.id"
+					:space-id="space.id"
+					:product="selected"
+					:can-edit="canEdit"
+					:space-name="space.name.value"
+					:modules="space.modules.value"
+					:locations="space.locations.value"
+					:trackings="trackings"
+					@done="selected = null"
+					@label="space.printLabels('product', [selected.id])"
+				/>
+			</div>
 		</div>
 	</div>
 </template>

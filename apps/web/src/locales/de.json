@@ -472,6 +472,7 @@
 		"openDaysFailed": "Als geöffnet markiert, aber die Tage sind nicht am Artikel gespeichert. Du kannst sie im Katalog eintragen."
 	},
 	"history": {
+		"moreLots": "{n} weitere zeigen",
 		"tab": "Verlauf",
 		"empty": "Noch keine Buchungen",
 		"any": "Alle",

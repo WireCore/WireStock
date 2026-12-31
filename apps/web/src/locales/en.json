@@ -472,6 +472,7 @@
 		"openDaysFailed": "Marked as opened, but the days were not saved to the item. You can enter them in the catalog."
 	},
 	"history": {
+		"moreLots": "Show {n} more",
 		"tab": "History",
 		"empty": "No bookings yet",
 		"any": "All",

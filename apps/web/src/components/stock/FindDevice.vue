@@ -123,6 +123,7 @@
 			v-for="other in others"
 			:key="other.code"
 			status="warn"
+			:classes="{ actions: 'shrink' }"
 			data-testid="device-other"
 			>{{ other.text }}
 			<template #actions>

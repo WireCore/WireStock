@@ -19,6 +19,7 @@
 	import {
 		Alert,
 		Avatar,
+		Button,
 		EmptyState,
 		Field,
 		NativeSelect,
@@ -164,7 +165,7 @@
 			lot,
 			text: [
 				lot ? lotText(lot) : withoutText(m.product?.tracking),
-				...(parts.length > 1
+				...(parts.length > 1 && lot?.kind !== 'serial'
 					? [
 							formatQuantity(
 								quantity,
@@ -176,6 +177,11 @@
 			].join(': '),
 		}));
 	}
+	/// A booking can have 200 devices.
+	const SHOWN = 5;
+	const unfolded = ref(new Set<string>());
+	const shownLots = (m: Row) =>
+		unfolded.value.has(m.id) ? lots(m) : lots(m).slice(0, SHOWN);
 	const named = (m: Row) =>
 		isNaming(m) && m.parts?.some((p) => p.lot?.kind === 'serial');
 	const rowId = (m: Row) => m.id;
@@ -307,7 +313,7 @@
 				<template #cell-product="{ row }">
 					{{ row.product?.name ?? row.movedLocation?.name }}
 					<template
-						v-for="{ lot, text } in lots(row)"
+						v-for="{ lot, text } in shownLots(row)"
 						:key="lot?.id ?? ''"
 					>
 						<RouterLink
@@ -321,6 +327,19 @@
 							text
 						}}</span>
 					</template>
+					<Button
+						v-if="shownLots(row).length < lots(row).length"
+						type="button"
+						variant="text"
+						size="sm"
+						data-testid="history-more-lots"
+						@click="unfolded.add(row.id)"
+						>{{
+							t('history.moreLots', {
+								n: lots(row).length - SHOWN,
+							})
+						}}</Button
+					>
 				</template>
 				<template #cell-person="{ row }">
 					<div class="flex items-center gap-2">

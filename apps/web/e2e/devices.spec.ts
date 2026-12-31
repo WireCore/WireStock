@@ -130,6 +130,7 @@ test('receive three devices, find one, move it, count with one missing', async (
 	await page.getByRole('button', { name: product }).click();
 	await page.getByText('Seriennummern', { exact: true }).click();
 	await expect(page.getByTestId('figures')).toContainText('Verfügbar2 Stück');
+	await expect(page.getByTestId('product-data')).toBeHidden();
 	await expect(row('SN-2')).toContainText('Werkzeugkoffer');
 	await expect(row('SN-3')).toContainText('nicht im Bestand');
 	await row('SN-2').getByRole('link').first().click();
