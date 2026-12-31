@@ -119,6 +119,12 @@ test('material goes on a project, a part comes back', async ({ page }) => {
 	const field = dialog.getByTestId('project');
 	await expect(field).toHaveValue('');
 	await field.pressSequentially('Linden');
+	// A click by a script or a screen reader leaves the focus in the field.
+	await dialog
+		.getByTestId('book-submit')
+		.evaluate((button: HTMLElement) => button.click());
+	await expect(field).toBeFocused();
+	await expect(dialog).toContainText('ist kein gewähltes Projekt');
 	await dialog.getByTestId('book-submit').click();
 	await expect(dialog).toContainText('ist kein gewähltes Projekt');
 	await expect(field).toHaveValue('Linden');

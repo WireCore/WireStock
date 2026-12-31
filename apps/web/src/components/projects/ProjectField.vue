@@ -57,10 +57,20 @@
 		model.value ? null : data.value?.projects.lastUsed
 	);
 
+	/// The text while someone types, until the combobox takes it over: a click
+	/// may leave the focus where it is. Null: nothing typed since.
+	const typing = ref<string | null>(null);
+	const text = computed(() => typing.value ?? typed.value);
 	const refused = ref(false);
-	function set(project: ProjectName | null, text = '') {
+	function onType(value: string) {
+		search.value = value;
+		typing.value = value.trim();
+		refused.value = false;
+	}
+	function set(project: ProjectName | null, left = '') {
 		model.value = project;
-		typed.value = text;
+		typed.value = left;
+		typing.value = null;
 		refused.value = false;
 	}
 	function choose(value: string | null) {
@@ -70,7 +80,15 @@
 		set(chosen ?? null, chosen ? '' : (value ?? ''));
 	}
 	defineExpose({
-		ready: () => !(refused.value = !!typed.value),
+		ready: () => {
+			// Emptied, and the field not left yet.
+			if (typing.value === '') set(null);
+			const chosen = model.value && projectText(model.value);
+			refused.value =
+				!!text.value &&
+				text.value.toLowerCase() !== chosen?.toLowerCase();
+			return !refused.value;
+		},
 	});
 </script>
 
@@ -82,7 +100,7 @@
 			class="w-full"
 			:error="
 				refused
-					? t('projects.notChosen', { text: typed })
+					? t('projects.notChosen', { text })
 					: error
 						? errorText(error)
 						: undefined
@@ -98,7 +116,7 @@
 				stop-key-propagation
 				data-testid="project"
 				@update:model-value="choose"
-				@filter-change="(text: string) => (search = text)"
+				@filter-change="onType"
 		/></Field>
 		<Button
 			v-if="lastUsed"

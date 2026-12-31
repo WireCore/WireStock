@@ -397,6 +397,40 @@ describe('the field of a withdrawal', () => {
 		}
 	);
 
+	describe('typed while the field keeps the focus', () => {
+		async function type(value: string) {
+			field().vm.$emit('filterChange', value);
+			await flushPromises();
+		}
+		it('refuses a text, also in place of a chosen project', async () => {
+			await takeOn();
+			await type('Clin');
+			await click('book-submit');
+			expect(inputs('Book')).toHaveLength(0);
+			expect(body.text()).toContain(
+				t('projects.notChosen', { text: 'Clin' })
+			);
+			await choose('p2');
+			await click('book-submit');
+			expect(inputs('Book')).toMatchObject([{ projectId: 'p2' }]);
+		});
+
+		it('books without a project once it is emptied', async () => {
+			await takeOn();
+			await type('');
+			await click('book-submit');
+			expect(inputs('Book')).toHaveLength(1);
+			expect(inputs('Book')[0]).not.toHaveProperty('projectId');
+		});
+
+		it('takes the name of the chosen project for it', async () => {
+			await takeOn();
+			await type('lime court, P-118');
+			await click('book-submit');
+			expect(inputs('Book')).toMatchObject([{ projectId: 'p1' }]);
+		});
+	});
+
 	it('sends the same content again after a lost answer', async () => {
 		state.errors = [{}];
 		await takeOn();
