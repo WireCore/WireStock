@@ -109,7 +109,7 @@ test('material goes on a project, a part comes back', async ({ page }) => {
 	expect(csv).toMatch(/Montagekleber.*3/);
 
 	// Elsewhere the last project is offered and set only when it is taken; a
-	// text that chose none is asked about.
+	// text that chose none is refused until it is gone.
 	await page.goto(`/spaces/${spaceId}`);
 	await page
 		.getByRole('row')
@@ -121,6 +121,12 @@ test('material goes on a project, a part comes back', async ({ page }) => {
 	await field.pressSequentially('Linden');
 	await dialog.getByTestId('book-submit').click();
 	await expect(dialog).toContainText('ist kein gewähltes Projekt');
+	await expect(field).toHaveValue('Linden');
+	await dialog.getByTestId('book-submit').click();
+	await expect(dialog).toContainText('ist kein gewähltes Projekt');
+	await field.fill('');
+	await field.blur();
+	await expect(dialog).not.toContainText('ist kein gewähltes Projekt');
 	await field.fill('Linden');
 	await page.getByRole('option', { name }).click();
 	await expect(field).toHaveValue(`${name}, P-${stamp}`);

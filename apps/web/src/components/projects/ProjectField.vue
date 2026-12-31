@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { computed, ref, watch } from 'vue';
+	import { computed, ref } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { keepPreviousData, useQuery } from '@tanstack/vue-query';
 	import { Button, Combobox, Field } from '@wirecore/wirelayer-vue';
@@ -36,33 +36,41 @@
 		placeholderData: keepPreviousData,
 	});
 	const found = computed(() => data.value?.projects.projects ?? []);
+	/// A text that chose nothing. It stays in the field, and nothing is booked
+	/// without the project the person meant.
+	const typed = ref('');
 	const items = computed(() => {
 		const chosen = model.value;
 		const all =
 			chosen && !found.value.some((p) => p.id === chosen.id)
 				? [chosen, ...found.value]
 				: found.value;
-		return all.map((p) => ({ value: p.id, label: projectText(p) }));
+		return [
+			// The combobox shows only what it finds among its items.
+			...(typed.value
+				? [{ value: typed.value, label: typed.value, disabled: true }]
+				: []),
+			...all.map((p) => ({ value: p.id, label: projectText(p) })),
+		];
 	});
 	const lastUsed = computed(() =>
 		model.value ? null : data.value?.projects.lastUsed
 	);
 
-	/// What was typed since the last choice: the field drops it when it is left.
-	const typed = ref('');
-	const refused = ref('');
-	function choose(id: string | null) {
-		model.value = found.value.find((p) => p.id === id) ?? null;
+	const refused = ref(false);
+	function set(project: ProjectName | null, text = '') {
+		model.value = project;
+		typed.value = text;
+		refused.value = false;
 	}
-	watch(model, () => (typed.value = refused.value = ''));
+	function choose(value: string | null) {
+		const chosen = [...found.value, model.value].find(
+			(p) => p?.id === value
+		);
+		set(chosen ?? null, chosen ? '' : (value ?? ''));
+	}
 	defineExpose({
-		/// False, once, when a text was typed and no project chosen by it: nothing
-		/// is booked without the project the person meant.
-		ready: () => {
-			refused.value = typed.value.trim();
-			typed.value = '';
-			return !refused.value;
-		},
+		ready: () => !(refused.value = !!typed.value),
 	});
 </script>
 
@@ -74,16 +82,16 @@
 			class="w-full"
 			:error="
 				refused
-					? t('projects.notChosen', { text: refused })
+					? t('projects.notChosen', { text: typed })
 					: error
 						? errorText(error)
 						: undefined
 			"
-			@input="typed = ($event.target as HTMLInputElement).value"
 			><Combobox
-				:model-value="model?.id ?? null"
+				:model-value="model?.id ?? (typed || null)"
 				:items="items"
 				manual-filter
+				allow-custom-value
 				:loading="isFetching"
 				:placeholder="t('projects.choose')"
 				:empty-text="t('projects.noMatch')"
@@ -99,7 +107,7 @@
 			size="sm"
 			class="h-auto min-h-8 text-start whitespace-normal wrap-anywhere"
 			data-testid="project-last"
-			@click="model = lastUsed"
+			@click="set(lastUsed)"
 			>{{
 				t('projects.lastUsed', { name: projectText(lastUsed) })
 			}}</Button

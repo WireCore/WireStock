@@ -233,14 +233,6 @@ async function choose(id: string | null) {
 	field().vm.$emit('update:modelValue', id);
 	await flushPromises();
 }
-async function type(value: string) {
-	const input = get('project').find('input').exists()
-		? get('project').get('input')
-		: get('project');
-	(input.element as HTMLInputElement).value = value;
-	await input.trigger('input');
-	await flushPromises();
-}
 async function amount(n: number | null) {
 	wrapper
 		.findComponent(NumberInput as Component)
@@ -375,28 +367,35 @@ describe('the field of a withdrawal', () => {
 		expect(inputs('Book')[0]).not.toHaveProperty('projectId');
 	});
 
-	it('says once that a typed text is no chosen project', async () => {
+	it('refuses a typed text that is no chosen project until it is gone', async () => {
 		await takeOn();
-		await choose(null);
-		await type('Lime');
-		await click('book-submit');
+		await choose('Lime');
+		expect(field().vm.modelValue).toBe('Lime');
+		for (let i = 0; i < 3; i++) await click('book-submit');
 		expect(inputs('Book')).toHaveLength(0);
 		expect(body.text()).toContain(
 			t('projects.notChosen', { text: 'Lime' })
 		);
+		await choose(null);
+		expect(body.text()).not.toContain('Lime”');
 		await click('book-submit');
 		expect(inputs('Book')).toHaveLength(1);
 		expect(inputs('Book')[0]).not.toHaveProperty('projectId');
 	});
 
-	it('is quiet when the text led to a choice', async () => {
-		await takeOn();
-		await choose(null);
-		await type('Cli');
-		await choose('p2');
-		await click('book-submit');
-		expect(inputs('Book')).toMatchObject([{ projectId: 'p2' }]);
-	});
+	it.each(['list', 'last'])(
+		'a text is settled by a choice from the %s',
+		async (from) => {
+			lastUsed = clinic;
+			await takeOn();
+			await choose('Cli');
+			await click('book-submit');
+			if (from === 'list') await choose('p2');
+			else await click('project-last');
+			await click('book-submit');
+			expect(inputs('Book')).toMatchObject([{ projectId: 'p2' }]);
+		}
+	);
 
 	it('sends the same content again after a lost answer', async () => {
 		state.errors = [{}];
@@ -576,6 +575,58 @@ describe('the return', () => {
 		expect(inputs('Book')).toMatchObject([
 			{ spaceId: 's2', locationId: 'v1', takenFromSpaceId: 's1' },
 		]);
+	});
+
+	it('starts with the space the chosen part came from', async () => {
+		spaces = [
+			makeSpace('s1', 'Store'),
+			makeSpace('s2', 'Van'),
+			makeSpace('s3', 'Archive', { myRole: 'viewer' }),
+		];
+		parts = ['s1', 's2', 's3'].map((id) =>
+			part({ space: { id, name: id } })
+		);
+		await back();
+		const space = () =>
+			(get('back-space').element as HTMLSelectElement).value;
+		const pick = (i: number) =>
+			set(
+				'back-part',
+				(
+					get('back-part').findAll('option').at(i)!
+						.element as HTMLOptionElement
+				).value
+			);
+		const options = () => get('back-part').findAll('option').length;
+		await pick(options() - 2);
+		expect(space()).toBe('s2');
+		// Nobody books in the archive: the space one is in.
+		await pick(options() - 1);
+		expect(space()).toBe('s1');
+		// What a person chose stays.
+		await set('back-space', 's2');
+		await pick(0);
+		expect(space()).toBe('s2');
+	});
+
+	it('says what to do with a device that is in stock already', async () => {
+		material = [used(drill, '1')];
+		parts = [
+			part({
+				quantity: '1',
+				lot: {
+					id: 'sn',
+					code: 'SN-1',
+					kind: 'serial',
+					expiresOn: null,
+				},
+			}),
+		];
+		await back();
+		await set('back-location', 'h1');
+		state.errors = [{ code: 'VALIDATION', reason: 'SERIAL_IN_STOCK' }];
+		await click('back-submit');
+		expect(text('back-error')).toContain(t('projects.backInStock'));
 	});
 
 	it('keeps the form after a lost answer and sends the same again', async () => {

@@ -1658,7 +1658,8 @@
 		"lastUsed": "Zuletzt gewählt: {name}",
 		"choose": "Kein Projekt",
 		"noMatch": "Kein laufendes Projekt gefunden",
-		"notChosen": "„{text}“ ist kein gewähltes Projekt. Wähle eins aus der Liste, oder buche noch einmal so, wie es hier steht.",
+		"notChosen": "„{text}“ ist kein gewähltes Projekt. Wähle eins aus der Liste, oder leere das Feld.",
+		"backInStock": "Das Gerät liegt schon im Lager, es wurde ohne das Projekt eingelagert. Um es vom Projekt zu nehmen, verbrauche es ohne Projekt und bringe es danach hier zurück.",
 		"named": "Projekt {name}",
 		"returnedFrom": "zurück von {name}"
 	}

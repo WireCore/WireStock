@@ -1658,7 +1658,8 @@
 		"lastUsed": "Last chosen: {name}",
 		"choose": "No project",
 		"noMatch": "No running project found",
-		"notChosen": "“{text}” is not a chosen project. Choose one from the list, or book again as it stands here.",
+		"notChosen": "“{text}” is not a chosen project. Choose one from the list, or empty the field.",
+		"backInStock": "The device is in stock already, it was received without the project. To take it off the project, use it without a project and then bring it back here.",
 		"named": "Project {name}",
 		"returnedFrom": "back from {name}"
 	}

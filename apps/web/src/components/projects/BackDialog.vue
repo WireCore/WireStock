@@ -135,11 +135,12 @@
 		)
 	);
 	const intoSpace = ref('');
-	// Where it came from, as long as nobody chose another one.
+	// Where it came from, else the current one, as long as nobody chose another.
+	const spaceChosen = ref(false);
 	watch(
 		[spaces, part],
 		() => {
-			if (intoSpace.value) return;
+			if (spaceChosen.value) return;
 			const can = (id?: string) => spaces.value.some((s) => s.id === id);
 			intoSpace.value =
 				[part.value?.space.id, props.spaceId].find(can) ??
@@ -201,7 +202,10 @@
 			unanswered.value = true;
 		},
 		onError: (e: GqlError) => {
-			error.value = errorText(e);
+			error.value =
+				e.reason === 'SERIAL_IN_STOCK'
+					? t('projects.backInStock')
+					: errorText(e);
 			unanswered.value = !e.code || e.code === 'INTERNAL';
 			// What is out changed meanwhile, or the place went.
 			for (const key of ['movements', 'locations'])
@@ -319,6 +323,7 @@
 								}))
 							"
 							data-testid="back-space"
+							@update:model-value="spaceChosen = true"
 					/></Field>
 					<Field
 						:label="t('assignments.backTo')"
