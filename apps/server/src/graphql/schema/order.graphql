@@ -44,6 +44,8 @@ type PurchaseOrderLine {
 	"What the product needs when it arrives, also where product is null."
 	tracking: Tracking!
 	shelfLifeDays: Int
+	"Where to put it: where the order goes, else the default location of the product in the space, else where most of it lies."
+	suggestedLocationId: ID
 	"The supplier's number of the product; of a draft the present one, else the one at the time of ordering. So is the price."
 	orderNumber: String
 	"Null also for a caller without Space.canSeePrices; so are sum, total and unpricedLines."

@@ -35,7 +35,11 @@ export const orderResolvers = {
 			nameOf(o.cancelledById, ctx),
 		/// The lines need the space for the product the caller sees.
 		lines: (o: OrderService.OrderView) =>
-			o.lines.map((line) => ({ ...line, spaceId: o.spaceId })),
+			o.lines.map((line) => ({
+				...line,
+				spaceId: o.spaceId,
+				goesTo: o.location?.deletedAt ? null : o.locationId,
+			})),
 		receipts: (o: OrderService.OrderView, _: unknown, ctx: Context) =>
 			ctx.loaders.receiptsByOrder.load(o.id),
 	},
@@ -49,6 +53,15 @@ export const orderResolvers = {
 			_: unknown,
 			ctx: Context
 		) => ctx.loaders.visibleProduct.load({ spaceId, productId }),
+		suggestedLocationId: (
+			{
+				spaceId,
+				productId,
+				goesTo,
+			}: Line & InSpace & { goesTo: string | null },
+			_: unknown,
+			ctx: Context
+		) => goesTo ?? ctx.loaders.usualLocation.load({ spaceId, productId }),
 	},
 	Space: {
 		hasOrders: ({ id }: { id: string }) => OrderService.hasOrders(id),

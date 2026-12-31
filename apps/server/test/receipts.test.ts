@@ -492,6 +492,44 @@ describe('a delivery', () => {
 	});
 });
 
+it('says where a line goes: with the order, else where the product belongs', async () => {
+	const t = await setup();
+	const [cable, fish, fresh] = [
+		await t.product('Kabel'),
+		await t.product('Lachs'),
+		await t.product('Neu'),
+	];
+	const [van, cold] = [await t.place('Van'), await t.place('Kühlung')];
+	for (const [productId, locationId, quantity] of [
+		[cable, van, 5],
+		[cable, cold, 3],
+		[fish, van, 9],
+	] as const)
+		await prisma.stockItem.create({
+			data: { spaceId: t.spaceId, productId, locationId, quantity },
+		});
+	await prisma.productSpaceSetting.updateMany({
+		where: { productId: fish },
+		data: { defaultLocationId: cold },
+	});
+	const { id } = await t.order({ [cable]: '1', [fish]: '1', [fresh]: '1' });
+	const goes = async () =>
+		(
+			await ok<{ lines: { suggestedLocationId: string | null }[] }>(
+				t.owner,
+				`query ($spaceId: ID!, $id: ID!) { order(spaceId: $spaceId, id: $id) {
+					lines { suggestedLocationId } } }`,
+				{ spaceId: t.spaceId, id }
+			)
+		).lines.map((l) => l.suggestedLocationId);
+	expect(await goes()).toEqual([van, cold, null]);
+	await prisma.purchaseOrder.update({
+		where: { id },
+		data: { locationId: t.hall },
+	});
+	expect(await goes()).toEqual([t.hall, t.hall, t.hall]);
+});
+
 describe('all or none', () => {
 	it.each([
 		[

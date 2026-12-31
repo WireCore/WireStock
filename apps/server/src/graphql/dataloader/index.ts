@@ -167,6 +167,34 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 			});
 			return ids.map((id) => rows.find((s) => s.id === id) ?? null);
 		}),
+		/// Where a product belongs in a space: its default location, else where most
+		/// of it lies. Batches only, like `stockLevel`.
+		usualLocation: new DataLoader(
+			async (keys: readonly InSpace[]) => {
+				const where = {
+					spaceId: { in: keys.map((k) => k.spaceId) },
+					productId: { in: keys.map((k) => k.productId) },
+				};
+				const live = { deletedAt: null };
+				const settings = await prisma.productSpaceSetting.findMany({
+					where: { ...where, defaultLocation: live },
+				});
+				const rows = await prisma.stockItem.findMany({
+					where: { ...where, quantity: { gt: 0 }, location: live },
+					orderBy: [{ quantity: 'desc' }, { id: 'asc' }],
+				});
+				return keys.map(({ spaceId, productId }) => {
+					const of = (r: InSpace) =>
+						r.spaceId === spaceId && r.productId === productId;
+					return (
+						settings.find(of)?.defaultLocationId ??
+						rows.find(of)?.locationId ??
+						null
+					);
+				});
+			},
+			{ cache: false }
+		),
 		/// What arrived of orders.
 		receiptsByOrder: new DataLoader(
 			async (ids: readonly string[]) => {
