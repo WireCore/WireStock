@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import { ensureAdminSignedIn } from './helpers';
 
@@ -104,9 +103,8 @@ test('material goes on a project, a part comes back', async ({ page }) => {
 	await expect(dialog).toHaveCount(0);
 	await expect(glue).toContainText('3 Stück');
 
-	const download = page.waitForEvent('download');
-	await page.getByTestId('project-csv').click();
-	const csv = await readFile(await (await download).path(), 'utf8');
+	const href = await page.getByTestId('project-csv').getAttribute('href');
+	const csv = await (await page.request.get(href!)).text();
 	expect(csv).toContain('Mantelleitung');
 	expect(csv).toMatch(/Montagekleber.*3/);
 
