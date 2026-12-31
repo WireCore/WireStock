@@ -76,6 +76,11 @@ each member or manager of a space with the expiry module one best-before
 digest a day: from 7 o'clock in the time zone of their first such space, with
 the rows that expire within their chosen days (default 3).
 
+The same mail names devices handed out whose return date has passed: managers
+get those of their spaces, a person with an account their own. Who has only
+those gets the mail from 7 o'clock in the time zone of their first space. The
+switch in the personal settings turns both off.
+
 The same hourly run cleans up, with or without SMTP: removed automatic shopping
 entries and remembered import lines after 90 days, the names of deleted accounts
 in the change log, old records and expired access of chat clients, and the push

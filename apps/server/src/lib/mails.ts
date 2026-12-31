@@ -14,7 +14,9 @@ export type MailKind =
 	| 'instance-invitation'
 	| 'space-invitation'
 	| 'password-reset'
-	| 'expiry-digest';
+	| 'expiry-digest'
+	| 'overdue-digest'
+	| 'expiry-overdue-digest';
 
 const SUBJECTS: Record<MailKind, Record<Locale, string>> = {
 	'email-verification': {
@@ -41,6 +43,14 @@ const SUBJECTS: Record<MailKind, Record<Locale, string>> = {
 		de: 'Bald ablaufende Artikel auf WireStock',
 		en: 'Items expiring soon on WireStock',
 	},
+	'overdue-digest': {
+		de: 'Überfällige Geräte auf WireStock',
+		en: 'Overdue devices on WireStock',
+	},
+	'expiry-overdue-digest': {
+		de: 'Bald ablaufende Artikel und überfällige Geräte auf WireStock',
+		en: 'Items expiring soon and overdue devices on WireStock',
+	},
 };
 
 // `autoescape`: links and names are data, not markup.
@@ -66,13 +76,25 @@ export type MailData = {
 			expiresOn: string;
 		}[];
 	}[];
+	/// The digest: devices overdue per space; `person` empty for the reader's own.
+	devices?: {
+		name: string;
+		link?: string | null;
+		rows: {
+			product: string;
+			code: string;
+			person: string;
+			dueOn: string;
+		}[];
+	}[];
 };
 
 export function renderMail(kind: MailKind, locale: Locale, data: MailData) {
+	const template = kind.endsWith('digest') ? 'digest' : kind;
 	return {
 		// eslint-disable-next-line security/detect-object-injection -- closed unions
 		subject: SUBJECTS[kind][locale],
-		html: templates.render(`${kind}.${locale}.njk`, data),
+		html: templates.render(`${template}.${locale}.njk`, data),
 	};
 }
 

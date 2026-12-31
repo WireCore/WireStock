@@ -8,6 +8,7 @@
 			color: #1c1c1e;
 		"
 	>
+		{% if spaces.length %}
 		<h1 style="font-size: 20px; margin: 0 0 16px">Bald ablaufende Artikel</h1>
 		<p style="margin: 0 0 16px; line-height: 1.5">Diese Artikel laufen bald ab oder sind schon abgelaufen:</p>
 		{% for space in spaces %}
@@ -18,6 +19,19 @@
 			{% endfor %}
 		</ul>
 		{% endfor %}
+		{% endif %}
+		{% if devices.length %}
+		<h1 style="font-size: 20px; margin: {{ '32px' if spaces.length else '0' }} 0 16px">Überfällige Geräte</h1>
+		<p style="margin: 0 0 16px; line-height: 1.5">Diese Geräte sind ausgegeben und sollten schon zurück sein:</p>
+		{% for space in devices %}
+		<h2 style="font-size: 16px; margin: 24px 0 8px">{% if space.link %}<a href="{{ space.link }}">{{ space.name }}</a>{% else %}{{ space.name }}{% endif %}</h2>
+		<ul style="margin: 0; padding-left: 20px; line-height: 1.6">
+			{% for row in space.rows %}
+			<li>{{ row.product }}, {{ row.code }}, {% if row.person %}bei {{ row.person }}{% else %}bei dir{% endif %}: <strong>fällig am {{ row.dueOn }}</strong></li>
+			{% endfor %}
+		</ul>
+		{% endfor %}
+		{% endif %}
 		<p style="margin: 24px 0 0; line-height: 1.5; color: #6b6b70; font-size: 13px">Du möchtest diese Mails nicht mehr? Schalte sie in deinen Einstellungen aus: <a href="{{ link }}">{{ link }}</a></p>
 	</body>
 </html>

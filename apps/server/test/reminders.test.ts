@@ -3,6 +3,7 @@ import prisma from '../src/database.js';
 import { env } from '../src/lib/env.js';
 import { runDigest } from '../src/services/ReminderService.js';
 import { buildServer } from '../src/server.js';
+import { uuidv7 } from '../src/utils/uuid.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
 
@@ -343,6 +344,190 @@ describe('best-before digest', () => {
 		await runDigest(NOON);
 		expect(mails).toHaveLength(0);
 		expect(await prisma.reminderLog.count()).toBe(0);
+	});
+});
+
+describe('devices overdue in the digest', () => {
+	beforeEach(async () => {
+		await resetDb();
+		mails.length = 0;
+		failing.on = false;
+		env.SMTP_HOST = 'smtp.invalid';
+	});
+
+	/// A device handed out of the space, due on the day.
+	async function out(
+		spaceId: string,
+		code: string,
+		dueOn: string | null,
+		holder: { userId?: string; personName: string }
+	) {
+		const { ownerUserId } = await prisma.space.findUniqueOrThrow({
+			where: { id: spaceId },
+		});
+		const product =
+			(await prisma.product.findFirst({ where: { name: 'Drill' } })) ??
+			(await prisma.product.create({
+				data: { ownerUserId, name: 'Drill', searchText: 'drill' },
+			}));
+		const lot = await prisma.lot.create({
+			data: { productId: product.id, kind: 'serial', code },
+		});
+		const place = await prisma.location.create({
+			data: { spaceId, name: `Secret ${code}`, type: 'room' },
+		});
+		const id = uuidv7();
+		await prisma.movement.create({
+			data: {
+				id,
+				spaceId,
+				productId: product.id,
+				lotId: lot.id,
+				type: 'issue',
+				quantity: 1,
+				fromLocationId: place.id,
+				userId: ownerUserId!,
+				payloadHash: id,
+				occurredAt: NOON,
+			},
+		});
+		return prisma.assignment.create({
+			data: {
+				id,
+				spaceId,
+				lotId: lot.id,
+				openLotId: lot.id,
+				...holder,
+				note: 'Secret note',
+				dueOn: dueOn ? new Date(dueOn) : null,
+				issuedAt: NOON,
+			},
+		});
+	}
+	const grant = (
+		spaceId: string,
+		userId: string,
+		role: 'member' | 'viewer'
+	) => prisma.spaceGrant.create({ data: { spaceId, userId, role } });
+	const to = (email: string) => mails.filter((m) => m.to === email);
+
+	it('managers get those of their space, a holder with an account their own, nobody anything else', async () => {
+		const ada = await user('ada@example.com');
+		const bob = await user('bob@example.com');
+		const eve = await user('eve@example.com');
+		await user('zoe@example.com');
+		const s = await space(ada, 'Europe/Berlin', ['assignments']);
+		await grant(s.id, bob, 'viewer');
+		await grant(s.id, eve, 'member');
+		await out(s.id, 'SN-1', '2026-12-16', {
+			userId: bob,
+			personName: 'Bob',
+		});
+		await out(s.id, 'SN-2', '2026-12-10', { personName: 'Jo Free' });
+		await runDigest(NOON);
+		expect(mails.map((m) => m.to).sort()).toEqual([
+			'ada@example.com',
+			'bob@example.com',
+		]);
+		const manager = to('ada@example.com')[0]!;
+		expect(manager.subject).toBe('Überfällige Geräte auf WireStock');
+		for (const text of ['SN-1', 'Bob', '16.12.2026', 'SN-2', 'Jo Free'])
+			expect(manager.html).toContain(text);
+		expect(manager.html.indexOf('SN-2')).toBeLessThan(
+			manager.html.indexOf('SN-1')
+		);
+		expect(manager.html).not.toContain('Secret');
+		const holder = to('bob@example.com')[0]!;
+		expect(holder.html).toContain('SN-1');
+		expect(holder.html).not.toContain('SN-2');
+		expect(holder.html).not.toContain('Jo Free');
+	});
+
+	it('a manager who has the device themselves reads it once', async () => {
+		const ada = await user('ada@example.com');
+		const s = await space(ada);
+		await out(s.id, 'SN-1', '2026-12-16', {
+			userId: ada,
+			personName: 'Ada',
+		});
+		await runDigest(NOON);
+		expect(mails).toHaveLength(1);
+		expect(mails[0]!.html.split('SN-1')).toHaveLength(2);
+	});
+
+	it('due today, later, without a date or returned is not overdue', async () => {
+		const ada = await user('ada@example.com');
+		const s = await space(ada);
+		const free = { personName: 'Jo' };
+		await out(s.id, 'SN-1', '2026-12-17', free);
+		await out(s.id, 'SN-2', '2026-12-18', free);
+		await out(s.id, 'SN-3', null, free);
+		const { id } = await out(s.id, 'SN-4', '2026-12-01', free);
+		await prisma.assignment.update({
+			where: { id },
+			data: { returnedAt: NOON, openLotId: null },
+		});
+		await runDigest(NOON);
+		expect(mails).toHaveLength(0);
+	});
+
+	it('comes in one mail with what expires, once a day, and not when switched off', async () => {
+		const ada = await user('ada@example.com');
+		const s = await space(ada);
+		await stock(s.id, 'Milk', '2026-12-18');
+		await out(s.id, 'SN-1', '2026-12-16', { personName: 'Jo' });
+		await runDigest(NOON);
+		await runDigest(new Date('2026-12-17T18:00:00Z'));
+		expect(mails).toHaveLength(1);
+		expect(mails[0]!.html).toContain('Milk');
+		expect(mails[0]!.html).toContain('SN-1');
+		expect(mails[0]!.subject).toBe(
+			'Bald ablaufende Artikel und überfällige Geräte auf WireStock'
+		);
+		await prisma.userSetting.create({
+			data: { userId: ada, expiryDigest: false },
+		});
+		await runDigest(new Date('2026-12-18T12:00:00Z'));
+		expect(mails).toHaveLength(1);
+	});
+
+	it('waits for 7 o clock too, and the time zone of the space decides the day', async () => {
+		const ada = await user('ada@example.com');
+		const s = await space(ada, 'Europe/Berlin', []);
+		await out(s.id, 'SN-1', '2026-12-16', { personName: 'Jo' });
+		await runDigest(new Date('2026-12-17T05:00:00Z')); // 06:00 Berlin
+		expect(mails).toHaveLength(0);
+
+		// 20:00 UTC: Dec 18 in Kiritimati, Dec 17 in Pago Pago.
+		const now = new Date('2026-12-17T20:00:00Z');
+		const bob = await user('bob@example.com');
+		const ahead = await space(bob, 'Pacific/Kiritimati', []);
+		await out(ahead.id, 'SN-2', '2026-12-17', { personName: 'Jo' });
+		const eve = await user('eve@example.com');
+		const behind = await space(eve, 'Pacific/Pago_Pago', []);
+		await out(behind.id, 'SN-3', '2026-12-17', { personName: 'Jo' });
+		await runDigest(now);
+		expect(to('bob@example.com')).toHaveLength(1);
+		expect(to('eve@example.com')).toHaveLength(0);
+	}, 20_000);
+
+	it('a holder who left the space still hears of their device, without a link into it', async () => {
+		const ada = await user('ada@example.com');
+		const bob = await user('bob@example.com');
+		await prisma.user.update({
+			where: { id: bob },
+			data: { locale: 'en' },
+		});
+		const s = await space(ada);
+		await out(s.id, 'SN-1', '2026-12-16', {
+			userId: bob,
+			personName: 'Bob',
+		});
+		await runDigest(NOON);
+		const mail = to('bob@example.com')[0]!;
+		expect(mail.subject).toBe('Overdue devices on WireStock');
+		expect(mail.html).toContain('2026-12-16');
+		expect(mail.html).not.toContain(`/spaces/${s.id}`);
 	});
 });
 
