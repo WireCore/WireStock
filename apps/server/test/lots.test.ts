@@ -1626,12 +1626,10 @@ describe('stock counts', () => {
 			const rows = line.rows as { withheld?: true }[];
 			expect(rows.map((r) => r.withheld)).toEqual([true, true]);
 			// It stored the rows without this.
-			if (old)
-				await prisma.countLine.updateMany({
-					data: {
-						rows: rows.map(({ withheld: _, ...r }) => r),
-					},
-				});
+			if (old) {
+				for (const r of rows) delete r.withheld;
+				await prisma.countLine.updateMany({ data: { rows } });
+			}
 			const none = await prisma.stockItem.findFirstOrThrow({
 				where: { expiresOn: null },
 			});
