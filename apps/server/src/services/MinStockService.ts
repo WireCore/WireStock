@@ -16,7 +16,7 @@ import {
 	withCodes,
 } from './ProductService.js';
 import { tellOthers } from './PushService.js';
-import { lockSpace } from './SpaceService.js';
+import { lockSpaces } from './SpaceService.js';
 
 type Tx = Prisma.TransactionClient;
 const { Decimal } = Prisma;
@@ -95,7 +95,7 @@ export function underBookingLocks<T>(
 ): Promise<T> {
 	return bookingTransaction(async (tx) => {
 		const ids = typeof spaces === 'string' ? [spaces] : spaces.ids;
-		for (const id of [...new Set(ids)].sort()) await lockSpace(tx, id);
+		await lockSpaces(tx, ids);
 		await lockCatalog(
 			tx,
 			typeof spaces === 'string'

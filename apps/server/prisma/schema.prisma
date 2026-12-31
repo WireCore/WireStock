@@ -640,7 +640,7 @@ model Project {
 /// bookings: off the project all the same. No booking of the space it was taken
 /// from, which never had it back.
 model KeptReturn {
-  /// Of the deleted movement, as the columns below.
+  /// Its own: the id of the movement can be used again once that is gone.
   id          String  @id @db.VarChar(36)
   projectId   String  @db.VarChar(36)
   project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)

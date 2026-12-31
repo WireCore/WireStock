@@ -52,7 +52,7 @@ import {
 } from './ProductService.js';
 import { projectName } from './projectName.js';
 import { assertOnProject, assertOpen, started } from './ProjectService.js';
-import { lockSpace } from './SpaceService.js';
+import { lockSpaces } from './SpaceService.js';
 import { nameSupplier } from './SupplierService.js';
 
 type Tx = Prisma.TransactionClient;
@@ -188,12 +188,13 @@ async function idUnique<T>(work: Promise<T>): Promise<T> {
 	}
 }
 
-/// Runs `work` once per movement id: under the space lock, a known id with the
+/// Runs `work` once per movement id: under the space lock (of all spaces it
+/// writes to or points at), a known id with the
 /// same payload hash (or one of `sameAs`) gives `replay` (no second booking),
 /// another payload VALIDATION. READ COMMITTED, so reads after the lock see what
 /// the previous holder committed.
 export async function once<T>(
-	spaceId: string,
+	spaceIds: string | string[],
 	movementId: string,
 	payloadHash: string,
 	replay: (tx: Tx, movement: Movement) => Promise<T>,
@@ -203,7 +204,7 @@ export async function once<T>(
 	LocationService.assertMovementId(movementId);
 	return idUnique(
 		bookingTransaction(async (tx) => {
-			await lockSpace(tx, spaceId);
+			await lockSpaces(tx, [spaceIds].flat());
 			const done = await tx.movement.findUnique({
 				where: { id: movementId },
 			});
@@ -1789,7 +1790,7 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 				: serverTime(input.occurredAt, input.sentAt),
 	};
 	return once(
-		input.spaceId,
+		[input.spaceId, input.takenFromSpaceId ?? input.spaceId],
 		input.movementId,
 		payloadHash,
 		result,

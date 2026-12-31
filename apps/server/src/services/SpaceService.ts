@@ -323,21 +323,32 @@ export async function updateSpace(
 	return (await getSpace(userId, id)) as SpaceView;
 }
 
-/// Before a space goes with its bookings: what came back into it from another
-/// one stays off the project. The caller holds the space lock.
-async function keepReturns(tx: Prisma.TransactionClient, spaceId: string) {
-	const where = {
+/// What came back into the space from others, on a project.
+const returnsInto = (spaceId: string) =>
+	({
 		spaceId,
-		type: 'receive' as const,
+		type: 'receive',
 		projectId: { not: null },
 		takenFromId: { not: spaceId },
-	};
-	// No wait for the catalog, nor holding it up, for nothing.
-	if (!(await tx.movement.count({ where, take: 1 }))) return;
+	}) satisfies Prisma.MovementWhereInput;
+
+/// The spaces those returns were taken from.
+async function originsOf(db: Prisma.TransactionClient, spaceId: string) {
+	const rows = await db.movement.findMany({
+		where: returnsInto(spaceId),
+		distinct: ['takenFromId'],
+		select: { takenFromId: true },
+	});
+	return rows.map((r) => r.takenFromId!);
+}
+
+/// Before a space goes with its bookings: what came back into it from another
+/// one stays off the project. The caller holds the locks of all these spaces.
+async function keepReturns(tx: Prisma.TransactionClient, spaceId: string) {
 	await lockCatalog(tx, await ownerOfSpace(spaceId, tx));
 	await tx.$executeRaw`
 		INSERT INTO KeptReturn (id, projectId, productId, takenFromId, quantity, rowChanges)
-		SELECT id, projectId, productId, takenFromId, quantity, rowChanges
+		SELECT UUID(), projectId, productId, takenFromId, quantity, rowChanges
 		FROM Movement
 		WHERE spaceId = ${spaceId} AND type = 'receive'
 			AND projectId IS NOT NULL AND takenFromId <> ${spaceId}`;
@@ -345,26 +356,35 @@ async function keepReturns(tx: Prisma.TransactionClient, spaceId: string) {
 
 /// Grants, invitations, locations, stock and movements go with it (cascade),
 /// and its recorded changes.
-/// Under the space lock first, like bookings, so the two cannot deadlock.
+/// Under the space locks first, like bookings, so the two cannot deadlock.
 export async function deleteSpace(id: string) {
-	await prisma.$transaction(
-		async (tx) => {
-			await lockSpace(tx, id);
-			// The location tree's parent key restricts, so flatten it first.
-			await tx.location.updateMany({
-				where: { spaceId: id },
-				data: { parentId: null },
-			});
-			await keepReturns(tx, id);
-			await tx.space.delete({ where: { id } });
-			await tx.auditEvent.deleteMany({
-				where: { scope: spaceScope(id) },
-			});
-		},
-		// The cascade over a long history can outlast the 5 s default.
-		{ timeout: 60_000, isolationLevel: 'ReadCommitted' }
-	);
-	return true;
+	let origins = await originsOf(prisma, id);
+	for (;;) {
+		const missed = await prisma.$transaction(
+			async (tx) => {
+				await lockSpaces(tx, [id, ...origins]);
+				// A return from another one before we had the lock: again, with
+				// that one.
+				const now = await originsOf(tx, id);
+				if (now.some((o) => !origins.includes(o))) return now;
+				if (now.length) await keepReturns(tx, id);
+				// The location tree's parent key restricts, so flatten it first.
+				await tx.location.updateMany({
+					where: { spaceId: id },
+					data: { parentId: null },
+				});
+				await tx.space.delete({ where: { id } });
+				await tx.auditEvent.deleteMany({
+					where: { scope: spaceScope(id) },
+				});
+				return null;
+			},
+			// The cascade over a long history can outlast the 5 s default.
+			{ timeout: 60_000, isolationLevel: 'ReadCommitted' }
+		);
+		if (!missed) return true;
+		origins = missed;
+	}
 }
 
 const grantInclude = {
@@ -629,6 +649,12 @@ export async function revokeInvite(actorId: string, id: string) {
 /// movement seq follows commit order (which `changes` relies on).
 export async function lockSpace(tx: Prisma.TransactionClient, spaceId: string) {
 	await tx.$queryRaw`SELECT id FROM \`Space\` WHERE id = ${spaceId} FOR UPDATE`;
+}
+
+/// Several by id, so two callers never wait for each other. Every space a row
+/// points at, before the catalog: writing the key waits for the space.
+export async function lockSpaces(tx: Prisma.TransactionClient, ids: string[]) {
+	for (const id of [...new Set(ids)].sort()) await lockSpace(tx, id);
 }
 
 /// Runs `work` in a transaction that takes the space lock first.

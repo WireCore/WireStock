@@ -497,6 +497,49 @@ describe('bringing back what is left over', () => {
 		expect((await t.materialOf(id)).material).toEqual([['Kabel', '2']]);
 	});
 
+	it.each(['a return into another space', 'deleting that space'])(
+		'%s does not fail a withdrawal beside it',
+		async (what) => {
+			const t = await setup();
+			const cable = await t.product('Kabel');
+			await t.book('receive', cable, '1000');
+			const { id: projectId } = await t.project('Neubau');
+			await t.book('consume', cable, '100', { projectId });
+			const errors: unknown[] = [];
+			for (let round = 0; round < 20; round++) {
+				const van = await t.space(`Transporter ${round}`);
+				const back = t.booking('receive', cable, '1', {
+					projectId,
+					takenFromSpaceId: t.spaceId,
+					spaceId: van.id,
+					locationId: van.shelf,
+				});
+				const deleting = what.startsWith('deleting');
+				if (deleting) await ok(t.owner, BOOK, { input: back });
+				const answers = await Promise.all([
+					deleting
+						? gql(
+								t.owner,
+								`mutation ($id: ID!) { deleteSpace(id: $id) }`,
+								{ id: van.id }
+							)
+						: gql(t.owner, BOOK, { input: back }),
+					...[1, 2, 3].map(() =>
+						gql(t.owner, BOOK, {
+							input: t.booking('consume', cable, '1'),
+						})
+					),
+				]);
+				errors.push(...answers.map(reasonOf).filter(Boolean));
+			}
+			expect(errors).toEqual([]);
+			expect((await t.materialOf(projectId)).material).toEqual([
+				['Kabel', '80'],
+			]);
+		},
+		120_000
+	);
+
 	it('keeps batch, best-before date and opening day', async () => {
 		const t = await setup();
 		const glue = await t.product('Kleber', { tracking: 'batch' });
@@ -823,6 +866,32 @@ describe('the material list', () => {
 			material: [],
 			elsewhere: false,
 		});
+	});
+
+	it('is kept once more when the same request goes to another space that is deleted, too', async () => {
+		const t = await broughtElsewhere();
+		const movementId = uuidv7();
+		for (const name of ['Büro', 'Halle']) {
+			const space = await t.space(name);
+			const there = { spaceId: space.id, locationId: space.shelf };
+			await ok(t.owner, BOOK, {
+				input: { ...t.back('1', there), movementId },
+			});
+			await removeSpace(t.owner, space.id);
+		}
+		expect((await t.materialOf(t.id)).material).toEqual([['Kleber', '1']]);
+	});
+
+	it('stays off also when it came back in the moment before', async () => {
+		const t = await broughtElsewhere();
+		// What the deletion reads before it holds the lock.
+		const read = vi
+			.spyOn(prisma.movement, 'findMany')
+			.mockResolvedValueOnce([]);
+		await removeSpace(t.owner, t.van.id);
+		expect(read).toHaveBeenCalled();
+		read.mockRestore();
+		expect((await t.materialOf(t.id)).material).toEqual([['Kleber', '3']]);
 	});
 
 	it('keeps what came back to a space that went when products are merged', async () => {
