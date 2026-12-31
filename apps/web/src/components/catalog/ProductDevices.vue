@@ -300,7 +300,7 @@
 					>
 				</template>
 				<template #cell-actions="{ row }">
-					<div class="flex flex-wrap gap-2 sm:justify-end">
+					<div class="flex gap-2 sm:justify-end">
 						<Button
 							v-if="
 								row.assignment?.spaceId === space.id && booking

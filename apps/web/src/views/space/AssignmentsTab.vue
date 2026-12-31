@@ -216,13 +216,13 @@
 				</div>
 			</template>
 			<template #cell-issued="{ row }">
-				<span class="sm:hidden"
+				<span class="me-1 sm:hidden"
 					>{{ t('assignments.issuedAt') }} </span>{{
 					localDayText(row.issuedAt, locale)
 				}}
 			</template>
 			<template #cell-due="{ row }">
-				<span class="text-muted sm:hidden"
+				<span class="me-1 text-muted sm:hidden"
 					>{{ t('assignments.return') }}
 				</span>
 				<span

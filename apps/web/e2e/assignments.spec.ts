@@ -103,7 +103,7 @@ test('hand a device out by its number, see who has it, take it back', async ({
 
 	// The device tells it all.
 	await tabs.getByRole('link', { name: 'Katalog' }).click();
-	await page.getByRole('button', { name }).click();
+	await page.getByRole('button', { name, exact: true }).click();
 	await page.getByText('Seriennummern', { exact: true }).click();
 	await expect(page.getByTestId('figures')).toContainText('Verfügbar3 Stück');
 	await page.getByTestId('device-row').filter({ hasText: 'SN-1' }).click();
