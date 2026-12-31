@@ -1,6 +1,6 @@
 import { mm } from '../lib/pdf.js';
 import { type Cell, newReport } from '../lib/pdfReport.js';
-import { type ExportLocale, locationPaths } from './ExportService.js';
+import { type ExportLocale, locationPaths, euros } from './ExportService.js';
 import type { OrderView } from './OrderService.js';
 
 const TEXTS = {
@@ -71,15 +71,7 @@ export async function orderPdf(
 	const t = TEXTS[locale];
 	const path = await locationPaths([order.spaceId]);
 	const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
-	const euro = (value: string | null, digits: number) =>
-		value === null
-			? '–'
-			: new Intl.NumberFormat(locale, {
-					style: 'currency',
-					currency: 'EUR',
-					minimumFractionDigits: 2,
-					maximumFractionDigits: digits,
-				}).format(value as `${number}`);
+	const euro = euros(locale);
 	const date = (day: Date, timeZone: string) =>
 		new Intl.DateTimeFormat(locale, {
 			dateStyle: 'medium',

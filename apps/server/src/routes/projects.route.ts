@@ -26,7 +26,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
 			const user = await requireUser(request);
 			await assertRateLimit(request, 'export', user.id);
 			const { id, projectId, type } = request.params;
-			const { project, spaceIds } = await asHttp(
+			const { project, spaceIds, values } = await asHttp(
 				assertProject({ user, prisma }, id, projectId, 'viewer')
 			);
 			const { timezone } = await prisma.space.findUniqueOrThrow({
@@ -40,7 +40,7 @@ export function registerProjectRoutes(app: FastifyInstance): void {
 				new Date().toISOString().slice(0, 10),
 				type
 			);
-			const options = { locale, timezone };
+			const options = { locale, timezone, values };
 			return type === 'csv'
 				? sendCsv(
 						reply,

@@ -1109,6 +1109,7 @@ describe('our own exports', () => {
 			productWhere: {},
 			spaceIds: [s.spaceId],
 			prices: false,
+			values: false,
 		});
 		let text = '';
 		for await (const part of stream) text += String(part);

@@ -17,6 +17,7 @@ export type Change = {
 		| 'supplier'
 		| 'order'
 		| 'project'
+		| 'price'
 		| 'import'
 		| 'location'
 		| 'count'

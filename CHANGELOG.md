@@ -80,6 +80,17 @@ All notable changes to WireStock. The format follows
   for a project are listed there, not as material. History, batches and change log
   name the project, and "Wohin sie ging" groups by it. What was booked stays readable
   with the module off.
+- Stock value (module "Bewertung"): each article has a moving average price per space.
+  A receipt with a price changes it, from an order or entered when receiving;
+  withdrawals, moves, counts and receipts without a price do not. The tab "Lagerwert"
+  shows managers what the stock is worth today or at the end of a past day, by
+  location and category, which articles have no price yet, and exports it as CSV and
+  PDF. The price history of an article says how its average came about; there
+  managers set a price for stock that has none and correct a wrong one with a
+  reason. The product in the catalog names the last purchase price. Projects show
+  the value of their material at the prices of the withdrawal, less what came back.
+  Averages go on being kept with the module off. Stock of earlier versions starts
+  without a price.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get
@@ -114,6 +125,11 @@ All notable changes to WireStock. The format follows
   `GET /api/v1/spaces/:id/projects/:projectId/material.csv` and `material.pdf`, and
   the export `projects.csv`. `movements.csv`, `assignments.csv` and `trace.csv` get
   the column project once there is one.
+- API: `stockValue`, `productPrices`, `setStartingPrice` and `correctPrice`;
+  `BookingInput.unitPrice`, `Project.materialValue`, `ProjectMaterial.averagePrice`,
+  `value` and `valueIncomplete`; `GET /api/v1/spaces/:id/value.csv` and `value.pdf`.
+  `projects.csv` and the material list of a project get average price and value for
+  those who see prices while the module is on.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

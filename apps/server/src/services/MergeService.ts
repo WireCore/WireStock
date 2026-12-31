@@ -1,6 +1,7 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { mergeAverages } from './AveragePrice.js';
 import { assertNotInCount } from './CountService.js';
 import type { ExportLocale } from './ExportService.js';
 import { moveOrderLines, ordersWithBoth } from './OrderService.js';
@@ -223,6 +224,7 @@ async function merge(
 	await assertNotInCount(tx, [keepId, dropId], mayRead, locale);
 	const ofDrop = { productId: dropId };
 	const toKeep = { productId: keepId };
+	await mergeAverages(tx, userId, keepId, dropId);
 	await moveUnits(tx, keep, dropId);
 	await tx.productCode.updateMany({ where: ofDrop, data: toKeep });
 
@@ -246,6 +248,10 @@ async function merge(
 	await moveOrderLines(tx, keepId, dropId);
 	await moveLots(tx, keepId, dropId);
 	await moveStockRows(tx, keepId, dropId);
+	await tx.movement.updateMany({
+		where: { ...ofDrop, mergedFromId: null },
+		data: { mergedFromId: dropId },
+	});
 	await tx.movement.updateMany({
 		where: ofDrop,
 		data: { ...toKeep, mergedAt: new Date() },

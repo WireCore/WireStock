@@ -343,10 +343,11 @@ const ofProjects = (ids: string[], productId?: string) => {
 		productId ? sql`AND productId = ${productId}` : Prisma.empty
 	}`;
 	return sql`(
-		SELECT projectId, productId, takenFromId, quantity, rowChanges
+		SELECT projectId, productId, takenFromId, quantity, rowChanges,
+			projectValue AS value
 		FROM Movement WHERE ${of} AND type IN ('consume', 'receive')
 		UNION ALL
-		SELECT projectId, productId, takenFromId, quantity, rowChanges
+		SELECT projectId, productId, takenFromId, quantity, rowChanges, value
 		FROM KeptReturn WHERE ${of}
 	)`;
 };
@@ -369,10 +370,12 @@ export async function partsOut(
 			expiresOn: string | null;
 			openedOn: string | null;
 			quantity: Prisma.Decimal;
+			value: Prisma.Decimal | null;
 		}[]
 	>`
 		SELECT m.takenFromId AS spaceId, c.lotId, c.expiresOn, c.openedOn,
-			-SUM(c.delta) AS quantity
+			-SUM(c.delta) AS quantity,
+			SUM(m.value * ABS(c.delta) / ABS(m.quantity)) AS value
 		FROM ${ofProjects([id], productId)} m, JSON_TABLE(m.rowChanges, '$[*]' COLUMNS (
 			lotId VARCHAR(191) PATH '$.lotId',
 			expiresOn VARCHAR(10) PATH '$.expiresOn',
@@ -392,9 +395,10 @@ export async function partsOut(
 	}));
 }
 
-/// Refuses to bring back more of this space, lot and dates than is out. The
-/// caller holds the catalog lock.
-export async function assertOnProject(
+/// Refuses to bring back more of this space, lot and dates than is out. Tells
+/// what that takes off the value of the project (negative): its share of what
+/// these withdrawals were worth. The caller holds the catalog lock.
+export async function valueOfReturn(
 	tx: Tx,
 	spaceId: string,
 	id: string,
@@ -417,6 +421,56 @@ export async function assertOnProject(
 	);
 	if (!part || back.quantity.gt(part.quantity))
 		invalid('Not that much is on the project', 'NOT_ON_PROJECT');
+	return part.value === null
+		? null
+		: new Decimal(part.value)
+				.times(back.quantity)
+				.div(part.quantity)
+				.neg()
+				.toDecimalPlaces(4, Decimal.ROUND_HALF_UP);
+}
+
+/// What material is worth, for `canSeePrices`: `value` to the cent, null while
+/// no price was known at any withdrawal; `incomplete`: at some it was not.
+export type Value = {
+	value: string | null;
+	incomplete: boolean;
+};
+
+const ZERO = new Decimal(0);
+const cents = (value: Prisma.Decimal | null) =>
+	value && new Decimal(value).toFixed(2);
+
+const WORTH = sql`ROUND(SUM(m.value), 2) AS value,
+	SUM(IF(m.value IS NULL, m.quantity, 0)) <> 0 AS incomplete`;
+
+/// The whole value of the material on each project over these spaces: the sum
+/// of the rounded lines of its list. Zero with nothing on it.
+export async function materialValues(ids: string[], spaceIds: string[]) {
+	const rows =
+		ids.length && spaceIds.length
+			? await prisma.$queryRaw<
+					{
+						projectId: string;
+						value: Prisma.Decimal | null;
+						incomplete: unknown;
+					}[]
+				>`
+		SELECT l.projectId, SUM(l.value) AS value, MAX(l.incomplete) AS incomplete
+		FROM (
+			SELECT m.projectId, m.productId, ${WORTH} FROM ${ofProjects(ids)} m
+			WHERE m.takenFromId IN (${Prisma.join(spaceIds)})
+			GROUP BY m.projectId, m.productId HAVING SUM(m.quantity) <> 0
+		) l GROUP BY l.projectId`
+			: [];
+	const found = new Map(rows.map((r) => [r.projectId, r]));
+	return ids.map((id): Value => {
+		const row = found.get(id);
+		return {
+			value: cents(row ? row.value : ZERO),
+			incomplete: Number(row?.incomplete ?? 0) > 0,
+		};
+	});
 }
 
 /// What is out on the projects over these spaces, by project and product name,
@@ -429,10 +483,13 @@ async function sums(ids: string[], spaceIds: string[], limit = Prisma.empty) {
 			name: string;
 			baseUnit: string;
 			quantity: Prisma.Decimal;
+			value: Prisma.Decimal | null;
+			incomplete: unknown;
+			exact: Prisma.Decimal | null;
 		}[]
 	>`
 		SELECT m.projectId, p.id AS productId, p.name, p.baseUnit,
-			-SUM(m.quantity) AS quantity
+			-SUM(m.quantity) AS quantity, ${WORTH}, SUM(m.value) AS exact
 		FROM ${ofProjects(ids)} m JOIN Product p ON p.id = m.productId
 		WHERE m.takenFromId IN (${Prisma.join(spaceIds)})
 		GROUP BY m.projectId, p.id, p.name, p.baseUnit HAVING SUM(m.quantity) <> 0
@@ -460,11 +517,23 @@ async function sums(ids: string[], spaceIds: string[], limit = Prisma.empty) {
 	const key = (r: { projectId: string; productId: string }) =>
 		`${r.projectId} ${r.productId}`;
 	const byKey = new Map(last.map((l) => [key(l), l]));
-	return found.map((s) => ({
-		...s,
-		quantity: new Decimal(s.quantity),
-		lastWithdrawal: byKey.get(key(s))!,
-	}));
+	return found.map(({ exact, ...s }) => {
+		const quantity = new Decimal(s.quantity);
+		const incomplete = Number(s.incomplete) > 0;
+		return {
+			...s,
+			quantity,
+			value: cents(s.value),
+			incomplete,
+			average:
+				exact === null || incomplete
+					? null
+					: new Decimal(exact)
+							.div(quantity)
+							.toDecimalPlaces(4, Decimal.ROUND_HALF_UP),
+			lastWithdrawal: byKey.get(key(s))!,
+		};
+	});
 }
 
 /// The material list over these spaces, by product name.
@@ -477,14 +546,9 @@ export async function material(id: string, spaceIds: string[], page: Page) {
 		include: withCodes,
 	});
 	return {
-		material: shown.map(({ productId, quantity, lastWithdrawal }) => {
+		material: shown.map(({ productId, ...line }) => {
 			const product = products.find((p) => p.id === productId)!;
-			return {
-				product,
-				gone: product.deletedAt !== null,
-				quantity,
-				lastWithdrawal,
-			};
+			return { ...line, product, gone: product.deletedAt !== null };
 		}),
 		hasMore: found.length > page.take,
 	};

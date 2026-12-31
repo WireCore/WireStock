@@ -20,6 +20,20 @@ type Project {
 	createdAt: DateTime!
 	"In the spaces the caller may read."
 	lastWithdrawalAt: DateTime
+	"""
+	Of the material taken from the spaces the caller may read. Only in the answer
+	of projects and project; null for a caller without Space.canSeePrices and
+	while the module valuation is off.
+	"""
+	materialValue: ProjectValue
+}
+
+"What the material was worth when it was withdrawn, less what came back at the same price."
+type ProjectValue {
+	"Net EUR, the sum of the values of the lines. Null: no price was known at any withdrawal."
+	value: Decimal
+	"For a part of it no price was known; value leaves that out."
+	incomplete: Boolean!
 }
 
 "What a booking says of its project."
@@ -49,6 +63,12 @@ type ProjectMaterial {
 	gone: Boolean!
 	quantity: Decimal!
 	lastWithdrawal: ProjectWithdrawal!
+	"These three: null like Project.materialValue. Null also when for a part no price was known."
+	averagePrice: Price
+	"Net EUR. Null also when no price was known at any withdrawal."
+	value: Decimal
+	"For a part no price was known; value leaves that out."
+	valueIncomplete: Boolean
 }
 
 type ProjectMaterialList {

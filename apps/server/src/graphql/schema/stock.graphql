@@ -115,7 +115,7 @@ type Movement {
 	assignment: Assignment
 	"The delivery of an order this receipt belongs to; null for any other booking."
 	receipt: MovementReceipt
-	"Net EUR for one base unit, as the order said. Null also for a caller without Space.canSeePrices."
+	"Of a receipt: net EUR for one base unit, as the order said or as it was entered. Null also for a caller without Space.canSeePrices."
 	unitPrice: Price
 	"What a consume took the goods for, or an issue the device; of a receive, where they came back from."
 	project: ProjectName
@@ -273,6 +273,12 @@ input BookingInput {
 	quantity: Decimal
 	unitId: ID
 	unitFactor: Decimal
+	"""
+	Only for receive without projectId: net EUR for one base unit, also with unitId.
+	It changes the average price, see productPrices. Only for callers with
+	Space.canSeePrices (A-FORBIDDEN) and with the module valuation (MODULE_OFF).
+	"""
+	unitPrice: Price
 	expiresOn: Date
 	"For open: not in the future, default today (both in the space's time zone). A client that queues bookings must send it. For a receive with projectId the day of the part."
 	openedOn: Date

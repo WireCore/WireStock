@@ -4,7 +4,11 @@ import { findProject, isUsedIn } from '../../services/ProjectService.js';
 import { ErrorCodes } from '../../utils/ErrorCodes.js';
 import type { Context } from '../context.js';
 import { gqlError, withHttpErrors } from '../errors.js';
-import { assertCatalogRole, readableSpaceIds } from './product.policy.js';
+import {
+	assertCatalogRole,
+	readableSpaceIds,
+	showsValues,
+} from './product.policy.js';
 
 type PolicyContext = Pick<Context, 'user' | 'prisma'>;
 
@@ -21,7 +25,8 @@ export async function assertProjects(
 	return ownerKey;
 }
 
-/// A project of the catalog, else NOT_FOUND, with the spaces the caller may read.
+/// A project of the catalog, else NOT_FOUND, with the spaces the caller may read
+/// and whether what its material is worth is shown.
 /// With the module off one the space booked on, which its history shows.
 export async function assertProject(
 	ctx: PolicyContext,
@@ -36,5 +41,6 @@ export async function assertProject(
 	const project = await findProject(ownerKey, id);
 	if (!project) throw gqlError(ErrorCodes.NOT_FOUND);
 	const spaceIds = await readableSpaceIds(ctx, ownerKey);
-	return { ownerKey, project, spaceIds };
+	const values = await showsValues(ctx, ownerKey, spaceId);
+	return { ownerKey, project, spaceIds, values };
 }

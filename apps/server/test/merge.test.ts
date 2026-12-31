@@ -1110,6 +1110,7 @@ it('exports do not name a merged product', async () => {
 			productWhere: { ownerUserId: t.owner.userId },
 			spaceIds: [t.s.id],
 			prices: false,
+			values: false,
 		});
 		const text = (await csv.toArray()).join('');
 		expect(text).toContain('Haferdrink');

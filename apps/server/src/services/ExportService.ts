@@ -282,8 +282,9 @@ const RECEIPT_HEADERS: Record<ExportLocale, string[]> = {
 	en: ['Order', 'Supplier', 'Delivery note'],
 };
 
-/// More of these, for those who may see prices; of `movements` with receipts.
-const PRICE_HEADERS: Record<
+/// More of these, for those who may see prices; of `movements` once one has a
+/// price, of `projects` with the module `valuation`.
+export const PRICE_HEADERS: Record<
 	ExportLocale,
 	Partial<Record<ExportKind, string[]>>
 > = {
@@ -291,11 +292,13 @@ const PRICE_HEADERS: Record<
 		suppliers: ['Nettopreis in EUR', 'Preis je'],
 		orders: ['Nettopreis in EUR', 'Summe netto in EUR'],
 		movements: ['Nettopreis in EUR'],
+		projects: ['Durchschnittspreis netto in EUR', 'Wert netto in EUR'],
 	},
 	en: {
 		suppliers: ['Net price in EUR', 'Price per'],
 		orders: ['Net price in EUR', 'Net sum in EUR'],
 		movements: ['Net price in EUR'],
+		projects: ['Average net price in EUR', 'Net value in EUR'],
 	},
 };
 
@@ -339,6 +342,19 @@ export function exportFilename(
 			.slice(0, 80) || 'space';
 	return `${clean}-${kind}-${day}.${type}`;
 }
+
+/// Tells an amount in EUR, with up to `digits` decimals: 2 for sums, 4 for prices.
+export const euros =
+	(locale: ExportLocale) =>
+	(value: { toString(): string } | null, digits: number) =>
+		value === null
+			? '–'
+			: new Intl.NumberFormat(locale, {
+					style: 'currency',
+					currency: 'EUR',
+					minimumFractionDigits: 2,
+					maximumFractionDigits: digits,
+				}).format(value.toString() as `${number}`);
 
 const two = (n: number) => String(n).padStart(2, '0');
 
@@ -408,11 +424,20 @@ export async function locationPaths(spaceIds: string[]) {
 }
 
 type Used = Awaited<ReturnType<typeof materialOf>>[number]['material'][number];
-/// The cells of a product on the material list of a project.
+/// The cells of a product on the material list of a project, with `values` also
+/// what it was worth.
 export const materialRow = (
-	{ name, baseUnit, quantity, lastWithdrawal: last }: Used,
-	f: ReturnType<typeof formats>
-) => [name, f.num(quantity), baseUnit, f.time(last.at), last.name];
+	{ name, baseUnit, quantity, average, value, lastWithdrawal: last }: Used,
+	f: ReturnType<typeof formats>,
+	values: boolean
+) => [
+	name,
+	f.num(quantity),
+	baseUnit,
+	f.time(last.at),
+	last.name,
+	...(values ? [f.num(average), f.num(value)] : []),
+];
 
 export async function exportCsv(args: {
 	spaceId: string;
@@ -423,6 +448,8 @@ export async function exportCsv(args: {
 	spaceIds: string[];
 	/// `canSeePrices`: without it no column says a price.
 	prices: boolean;
+	/// `showsValues`: the same for averages and values.
+	values: boolean;
 }): Promise<Readable> {
 	const { spaceId, kind, locale, productWhere, spaceIds, prices } = args;
 	const space = await prisma.space.findUniqueOrThrow({
@@ -470,7 +497,19 @@ export async function exportCsv(args: {
 				)
 			: [];
 
-	const priceColumns = prices && (kind !== 'movements' || withReceipts);
+	const withPrices =
+		prices &&
+		kind === 'movements' &&
+		(await prisma.movement.count({
+			where: { spaceId, unitPrice: { not: null } },
+			take: 1,
+		})) > 0;
+	const priceColumns =
+		kind === 'movements'
+			? withPrices
+			: kind === 'projects'
+				? args.values
+				: prices;
 
 	async function* rows(): AsyncGenerator<string> {
 		yield (
@@ -699,16 +738,19 @@ export async function exportCsv(args: {
 					];
 					const { material, elsewhere } = lists.at(i)!;
 					for (const m of material)
-						yield line([...own, ...materialRow(m, f)]);
+						yield line([...own, ...materialRow(m, f, args.values)]);
 					if (elsewhere)
 						yield line([
 							...own,
 							// eslint-disable-next-line security/detect-object-injection -- closed union
 							ELSEWHERE[locale],
-							...Array<null>(4).fill(null),
+							...Array<null>(args.values ? 6 : 4).fill(null),
 						]);
 					else if (!material.length)
-						yield line([...own, ...Array<null>(5).fill(null)]);
+						yield line([
+							...own,
+							...Array<null>(args.values ? 7 : 5).fill(null),
+						]);
 				}
 			}
 		} else {
@@ -765,7 +807,7 @@ export async function exportCsv(args: {
 								]
 							: []),
 						...projectCell(m.project),
-						...(withReceipts && prices ? [f.num(m.unitPrice)] : []),
+						...(withPrices ? [f.num(m.unitPrice)] : []),
 					]);
 				}
 			}

@@ -288,6 +288,7 @@ model Space {
   /// Bookings of projects for material of this space.
   taken           Movement[]            @relation("TakenFrom")
   keptReturns     KeptReturn[]
+  priceChanges    PriceChange[]
   shoppingItems   ShoppingItem[]
   productSettings ProductSpaceSetting[]
   shoppingSnoozes ShoppingSnooze[]
@@ -422,6 +423,7 @@ model Product {
   stockItems         StockItem[]
   movements          Movement[]
   keptReturns        KeptReturn[]
+  priceChanges       PriceChange[]
   shoppingItems      ShoppingItem[]
   settings           ProductSpaceSetting[]
   snoozes            ShoppingSnooze[]
@@ -641,17 +643,55 @@ model Project {
 /// from, which never had it back.
 model KeptReturn {
   /// Its own: the id of the movement can be used again once that is gone.
-  id          String  @id @db.VarChar(36)
-  projectId   String  @db.VarChar(36)
-  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  id          String   @id @db.VarChar(36)
+  projectId   String   @db.VarChar(36)
+  project     Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
   productId   String
-  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
   takenFromId String
-  takenFrom   Space   @relation(fields: [takenFromId], references: [id], onDelete: Cascade)
-  quantity    Decimal @db.Decimal(18, 3)
+  takenFrom   Space    @relation(fields: [takenFromId], references: [id], onDelete: Cascade)
+  quantity    Decimal  @db.Decimal(18, 3)
   rowChanges  Json
+  /// Like `Movement.projectValue`.
+  value       Decimal? @db.Decimal(36, 4)
 
   @@index([projectId, productId])
+}
+
+enum PriceChangeKind {
+  /// A receipt with a price.
+  receipt
+  /// Of stock that was there without one.
+  start
+  correction
+  merge
+}
+
+/// Every change of the average price of a product in a space, written with the
+/// booking under the space lock: the last one is the price now, the last one
+/// before a day the price then. Kept also while the module is off.
+model PriceChange {
+  id        BigInt          @id @default(autoincrement())
+  spaceId   String
+  space     Space           @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  /// Of that time: a merge leaves those of the dropped product where they are.
+  productId String
+  product   Product         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  kind      PriceChangeKind
+  /// Of a receipt its movement, else the last one of the space before it.
+  seq       BigInt
+  /// Net EUR for one base unit, as entered; null for a merge. Only for
+  /// `canSeePrices`, like `average`.
+  price     Decimal?        @db.Decimal(18, 4)
+  /// Null: a merge of two products without one.
+  average   Decimal?        @db.Decimal(18, 4)
+  /// Of a merge: the product that went into this one.
+  fromId    String?
+  note      String?         @db.VarChar(1000)
+  userId    String          @db.VarChar(64)
+  createdAt DateTime
+
+  @@index([spaceId, productId, id])
 }
 
 enum LotKind {
@@ -842,6 +882,9 @@ model Movement {
   payloadHash     String             @db.VarChar(64)
   /// When a merge gave the booking its product, so sync sends it again.
   mergedAt        DateTime?
+  /// The product it was booked on, before the first merge: until then that one
+  /// had stock and price of its own (`ValuationService`).
+  mergedFromId    String?
   /// Every stock row the booking changed (`RowChange[]` of `CountState`), so
   /// a stock count can tell what a row held at an earlier moment.
   rowChanges      Json?
@@ -855,6 +898,10 @@ model Movement {
   orderLine       PurchaseOrderLine? @relation(fields: [orderLineId], references: [id], onDelete: SetNull)
   /// Net EUR for one base unit. Only for `canSeePrices`.
   unitPrice       Decimal?           @db.Decimal(18, 4)
+  /// What it added to the value of the project in EUR: a consume at the average
+  /// price of that moment, a return takes back (negative). Null: no price was
+  /// known. Never told alone, only in the sums for `canSeePrices`.
+  projectValue    Decimal?           @db.Decimal(36, 4)
   /// What a consume took the material for; on a receive: that it came back from
   /// there. On an issue and its return like `Assignment.projectId`.
   projectId       String?            @db.VarChar(36)

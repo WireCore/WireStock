@@ -17,6 +17,7 @@ import { settingsResolvers } from './resolvers/settings.resolver.js';
 import { spaceResolvers } from './resolvers/space.resolver.js';
 import { stockResolvers } from './resolvers/stock.resolver.js';
 import { supplierResolvers } from './resolvers/supplier.resolver.js';
+import { valuationResolvers } from './resolvers/valuation.resolver.js';
 import { DateScalar, DateTime, Decimal, JSONScalar, Price } from './scalars.js';
 
 export const resolvers = {
@@ -37,6 +38,7 @@ export const resolvers = {
 	...supplierResolvers,
 	...orderResolvers,
 	...projectResolvers,
+	...valuationResolvers,
 	...settingsResolvers,
 	Space: {
 		...spaceResolvers.Space,
@@ -63,6 +65,7 @@ export const resolvers = {
 		...supplierResolvers.Query,
 		...orderResolvers.Query,
 		...projectResolvers.Query,
+		...valuationResolvers.Query,
 	},
 	Mutation: {
 		...(meResolvers as { Mutation?: object }).Mutation,
@@ -81,5 +84,6 @@ export const resolvers = {
 		...supplierResolvers.Mutation,
 		...orderResolvers.Mutation,
 		...projectResolvers.Mutation,
+		...valuationResolvers.Mutation,
 	},
 } as unknown as IResolvers;

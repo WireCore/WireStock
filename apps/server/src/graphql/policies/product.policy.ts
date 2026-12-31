@@ -6,7 +6,11 @@ import {
 	ownerOfSpace,
 	ownerWhere,
 } from '../../services/ProductService.js';
-import { moduleSelect, withModules } from '../../services/modules.js';
+import {
+	activeModules,
+	moduleSelect,
+	withModules,
+} from '../../services/modules.js';
 import { ErrorCodes } from '../../utils/ErrorCodes.js';
 import type { Context } from '../context.js';
 import { gqlError } from '../errors.js';
@@ -80,6 +84,16 @@ export async function canSeePrices(ctx: PolicyContext, ownerKey: OwnerKey) {
 		(await readableSpaces(ctx, ownerKey)).some((s) => s.role === 'manager')
 	);
 }
+
+/// Whether a page or file of the space tells averages and values: to those who
+/// see prices, while its module `valuation` is on.
+export const showsValues = async (
+	ctx: PolicyContext,
+	ownerKey: OwnerKey,
+	spaceId: string
+) =>
+	(await canSeePrices(ctx, ownerKey)) &&
+	(await activeModules(ctx.prisma, spaceId)).includes('valuation');
 
 /// The products of `ownerKey` the caller may see, live and deleted (the
 /// callers add `deletedAt`): the whole catalog, or else those with stock,

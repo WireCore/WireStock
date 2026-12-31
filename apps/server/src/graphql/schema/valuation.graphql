@@ -1,0 +1,146 @@
+"What an article is worth: amount times average price."
+type StockValueLine {
+	productId: ID!
+	name: String!
+	baseUnit: String!
+	category: String
+	"In base units. Below 0 it is worth 0."
+	quantity: Decimal!
+	"Null: no price was known."
+	averagePrice: Price
+	"Net EUR, rounded to cents."
+	value: Decimal
+}
+
+type StockValueCategory {
+	"Null: articles without one."
+	category: String
+	articles: Int!
+	"Null: none of them has a price."
+	value: Decimal
+}
+
+"The value of what the space owns, at average prices, net in EUR."
+type StockValue {
+	"At the end of this day in the time zone of the space; today: now."
+	day: Date!
+	today: Date!
+	"The sum of the values of all lines."
+	total: Decimal!
+	"All lines, also with unpriced."
+	articles: Int!
+	"Lines without a price, which total leaves out."
+	unpriced: Int!
+	"The most valuable first."
+	byCategory: [StockValueCategory!]!
+	"All that category can be, whatever it is now; null: articles without one."
+	categories: [String]!
+	"The most valuable first."
+	lines: [StockValueLine!]!
+	hasMore: Boolean!
+}
+
+enum PriceStepKind {
+	receive
+	consume
+	adjust
+	empty
+	migration
+	"The price of stock that was there without one."
+	start
+	correction
+	"Another product was merged into this one."
+	merge
+}
+
+type PriceStepOrder {
+	id: ID!
+	number: String
+}
+
+"Something that changed the stock of a product in the space or its average price."
+type PriceStep {
+	id: ID!
+	kind: PriceStepKind!
+	"When it was booked: prices follow the order of booking."
+	at: DateTime!
+	user: MovementUser!
+	"Null for start, correction and merge."
+	quantity: Decimal
+	"Of a receipt with a price, a starting price or a correction."
+	price: Price
+	"Afterwards; null: none yet."
+	averagePrice: Price
+	"Afterwards, with the devices that are handed out."
+	stock: Decimal!
+	order: PriceStepOrder
+	project: ProjectName
+	note: String
+	"Of a merge the other product; of what was booked on that one before, its name."
+	mergedName: String
+}
+
+type LastPurchase {
+	price: Price!
+	at: DateTime!
+	order: PriceStepOrder
+}
+
+type ProductPrices {
+	"Null: no price was entered yet."
+	averagePrice: Price
+	stock: Decimal!
+	"The last receipt with a price."
+	lastPurchase: LastPurchase
+	"The newest first."
+	steps: [PriceStep!]!
+	hasMore: Boolean!
+}
+
+extend type Query {
+	"""
+	Manager, with the module valuation (MODULE_OFF), as all of these. day: today or
+	a past one; a booking counts from when it arrived, so a past value stays as it
+	was. locationId: with everything below it as it lay then; devices handed out are
+	at no location and only counted without one. category: "" for articles without
+	one. unpriced: only lines without a price. take: 1 to 200. Files: GET
+	/api/v1/spaces/:id/value.csv and value.pdf with the same filters.
+	"""
+	stockValue(
+		spaceId: ID!
+		day: Date
+		locationId: ID
+		category: String
+		unpriced: Boolean = false
+		take: Int = 50
+		skip: Int = 0
+	): StockValue!
+	"How the average price of a product came about. take: 1 to 200."
+	productPrices(
+		spaceId: ID!
+		productId: ID!
+		take: Int = 50
+		skip: Int = 0
+	): ProductPrices!
+}
+
+extend type Mutation {
+	"The price of stock that is there without one. PRICE_EXISTS: use correctPrice; NO_STOCK: nothing is there."
+	setStartingPrice(
+		spaceId: ID!
+		productId: ID!
+		price: Price!
+	): ProductPrices!
+	"""
+	Another average price, with a note (1 to 1000 characters). averagePrice is the
+	one the person saw: PRICE_CHANGED when it is another one by now. NO_PRICE: use
+	setStartingPrice.
+	"""
+	correctPrice(
+		spaceId: ID!
+		productId: ID!
+		price: Price!
+		averagePrice: Price!
+		note: String!
+	): ProductPrices!
+}

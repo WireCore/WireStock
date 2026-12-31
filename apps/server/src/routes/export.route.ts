@@ -5,6 +5,7 @@ import {
 	assertCatalogRole,
 	canSeePrices,
 	readableSpaceIds,
+	showsValues,
 	visibleProductFilter,
 } from '../graphql/policies/product.policy.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
@@ -68,7 +69,7 @@ export function registerExportRoutes(app: FastifyInstance): void {
 			throw new HttpError(400, ErrorCodes.VALIDATION);
 		}
 		const locale = fileLocale(user, requested);
-		const { productWhere, spaceIds, prices, name } = await asHttp(
+		const { productWhere, spaceIds, prices, values, name } = await asHttp(
 			(async () => {
 				const ownerKey = await assertCatalogRole(
 					{ user, prisma },
@@ -89,6 +90,7 @@ export function registerExportRoutes(app: FastifyInstance): void {
 						ownerKey
 					),
 					prices: await canSeePrices({ user, prisma }, ownerKey),
+					values: await showsValues({ user, prisma }, ownerKey, id),
 					name: space.name,
 				};
 			})()
@@ -106,6 +108,7 @@ export function registerExportRoutes(app: FastifyInstance): void {
 			productWhere,
 			spaceIds,
 			prices,
+			values,
 		});
 		return sendCsv(reply, filename, stream);
 	});

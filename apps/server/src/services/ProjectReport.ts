@@ -5,12 +5,14 @@ import {
 	BOM,
 	csvLine,
 	ELSEWHERE,
+	euros,
 	type ExportLocale,
 	formats,
 	materialRow,
+	PRICE_HEADERS,
 	PROJECT_STATUS,
 } from './ExportService.js';
-import { devicesOut, materialOf } from './ProjectService.js';
+import { devicesOut, materialOf, materialValues } from './ProjectService.js';
 
 const TEXTS = {
 	de: {
@@ -26,6 +28,12 @@ const TEXTS = {
 		unit: 'Einheit',
 		last: 'Zuletzt entnommen',
 		by: 'Person',
+		average: 'Ø-Preis',
+		value: 'Wert',
+		total: 'Materialwert netto',
+		incomplete:
+			'ohne Material, für das bei der Entnahme kein Preis bekannt war',
+		noValue: '– (bei der Entnahme war kein Preis bekannt)',
 		none: 'Kein Material auf dem Projekt.',
 		devices: 'Ausgegebene Geräte',
 		device: 'Gerät',
@@ -47,6 +55,12 @@ const TEXTS = {
 		unit: 'Unit',
 		last: 'Last withdrawn',
 		by: 'Person',
+		average: 'Avg. price',
+		value: 'Value',
+		total: 'Net material value',
+		incomplete:
+			'without material that had no known price when it was withdrawn',
+		noValue: '– (no price was known at the withdrawal)',
 		none: 'No material on the project.',
 		devices: 'Devices handed out',
 		device: 'Device',
@@ -60,21 +74,35 @@ const TEXTS = {
 /// Notes have up to 1,000 characters; a page has room for 60 lines.
 const LINES = 50;
 
-type Options = { locale: ExportLocale; timezone: string };
+/// `values`: with average prices and values (`showsValues`).
+type Options = { locale: ExportLocale; timezone: string; values: boolean };
 
 /// One line for each product.
 export async function materialCsv(
 	id: string,
 	spaceIds: string[],
-	{ locale, timezone }: Options
+	{ locale, timezone, values }: Options
 ) {
 	// eslint-disable-next-line security/detect-object-injection -- closed union
 	const t = TEXTS[locale];
 	let text =
-		BOM + csvLine([t.material, t.quantity, t.unit, t.last, t.by], locale);
+		BOM +
+		csvLine(
+			[
+				t.material,
+				t.quantity,
+				t.unit,
+				t.last,
+				t.by,
+				// eslint-disable-next-line security/detect-object-injection -- closed union
+				...(values ? PRICE_HEADERS[locale].projects! : []),
+			],
+			locale
+		);
 	const f = formats(locale, timezone);
 	const [list] = await materialOf([id], spaceIds);
-	for (const m of list!.material) text += csvLine(materialRow(m, f), locale);
+	for (const m of list!.material)
+		text += csvLine(materialRow(m, f, values), locale);
 	return list!.elsewhere
 		? // eslint-disable-next-line security/detect-object-injection -- closed union
 			text + csvLine([ELSEWHERE[locale]], locale)
@@ -84,11 +112,12 @@ export async function materialCsv(
 export async function materialPdf(
 	project: Project,
 	spaceIds: string[],
-	{ locale, timezone }: Options
+	{ locale, timezone, values }: Options
 ) {
 	// eslint-disable-next-line security/detect-object-injection -- closed union
 	const t = TEXTS[locale];
 	const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
+	const euro = euros(locale);
 	const time = new Intl.DateTimeFormat(locale, {
 		dateStyle: 'medium',
 		timeStyle: 'short',
@@ -110,6 +139,17 @@ export async function materialPdf(
 		[t.note, project.note],
 		[t.asOf, time.format(new Date())],
 	];
+	if (values) {
+		const [worth] = await materialValues([project.id], spaceIds);
+		facts.push([
+			t.total,
+			worth!.value === null
+				? t.noValue
+				: [euro(worth!.value, 2), worth!.incomplete && t.incomplete]
+						.filter(Boolean)
+						.join(', '),
+		]);
+	}
 	report.facts(
 		facts.flatMap(([label, text]) =>
 			text ? [[label, text] as [string, string]] : []
@@ -127,14 +167,33 @@ export async function materialPdf(
 		{ width: mm(36) },
 	];
 	report.gap(6);
-	const row = report.table([t.material, t.quantity, t.last, t.by], columns);
+	const row = values
+		? report.table(
+				[t.material, t.quantity, t.average, t.value, t.last, t.by],
+				[
+					{ width: mm(52) },
+					{ width: mm(28), end: true },
+					{ width: mm(22), end: true },
+					{ width: mm(24), end: true },
+					{ width: mm(28) },
+					{ width: mm(26) },
+				]
+			)
+		: report.table([t.material, t.quantity, t.last, t.by], columns);
 	const [list] = await materialOf([project.id], spaceIds);
-	for (const { name, baseUnit, quantity, lastWithdrawal: last } of list!
-		.material)
+	for (const {
+		name,
+		baseUnit,
+		quantity,
+		average,
+		value,
+		lastWithdrawal: last,
+	} of list!.material)
 		await row(
 			cells(
 				name,
 				`${number.format(quantity.toNumber())} ${baseUnit}`,
+				...(values ? [euro(average, 4), euro(value, 2)] : []),
 				time.format(last.at),
 				last.name
 			)

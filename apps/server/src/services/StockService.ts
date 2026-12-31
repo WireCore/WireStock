@@ -28,9 +28,10 @@ import {
 	rowsSince,
 	unsettled,
 } from './CountState.js';
+import { averageOf, receiptPriced } from './AveragePrice.js';
 import { assertWithinLimit } from './LimitService.js';
 import * as LocationService from './LocationService.js';
-import { assertModule } from './modules.js';
+import { assertModule, assertModuleAt } from './modules.js';
 import {
 	bookingTransaction,
 	noteChange,
@@ -51,7 +52,7 @@ import {
 	withCodes,
 } from './ProductService.js';
 import { projectName } from './projectName.js';
-import { assertOnProject, assertOpen, started } from './ProjectService.js';
+import { assertOpen, started, valueOfReturn } from './ProjectService.js';
 import { lockSpaces } from './SpaceService.js';
 import { nameSupplier } from './SupplierService.js';
 
@@ -129,6 +130,8 @@ export type BookingInput = {
 	supplierId?: string | null;
 	/// A `Decimal` scalar string.
 	quantity?: string | null;
+	/// Only to receive: net EUR for one base unit.
+	unitPrice?: string | null;
 	/// `quantity` is in this unit of the product.
 	unitId?: string | null;
 	/// The unit's factor the person saw; it wins over today's.
@@ -1244,6 +1247,10 @@ function checked(input: BookingInput) {
 		'projectId'
 	);
 	need(back || input.takenFromSpaceId == null, 'takenFromSpaceId');
+	need(
+		input.unitPrice == null || (input.type === 'receive' && !back),
+		'unitPrice'
+	);
 	// Only a move has a target; elsewhere it would create stock.
 	need(
 		input.type === 'move'
@@ -1379,8 +1386,24 @@ export async function bookIn(
 	const takenFromId = input.takenFromSpaceId ?? spaceId;
 	if (projectId && input.type === 'consume')
 		await assertOpen(tx, spaceId, projectId, input.occurredAt);
+	if (input.unitPrice != null)
+		await assertModuleAt(
+			tx,
+			spaceId,
+			'valuation',
+			input.occurredAt ?? new Date()
+		);
+	const unitPrice =
+		input.receipt?.unitPrice ??
+		(input.unitPrice == null ? null : new Decimal(input.unitPrice));
+	let projectValue: Decimal | null = null;
+	if (projectId && input.type === 'consume')
+		projectValue =
+			(await averageOf(tx, spaceId, product.id))
+				?.times(q)
+				.toDecimalPlaces(4, Decimal.ROUND_HALF_UP) ?? null;
 	if (projectId && isBack(input))
-		await assertOnProject(tx, spaceId, projectId, {
+		projectValue = await valueOfReturn(tx, spaceId, projectId, {
 			takenFromId,
 			productId: product.id,
 			lotId: lot?.id ?? null,
@@ -1605,9 +1628,11 @@ export async function bookIn(
 			payloadHash,
 			rowChanges: changes,
 			...input.receipt,
-			...(projectId && { projectId, takenFromId }),
+			unitPrice,
+			...(projectId && { projectId, takenFromId, projectValue }),
 		},
 	});
+	if (unitPrice) await receiptPriced(tx, movement);
 	if (projectId && input.type === 'consume') await started(tx, projectId);
 	const corrected: RowChange[] = [];
 	if (input.occurredAt) {
@@ -1775,6 +1800,10 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 			note,
 			projectId: input.projectId ?? undefined,
 			takenFromSpaceId: input.takenFromSpaceId ?? undefined,
+			unitPrice:
+				input.unitPrice == null
+					? undefined
+					: new Decimal(input.unitPrice).toString(),
 			occurredAt: input.occurredAt?.toISOString() ?? null,
 		});
 	const payloadHash = hashFor(input.productId ?? null);

@@ -347,8 +347,8 @@ async function originsOf(db: Prisma.TransactionClient, spaceId: string) {
 async function keepReturns(tx: Prisma.TransactionClient, spaceId: string) {
 	await lockCatalog(tx, await ownerOfSpace(spaceId, tx));
 	await tx.$executeRaw`
-		INSERT INTO KeptReturn (id, projectId, productId, takenFromId, quantity, rowChanges)
-		SELECT UUID(), projectId, productId, takenFromId, quantity, rowChanges
+		INSERT INTO KeptReturn (id, projectId, productId, takenFromId, quantity, rowChanges, value)
+		SELECT UUID(), projectId, productId, takenFromId, quantity, rowChanges, projectValue
 		FROM Movement
 		WHERE spaceId = ${spaceId} AND type = 'receive'
 			AND projectId IS NOT NULL AND takenFromId <> ${spaceId}`;

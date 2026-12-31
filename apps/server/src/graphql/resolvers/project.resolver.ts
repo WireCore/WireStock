@@ -2,15 +2,42 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import * as ProjectService from '../../services/ProjectService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
-import { assertProductRole } from '../policies/product.policy.js';
+import {
+	assertProductRole,
+	readableSpaceIds,
+	showsValues,
+} from '../policies/product.policy.js';
 import { assertProject, assertProjects } from '../policies/project.policy.js';
 
 type InSpace = { spaceId: string };
 type One = InSpace & { id: string };
 type Page = { take: number; skip: number };
 
+/// Projects that tell what their material is worth, read once for all of them
+/// when somebody asks.
+function valued<P extends { id: string }>(projects: P[], spaceIds: string[]) {
+	let found: ReturnType<typeof ProjectService.materialValues> | undefined;
+	return projects.map((p, i) => ({
+		...p,
+		materialValue: async () =>
+			(
+				await (found ??= ProjectService.materialValues(
+					projects.map(({ id }) => id),
+					spaceIds
+				))
+			).at(i),
+	}));
+}
+
+type Line = Awaited<
+	ReturnType<typeof ProjectService.material>
+>['material'][number];
+
 export const projectResolvers = {
 	Project: {
+		materialValue: (project: {
+			materialValue?: () => Promise<ProjectService.Value>;
+		}) => project.materialValue?.() ?? null,
 		lastWithdrawalAt: (
 			project: Prisma.ProjectGetPayload<object>,
 			_: unknown,
@@ -41,13 +68,28 @@ export const projectResolvers = {
 		) => {
 			const { id: userId } = await requireUser(ctx);
 			const ownerKey = await assertProjects(ctx, spaceId, 'viewer');
-			return withHttpErrors(
+			const list = await withHttpErrors(
 				ProjectService.listProjects(ownerKey, { userId, spaceId }, args)
 			);
+			return (await showsValues(ctx, ownerKey, spaceId))
+				? {
+						...list,
+						projects: valued(
+							list.projects,
+							await readableSpaceIds(ctx, ownerKey)
+						),
+					}
+				: list;
 		},
 		project: async (_: unknown, { spaceId, id }: One, ctx: Context) => {
 			await requireUser(ctx);
-			return (await assertProject(ctx, spaceId, id, 'viewer')).project;
+			const { project, spaceIds, values } = await assertProject(
+				ctx,
+				spaceId,
+				id,
+				'viewer'
+			);
+			return values ? valued([project], spaceIds)[0] : project;
 		},
 		projectMaterial: async (
 			_: unknown,
@@ -55,17 +97,38 @@ export const projectResolvers = {
 			ctx: Context
 		) => {
 			await requireUser(ctx);
-			const { spaceIds } = await assertProject(
+			const { spaceIds, values } = await assertProject(
 				ctx,
 				spaceId,
 				id,
 				'viewer'
 			);
 			return withHttpErrors(
-				(async () => ({
-					...(await ProjectService.material(id, spaceIds, page)),
-					elsewhere: await ProjectService.moreElsewhere(id, spaceIds),
-				}))()
+				(async () => {
+					const { material, hasMore } = await ProjectService.material(
+						id,
+						spaceIds,
+						page
+					);
+					return {
+						material: material.map(
+							({ average, value, incomplete, ...line }: Line) =>
+								values
+									? {
+											...line,
+											averagePrice: average,
+											value,
+											valueIncomplete: incomplete,
+										}
+									: line
+						),
+						hasMore,
+						elsewhere: await ProjectService.moreElsewhere(
+							id,
+							spaceIds
+						),
+					};
+				})()
 			);
 		},
 		projectParts: async (
