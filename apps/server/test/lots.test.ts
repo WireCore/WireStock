@@ -1376,6 +1376,50 @@ describe('stock counts', () => {
 		expect(await t.stock()).toEqual(['A 3', 'A 5']);
 	});
 
+	// 5 without a date and 3 with one; set by hand after the count, before closing.
+	it.each<[string, Record<string, string>, number, boolean]>([
+		['10', { none: '7' }, 10, true],
+		['10', { jan: '5' }, 10, true],
+		['6', { none: '3' }, 6, true],
+		['6', { jan: '1' }, 6, true],
+		// A part of the difference, both rows, more than the difference.
+		['10', { none: '6' }, 10, true],
+		['10', { none: '6', jan: '4' }, 10, true],
+		['6', { none: '4', jan: '2' }, 6, true],
+		['10', { none: '9' }, 12, true],
+		// Both were set, so nothing is left to correct.
+		['12', { none: '6', jan: '4' }, 10, true],
+		// Nothing to do with the difference: that one is still booked.
+		['10', { jan: '1' }, 8, false],
+		['6', { none: '6' }, 7, false],
+		['8', { none: '7' }, 10, false],
+		// Never below zero, and nothing from the row set by hand.
+		['1', { none: '6' }, 6, true],
+	])(
+		'a pile of 8 counted as %s, then %o by hand',
+		async (quantity, byHand, left, skipped) => {
+			const t = await countedPile();
+			await t.count(quantity);
+			for (const [date, value] of Object.entries(byHand)) {
+				const { id } = await prisma.stockItem.findFirstOrThrow({
+					where: { expiresOn: date === 'jan' ? new Date(JAN) : null },
+				});
+				await t.book('adjust', value, { stockItemId: id });
+			}
+			await t.close();
+			expect(await t.left()).toBe(left);
+			const { lines } = await ok<{ lines: Line[] }>(t.owner, SESSION, {
+				id: t.id,
+			});
+			expect(lines).toMatchObject([
+				{
+					counted: quantity,
+					skipped: skipped ? 'COUNTED_LATER' : null,
+				},
+			]);
+		}
+	);
+
 	it('bookings made after the count of a pile still count', async () => {
 		const t = await countedPile();
 		await t.book('consume', '4', { lotId: t.lotId });
@@ -3053,6 +3097,7 @@ describe('for any order of bookings', () => {
 			let corrected = 0;
 			let doubled = 0;
 			let latePiles = 0;
+			let setPiles = 0;
 			for (let i = 0; i < 200; i++) {
 				const here = pick(places);
 				const there = places.find((p) => p !== here)!;
@@ -3135,6 +3180,17 @@ describe('for any order of bookings', () => {
 					continue;
 				}
 				if (type.startsWith('count')) {
+					// A batch booked before it had a date and after.
+					if (type === 'countPiles')
+						for (const expiresOn of [undefined, JAN]) {
+							const quantity = 1 + random(3);
+							await t.book('receive', String(quantity), {
+								locationId: here,
+								lotCode: `P${i}`,
+								expiresOn,
+							});
+							add(here, quantity);
+						}
 					// Just before this count, or before some earlier ones too.
 					const old = random(2) === 1;
 					const before = old ? at(-1) : at(0);
@@ -3150,6 +3206,7 @@ describe('for any order of bookings', () => {
 									orderBy: [
 										{ lot: { code: 'asc' } },
 										{ openedOn: 'asc' },
+										{ expiresOn: 'asc' },
 									],
 								})
 							: [];
@@ -3192,16 +3249,73 @@ describe('for any order of bookings', () => {
 						locationId: here,
 						...(rows.length ? { rows: named } : { quantity }),
 					});
+					// Somebody sets a row of a pile by hand before the closing.
+					let byHand = 0;
+					const inPiles = rows.filter(
+						(r) => piles.has(r.lotId ?? '') && !r.openedOn
+					);
+					const mixed = inPiles.filter((r) =>
+						inPiles.some((o) => o !== r && o.lotId === r.lotId)
+					);
+					const row = mixed.length ? pick(mixed) : inPiles[0];
+					if (row && random(4)) {
+						const was = row.quantity.toNumber();
+						const sum = piles.get(row.lotId!)!;
+						const others = rows
+							.filter(
+								(r) =>
+									r.lotId === row.lotId &&
+									!r.openedOn &&
+									r !== row
+							)
+							.map((r) => r.quantity.toNumber());
+						const rest = others.reduce((a, n) => a + n, 0);
+						const difference = sum - rest - was;
+						// Often just what the count had found.
+						const value = Math.max(
+							random(3) ? was + difference : random(6),
+							0
+						);
+						await t.book('adjust', String(value), {
+							locationId: here,
+							stockItemId: row.id,
+						});
+						const set = value - was;
+						// What was set by hand is no part of it any more.
+						const open =
+							set * difference > 0
+								? Math.sign(difference) *
+									Math.max(
+										Math.abs(difference) - Math.abs(set),
+										0
+									)
+								: difference;
+						const after = !others.length
+							? 0
+							: open < 0
+								? Math.max(rest + open, Math.min(rest, 0))
+								: rest + open;
+						byHand = value + after - sum;
+						if (others.length) setPiles++;
+					}
 					await t.close(id);
 					held.set(
 						here,
 						rows.length
 							? counted.reduce(
 									(a, r) => a + Number(r.quantity),
-									0
+									byHand
 								)
 							: Number(quantity)
 					);
+					// Now: the next count would hide a wrong amount.
+					if (type === 'countPiles') {
+						const { _sum } = await prisma.stockItem.aggregate({
+							where: { locationId: here },
+							_sum: { quantity: true },
+						});
+						expect(_sum.quantity?.toNumber()).toBe(held.get(here));
+					}
 					if (piles.size) {
 						// Made before the count, arrives after it: of a pile that
 						// was counted, so nothing changes.
@@ -3239,6 +3353,7 @@ describe('for any order of bookings', () => {
 						orderBy: [
 							{ lot: { code: 'asc' } },
 							{ openedOn: 'asc' },
+							{ expiresOn: 'asc' },
 						],
 					});
 					const fixed = random(2) && at0.length ? pick(at0) : null;
@@ -3303,6 +3418,7 @@ describe('for any order of bookings', () => {
 						orderBy: [
 							{ lot: { code: 'asc' } },
 							{ openedOn: 'asc' },
+							{ expiresOn: 'asc' },
 						],
 					});
 					const row = rows.length ? pick(rows) : null;
@@ -3370,6 +3486,7 @@ describe('for any order of bookings', () => {
 			if (tracking === 'batch') {
 				expect(doubled).toBeGreaterThan(0);
 				expect(latePiles).toBeGreaterThan(0);
+				expect(setPiles).toBeGreaterThan(0);
 			}
 			const keys = rows.map((r) =>
 				keyOf({

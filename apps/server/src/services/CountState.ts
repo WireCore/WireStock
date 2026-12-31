@@ -247,6 +247,8 @@ function takeFrom(rows: (LineRow & State)[], amount: Decimal) {
 /// The rows of a count by an app that knows no lots: it shows those with the
 /// same dates as one. The known lots get what they should have as far as it
 /// goes, the row without a lot gets the rest.
+/// shortcut: a row set by hand before the closing is not taken off the
+/// difference as in `spreadPile`, do so if such apps still count then.
 function spread(states: State[], row: CountedRow): CountedRow[] {
 	if (row.unopenedOfLot) return spreadPile(states, row);
 	if (!row.allLots) return [row];
@@ -265,34 +267,61 @@ function spread(states: State[], row: CountedRow): CountedRow[] {
 	return [...lots, { expiresOn, openedOn, quantity: rest.toString() }];
 }
 
+/// What is still to be booked of a difference: who set a row by hand after the
+/// count has booked that part of it. Nothing where all rows were set.
+function notByHand(rows: State[], difference: Decimal) {
+	const byHand = rows.filter((r) => r.later);
+	if (rows.length && byHand.length === rows.length) return ZERO;
+	const done = total(byHand.map((r) => r.laterDelta));
+	if (!done.times(difference).gt(0)) return difference;
+	return done.abs().gte(difference.abs()) ? ZERO : difference.minus(done);
+}
+
 /// The unopened goods of a lot on its rows as they are at the time of the
 /// count: each gets what it should have, the rest goes to the earliest date.
-/// Those with a date first, so that the order never depends on ids.
+/// Those with a date first, so that the order never depends on ids. Rows set by
+/// hand since only show their part of the difference, nothing is booked there.
 function spreadPile(states: State[], pile: CountedRow): CountedRow[] {
 	const { lotId, expiresOn } = pile;
-	let rest = new Decimal(pile.quantity);
+	const quantity = new Decimal(pile.quantity);
 	const same = fefo(
 		states
 			.filter((r) => r.lotId === lotId && !r.openedOn)
 			.sort((a, b) => Number(!a.expiresOn) - Number(!b.expiresOn))
 	);
-	const parts = new Map<string, { key: RowKey; quantity: Decimal }>(
-		same.map((r) => {
-			const take = Decimal.min(Decimal.max(r.expected, 0), rest);
-			rest = rest.minus(take);
-			return [rowKey(r), { key: r, quantity: take }];
-		})
+	// Goods are not found where nothing lies any more.
+	const held = same.filter(
+		(r) => r.later || !(r.expected.isZero() && r.now.isZero())
 	);
-	if (!rest.isZero() || !same.length) {
-		// Goods are not found where nothing lies any more.
-		const held = same.filter(
-			(r) => !(r.expected.isZero() && r.now.isZero())
-		);
-		const key = held.find((r) => r.expiresOn) ??
-			held[0] ?? { lotId, expiresOn, openedOn: null };
-		const known = parts.get(rowKey(key))?.quantity ?? ZERO;
-		parts.set(rowKey(key), { key, quantity: rest.plus(known) });
+	const expected = (rows: State[]) => total(rows.map((r) => r.expected));
+	const open = held.filter((r) => !r.later);
+	const byHand = held.filter((r) => r.later);
+	const due = expected(open);
+	const left = notByHand(held, quantity.minus(expected(held)));
+	// They cannot give more than they have.
+	let rest = left.isNeg()
+		? Decimal.max(due.plus(left), Decimal.min(due, 0))
+		: due.plus(left);
+	const parts = new Map<string, { key: RowKey; quantity: Decimal }>();
+	const add = (key: RowKey, quantity: Decimal) =>
+		parts.set(rowKey(key), {
+			key,
+			quantity: quantity.plus(parts.get(rowKey(key))?.quantity ?? 0),
+		});
+	for (const r of same) if (!held.includes(r)) add(r, ZERO);
+	for (const r of byHand) add(r, r.expected);
+	if (byHand[0]) add(byHand[0], quantity.minus(rest).minus(expected(byHand)));
+	for (const r of open) {
+		const take = Decimal.max(Decimal.min(r.expected, rest), 0);
+		rest = rest.minus(take);
+		add(r, take);
 	}
+	if (!rest.isZero() || !parts.size)
+		add(
+			open.find((r) => r.expiresOn) ??
+				open[0] ?? { lotId, expiresOn, openedOn: null },
+			rest
+		);
 	return [...parts.values()].map(({ key, quantity }) => ({
 		expiresOn: key.expiresOn,
 		openedOn: null,
@@ -361,25 +390,16 @@ function result(states: State[], entry: CountEntry) {
 
 	const expected = total(rows.map((r) => r.expected));
 	const difference = entry.quantity.minus(expected);
-	let rest = difference;
-	const byHand = rows.filter((r) => r.later);
-	// Who counted a row by hand has booked that part of the difference.
-	const done = total(byHand.map((r) => r.laterDelta));
-	if (done.times(rest).gt(0)) {
-		rest = done.abs().gte(rest.abs()) ? ZERO : rest.minus(done);
-	}
+	let rest = notByHand(rows, difference);
 	const open = rows.filter((r) => !r.later);
 	if (!open.length && !rest.isZero()) {
-		if (byHand.length) rest = ZERO;
-		else {
-			const row = {
-				...newRow({ expiresOn: null, openedOn: null }),
-				counted: null,
-				correction: ZERO,
-			};
-			rows.push(row);
-			open.push(row);
-		}
+		const row = {
+			...newRow({ expiresOn: null, openedOn: null }),
+			counted: null,
+			correction: ZERO,
+		};
+		rows.push(row);
+		open.push(row);
 	}
 	if (!rest.eq(difference)) skipped = 'COUNTED_LATER';
 	if (!rest.isZero()) {
