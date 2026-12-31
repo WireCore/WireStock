@@ -28,7 +28,7 @@ export function registerLabelRoutes(app: FastifyInstance): void {
 					type: 'object',
 					required: ['kind', 'ids', 'format'],
 					properties: {
-						kind: { enum: ['location', 'product'] },
+						kind: { enum: ['location', 'product', 'device'] },
 						ids: {
 							type: 'array',
 							minItems: 1,

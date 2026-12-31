@@ -483,6 +483,80 @@ describe('labels.pdf', () => {
 		]);
 	});
 
+	it('a device carries its serial number, for those who may see it', async () => {
+		const s = await setup();
+		const drill = await product(s.owner.userId, 'Akkuschrauber', {
+			tracking: 'serial',
+		});
+		const car = await space(s.owner.userId, 'Car');
+		const box = await place(car.id, 'Box');
+		const device = (code: string, locationId: string, spaceId: string) =>
+			prisma.lot.create({
+				data: {
+					productId: drill.id,
+					code,
+					kind: 'serial',
+					stockItems: {
+						create: {
+							spaceId,
+							locationId,
+							productId: drill.id,
+							quantity: 1,
+						},
+					},
+				},
+			});
+		const here = await device('SN 2291/044 ä', s.shelf1.id, s.home.id);
+		const there = await device('SN 5', box.id, car.id);
+		const batch = await prisma.lot.create({
+			data: { productId: drill.id, code: 'L1', kind: 'batch' },
+		});
+		const ask = (ids: string[]) => ({
+			spaceId: s.home.id,
+			kind: 'device',
+			ids,
+		});
+		const viewer = await signUpAndSignIn(app, { email: 'v@example.com' });
+		await grant(s.home.id, viewer.userId, 'viewer');
+		expect((await labels(viewer, ask([here.id]))).data?.labels).toEqual([
+			{
+				id: here.id,
+				name: 'SN 2291/044 ä',
+				detail: 'Akkuschrauber',
+				url: 'SN 2291/044 ä',
+			},
+		]);
+		for (const [auth, id] of [
+			[viewer, there.id],
+			[s.other, here.id],
+			[s.owner, batch.id],
+		] as const) {
+			const res = await labels(auth, ask([id]));
+			expect(res.errors?.[0]?.extensions.code).toBe('NOT_FOUND');
+			expect(
+				(
+					await pdf(auth, s.home.id, {
+						kind: 'device',
+						ids: [id],
+						format: 'a4',
+					})
+				).statusCode
+			).toBe(404);
+		}
+		const res = await pdf(s.owner, s.home.id, {
+			kind: 'device',
+			ids: [here.id, there.id],
+			format: 'a4',
+		});
+		const doc = openPdf(res.rawPayload);
+		expect(await decode(doc)).toEqual(['SN 2291/044 ä', 'SN 5']);
+		expect(textOf(doc)).toContain('Akkuschrauber');
+		expect(
+			(await target(s.owner, 'device', 'SN 5')).errors?.[0]?.extensions
+				.code
+		).toBe('NOT_FOUND');
+	});
+
 	const NAMES = [
 		'Donaudampfschifffahrtsgesellschaftskapitänsmützenabzeichen '.repeat(4),
 		'W'.repeat(255),

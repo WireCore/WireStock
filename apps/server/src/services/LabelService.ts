@@ -23,6 +23,7 @@ import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertOwnerWritable } from '../wirecloud/writable.js';
 import { publicUrl } from './InviteService.js';
 import { listLocations } from './LocationService.js';
+import { seenIn } from './LotService.js';
 import {
 	findProduct,
 	keyOf,
@@ -32,7 +33,7 @@ import {
 import { getSpaces, lockSpace } from './SpaceService.js';
 
 type PolicyContext = Pick<Context, 'user' | 'prisma'>;
-export type LabelKind = 'location' | 'product';
+export type LabelKind = 'location' | 'product' | 'device';
 export type LabelFormat = 'a4' | 'roll62';
 export type Label = { id: string; name: string; detail: string; url: string };
 type Item = Omit<Label, 'url'> & { code: string | null };
@@ -80,6 +81,25 @@ async function itemsOf(
 				detail: names.get(l.parentId ?? '') ?? space.name,
 				code: l.code,
 			}));
+	} else if (kind === 'device') {
+		const ownerKey = await assertCatalogRole(ctx, spaceId, 'viewer');
+		const lots = await prisma.lot.findMany({
+			where: {
+				AND: [
+					{ id: { in: [...ids] }, kind: 'serial' },
+					{ product: await visibleProductFilter(ctx, ownerKey) },
+					seenIn(await readableSpaceIds(ctx, ownerKey)),
+				],
+			},
+			include: { product: true },
+			orderBy: [{ code: 'asc' }, { id: 'asc' }],
+		});
+		items = lots.map((l) => ({
+			id: l.id,
+			name: l.code,
+			detail: l.product.name,
+			code: l.code,
+		}));
 	} else {
 		const ownerKey = await assertCatalogRole(ctx, spaceId, 'viewer');
 		const products = await prisma.product.findMany({
@@ -170,9 +190,12 @@ export async function labels(
 		: new Map<string, string>();
 	return items.map(({ code, ...item }) => ({
 		...item,
-		url: publicUrl(
-			`/q/${kind === 'location' ? 'l' : 'p'}/${code ?? made.get(item.id)}`
-		),
+		url:
+			kind === 'device'
+				? code!
+				: publicUrl(
+						`/q/${kind === 'location' ? 'l' : 'p'}/${code ?? made.get(item.id)}`
+					),
 	}));
 }
 
@@ -185,6 +208,8 @@ export async function labelTarget(
 ) {
 	const notFound = () => gqlError(ErrorCodes.NOT_FOUND);
 	const spaces = (ids: string[]) => getSpaces(ctx.user.id, ids);
+	// The label of a device carries no code of ours.
+	if (kind === 'device') throw notFound();
 	if (kind === 'location') {
 		const location = await prisma.location.findFirst({
 			where: { code, deletedAt: null },

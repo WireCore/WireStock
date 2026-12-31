@@ -88,7 +88,7 @@ function deviceFor(spaceIds: string[], row: DeviceRow, first?: string) {
 }
 
 /// Lots with a row in these spaces, also an empty one.
-const seenIn = (spaceIds: string[]): Prisma.LotWhereInput => ({
+export const seenIn = (spaceIds: string[]): Prisma.LotWhereInput => ({
 	stockItems: { some: { spaceId: { in: spaceIds } } },
 });
 /// What somebody who has the number may learn: that the device is somewhere.

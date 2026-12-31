@@ -335,6 +335,8 @@ export type ImportRowsInput = {
 };
 
 export type LabelKind =
+  /** A device, by the id of its lot. Its QR code is the serial number: see lookupCode. */
+  | 'device'
   | 'location'
   | 'product';
 
