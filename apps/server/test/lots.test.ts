@@ -1420,6 +1420,49 @@ describe('stock counts', () => {
 		}
 	);
 
+	// 5 of a batch and 3 without one, same date; set by hand before closing.
+	it.each<[string, Record<string, string>, string[], boolean]>([
+		['10', { L1: '7' }, ['- 3', 'L1 7'], true],
+		['10', { '-': '5' }, ['- 5', 'L1 5'], true],
+		['6', { L1: '3' }, ['- 3', 'L1 3'], true],
+		['6', { '-': '1' }, ['- 1', 'L1 5'], true],
+		// A part of the difference, and both rows.
+		['10', { L1: '6' }, ['- 4', 'L1 6'], true],
+		['12', { L1: '6', '-': '4' }, ['- 4', 'L1 6'], true],
+		// Nothing to do with the difference: that one is still booked, but a
+		// surplus never on a batch nobody named.
+		['10', { L1: '4' }, ['- 5', 'L1 4'], false],
+		['6', { '-': '4' }, ['- 4', 'L1 3'], false],
+		['10', { '-': '2' }, ['- 2', 'L1 5'], true],
+		['8', { L1: '4' }, ['- 3', 'L1 4'], false],
+	])(
+		'8 counted as %s by an app without batches, then %o by hand',
+		async (quantity, byHand, left, skipped) => {
+			const t = await setup();
+			for (const [n, lotCode] of [['5', 'L1'], ['3']] as const)
+				await t.book('receive', n, { lotCode, expiresOn: JAN });
+			const id = await t.start();
+			await t.count(id, { rows: [{ expiresOn: JAN, quantity }] });
+			for (const [code, value] of Object.entries(byHand)) {
+				const row = await prisma.stockItem.findFirstOrThrow({
+					where: { lot: code === '-' ? null : { code } },
+				});
+				await t.book('adjust', value, { stockItemId: row.id });
+			}
+			await t.close(id);
+			expect(await t.stock()).toEqual(left);
+			const { lines } = await ok<{ lines: Line[] }>(t.owner, SESSION, {
+				id,
+			});
+			expect(lines).toMatchObject([
+				{
+					counted: quantity,
+					skipped: skipped ? 'COUNTED_LATER' : null,
+				},
+			]);
+		}
+	);
+
 	it('bookings made after the count of a pile still count', async () => {
 		const t = await countedPile();
 		await t.book('consume', '4', { lotId: t.lotId });

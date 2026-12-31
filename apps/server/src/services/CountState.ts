@@ -244,27 +244,10 @@ function takeFrom(rows: (LineRow & State)[], amount: Decimal) {
 	return rest;
 }
 
-/// The rows of a count by an app that knows no lots: it shows those with the
-/// same dates as one. The known lots get what they should have as far as it
-/// goes, the row without a lot gets the rest.
-/// shortcut: a row set by hand before the closing is not taken off the
-/// difference as in `spreadPile`, do so if such apps still count then.
+/// What each counted row says about the rows in stock.
 function spread(states: State[], row: CountedRow): CountedRow[] {
 	if (row.unopenedOfLot) return spreadPile(states, row);
-	if (!row.allLots) return [row];
-	const { expiresOn, openedOn } = row;
-	let rest = new Decimal(row.quantity);
-	const same = states.filter((r) => datesKey(r) === datesKey(row));
-	const lots = same
-		.filter((r) => r.lotId && !(r.expected.isZero() && r.now.isZero()))
-		.map(({ lotId, serial, expected }): CountedRow => {
-			let take = Decimal.min(Decimal.max(expected, 0), rest);
-			if (serial) take = take.floor();
-			rest = rest.minus(take);
-			return { expiresOn, openedOn, lotId, quantity: take.toString() };
-		});
-	if (lots.length && rest.isZero() && same.every((r) => r.lotId)) return lots;
-	return [...lots, { expiresOn, openedOn, quantity: rest.toString() }];
+	return row.allLots ? spreadDates(states, row) : [row];
 }
 
 /// What is still to be booked of a difference: who set a row by hand after the
@@ -277,40 +260,90 @@ function notByHand(rows: State[], difference: Decimal) {
 	return done.abs().gte(difference.abs()) ? ZERO : difference.minus(done);
 }
 
-/// The unopened goods of a lot on its rows as they are at the time of the
-/// count: each gets what it should have, the rest goes to the earliest date.
-/// Those with a date first, so that the order never depends on ids. Rows set by
+/// How a counted amount spreads over the rows it covers. `shown`: rows set by
 /// hand since only show their part of the difference, nothing is booked there.
-function spreadPile(states: State[], pile: CountedRow): CountedRow[] {
-	const { lotId, expiresOn } = pile;
-	const quantity = new Decimal(pile.quantity);
-	const same = fefo(
-		states
-			.filter((r) => r.lotId === lotId && !r.openedOn)
-			.sort((a, b) => Number(!a.expiresOn) - Number(!b.expiresOn))
-	);
-	// Goods are not found where nothing lies any more.
-	const held = same.filter(
-		(r) => r.later || !(r.expected.isZero() && r.now.isZero())
-	);
+/// `rest` is left for the others (`open`).
+function beyondHand(held: State[], quantity: Decimal) {
 	const expected = (rows: State[]) => total(rows.map((r) => r.expected));
 	const open = held.filter((r) => !r.later);
 	const byHand = held.filter((r) => r.later);
 	const due = expected(open);
 	const left = notByHand(held, quantity.minus(expected(held)));
 	// They cannot give more than they have.
-	let rest = left.isNeg()
+	const rest = left.isNeg()
 		? Decimal.max(due.plus(left), Decimal.min(due, 0))
 		: due.plus(left);
+	const shown = byHand.map((row, i) => ({
+		row,
+		quantity: i
+			? row.expected
+			: row.expected.plus(quantity).minus(rest).minus(expected(byHand)),
+	}));
+	return { open, shown, rest };
+}
+
+/// It holds or held something, or somebody set it by hand.
+const isHeld = (r: State) =>
+	r.later || !(r.expected.isZero() && r.now.isZero());
+
+/// The amounts by row; the same row twice is added up.
+function partsOf() {
 	const parts = new Map<string, { key: RowKey; quantity: Decimal }>();
-	const add = (key: RowKey, quantity: Decimal) =>
-		parts.set(rowKey(key), {
-			key,
-			quantity: quantity.plus(parts.get(rowKey(key))?.quantity ?? 0),
-		});
-	for (const r of same) if (!held.includes(r)) add(r, ZERO);
-	for (const r of byHand) add(r, r.expected);
-	if (byHand[0]) add(byHand[0], quantity.minus(rest).minus(expected(byHand)));
+	return {
+		parts,
+		add: (key: RowKey, quantity: Decimal) =>
+			parts.set(rowKey(key), {
+				key,
+				quantity: quantity.plus(parts.get(rowKey(key))?.quantity ?? 0),
+			}),
+		rows: () =>
+			[...parts.values()].map(({ key, quantity }): CountedRow => ({
+				expiresOn: key.expiresOn,
+				openedOn: key.openedOn,
+				lotId: key.lotId ?? null,
+				quantity: quantity.toString(),
+			})),
+	};
+}
+
+/// The rows of a count by an app that knows no lots: it shows those with the
+/// same dates as one. The known lots get what they should have as far as it
+/// goes, the row without a lot gets the rest.
+function spreadDates(states: State[], row: CountedRow): CountedRow[] {
+	const { expiresOn, openedOn } = row;
+	const same = states.filter((r) => datesKey(r) === datesKey(row));
+	const spread = beyondHand(same.filter(isHeld), new Decimal(row.quantity));
+	let { rest } = spread;
+	const { parts, add, rows } = partsOf();
+	for (const { row, quantity } of spread.shown) add(row, quantity);
+	for (const r of spread.open.filter((r) => r.lotId)) {
+		let take = Decimal.max(Decimal.min(r.expected, rest), 0);
+		if (r.serial) take = take.floor();
+		rest = rest.minus(take);
+		add(r, take);
+	}
+	if (!rest.isZero() || !parts.size || same.some((r) => !r.lotId))
+		add({ expiresOn, openedOn }, rest);
+	return rows();
+}
+
+/// The unopened goods of a lot on its rows as they are at the time of the
+/// count: each gets what it should have, the rest goes to the earliest date.
+/// Those with a date first, so that the order never depends on ids.
+function spreadPile(states: State[], pile: CountedRow): CountedRow[] {
+	const { lotId, expiresOn } = pile;
+	const same = fefo(
+		states
+			.filter((r) => r.lotId === lotId && !r.openedOn)
+			.sort((a, b) => Number(!a.expiresOn) - Number(!b.expiresOn))
+	);
+	// Goods are not found where nothing lies any more.
+	const spread = beyondHand(same.filter(isHeld), new Decimal(pile.quantity));
+	const { open } = spread;
+	let { rest } = spread;
+	const { parts, add, rows } = partsOf();
+	for (const r of same) if (!isHeld(r)) add(r, ZERO);
+	for (const { row, quantity } of spread.shown) add(row, quantity);
 	for (const r of open) {
 		const take = Decimal.max(Decimal.min(r.expected, rest), 0);
 		rest = rest.minus(take);
@@ -322,12 +355,7 @@ function spreadPile(states: State[], pile: CountedRow): CountedRow[] {
 				open[0] ?? { lotId, expiresOn, openedOn: null },
 			rest
 		);
-	return [...parts.values()].map(({ key, quantity }) => ({
-		expiresOn: key.expiresOn,
-		openedOn: null,
-		lotId,
-		quantity: quantity.toString(),
-	}));
+	return rows();
 }
 
 /// What a count means for the rows. A row counted by hand after it already has
