@@ -1,4 +1,7 @@
+import { ownerOfSpace } from '../../services/ProductService.js';
+import { ErrorCodes } from '../../utils/ErrorCodes.js';
 import type { Context } from '../context.js';
+import { gqlError } from '../errors.js';
 import { assertProductRole } from './product.policy.js';
 import { assertSpaceRole } from './space.policy.js';
 
@@ -6,7 +9,7 @@ import { assertSpaceRole } from './space.policy.js';
 /// caller sees (never booked by a guessed id); a product by code or name is
 /// resolved by the service in the owner's whole catalog. A merged product
 /// counts as the one that was kept. What comes back from a project was taken
-/// from a space the caller may read.
+/// from a space of the same catalog the caller may read.
 export async function assertBookingRole(
 	ctx: Pick<Context, 'user' | 'prisma'>,
 	input: {
@@ -28,4 +31,10 @@ export async function assertBookingRole(
 	} else {
 		await assertSpaceRole(ctx, input.spaceId, 'member');
 	}
+	if (
+		input.takenFromSpaceId &&
+		(await ownerOfSpace(input.takenFromSpaceId, ctx.prisma)) !==
+			(await ownerOfSpace(input.spaceId, ctx.prisma))
+	)
+		throw gqlError(ErrorCodes.NOT_FOUND);
 }

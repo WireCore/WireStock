@@ -1352,6 +1352,38 @@ describe('access', () => {
 		await ok(member, BOOK, { input });
 	});
 
+	it('nothing comes back from a space of another catalog', async () => {
+		const t = await setup();
+		const other = await signUpAndSignIn(app, {
+			email: 'other@example.com',
+		});
+		const theirs = await prisma.space.create({
+			data: {
+				name: 'Fremd',
+				modules: ['projects'],
+				mode: 'business',
+				ownerUserId: other.userId,
+				grants: { create: { userId: t.owner.userId, role: 'manager' } },
+			},
+		});
+		const cable = await t.product('Kabel');
+		await t.book('receive', cable, '10');
+		const { id: projectId } = await t.project('Neubau');
+		await t.book('consume', cable, '5', { projectId });
+		const from = async (takenFromSpaceId: string) =>
+			(
+				await gql(t.owner, BOOK, {
+					input: t.booking('receive', cable, '1', {
+						projectId,
+						takenFromSpaceId,
+					}),
+				})
+			).errors;
+		const unknown = await from(randomUUID());
+		expect(unknown![0]!.extensions.code).toBe('NOT_FOUND');
+		expect(await from(theirs.id)).toEqual(unknown);
+	});
+
 	it('without the module there is nothing new, and what is there stays readable', async () => {
 		const t = await setup();
 		const cable = await t.product('Kabel');
