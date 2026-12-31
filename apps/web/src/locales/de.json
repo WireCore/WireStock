@@ -646,7 +646,8 @@
 	"settings": {
 		"title": "Einstellungen",
 		"language": "Sprache",
-		"expiryDigest": "E-Mail über bald ablaufende Artikel und überfällige Geräte",
+		"expiryDigest": "E-Mail über bald ablaufende Artikel",
+		"expiryOverdueDigest": "E-Mail über bald ablaufende Artikel und überfällige Geräte",
 		"expiryDays": "Tage im Voraus",
 		"saved": "Einstellungen gespeichert.",
 		"general": "Allgemein",

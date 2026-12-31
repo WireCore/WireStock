@@ -11,6 +11,7 @@ import { authClient } from '../lib/authClient';
 import SettingsView from './SettingsView.vue';
 
 let locale = 'en';
+let overdueDevices = false;
 const calls: { name: string; variables: unknown }[] = [];
 vi.mock('../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode, variables: unknown) => {
@@ -18,7 +19,7 @@ vi.mock('../lib/graphql', () => ({
 		calls.push({ name, variables });
 		return Promise.resolve({
 			me: { id: 'u1', locale },
-			mySettings: { expiryDigest: true, expiryDays: 3 },
+			mySettings: { expiryDigest: true, expiryDays: 3, overdueDevices },
 			updateMySettings: { expiryDigest: false, expiryDays: 3 },
 		});
 	}),
@@ -53,6 +54,16 @@ it('shows general and reminders beside the connected devices', async () => {
 	]);
 	expect(wrapper.text()).toContain('Once a day, from 7 in the morning.');
 	expect(wrapper.text()).toContain('1 to 30 days');
+});
+
+it('speaks of overdue devices only to who has to do with them', async () => {
+	const longer = 'E-mail about items that expire soon and overdue devices';
+	const text = async () => (await mountView()).text();
+	expect(await text()).toContain('E-mail about items that expire soon');
+	expect(await text()).not.toContain('overdue devices');
+	overdueDevices = true;
+	expect(await text()).toContain(longer);
+	overdueDevices = false;
 });
 
 it('the days ahead are a whole number from 1 to 30', async () => {

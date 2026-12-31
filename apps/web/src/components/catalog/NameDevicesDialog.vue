@@ -18,6 +18,7 @@
 		refusedText,
 		sameCode,
 		splitCodes,
+		stillRefused,
 		type DeviceList,
 	} from '../../lib/devices';
 	import type { AssignmentRow } from '../../lib/assignments';
@@ -51,11 +52,18 @@
 	watch(serials, () => (problem.value = ''));
 
 	/// It is a device of its own again, not one of these goods.
-	function cameBack({ lot }: AssignmentRow) {
-		serials.value = codes.value.filter((c) => !sameCode(c, lot.code));
-		taken.value = [];
-		issued.value = [];
-		error.value = '';
+	async function cameBack(back: AssignmentRow) {
+		const rest = await stillRefused(
+			back,
+			taken.value,
+			issued.value,
+			props.spaceId,
+			props.product.id
+		);
+		serials.value = codes.value.filter((c) => !sameCode(c, back.lot.code));
+		taken.value = rest.codes;
+		issued.value = rest.issued;
+		error.value = rest.text;
 	}
 	function submit() {
 		const list = codes.value;

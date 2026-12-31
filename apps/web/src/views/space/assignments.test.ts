@@ -322,7 +322,18 @@ describe('the lists', () => {
 		modules = [];
 		counts = { open: 0, overdue: 0 };
 		await open('/s/s1');
-		expect(body.get('nav').text()).not.toContain(t('assignments.tab'));
+		expect(body.get('nav').text()).not.toContain('Handed out');
+	});
+
+	it('with something out, or with the module on, there is one', async () => {
+		modules = [];
+		await open('/s/s1');
+		expect(body.get('nav').text()).toContain('Handed out');
+		document.body.innerHTML = '';
+		modules = ['serials', 'assignments'];
+		counts = { open: 0, overdue: 0 };
+		await open('/s/s1');
+		expect(body.get('nav').text()).toContain('Handed out');
 	});
 });
 
@@ -484,9 +495,10 @@ describe('handing out', () => {
 		state.error = { code: 'VALIDATION', reason: 'DUE_PAST' };
 		await get('issue-form').trigger('submit');
 		await flushPromises();
-		expect(tidy(get('issue-form').text())).toContain(
-			t('errors.reasons.DUE_PAST')
-		);
+		const error = 'The return cannot be before today.';
+		expect(text('issue-due')).toContain(error);
+		// Nowhere else.
+		expect(tidy(get('issue-form').text()).split(error)).toHaveLength(2);
 	});
 });
 
@@ -614,9 +626,15 @@ describe('where a device shows', () => {
 			device: device('SN-1', { status: 'issued', stockItem: null }),
 		});
 		await open('/s/s1/devices/lot-SN-1');
-		expect(text('device-not-here')).toBe(t('devices.statusText.issued'));
+		expect(text('device-not-here')).toBe('This device is handed out.');
 		expect(has('device-person')).toBe(false);
 		expect(has('device-return')).toBe(false);
+		document.body.innerHTML = '';
+		state.answers.Device = () => ({ device: out('SN-1') });
+		await open('/s/s1/devices/lot-SN-1');
+		expect(has('device-not-here')).toBe(false);
+		expect(text('device-person')).toContain('Sophie Lange');
+		expect(has('device-return')).toBe(true);
 	});
 
 	const product = {

@@ -20,7 +20,7 @@
 		toast,
 	} from '@wirecore/wirelayer-vue';
 	import type { AssignmentRow } from '../../lib/assignments';
-	import { MAX_SERIALS, refusedText } from '../../lib/devices';
+	import { MAX_SERIALS, refusedText, stillRefused } from '../../lib/devices';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { bestBefore, dayText, lotLabel } from '../../lib/lots';
@@ -131,6 +131,19 @@
 	const error = ref('');
 	/// Handed out meanwhile.
 	const issued = ref<AssignmentRow[]>([]);
+	const out = ref<string[]>([]);
+	async function cameBack(back: AssignmentRow) {
+		const rest = await stillRefused(
+			back,
+			out.value,
+			issued.value,
+			props.spaceId,
+			product.id
+		);
+		out.value = rest.codes;
+		issued.value = rest.issued;
+		error.value = rest.text;
+	}
 	const invalid = ref<'' | 'devices' | 'quantity' | 'location'>('');
 	watch([ticked, from, quantity, toLocation], () => (invalid.value = ''), {
 		deep: true,
@@ -219,6 +232,7 @@
 				);
 				error.value = refusal.text;
 				issued.value = refusal.issued;
+				out.value = codes;
 			} else
 				error.value =
 					reason === 'SERIAL_NOT_IN_STOCK' && codes?.length
@@ -253,7 +267,7 @@
 						<ReturnButton
 							:issued="issued"
 							:location-id="location.id"
-							@returned="error = ''"
+							@returned="cameBack"
 						/> </template
 				></Alert>
 				<Field

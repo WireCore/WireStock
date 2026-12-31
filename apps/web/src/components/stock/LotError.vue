@@ -8,8 +8,8 @@
 
 	/// Why a receipt was refused, with the way on.
 	const props = defineProps<{ entry: LotEntry; title?: string }>();
-	/// `solved`: the message is dealt with. `without`: book it so.
-	const emit = defineEmits<{ solved: []; without: [] }>();
+	/// `solved`: dealt with, but for what `left` says. `without`: book it so.
+	const emit = defineEmits<{ solved: [left: string]; without: [] }>();
 	const { t } = useI18n();
 	const way = computed(() =>
 		props.entry.knownDate
@@ -20,7 +20,7 @@
 					}),
 					run: () => {
 						props.entry.takeKnownDate();
-						emit('solved');
+						emit('solved', '');
 					},
 				}
 			: props.entry.taken.length
@@ -29,7 +29,7 @@
 						label: t('devices.dropTaken', props.entry.taken.length),
 						run: () => {
 							props.entry.dropTaken();
-							emit('solved');
+							emit('solved', '');
 						},
 					}
 				: props.entry.refused && props.entry.tracking !== 'none'
@@ -54,12 +54,7 @@
 			<!-- What came back with its return is not received as well. -->
 			<ReturnButton
 				:issued="entry.issued"
-				@returned="
-					(a) => {
-						entry.dropTaken([a.lot.code]);
-						emit('solved');
-					}
-				"
+				@returned="async (a) => emit('solved', await entry.cameBack(a))"
 			/>
 			<Button
 				variant="outline"

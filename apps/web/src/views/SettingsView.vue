@@ -119,7 +119,13 @@
 						:description="t('settings.expiryDigestHint')"
 						data-testid="expiry-digest"
 						@update:checked="(on: boolean) => (expiryDigest = on)"
-						>{{ t('settings.expiryDigest') }}</Switch
+						>{{
+							t(
+								data?.mySettings.overdueDevices
+									? 'settings.expiryOverdueDigest'
+									: 'settings.expiryDigest'
+							)
+						}}</Switch
 					>
 					<Field
 						:label="t('settings.expiryDays')"

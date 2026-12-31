@@ -646,7 +646,8 @@
 	"settings": {
 		"title": "Settings",
 		"language": "Language",
-		"expiryDigest": "E-mail about items that expire soon and overdue devices",
+		"expiryDigest": "E-mail about items that expire soon",
+		"expiryOverdueDigest": "E-mail about items that expire soon and overdue devices",
 		"expiryDays": "Days ahead",
 		"saved": "Settings saved.",
 		"general": "General",

@@ -720,7 +720,7 @@
 				v-if="error"
 				:entry="lot"
 				:title="step === 'details' ? t('stock.bookFailed') : undefined"
-				@solved="error = ''"
+				@solved="(left) => (error = left)"
 				@without="submit"
 				>{{ error }}</LotError
 			>

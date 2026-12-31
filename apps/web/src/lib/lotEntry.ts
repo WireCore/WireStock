@@ -7,6 +7,7 @@ import {
 	sameCode,
 	splitCodes,
 	refusedText,
+	stillRefused,
 } from './devices';
 import type { AssignmentRow } from './assignments';
 import { errorText } from './errorText';
@@ -207,8 +208,7 @@ export function useLotEntry(options: {
 		setExpiresOn(knownDate.value);
 		knownDate.value = '';
 	}
-	/// Takes the refused numbers out, or the one that came back with its return,
-	/// and their pieces with them.
+	/// Takes the refused numbers out, and their pieces with them.
 	function dropTaken(list = taken.value) {
 		serials.value = codes().filter(
 			(c) => !list.some((o) => sameCode(o, c))
@@ -216,6 +216,21 @@ export function useLotEntry(options: {
 		taken.value = [];
 		issued.value = [];
 		if (serials.value.length) options.setCount(serials.value.length);
+	}
+	/// One came back with its return, so it is not received as well. What is still
+	/// to say about the others.
+	async function cameBack(back: AssignmentRow): Promise<string> {
+		const rest = await stillRefused(
+			back,
+			taken.value,
+			issued.value,
+			options.spaceId,
+			options.product()?.id
+		);
+		dropTaken([back.lot.code]);
+		taken.value = rest.codes;
+		issued.value = rest.issued;
+		return rest.text;
 	}
 	/// After a refusal: the goods come in without a batch or number.
 	function goWithout() {
@@ -251,6 +266,7 @@ export function useLotEntry(options: {
 		refuse,
 		takeKnownDate,
 		dropTaken,
+		cameBack,
 		goWithout,
 	});
 }

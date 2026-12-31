@@ -276,3 +276,23 @@ export async function refusedText(
 			: [],
 	};
 }
+
+/// What is left of such a refusal once one of the devices came back. `text` is
+/// empty when that was the last one.
+export async function stillRefused(
+	back: AssignmentRow,
+	codes: string[],
+	issued: readonly AssignmentRow[],
+	spaceId: string,
+	productId: string | undefined
+) {
+	const left = codes.filter((c) => !sameCode(c, back.lot.code));
+	return {
+		codes: left,
+		issued: issued.filter((a) => a.id !== back.id),
+		text: left.length
+			? (await refusedText('SERIAL_ISSUED', spaceId, productId, left))
+					.text
+			: '',
+	};
+}

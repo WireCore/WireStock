@@ -522,7 +522,7 @@
 								v-if="refusal"
 								:entry="lot"
 								:title="t('stock.bookFailed')"
-								@solved="refusal = ''"
+								@solved="(left) => (refusal = left)"
 								@without="submitCheck"
 								>{{ refusal }}</LotError
 							>

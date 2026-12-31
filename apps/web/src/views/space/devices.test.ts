@@ -205,6 +205,52 @@ async function open(
 	return { wrapper, router };
 }
 type Page = Awaited<ReturnType<typeof open>>['wrapper'];
+
+/// The server refuses the next booking: these are handed out, `A` to Jo-A.
+function handedOut(...codes: string[]) {
+	const out = codes.map((code) => ({
+		...device(code, 'issued'),
+		assignment: {
+			id: `a-${code}`,
+			spaceId: 's1',
+			lot: lotOf(code),
+			product: { id: drill.id, name: drill.name },
+			person: { userId: null, name: `Jo-${code}` },
+		},
+	}));
+	state.answers.Devices = (vars) =>
+		list(out.filter((d) => (vars.codes as string[]).includes(d.lot.code)));
+	state.error = { code: 'VALIDATION', reason: 'SERIAL_ISSUED', codes };
+}
+/// Books the offered return, which is of this device.
+async function takeBack(code: string) {
+	giveBack.mockClear();
+	await click('return-issued');
+	const [[assignment, options]] = giveBack.mock.calls as [
+		[object, { locationId?: string; done: (to: string) => void }],
+	];
+	expect(assignment).toMatchObject({ lot: { code } });
+	options.done('l1');
+	await flushPromises();
+	return options;
+}
+/// Both are named and offered, after the first return still the other one.
+async function bothComeBack(changed: () => void = () => undefined) {
+	expect(tidy(body.text())).toContain(
+		'Handed out, not back yet: A (handed out to Jo-A), B (handed out to Jo-B).'
+	);
+	expect(text('return-issued')).toBe('Return of A');
+	const options = await takeBack('A');
+	expect(tidy(body.text())).toContain(
+		'Handed out, not back yet: B (handed out to Jo-B).'
+	);
+	expect(text('return-issued')).toBe('Book return');
+	changed();
+	await takeBack('B');
+	expect(body.text()).not.toContain('not back yet');
+	expect(has('return-issued')).toBe(false);
+	return options;
+}
 async function scan(wrapper: Page, code: string) {
 	wrapper.findComponent(BarcodeScanner).vm.$emit('detected', code);
 	await flushPromises();
@@ -404,37 +450,17 @@ describe('receiving', () => {
 		expect(second!.movementId).toBe(first!.movementId);
 	});
 
-	it('one that is handed out: says so; with its return it leaves the receipt', async () => {
-		await receive({}, '2');
-		await fill('A', 'B');
-		const out = {
-			id: 'a1',
-			spaceId: 's1',
-			lot: lotOf('A'),
-			product: { id: drill.id, name: drill.name },
-			person: { userId: null, name: 'Jo' },
-		};
-		state.answers.Devices = () =>
-			list([{ ...device('A', 'issued'), assignment: out }]);
-		state.error = {
-			code: 'VALIDATION',
-			reason: 'SERIAL_ISSUED',
-			codes: ['A'],
-		};
+	it('those handed out: says so; with its return each leaves the receipt', async () => {
+		await receive({}, '3');
+		await fill('A', 'B', 'C');
+		handedOut('A', 'B');
 		await submit();
-		expect(tidy(body.text())).toContain(
-			t('devices.areIssued', { list: 'A (handed out to Jo)' })
-		);
-		expect(serials()).toEqual(['A', 'B']);
-		await click('return-issued');
-		const [[assignment, options]] = giveBack.mock.calls as [
-			[object, { done: (to: string) => void }],
-		];
-		expect(assignment).toEqual(out);
-		options.done('l1');
-		await flushPromises();
-		expect(serials()).toEqual(['B']);
-		expect(has('return-issued')).toBe(false);
+		expect(serials()).toEqual(['A', 'B', 'C']);
+		await bothComeBack(() => {
+			expect(serials()).toEqual(['B', 'C']);
+			expect(has('drop-taken')).toBe(true);
+		});
+		expect(serials()).toEqual(['C']);
 	});
 
 	it.each(['MODULE_OFF', 'NOT_TRACKED'])(
@@ -602,6 +628,25 @@ describe('withdrawing and moving', () => {
 		expect(tidy(body.text())).toContain('Not here any more: B.');
 		expect(text('devices-chosen')).toBe('2 of 3 chosen');
 	});
+
+	it.each(['consume', 'move'])(
+		'%s: offers the return of those handed out meanwhile, here',
+		async (type) => {
+			await openBooking(type);
+			if (type === 'move') await get('to-location').setValue('l2');
+			await tick('B');
+			handedOut('A', 'B');
+			await submit();
+			const { locationId } = await bothComeBack();
+			expect(locationId).toBe('l1');
+			// They lie here again and stay ticked.
+			await submit();
+			expect(sent('Book')[1]).toMatchObject({
+				type,
+				lotIds: ['lot-A', 'lot-B'],
+			});
+		}
+	);
 
 	it('goods without a number are taken as such', async () => {
 		await openBooking('consume', row(null, '4'));
@@ -1131,6 +1176,19 @@ describe('the serial numbers of a product', () => {
 		});
 	});
 
+	it('numbers that are handed out come back and are not given again', async () => {
+		await show();
+		await click('name-devices');
+		for (const [i, code] of ['A', 'B', 'N'].entries())
+			await all('serial').at(i)!.setValue(code);
+		handedOut('A', 'B');
+		await submit('name-submit');
+		await bothComeBack(() =>
+			expect(serials().filter(Boolean)).toEqual(['B', 'N'])
+		);
+		expect(serials().filter(Boolean)).toEqual(['N']);
+	});
+
 	it.each([
 		[['serials'], 'serial', 0, true],
 		[['serials'], 'none', 1, true],
@@ -1393,6 +1451,15 @@ describe('checking off a tracked product of the shopping list', () => {
 			quantity: '2',
 			lotCodes: ['A', 'B'],
 		});
+	});
+
+	it('numbers that are handed out come back and leave the receipt', async () => {
+		await check('serial');
+		await all('serial').at(0)!.setValue('A');
+		await all('serial').at(1)!.setValue('B');
+		handedOut('A', 'B');
+		await finish();
+		await bothComeBack(() => expect(serials()).toEqual(['B']));
 	});
 
 	it('asks for the batch', async () => {
