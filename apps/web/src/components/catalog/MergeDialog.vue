@@ -106,6 +106,8 @@
 		queryKey: ['customFields', props.spaceId],
 		queryFn: () => gql(customFieldsQuery, { spaceId: props.spaceId }),
 	});
+	const mergeText = (hidden: boolean, same: boolean) =>
+		!hidden ? 'Kept' : same ? 'SameHidden' : 'KeptHidden';
 	const customFields = computed(() => {
 		const { customFieldsFilled = [], customFieldsKept = [] } =
 			chosen.value?.mergePreview ?? {};
@@ -118,17 +120,20 @@
 			return field ? [{ id: fieldId, text: say(field) }] : [];
 		};
 		return [
-			...customFieldsFilled.flatMap(({ fieldId, value }) =>
+			...customFieldsFilled.flatMap(({ fieldId, value, hidden }) =>
 				text(fieldId, (f) =>
-					t('customFields.mergeFilled', {
-						name: f.name,
-						value: valueText(f, value),
-					})
+					t(
+						`customFields.merge${hidden ? 'FilledHidden' : 'Filled'}`,
+						{
+							name: f.name,
+							value: valueText(f, value),
+						}
+					)
 				)
 			),
-			...customFieldsKept.flatMap(({ fieldId, keep, drop }) =>
+			...customFieldsKept.flatMap(({ fieldId, keep, drop, hidden }) =>
 				text(fieldId, (f) =>
-					t('customFields.mergeKept', {
+					t(`customFields.merge${mergeText(hidden, keep === drop)}`, {
 						name: f.name,
 						kept: valueText(f, keep),
 						lost: valueText(f, drop),

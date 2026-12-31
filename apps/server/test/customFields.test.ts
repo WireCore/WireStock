@@ -83,7 +83,7 @@ const PREVIEW = `query ($spaceId: ID!, $rows: [ImportRowInput!]!, $numberFormat:
 	importPreview(spaceId: $spaceId, rows: $rows, numberFormat: $numberFormat) { rows { action reason field kept unchanged } } }`;
 const IMPORT = `mutation ($input: ImportRowsInput!) { importRows(input: $input) { outcome reason field } }`;
 const MERGE_PREVIEW = `query ($spaceId: ID!, $keepId: ID!, $dropId: ID!) { mergePreview(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) {
-	customFieldsFilled { fieldId value } customFieldsKept { fieldId keep drop } } }`;
+	customFieldsFilled { fieldId value hidden } customFieldsKept { fieldId keep drop hidden } } }`;
 const MERGE = `mutation ($spaceId: ID!, $keepId: ID!, $dropId: ID!) { mergeProducts(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) ${PRODUCT} }`;
 const CHANGES = `query ($spaceId: ID!, $since: String) { changes(spaceId: $spaceId, since: $since) {
 	cursor customFields ${FIELD} deletedCustomFieldIds products ${PRODUCT} } }`;
@@ -223,6 +223,8 @@ describe('a value', () => {
 		['date', '2027-02-29', null],
 		['date', '29.02.2028', null],
 		['date', '0999-01-01', null],
+		['date', '1000-01-01', '1000-01-01'],
+		['date', '9999-12-31', '9999-12-31'],
 		['choice', 'a', 'a'],
 		['choice', 'IP20', null],
 		['choice', 'b', null],
@@ -406,6 +408,53 @@ describe('definitions', () => {
 		});
 	});
 
+	it('keep a choice that is removed and typed again in one edit', async () => {
+		const t = await setup();
+		const ip = await t.field('Schutzart', 'choice', {
+			choices: [{ name: 'IP20' }, { name: 'IP44' }],
+		});
+		const [a, b] = [choice(ip, 'IP20'), choice(ip, 'IP44')];
+		const box = await t.product('Dose', { [ip.id]: a });
+		const now = await ok<Field>(t.owner, UPDATE, {
+			spaceId: t.spaceId,
+			id: ip.id,
+			input: {
+				choices: [{ id: b, name: 'IP44' }, { name: 'ip20' }],
+				revision: 1,
+			},
+		});
+		expect(now.choices).toEqual([
+			{ id: b, name: 'IP44', removed: false },
+			{ id: a, name: 'ip20', removed: false },
+		]);
+		expect(await t.stored(box)).toEqual({ [ip.id]: a });
+		// The name of one that stays under another name is free for a new one.
+		const swapped = await ok<Field>(t.owner, UPDATE, {
+			spaceId: t.spaceId,
+			id: ip.id,
+			input: {
+				choices: [{ id: a, name: 'IP44' }, { name: 'IP20' }],
+				revision: 2,
+			},
+		});
+		expect(swapped.choices[0]).toMatchObject({ id: a, name: 'IP44' });
+		expect([a, b]).not.toContain(swapped.choices[1]!.id);
+	});
+
+	it('have names without line breaks and control characters', async () => {
+		const t = await setup();
+		const f = await t.field(' Schutz\r\nart\u0000 ', 'choice', {
+			choices: [{ name: 'IP\t20' }, { name: 'IP\u202844' }],
+		});
+		expect(f.name).toBe('Schutz art');
+		expect(names(f.choices)).toEqual(['IP 20', 'IP 44']);
+		const only = await gql(t.owner, CREATE, {
+			spaceId: t.spaceId,
+			input: { name: '\n\u0007', type: 'text' },
+		});
+		expect(reasonOf(only)).toBe('VALIDATION');
+	});
+
 	it('are created once by two at the same time', async () => {
 		const t = await setup();
 		const all = await Promise.all(
@@ -534,6 +583,49 @@ describe('values of a product', () => {
 		);
 		expect(fields.map((f) => f.field)).toContain(`custom:${day.id}`);
 	});
+
+	it('are still known by who gave them after a renaming', async () => {
+		const t = await setup();
+		const ip = await t.field('Schutzart', 'choice', {
+			choices: [{ name: 'IP20' }, { name: 'IP44' }],
+		});
+		const sheet = await t.field('Datenblatt', 'text');
+		const a = choice(ip, 'IP20');
+		const id = await t.product('Dose');
+		await t.save(id, {
+			customFields: [
+				{ fieldId: ip.id, value: a },
+				{ fieldId: sheet.id, value: 'DB-1' },
+			],
+		});
+		const who = async () =>
+			(
+				await ok<{ fields: { field: string }[] }>(t.owner, WHO, {
+					spaceId: t.spaceId,
+					productId: id,
+				})
+			).fields
+				.map((f) => f.field)
+				.sort();
+		const given = [`custom:${ip.id}`, `custom:${sheet.id}`].sort();
+		expect(await who()).toEqual(given);
+		for (const [field, more] of [
+			[ip, { choices: [{ id: a, name: 'IP 20' }] }],
+			[sheet, {}],
+		] as const)
+			await ok(t.owner, UPDATE, {
+				spaceId: t.spaceId,
+				id: field.id,
+				input: { name: `${field.name} neu`, revision: 1, ...more },
+			});
+		expect(await who()).toEqual(given);
+		// A value that came another way is nobody's.
+		await prisma.product.update({
+			where: { id },
+			data: { customFields: { [ip.id]: a, [sheet.id]: 'DB-2' } },
+		});
+		expect(await who()).toEqual([`custom:${ip.id}`]);
+	});
 });
 
 describe('the filter', () => {
@@ -628,6 +720,58 @@ describe('files', () => {
 		expect((await t.csv(t.owner, 'en'))[0]).toMatch(
 			/,Menge \(custom field\),/
 		);
+	});
+
+	it.each([[false], [true]])(
+		'have titles that no two columns share (turned: %s)',
+		async (turned) => {
+			const t = await setup();
+			const all = [
+				'Menge',
+				'Menge (eigenes Feld)',
+				'menge (Eigenes Feld 2)',
+				'Gewicht',
+				'Gewicht (custom field)',
+			];
+			for (const name of turned ? all.reverse() : all)
+				await t.field(name, 'text');
+			const titles = (await t.csv())[0]!.split(';').slice(-5);
+			// Its own name stays with each; "Menge" is a title of ours.
+			expect(turned ? titles.reverse() : titles).toEqual([
+				'Menge (eigenes Feld 3)',
+				'Menge (eigenes Feld)',
+				'menge (Eigenes Feld 2)',
+				'Gewicht',
+				'Gewicht (custom field)',
+			]);
+		}
+	);
+
+	it('take any day a custom date can have', async () => {
+		const t = await setup();
+		const end = await t.field('Ende', 'date');
+		const id = await t.product('Dose');
+		const input = (value: string) => ({
+			spaceId: t.spaceId,
+			numberFormat: 'comma',
+			rows: [
+				{
+					line: 2,
+					name: 'Dose',
+					customFields: [{ fieldId: end.id, value }],
+				},
+			],
+		});
+		const { rows } = await ok<{ rows: { reason: string }[] }>(
+			t.owner,
+			PREVIEW,
+			input('31.12.0999')
+		);
+		expect(rows[0]!.reason).toBe('DATE');
+		await ok(t.owner, IMPORT, {
+			input: { ...input('31.12.9999'), importId: uuidv7() },
+		});
+		expect(await t.stored(id)).toEqual({ [end.id]: '9999-12-31' });
 	});
 
 	it('come back with the same values', async () => {
@@ -821,8 +965,11 @@ it('a merge fills what is empty, keeps the rest, and says so before', async () =
 	await ok(t.owner, DELETE, { spaceId: t.spaceId, id: gone.id, revision: 1 });
 	const pair = { spaceId: t.spaceId, keepId, dropId };
 	expect(await ok(t.owner, MERGE_PREVIEW, pair)).toEqual({
-		customFieldsFilled: [{ fieldId: b.id, value: 'filled' }],
-		customFieldsKept: [{ fieldId: a.id, keep: 'ours', drop: 'theirs' }],
+		customFieldsFilled: [{ fieldId: b.id, value: 'filled', hidden: false }],
+		// "Nur Werkzeug" was hidden at both: nobody misses it.
+		customFieldsKept: [
+			{ fieldId: a.id, keep: 'ours', drop: 'theirs', hidden: false },
+		],
 	});
 	await ok(t.owner, MERGE, pair);
 	expect(await t.stored(keepId)).toEqual({
@@ -833,6 +980,56 @@ it('a merge fills what is empty, keeps the rest, and says so before', async () =
 		[gone.id]: 'old',
 	});
 	expect((await t.log()).flatMap((e) => e.what)).toContain('B: – → „filled“');
+});
+
+it('a merge says what the category of the kept product hides', async () => {
+	const t = await setup();
+	const tool = (name: string) =>
+		t.field(name, 'text', { categories: ['Werkzeug'] });
+	const [only, both, same, mine] = [
+		await tool('Nur dort'),
+		await tool('Beide'),
+		await tool('Gleich'),
+		await tool('Nur hier'),
+	];
+	const plain = await t.product('Bohrer', {
+		[both.id]: 'k',
+		[same.id]: 's',
+		[mine.id]: 'm',
+	});
+	const drill = await t.product(
+		'Bohrer alt',
+		{ [only.id]: 'd', [both.id]: 'd', [same.id]: 's' },
+		'werkzeug'
+	);
+	const preview = (keepId: string, dropId: string) =>
+		ok(t.owner, MERGE_PREVIEW, { spaceId: t.spaceId, keepId, dropId });
+	expect(await preview(plain, drill)).toEqual({
+		customFieldsFilled: [{ fieldId: only.id, value: 'd', hidden: true }],
+		customFieldsKept: [
+			{ fieldId: both.id, keep: 'k', drop: 'd', hidden: true },
+			{ fieldId: same.id, keep: 's', drop: 's', hidden: true },
+		],
+	});
+	// The other way round everything shows.
+	expect(await preview(drill, plain)).toEqual({
+		customFieldsFilled: [{ fieldId: mine.id, value: 'm', hidden: false }],
+		customFieldsKept: [
+			{ fieldId: both.id, keep: 'd', drop: 'k', hidden: false },
+		],
+	});
+	await ok(t.owner, MERGE, {
+		spaceId: t.spaceId,
+		keepId: plain,
+		dropId: drill,
+	});
+	expect(await t.stored(plain)).toEqual({
+		[only.id]: 'd',
+		[both.id]: 'k',
+		[same.id]: 's',
+		[mine.id]: 'm',
+	});
+	expect((await t.one(plain)).category).toBeNull();
 });
 
 it('changes bring definitions and what became of them', async () => {

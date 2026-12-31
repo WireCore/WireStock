@@ -8,11 +8,13 @@ export const catalogQuery = graphql(`
 		$spaceId: ID!
 		$search: String
 		$customField: CustomFieldFilter
+		$take: Int
 	) {
 		products(
 			spaceId: $spaceId
 			search: $search
 			customField: $customField
+			take: $take
 		) {
 			id
 			name
@@ -461,11 +463,13 @@ export const mergePreviewQuery = graphql(`
 			customFieldsFilled {
 				fieldId
 				value
+				hidden
 			}
 			customFieldsKept {
 				fieldId
 				keep
 				drop
+				hidden
 			}
 		}
 	}

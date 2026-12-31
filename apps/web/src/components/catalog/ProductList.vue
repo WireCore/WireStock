@@ -32,18 +32,22 @@
 	const fields = computed(() => defined.value?.customFields ?? []);
 	const filter = ref<FieldFilter>();
 
+	/// One more is asked for, to know whether there are more.
+	const SHOWN = 50;
 	const search = ref('');
 	const { data, error } = useQuery({
 		queryKey: computed(() => [
 			'catalog',
 			props.spaceId,
 			search.value,
-			...(filter.value ? [filter.value] : []),
+			filter.value ?? null,
+			SHOWN + 1,
 		]),
 		queryFn: () =>
 			gql(catalogQuery, {
 				spaceId: props.spaceId,
 				search: search.value || null,
+				take: SHOWN + 1,
 				...(filter.value && { customField: filter.value }),
 			}),
 	});
@@ -52,7 +56,8 @@
 		if ((e as GqlError | null)?.reason === 'FIELD_GONE')
 			void queryClient.invalidateQueries({ queryKey: ['customFields'] });
 	});
-	const products = computed(() => data.value?.products ?? []);
+	const products = computed(() => data.value?.products.slice(0, SHOWN) ?? []);
+	const more = computed(() => (data.value?.products.length ?? 0) > SHOWN);
 </script>
 
 <template>
@@ -91,6 +96,9 @@
 		<Alert v-if="error" status="danger">{{ errorText(error) }}</Alert>
 		<p v-else-if="data && !products.length" class="text-muted">
 			{{ t('stock.noMatch') }}
+		</p>
+		<p v-if="more" class="text-sm text-muted" data-testid="catalog-more">
+			{{ t('catalog.more', { n: SHOWN }) }}
 		</p>
 		<ul class="flex flex-col gap-1">
 			<li v-for="p in products" :key="p.id">

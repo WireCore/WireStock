@@ -71,7 +71,8 @@
 	);
 
 	const { data: known, error: categoriesError } = useQuery({
-		queryKey: ['catalog', props.spaceId, 'categories'],
+		// Not a text there: that is a search.
+		queryKey: ['catalog', props.spaceId, { of: 'categories' }],
 		queryFn: () => gql(productCategoriesQuery, { spaceId: props.spaceId }),
 	});
 	const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
@@ -148,7 +149,13 @@
 	/// Asks when choices go that articles have. Counted when it is saved.
 	async function mayRemove(field: CustomField) {
 		const gone = field.choices.filter(
-			(c) => !c.removed && !taken.value.some((now) => now.id === c.id)
+			(c) =>
+				!c.removed &&
+				// Typed again it is the same choice.
+				!taken.value.some(
+					(now) =>
+						now.id === c.id || (!now.id && same(now.name, c.name))
+				)
 		);
 		if (!gone.length) return true;
 		const { customFieldUsage } = await gql(customFieldUsageQuery, {

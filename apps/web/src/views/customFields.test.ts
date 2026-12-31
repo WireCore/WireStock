@@ -11,6 +11,7 @@ import { createPinia } from 'pinia';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+	choose as chooseWay,
 	confirm,
 	DatePicker,
 	FileUpload,
@@ -44,6 +45,7 @@ vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	toast: vi.fn(),
 	confirm: vi.fn(() => Promise.resolve(state.confirmed)),
+	choose: vi.fn(() => Promise.resolve('confirm')),
 }));
 vi.mock('../lib/importDraft', () => ({
 	loadDraft: () => Promise.resolve(undefined),
@@ -173,6 +175,7 @@ beforeEach(() => {
 	state.calls = [];
 	state.errors.clear();
 	vi.mocked(confirm).mockClear();
+	vi.mocked(chooseWay).mockClear();
 	fields = [
 		field('ip', 'Rating', 'choice', {
 			choices: [
@@ -442,6 +445,19 @@ describe('the dialog', () => {
 		]);
 	});
 
+	it('does not ask about a choice that is typed again', async () => {
+		await open('/spaces/s1/fields');
+		await click('field-edit-ip');
+		await all('choice-remove').at(1)!.trigger('click');
+		await click('choice-add');
+		await setNth('field-choice', 1, ' ip44 ');
+		await submit();
+		expect(confirm).not.toHaveBeenCalled();
+		expect(sent('UpdateCustomField').at(-1)).toMatchObject({
+			input: { choices: [{ id: 'a', name: 'IP20' }, { name: 'ip44' }] },
+		});
+	});
+
 	it('shows what somebody else saved, and saves against it', async () => {
 		await open('/spaces/s1/fields');
 		await click('field-edit-sheet');
@@ -525,15 +541,26 @@ describe('the article', () => {
 		expect(input()).not.toHaveProperty('customFields');
 	});
 
-	it('asks for a required value here, and shows that it is missing', async () => {
+	it('shows that a required value is missing, and saves the rest without asking', async () => {
+		const shown = () => get('product-fields').text();
 		await open('/catalog');
 		await choose(2);
-		expect(get('product-fields').text()).toContain(
-			t('customFields.missingHint')
-		);
+		expect(shown()).toContain(t('customFields.missingHint'));
+		await set('custom-sheet', 'DB-1');
+		// Leaving for another dialog saves in the same way.
+		await click('merge');
+		expect(chooseWay).toHaveBeenCalledTimes(1);
+		expect(input()!.customFields).toEqual([
+			{ fieldId: 'sheet', value: 'DB-1' },
+		]);
+		wrapper.unmount();
+		document.body.innerHTML = '';
+		state.calls = [];
+		await open('/catalog');
+		await choose(2);
 		await save();
-		expect(sent('UpdateProduct')).toEqual([]);
-		expect(get('product-fields').text()).toContain(
+		expect(sent('UpdateProduct')).toHaveLength(1);
+		expect(document.body.textContent).not.toContain(
 			t('customFields.missing')
 		);
 		role = 'viewer';
@@ -545,6 +572,47 @@ describe('the article', () => {
 		);
 		expect(get('custom-sheet').attributes('disabled')).toBeDefined();
 		expect(has('manage-fields')).toBe(false);
+	});
+
+	it('does not let a required value be cleared, on no way out', async () => {
+		await open('/catalog');
+		await choose(0);
+		const amps = wrapper
+			.findAllComponents(NumberInput as Component)
+			.at(-1)!;
+		amps.vm.$emit('update:modelValue', null);
+		await flushPromises();
+		await save();
+		await click('merge');
+		expect(sent('UpdateProduct')).toEqual([]);
+		expect(get('product-fields').text()).toContain(
+			t('customFields.missing')
+		);
+		expect(document.activeElement).toBe(get('custom-amps').element);
+		amps.vm.$emit('update:modelValue', 6);
+		await flushPromises();
+		await save();
+		expect(input()!.customFields).toEqual([
+			{ fieldId: 'amps', value: '6' },
+		]);
+	});
+
+	it('does not ask for a field that another category brings', async () => {
+		fields[4] = field('sheet', 'Data sheet', 'text', {
+			categories: ['New'],
+			required: true,
+		});
+		await open('/catalog');
+		await choose(0);
+		const category = body
+			.findAll('[data-testid="product-data"] input')
+			.find((e) => (e.element as HTMLInputElement).value === 'Boxes')!;
+		await category.setValue('New');
+		expect(get('product-fields').text()).toContain(
+			t('customFields.missingHint')
+		);
+		await save();
+		expect(input()).toMatchObject({ category: 'New' });
 	});
 
 	it('keeps what was typed when a value or a field is refused', async () => {
@@ -691,6 +759,24 @@ describe('the filter', () => {
 		expect(body.findAll('li button[aria-pressed]')).toHaveLength(3);
 	});
 
+	it('says when there are more matches than the list shows', async () => {
+		const many = (n: number) =>
+			Array.from({ length: n }, (_, i) => ({
+				...products[0],
+				id: `m${i}`,
+			}));
+		const one = products[0];
+		products = many(50);
+		await open('/catalog');
+		expect(body.findAll('li button[aria-pressed]')).toHaveLength(50);
+		expect(has('catalog-more')).toBe(false);
+		products = [...many(50), one!];
+		await set('filter-field', 'ip');
+		expect(sent('Catalog').at(-1)!.take).toBe(51);
+		expect(body.findAll('li button[aria-pressed]')).toHaveLength(50);
+		expect(get('catalog-more').text()).toBe(t('catalog.more', { n: 50 }));
+	});
+
 	it('is not there without fields', async () => {
 		fields = [];
 		await open('/catalog');
@@ -755,6 +841,40 @@ it('the import maps, checks and names custom fields, also from the cache', async
 		`Rating: ${t('import.reasons.FIELD_CHOICE')}: IP99`
 	);
 	expect(get('import-kept').text()).toContain('Current');
+});
+
+it('the import has a word for a field that was deleted meanwhile', async () => {
+	state.answers.ImportPreview = () => ({
+		importPreview: {
+			productsLeft: null,
+			rows: [
+				{
+					line: 2,
+					action: 'update',
+					reason: null,
+					field: null,
+					productName: 'Box',
+					baseUnit: 'pc',
+					kept: ['custom:amps'],
+					unchanged: false,
+				},
+			],
+		},
+	});
+	const client = newClient();
+	await open('/import', client);
+	wrapper
+		.findComponent(FileUpload as Component)
+		.vm.$emit('filesChange', [new File(['Name;Current\nBox;2'], 'a.csv')]);
+	await vi.waitFor(() => expect(has('import-next')).toBe(true));
+	await body.get('form').trigger('submit');
+	await flushPromises();
+	expect(get('import-kept').text()).toContain('Current');
+	fields = [];
+	await client.invalidateQueries({ queryKey: ['customFields'] });
+	await flushPromises();
+	expect(get('import-kept').text()).not.toContain('custom:');
+	expect(get('import-kept').text()).toContain(t('customFields.deletedField'));
 });
 
 it('the personal settings lead to the fields of the own catalog', async () => {

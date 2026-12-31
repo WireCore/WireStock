@@ -95,10 +95,11 @@ All notable changes to WireStock. The format follows
   type choice, text, number, date or yes/no, for all categories or some, required or
   not. The way there is in the settings of a space, of an organization and of the
   account. The article in the catalog shows them and the catalog can be filtered by
-  one of them. A required field is asked for when an article is edited in the web,
-  never when goods are received, scanned or imported. The export of products has a
-  column for each field, the import fills empty ones. Merging fills what the kept
-  article lacks, the preview says so. The history names changes of fields and values.
+  one of them. The article shows when the value of a required field is missing; one
+  that is set cannot be cleared in the web, everything else is saved without asking.
+  The export of products has a column for each field, the import fills empty ones.
+  Merging fills what the kept article lacks, the preview says so, also what its
+  category will hide. The history names changes of fields and values.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get

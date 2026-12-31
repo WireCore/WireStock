@@ -138,21 +138,27 @@ export async function mergePreview(
 	});
 	const both = await ordersWithBoth(prisma, keepId, dropId);
 	const [kept, dropped] = [valuesOf(keep), valuesOf(drop)];
-	// Those that are hidden at the kept product say nothing here.
+	// A value that was hidden at both says nothing here.
 	const fields = (await liveFields(prisma, ownerWhere(ownerKey))).flatMap(
 		(f) => {
 			const value = dropped.get(f.id);
-			return value !== undefined && appliesTo(f, keep.category)
-				? [{ fieldId: f.id, keep: kept.get(f.id), drop: value }]
+			const hidden = !appliesTo(f, keep.category);
+			return value !== undefined &&
+				(!hidden || appliesTo(f, drop.category))
+				? [{ fieldId: f.id, keep: kept.get(f.id), drop: value, hidden }]
 				: [];
 		}
 	);
 	return {
 		customFieldsFilled: fields
 			.filter((f) => f.keep === undefined)
-			.map(({ fieldId, drop }) => ({ fieldId, value: drop })),
+			.map(({ fieldId, drop, hidden }) => ({
+				fieldId,
+				value: drop,
+				hidden,
+			})),
 		customFieldsKept: fields.filter(
-			(f) => f.keep !== undefined && f.keep !== f.drop
+			(f) => f.keep !== undefined && (f.hidden || f.keep !== f.drop)
 		),
 		sharedDrafts: both.filter((o) => o.status === 'draft').length,
 		sharedOrders: both.filter(

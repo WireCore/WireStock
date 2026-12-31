@@ -102,14 +102,14 @@ export function toFile(name: string, text: string): CsvFile {
 	const [header = [], ...rows] = parseCsv(text);
 	const failed = header.at(-1) === PROBLEM;
 	const own = failed || OWN.some((o) => header.join(';').startsWith(o));
+	// Our guard against formulas (`cell` of the export).
+	const plain = (cell: string) =>
+		own ? cell.replace(/^'(?=[=+\-@\t\r])/, '') : cell;
 	if (failed) header.pop();
 	const lines = rows
 		.map((cells, i) => ({
 			line: i + 2,
-			cells: own
-				? // Our guard against formulas (`cell` of the export).
-					cells.map((c) => c.replace(/^'(?=[=+\-@\t\r])/, ''))
-				: cells,
+			cells: cells.map(plain),
 		}))
 		.filter(({ cells }) => cells.some((c) => c.trim()));
 	if (!lines.length) throw new CsvError('EMPTY');
@@ -117,7 +117,7 @@ export function toFile(name: string, text: string): CsvFile {
 	return {
 		name,
 		separator: separatorOf(text),
-		header: header.map((h) => h.trim()),
+		header: header.map((h) => plain(h).trim()),
 		lines,
 	};
 }
@@ -242,14 +242,15 @@ const NAMES: Record<ImportField, string> = {
 export const FIELDS = Object.keys(NAMES) as ImportField[];
 
 /// The titles of our exports, as `NAMES`: a custom field of such a name gets
-/// `OWN_FIELD` behind it there (`fieldTitle` in ExportService.ts).
+/// `OWN_FIELD` behind it there (`fieldTitles` in ExportService.ts).
 const EXPORTED = new Set(
 	(
 		'name kategorie tags codes basiseinheit hersteller herstellernummer haltbarkeitintagen einheiten mindestbestand standardort haltbarkeitnachdemöffnenintagen produkt lagerort menge einheit mindestenshaltbarbis geöffnetam ' +
 		'category baseunit manufacturer manufacturernumber shelflifedays units minimumstock defaultlocation daysafteropening product location quantity unit bestbefore openedon'
 	).split(' ')
 );
-const OWN_FIELD = [' (eigenes feld)', ' (custom field)'];
+// eslint-disable-next-line security/detect-unsafe-regex -- one optional group, no nesting
+const OWN_FIELD = / \((?:eigenes feld|custom field)(?: \d+)?\)$/;
 
 /// A field per column, '' for none; the first column of a kind wins. A title that
 /// is the name of a custom field means that one, unless our exports use it.
@@ -268,17 +269,22 @@ export function suggest(
 		return key;
 	};
 	const titles = header.map((title) => title.toLowerCase());
-	// First the columns that can mean nothing else.
-	const marked = titles.map((title) => {
-		const end = OWN_FIELD.find((e) => title.endsWith(e));
-		return end && take(title.slice(0, -end.length));
-	});
+	const letters = (title: string) => title.replace(/[^\p{L}]/gu, '');
+	// First the exact names, then the columns that can mean nothing else.
+	const exact = titles.map((title) =>
+		EXPORTED.has(letters(title)) ? undefined : take(title)
+	);
+	const marked = titles.map(
+		(title, i) =>
+			exact.at(i) ??
+			(OWN_FIELD.test(title)
+				? take(title.replace(OWN_FIELD, ''))
+				: undefined)
+	);
 	return titles.map((title, i) => {
 		const found = marked.at(i);
 		if (found) return found;
-		const name = title.replace(/[^\p{L}]/gu, '');
-		const own = !EXPORTED.has(name) && take(title);
-		if (own) return own;
+		const name = letters(title);
 		for (const field of free) {
 			// eslint-disable-next-line security/detect-object-injection -- closed union
 			if (!name || !NAMES[field].split(' ').includes(name)) continue;

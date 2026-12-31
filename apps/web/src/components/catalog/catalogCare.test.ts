@@ -63,20 +63,31 @@ vi.mock('../../lib/graphql', () => ({
 				result: usage('p1', 'Milk', '7', 2),
 				sharedSuppliers: ['Dairy Ltd', 'Nord'],
 				batchSuppliers: [{ code: 'Z1', keep: 'Nord', drop: 'South' }],
-				// The other way round nothing is filled.
+				// The other way round the category hides them.
 				customFieldsFilled:
 					vars.keepId === 'p1'
-						? [{ fieldId: 'f1', value: '1234.5' }]
-						: [],
+						? [{ fieldId: 'f1', value: '1234.5', hidden: false }]
+						: [{ fieldId: 'f1', value: '7', hidden: true }],
 				customFieldsKept: [
 					vars.keepId === 'p1'
-						? { fieldId: 'f2', keep: 'a', drop: 'b' }
-						: { fieldId: 'f2', keep: 'b', drop: 'a' },
+						? { fieldId: 'f2', keep: 'a', drop: 'b', hidden: false }
+						: { fieldId: 'f2', keep: 'b', drop: 'a', hidden: true },
+					...(vars.keepId === 'p1'
+						? []
+						: [
+								{
+									fieldId: 'f3',
+									keep: 'x',
+									drop: 'x',
+									hidden: true,
+								},
+							]),
 				],
 			},
 			customFields: [
 				field('f1', 'Fat', 'number'),
 				field('f2', 'Shelf', 'choice'),
+				field('f3', 'Note', 'text'),
 			],
 			updateProduct: {
 				...milk,
@@ -198,7 +209,11 @@ it('says which custom fields are filled and which stay, for the one kept', async
 		'Shelf: “Top” stays, “Door” is dropped',
 	]);
 	await press('merge-keep-p2');
-	expect(said()).toEqual(['Shelf: “Door” stays, “Top” is dropped']);
+	expect(said()).toEqual([
+		'Taken over, but hidden because of the category: Fat “7”',
+		'Shelf: “Top” is dropped. “Door” stays, but hidden because of the category',
+		'Note: “x” stays, but hidden because of the category',
+	]);
 });
 
 it('says why two items cannot be merged', async () => {

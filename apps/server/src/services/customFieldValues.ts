@@ -59,12 +59,23 @@ export function shownValues<T extends FieldDefinition>(
 export const choiceName = (field: { choices: unknown }, id: string) =>
 	choicesOf(field).find((c) => c.id === id)?.name ?? id;
 
-/// How a field and its value are written in the change log.
+/// How a field and its value are written in the change log; `id` of a choice.
 export const toldValue = (field: FieldDefinition, value: string) => ({
 	field: field.name,
 	type: field.type,
-	value: field.type === 'choice' ? choiceName(field, value) : value,
+	...(field.type === 'choice'
+		? { value: choiceName(field, value), id: value }
+		: { value }),
 });
+
+/// What of it stays when the field or the choice is renamed.
+export function toldStored(told: unknown) {
+	if (!told) return null;
+	const { type, value, id } = told as ReturnType<typeof toldValue> & {
+		id?: string;
+	};
+	return `${type}:${id ?? value}`;
+}
 
 const MAX_TEXT = 1000;
 /// Exact in every client, also as a floating-point number.
@@ -89,7 +100,7 @@ export function normalValue(
 				: null;
 		case 'date': {
 			const day = new Date(`${value}T00:00:00Z`);
-			return /^[12]\d{3}-\d{2}-\d{2}$/.test(value) &&
+			return /^[1-9]\d{3}-\d{2}-\d{2}$/.test(value) &&
 				!Number.isNaN(day.getTime()) &&
 				day.toISOString().slice(0, 10) === value
 				? value

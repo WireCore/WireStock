@@ -178,13 +178,15 @@ function amount(
 }
 
 function dateOf(text: string, field: Field): Date {
-	const iso = /^([12]\d{3})-(\d{2})-(\d{2})$/.exec(text);
-	const de = /^(\d{1,2})\.(\d{1,2})\.([12]\d{3})$/.exec(text);
+	const iso = /^([1-9]\d{3})-(\d{2})-(\d{2})$/.exec(text);
+	const de = /^(\d{1,2})\.(\d{1,2})\.([1-9]\d{3})$/.exec(text);
 	const [y, m, d] = iso
 		? [iso[1], iso[2], iso[3]]
 		: de
 			? [de[3], de[2], de[1]]
 			: [];
+	// Only a custom field may mean "no end" by a late year.
+	if (y && y > '2999' && !field.startsWith('custom:')) fail('DATE', field);
 	const day = `${y}-${m?.padStart(2, '0')}-${d?.padStart(2, '0')}`;
 	const date = new Date(`${day}T00:00:00Z`);
 	// 31.02. would become a day in March.

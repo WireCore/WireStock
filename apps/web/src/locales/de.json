@@ -567,6 +567,7 @@
 		"projects": "Projekte (CSV)"
 	},
 	"catalog": {
+		"more": "Es gibt mehr als {n}, zu sehen sind die ersten. Eine genauere Suche zeigt die anderen.",
 		"title": "Katalog",
 		"search": "Artikel suchen",
 		"none": "Noch keine Artikel",
@@ -1028,7 +1029,7 @@
 		},
 		"format": "Zahlenformat",
 		"formatChoose": "Bitte wählen",
-		"formatHint": "So liest WireStock Mengen und Mindestbestände.",
+		"formatHint": "So liest WireStock Mengen, Mindestbestände und Zahlenfelder.",
 		"formatOpen": "Aus der Datei geht nicht hervor, wie ihre Zahlen gemeint sind. Wähle das passende Format: „{comma}“ oder „{point}“.",
 		"formatGives": "{sample} – aus {example} wird {value}",
 		"formatNot": "{sample} – {example} ist dann ein Fehler",
@@ -1773,7 +1774,7 @@
 		"categoriesMissing": "Wähle mindestens eine Kategorie.",
 		"noCategories": "Noch hat kein Artikel eine Kategorie.",
 		"required": "Pflichtfeld",
-		"requiredHint": "Beim Bearbeiten im Katalog muss ein Wert gesetzt sein. Einlagern, Scannen und Importieren gehen ohne.",
+		"requiredHint": "Fehlt der Wert, steht das am Artikel; gespeichert wird trotzdem. Ein eingetragener Wert lässt sich im Web nicht leeren.",
 		"yes": "Ja",
 		"no": "Nein",
 		"actions": "Aktionen",
@@ -1788,7 +1789,7 @@
 		"changed": "Jemand anderes hat dieses Feld geändert. Die Liste zeigt jetzt den aktuellen Stand, bitte versuche es noch einmal.",
 		"loadFailed": "Die eigenen Felder lassen sich gerade nicht aktualisieren.",
 		"gone": "Ein eigenes Feld gibt es nicht mehr. Alles andere ist noch eingetragen, bitte speichere noch einmal.",
-		"missing": "Bitte einen Wert angeben",
+		"missing": "Ein Pflichtfeld lässt sich nicht leeren. Bitte einen Wert angeben.",
 		"missingHint": "Pflichtfeld, noch ohne Wert",
 		"invalid": {
 			"text": "Höchstens 1.000 Zeichen",
@@ -1807,6 +1808,10 @@
 		"to": "Bis",
 		"importTitle": "Eigenes Feld: {name}",
 		"mergeFilled": "Übernommen: {name} „{value}“",
-		"mergeKept": "{name}: „{kept}“ bleibt, „{lost}“ entfällt"
+		"mergeKept": "{name}: „{kept}“ bleibt, „{lost}“ entfällt",
+		"mergeFilledHidden": "Übernommen, wegen der Kategorie aber nicht sichtbar: {name} „{value}“",
+		"mergeKeptHidden": "{name}: „{lost}“ entfällt. „{kept}“ bleibt, ist wegen der Kategorie aber nicht sichtbar",
+		"mergeSameHidden": "{name}: „{kept}“ bleibt, ist wegen der Kategorie aber nicht sichtbar",
+		"deletedField": "ein gelöschtes Feld"
 	}
 }

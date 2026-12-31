@@ -293,7 +293,11 @@
 									.map(
 										(f) =>
 											names.get(f) ??
-											t(`import.fields.${f}`)
+											t(
+												f.startsWith('custom:')
+													? 'customFields.deletedField'
+													: `import.fields.${f}`
+											)
 									)
 									.join(', '),
 							})

@@ -66,13 +66,15 @@
 
 	const checked = ref(false);
 	const missing = (f: CustomField) => f.required && !valueOf(f).trim();
+	/// Only this is refused: what was missing before stops nobody.
+	const cleared = (f: CustomField) => missing(f) && !!savedOf(f);
 	const problem = (f: CustomField) => {
 		if (refused.value.has(f.id)) return t(`customFields.invalid.${f.type}`);
-		return checked.value && missing(f)
+		return checked.value && cleared(f)
 			? t('customFields.missing')
 			: undefined;
 	};
-	// Another category brings other fields: they are not asked for yet.
+	// Another category brings other fields: they are not checked yet.
 	watch(
 		() => props.category,
 		() => (checked.value = false)
@@ -99,10 +101,10 @@
 			refused.value.clear();
 			checked.value = false;
 		},
-		/// Whether every required field has a value; shows those that have none.
+		/// Whether no required value is being cleared; shows those that are.
 		complete: () => {
 			checked.value = true;
-			const all = !fields.value.some(missing);
+			const all = !fields.value.some(cleared);
 			if (!all) void focusProblem();
 			return all;
 		},

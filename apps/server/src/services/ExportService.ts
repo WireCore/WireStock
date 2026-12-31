@@ -321,13 +321,20 @@ const TAKEN = new Set(
 	].map(letters)
 );
 
-/// The title of a custom field's column, another one than our own columns have in
-/// either language. The import knows both forms (`suggest` in
-/// apps/web/src/lib/csvImport.ts).
-export const fieldTitle = (name: string, locale: ExportLocale) =>
-	TAKEN.has(letters(name))
-		? `${name} (${locale === 'de' ? 'eigenes Feld' : 'custom field'})`
-		: name;
+/// The titles of the custom fields' columns: other ones than our own columns have
+/// in either language and than any other field is called. The import knows all
+/// forms (`suggest` in apps/web/src/lib/csvImport.ts).
+function fieldTitles(names: string[], locale: ExportLocale) {
+	const used = new Set(names.map((n) => n.toLowerCase()));
+	const mark = locale === 'de' ? 'eigenes Feld' : 'custom field';
+	return names.map((name) => {
+		if (!TAKEN.has(letters(name))) return name;
+		let title = `${name} (${mark})`;
+		for (let n = 2; used.has(title.toLowerCase()); n++)
+			title = `${name} (${mark} ${n})`;
+		return title;
+	});
+}
 
 /// A formatted quantity: a number, so a leading minus is not a formula.
 class Num {
@@ -569,7 +576,10 @@ export async function exportCsv(args: {
 					: []),
 				// eslint-disable-next-line security/detect-object-injection -- closed unions
 				...((priceColumns && PRICE_HEADERS[locale][kind]) || []),
-				...fields.map((field) => fieldTitle(field.name, locale)),
+				...fieldTitles(
+					fields.map((field) => field.name),
+					locale
+				),
 			])
 		);
 		if (kind === 'products') {

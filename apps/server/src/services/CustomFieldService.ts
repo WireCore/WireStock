@@ -34,6 +34,9 @@ export type FieldInput = {
 
 const clean = (name: string, what: string, max: number) =>
 	text(name.normalize('NFC'), what, max);
+/// A name on one line, also in the header of a file.
+const cleanName = (name: string, what: string) =>
+	clean(name.replace(/[\p{Cc}\u2028\u2029]+/gu, ' '), what, 64);
 
 const twice = (names: string[]) =>
 	new Set(names.map((n) => n.toLowerCase())).size < names.length;
@@ -41,7 +44,7 @@ const twice = (names: string[]) =>
 function columns({ name, categories, required }: FieldInput) {
 	const names = categories?.map((c) => clean(c, 'category', 255));
 	return {
-		...(name != null && { name: clean(name, 'name', 64) }),
+		...(name != null && { name: cleanName(name, 'name') }),
 		...(names && {
 			categories: names.filter(
 				(c, i) => names.findIndex((other) => sameName(other, c)) === i
@@ -67,13 +70,14 @@ async function counts(db: Tx, ownerKey: OwnerKey, fieldId: string) {
 }
 
 /// The choices after an edit: `input` in its order, then those left out that
-/// products still have. A new one with the name of such a one is that one again.
+/// products still have. A new one with the name of one that is left out or was
+/// removed is that one again.
 function mergeChoices(
 	old: Choice[],
 	input: ChoiceInput[],
 	used: ReadonlyMap<string, number>
 ): Choice[] {
-	const names = input.map((c) => clean(c.name, 'choice', 64));
+	const names = input.map((c) => cleanName(c.name, 'choice'));
 	if (!names.length || names.length > MAX_CHOICES || twice(names))
 		invalid('Invalid choices', 'FIELD_CHOICES');
 	const ids = new Set(input.map((c) => c.id));
@@ -81,10 +85,11 @@ function mergeChoices(
 		const name = names.at(i)!;
 		if (id && !old.some((c) => c.id === id && !c.removed))
 			invalid('Invalid choices', 'FIELD_CHOICES');
-		const back = old.find(
-			(c) => c.removed && !ids.has(c.id) && sameName(c.name, name)
+		const back = old.filter(
+			(c) => !ids.has(c.id) && sameName(c.name, name)
 		);
-		return { id: id ?? back?.id ?? randomUUID(), name };
+		const again = back.find((c) => !c.removed) ?? back[0];
+		return { id: id ?? again?.id ?? randomUUID(), name };
 	});
 	if (new Set(choices.map((c) => c.id)).size < choices.length)
 		invalid('Invalid choices', 'FIELD_CHOICES');

@@ -157,13 +157,22 @@ type MergePreview {
 	"Open orders with both products: both lines stay, and both amounts count as ordered."
 	sharedOrders: Int!
 	"Custom fields that are empty at the product keepId and take the value of dropId."
-	customFieldsFilled: [CustomFieldValue!]!
-	"Custom fields with another value at each: that of the kept product stays."
+	customFieldsFilled: [FilledCustomField!]!
+	"Custom fields with another value at each: that of the kept product stays. Also with the same value, if it will be hidden."
 	customFieldsKept: [MergedCustomField!]!
+}
+
+type FilledCustomField {
+	fieldId: ID!
+	value: String!
+	"Stored, but not shown: the field does not apply to the category of the kept product."
+	hidden: Boolean!
 }
 
 type MergedCustomField {
 	fieldId: ID!
+	"The value that stays is not shown, as in FilledCustomField."
+	hidden: Boolean!
 	"The value of the product keepId."
 	keep: String!
 	"The value of the product dropId."

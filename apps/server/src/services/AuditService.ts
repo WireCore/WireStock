@@ -2,6 +2,7 @@ import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import type { AuditArea, AuditEvent } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { toldStored } from './customFieldValues.js';
 
 type Tx = Prisma.TransactionClient;
 type Fields = Record<string, unknown>;
@@ -296,7 +297,10 @@ export async function lastChanges(
 		if (!last) return [];
 		// eslint-disable-next-line security/detect-object-injection -- own keys
 		const recorded = (last.after as Fields)[field];
-		return changed({ [field]: recorded }, { [field]: value })
+		const same = field.startsWith('custom:')
+			? toldStored(recorded) === toldStored(value)
+			: !changed({ [field]: recorded }, { [field]: value });
+		return !same
 			? []
 			: [
 					{

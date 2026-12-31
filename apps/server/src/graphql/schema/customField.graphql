@@ -3,7 +3,7 @@ enum CustomFieldType {
 	text
 	"Up to 12 integer and 3 fraction digits, with a point and maybe a minus."
 	number
-	"YYYY-MM-DD, from the year 1000."
+	"YYYY-MM-DD, from 1000-01-01 to 9999-12-31."
 	date
 	"The id of a choice of the field."
 	choice
@@ -28,7 +28,7 @@ type CustomFieldDefinition {
 	choices: [CustomFieldChoice!]!
 	"The product categories it applies to, compared without case; empty: all."
 	categories: [String!]!
-	"The web editor asks for it. Nothing else does: a product without it is accepted everywhere."
+	"Clients show that a value is missing, and the web editor does not let one be cleared. A product without it is accepted everywhere."
 	required: Boolean!
 	"Fields are shown by position, then by id."
 	position: Int!
@@ -55,7 +55,7 @@ input CustomFieldChoiceInput {
 }
 
 input CreateCustomFieldInput {
-	"1 to 64 characters."
+	"1 to 64 characters; line breaks and control characters become spaces, as in the names of choices."
 	name: String!
 	"Cannot be changed later."
 	type: CustomFieldType!

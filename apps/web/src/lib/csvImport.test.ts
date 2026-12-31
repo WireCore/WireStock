@@ -13,6 +13,7 @@ import {
 	toFile,
 	toRows,
 } from './csvImport';
+import { toCsv } from './csv';
 
 const utf8 = (text: string) => new TextEncoder().encode(text).buffer;
 const rowsOf = (text: string) => {
@@ -248,6 +249,48 @@ describe('custom fields', () => {
 			'',
 		]);
 		expect(suggest(['Marke'], FIELDS)).toEqual(['manufacturer']);
+	});
+	it.each([[false], [true]])(
+		'come back to their own columns, also with names like our titles (turned: %s)',
+		(turned) => {
+			// The titles as the export writes them, in German and English.
+			const all = [
+				['Menge', 'Menge (eigenes Feld 3)', 'Menge (custom field)'],
+				['Menge (eigenes Feld)', 'Menge (eigenes Feld)', ''],
+				['Menge (eigenes Feld 2)', 'Menge (eigenes Feld 2)', ''],
+				['Gewicht', 'Gewicht', ''],
+				['Gewicht (custom field)', 'Gewicht (custom field)', ''],
+				['+Pol', '+Pol', ''],
+				['=Summe', '=Summe', ''],
+			].map(([name, de, en]) => ({
+				name: name!,
+				de: de!,
+				en: en || de!,
+			}));
+			if (turned) all.reverse();
+			const fields = all.map(({ name }) => ({
+				id: name,
+				name,
+				type: 'text' as const,
+			}));
+			for (const locale of ['de', 'en'] as const) {
+				const own = ['Name', 'Category', 'Tags', 'Codes', 'Base unit'];
+				const header = [
+					...own,
+					'Manufacturer',
+					// eslint-disable-next-line security/detect-object-injection -- closed union
+					...all.map((f) => f[locale]),
+				];
+				const text = toCsv([header, header.map(() => 'x')], locale);
+				const file = toFile('a.csv', text.replace('\uFEFF', ''));
+				expect(suggest(file.header, FIELDS, fields).slice(6)).toEqual(
+					all.map((f) => `custom:${f.name}`)
+				);
+			}
+		}
+	);
+	it('keep a leading apostrophe of a file that is not ours', () => {
+		expect(toFile('a.csv', "Name;'+Pol\nx;y").header[1]).toBe("'+Pol");
 	});
 	it('are sent by id, empty cells are left out', () => {
 		const file = toFile('a.csv', 'Name;Volt;Marke\nx;230;\ny;;');
