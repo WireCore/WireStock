@@ -387,11 +387,18 @@ function missesCount(states: State[], row: CountedRow) {
 	const done = total(
 		held.flatMap((r) => [r.expected, r.later ? r.laterDelta : ZERO])
 	);
-	// Of a count by dates the row without a lot gets the surplus.
-	const noRow =
+	return held.length > 0 && !booked.eq(quantity.minus(done));
+}
+
+/// Whether a count by dates has a surplus for the row without a lot, but
+/// somebody set that one by hand after the count.
+function surplusByHand(states: State[], row: CountedRow) {
+	const held = setSince(states, row).filter(isHeld);
+	const { open, rest } = beyondHand(held, new Decimal(row.quantity));
+	return (
 		held.some((r) => r.later && !r.lotId) &&
-		rest.gt(total(open.map((r) => Decimal.max(r.expected, 0))));
-	return held.length > 0 && (noRow || !booked.eq(quantity.minus(done)));
+		rest.gt(total(open.map((r) => Decimal.max(r.expected, 0))))
+	);
 }
 
 /// What a count of single rows means. `withheld`: amounts whose difference is
@@ -444,6 +451,11 @@ function resultByRow(
 		if (missed.length)
 			return resultByRow(states, entry, own, [...withheld, ...missed]);
 		skipped = 'NEGATIVE';
+	}
+	for (const amount of own.filter((r) => surplusByHand(states, r))) {
+		const covered = rows.filter((r) => namesRow([amount], r));
+		if (covered.every((r) => r.correction.isZero()))
+			for (const row of covered) row.withheld = true;
 	}
 	return {
 		rows,

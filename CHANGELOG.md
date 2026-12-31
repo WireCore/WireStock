@@ -106,6 +106,10 @@ All notable changes to WireStock. The format follows
   where the count only reported its difference and booked nothing. What lies there
   is marked for review where nobody can tell. A device returned before such a count
   stays in stock.
+- A stock count that cannot book a difference because somebody counted the stock by
+  hand afterwards no longer says that it is booked. The question before closing, the
+  page of the count and the PDF name it and ask to count again there, and marks for
+  review stay. API: `CountLine.withheld`.
 
 ## [0.3.0] - 2026-12-30
 

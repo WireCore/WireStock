@@ -52,6 +52,7 @@ type Line = {
 	counted: string | null;
 	correction: string | null;
 	skipped: string | null;
+	withheld: boolean;
 	rows: {
 		lot: Lot | null;
 		expected: string;
@@ -104,9 +105,9 @@ const CHANGES = `query ($spaceId: ID!, $since: String) { changes(spaceId: $space
 	cursor lots { id productId code kind expiresOn } stockItems { id lotId quantity } } }`;
 const START = `mutation ($id: ID!, $spaceId: ID!, $locationIds: [ID!]!) {
 	startCount(id: $id, spaceId: $spaceId, locationIds: $locationIds) { id } }`;
-const LINE = `{ expected counted correction skipped rows { ${LOT} expected counted correction } }`;
+const LINE = `{ expected counted correction skipped withheld rows { ${LOT} expected counted correction } }`;
 const COUNT = `mutation ($input: CountLineInput!) { countLine(input: $input) ${LINE} }`;
-const SESSION = `query ($id: ID!) { countSession(id: $id) { revision lines ${LINE} } }`;
+const SESSION = `query ($id: ID!) { countSession(id: $id) { revision differences lines ${LINE} } }`;
 const step = (name: string) =>
 	`mutation ($id: ID!, $revision: Int!) { ${name}Count(id: $id, revision: $revision) { id } }`;
 const IMPORT = `mutation ($input: ImportRowsInput!) { importRows(input: $input) { outcome reason } }`;
@@ -1890,6 +1891,124 @@ describe('stock counts', () => {
 			occurredAt: at(-40),
 		});
 		expect(await t.stock()).toEqual(['L1 2', 'L1 4']);
+	});
+
+	it('what was only reported stays to be checked, and the report says so', async () => {
+		const t = await twoRows();
+		await t.book('receive', '2', { lotCode: 'B', occurredAt: at(-59) });
+		const { id: B } = await prisma.lot.findFirstOrThrow({
+			where: { code: 'B' },
+		});
+		const id = await t.start();
+		await t.count(id, {
+			rows: [
+				{ lotId: t.lotId, ...pile('6') },
+				{ lotId: B, ...pile('1') },
+			],
+			countedAt: at(-30),
+		});
+		const { id: stockItemId } = await prisma.stockItem.findFirstOrThrow({
+			where: { expiresOn: new Date(JAN) },
+		});
+		await t.book('adjust', '4', { stockItemId });
+		await prisma.stockItem.updateMany({ data: { needsReview: true } });
+		const session = () =>
+			ok<{ differences: number; lines: Line[] }>(t.owner, SESSION, {
+				id,
+			});
+		const reported = {
+			differences: 1,
+			lines: [{ withheld: true, correction: '-1' }],
+		};
+		expect(await session()).toMatchObject(reported);
+		await t.close(id);
+		expect(await session()).toMatchObject(reported);
+		expect(await t.stock()).toEqual(['A 4', 'A 5', 'B 1']);
+		const marked = await prisma.stockItem.findMany({
+			where: { needsReview: true },
+			include: { lot: true },
+		});
+		expect(marked.map((r) => r.lot!.code)).toEqual(['A', 'A']);
+		for (const [locale, texts] of [
+			['de', ['nicht gebucht: 1', 'nicht alles gebucht', 'neu zählen']],
+			['en', ['not booked: 1', 'not all of it booked', 'count again']],
+		] as const) {
+			const pdf = await app.inject({
+				url: `/api/v1/counts/${id}/protocol.pdf?locale=${locale}`,
+				headers: { authorization: `Bearer ${t.owner.token}` },
+			});
+			const text = mupdf.Document.openDocument(
+				pdf.rawPayload,
+				'application/pdf'
+			)
+				.loadPage(0)
+				.toStructuredText('')
+				.asText()
+				.replace(/\s+/g, ' ');
+			for (const part of texts) expect(text).toContain(part);
+		}
+	});
+
+	it('a batch below zero comes up to 0 although the rest was set by hand', async () => {
+		const t = await setup();
+		await t.book('receive', '1', { expiresOn: JAN });
+		await t.book('receive', '3', { lotCode: 'A', expiresOn: JAN });
+		await t.book('receive', '1', { lotCode: 'B', expiresOn: JAN });
+		await prisma.stockItem.updateMany({
+			where: { lot: { code: 'B' } },
+			data: { quantity: -3 },
+		});
+		const id = await t.start();
+		await t.count(id, { rows: [{ expiresOn: JAN, quantity: '11' }] });
+		const { id: stockItemId } = await prisma.stockItem.findFirstOrThrow({
+			where: { lotId: null },
+		});
+		await t.book('adjust', '5', { stockItemId });
+		await t.close(id);
+		expect(await t.stock()).toEqual(['- 5', 'A 3']);
+	});
+
+	it('what a count only reported is still known after a merge', async () => {
+		const t = await setup();
+		const drop = await t.product('Wildlachs');
+		const ofDrop = { productId: drop, lotCode: 'L1' };
+		await t.book('receive', '1', { lotCode: 'L1' });
+		await t.book('receive', '5', { ...ofDrop, occurredAt: at(-59) });
+		await t.book('receive', '3', {
+			...ofDrop,
+			expiresOn: JAN,
+			occurredAt: at(-59),
+		});
+		const old = await t.lotId('L1', drop);
+		const rowOf = async (quantity: number) =>
+			(
+				await prisma.stockItem.findFirstOrThrow({
+					where: { productId: drop, quantity },
+				})
+			).id;
+		const [undated, dated] = [await rowOf(5), await rowOf(3)];
+		const id = await t.start();
+		await t.count(id, {
+			productId: drop,
+			rows: [{ lotId: old, ...pile('6') }],
+			countedAt: at(-30),
+		});
+		await t.book('adjust', '4', { productId: drop, stockItemId: dated });
+		await t.close(id);
+		await ok(t.owner, MERGE, {
+			spaceId: t.spaceId,
+			keepId: t.salmon,
+			dropId: drop,
+		});
+		await t.book('consume', '2', {
+			productId: drop,
+			stockItemId: undated,
+			occurredAt: at(-40),
+		});
+		const { _sum } = await prisma.stockItem.aggregate({
+			_sum: { quantity: true },
+		});
+		expect(_sum.quantity?.toNumber()).toBe(8);
 	});
 
 	it('a retry of a pile counts once, and is no count of a row', async () => {

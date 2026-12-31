@@ -89,12 +89,14 @@ const entry = (quantity: string, user = ann, more: object = {}) => ({
 const row = (
 	expected: string,
 	counted: string | null = null,
-	day?: string
+	day?: string,
+	correction = '0'
 ) => ({
 	expiresOn: day ?? null,
 	openedOn: null,
 	expected,
 	counted,
+	correction,
 });
 const line = (id: string, name: string, more: object = {}) => ({
 	id,
@@ -105,6 +107,7 @@ const line = (id: string, name: string, more: object = {}) => ({
 	difference: null,
 	correction: null,
 	skipped: null,
+	withheld: false,
 	rows: [row('10')],
 	entries: [],
 	...more,
@@ -512,6 +515,7 @@ it('the check shows differences and what cannot be booked, and closes', async ()
 		...counted('2', '-8'),
 		correction: '-5',
 		skipped: 'NEGATIVE',
+		rows: [row('10', null, undefined, '-5')],
 	});
 	const { wrapper } = await open(CountView);
 	expect(has(wrapper, 'count-quantity')).toBe(false);
@@ -537,6 +541,63 @@ it('the check shows differences and what cannot be booked, and closes', async ()
 		'CloseCount',
 		'ReopenCount',
 	]);
+});
+
+/// Counted by hand after the count, so its difference is only reported.
+const reported = (correction: string) =>
+	line('3', 'Pins', {
+		...counted('8', '-2'),
+		correction,
+		skipped: 'COUNTED_LATER',
+		withheld: true,
+		rows: [row('10', '8', undefined, correction)],
+	});
+const NOT_BOOKED =
+	'For 1 product the stock still differs from the count, as it was changed by hand afterwards. The count does not book that: count the product there again.';
+
+it.each([
+	['nothing', '0', 'Nothing is booked.', 'Close', 'Not booked: the stock'],
+	[
+		'a part',
+		'-1',
+		'1 difference is booked as a correction.',
+		'Book differences and close',
+		'Not all of it is booked (\u22121): the stock',
+	],
+])(
+	'closing says that %s is booked where the stock was counted later',
+	async (_, correction, booked, button, why) => {
+		Object.assign(state.session, { status: 'submitted' });
+		(state.session.lines as unknown[])[2] = reported(correction);
+		const { wrapper } = await open(CountView);
+		const alert = tidy(get(wrapper, 'count-differences').text());
+		expect(alert).toContain('1 difference');
+		if (correction === '0') expect(alert).toContain(booked);
+		expect(alert).toContain(NOT_BOOKED);
+		const text = tidy(get(wrapper, 'count-withheld').text());
+		expect(text).toContain(why);
+		expect(text).toContain('Count again here.');
+		expect(has(wrapper, 'count-skipped')).toBe(false);
+		expect(get(wrapper, 'count-close').text()).toBe(button);
+		await get(wrapper, 'count-close').trigger('click');
+		await flushPromises();
+		expect(confirm).toHaveBeenCalledWith(
+			expect.objectContaining({
+				description: `${booked} 1 product is not counted and stays as it is. After that the count can no longer be changed. ${NOT_BOOKED}`,
+			})
+		);
+	}
+);
+
+it('a closed count says what it did not book', async () => {
+	Object.assign(state.session, {
+		status: 'closed',
+		closedAt: '2026-12-02T09:00:00Z',
+		closedBy: ann,
+	});
+	(state.session.lines as unknown[])[2] = reported('0');
+	const { wrapper } = await open(CountView);
+	expect(tidy(wrapper.text())).toContain(NOT_BOOKED);
 });
 
 it.each([

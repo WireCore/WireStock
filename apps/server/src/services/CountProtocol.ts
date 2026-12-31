@@ -33,6 +33,9 @@ const TEXTS = {
 			SERIAL_ELSEWHERE: 'an einem anderen Ort im Bestand',
 			SERIAL_ISSUED: 'ausgegeben, Rückgabe nicht gebucht',
 		},
+		notBooked: (n: number) => `nicht gebucht: ${n}`,
+		withheld: (part: boolean) =>
+			`${part ? 'nicht alles' : 'nicht'} gebucht: danach von Hand gezählt, der Bestand weicht weiter von der Zählung ab, hier neu zählen`,
 		page: (n: number, all: number) => `Seite ${n} von ${all}`,
 	},
 	en: {
@@ -61,6 +64,9 @@ const TEXTS = {
 			SERIAL_ELSEWHERE: 'in stock at another location',
 			SERIAL_ISSUED: 'handed out, return not booked',
 		},
+		notBooked: (n: number) => `not booked: ${n}`,
+		withheld: (part: boolean) =>
+			`${part ? 'not all of it' : 'not'} booked: counted by hand afterwards, the stock still differs from the count, count again here`,
 		page: (n: number, all: number) => `Page ${n} of ${all}`,
 	},
 };
@@ -150,9 +156,17 @@ export async function protocolPdf(
 			session.status === 'closed' ? t.closed : t.cancelled,
 			when(session.closedAt, session.closedById),
 		]);
+	const notBooked = lines.filter((l) => l.withheld).length;
 	facts.push([
 		t.result,
-		t.sum(session.countedLines, session.totalLines, session.differences),
+		[
+			t.sum(
+				session.countedLines,
+				session.totalLines,
+				session.differences
+			),
+			...(notBooked ? [t.notBooked(notBooked)] : []),
+		].join(', '),
 	]);
 	report.facts(facts);
 	if (session.status === 'running' || session.status === 'submitted') {
@@ -220,10 +234,19 @@ export async function protocolPdf(
 					amount(r.counted!.minus(r.expected), true),
 				].map((text) => ({ text, ...small }))
 			);
-		if (line.skipped)
+		const why = [
+			...(line.withheld
+				? [t.withheld(line.rows.some((r) => !r.correction.isZero()))]
+				: []),
+			...(line.skipped &&
+			!(line.withheld && line.skipped === 'COUNTED_LATER')
+				? [t.skipped[line.skipped]]
+				: []),
+		];
+		for (const text of why)
 			cells.push(
 				[
-					`   ${t.skipped[line.skipped]}`,
+					`   ${text}`,
 					'',
 					'',
 					t.booked,

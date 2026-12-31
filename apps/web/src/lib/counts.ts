@@ -71,6 +71,7 @@ export const countSessionQuery = graphql(`
 				difference
 				correction
 				skipped
+				withheld
 				rows {
 					expiresOn
 					openedOn
@@ -82,6 +83,7 @@ export const countSessionQuery = graphql(`
 					}
 					expected
 					counted
+					correction
 				}
 				entries {
 					id
@@ -148,7 +150,8 @@ export const countSteps = {
 
 export type CountSession = ResultOf<typeof countSessionQuery>['countSession'];
 export type CountLine = CountSession['lines'][number];
-export type CountRow = CountLine['rows'][number];
+/// Also one that is only added on the screen: nothing is booked for it yet.
+export type CountRow = Omit<CountLine['rows'][number], 'correction'>;
 
 export const statusBadge = {
 	running: 'info',
@@ -236,6 +239,10 @@ export const differs = (line: CountLine) =>
 		line.rows.some(
 			(r) => r.counted != null && Number(r.counted) !== Number(r.expected)
 		));
+
+/// Whether closing books anything for the line.
+export const isBooked = (line: CountLine) =>
+	line.rows.some((r) => Number(r.correction) !== 0);
 
 /// The rows of a line as cards on phones; the element around needs `ws-touch`.
 export const cards = {

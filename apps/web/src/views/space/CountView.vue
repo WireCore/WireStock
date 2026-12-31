@@ -32,6 +32,7 @@
 		countSessionQuery,
 		countSteps,
 		differs,
+		isBooked,
 		keyOf,
 		piles,
 		rowText,
@@ -76,6 +77,14 @@
 			? session.value.totalLines - session.value.countedLines
 			: 0
 	);
+	const lines = computed(() => session.value?.lines ?? []);
+	const booked = computed(() => lines.value.filter(isBooked).length);
+	const withheld = computed(
+		() => lines.value.filter((l) => l.withheld).length
+	);
+	const differences = computed(
+		() => lines.value.filter((l) => differs(l) || l.withheld).length
+	);
 	const reload = () =>
 		queryClient.invalidateQueries({ queryKey: ['counts'] });
 
@@ -112,6 +121,12 @@
 	});
 	const left = () =>
 		uncounted.value ? t('counts.left', uncounted.value) : '';
+	const notBooked = () =>
+		withheld.value ? t('counts.withheld', withheld.value) : '';
+	const bookedText = () =>
+		differences.value && !booked.value
+			? t('counts.bookNothing')
+			: t('counts.closeText', booked.value);
 	/// The fields of the lines, by line id.
 	type Fields = {
 		save: () => Promise<boolean>;
@@ -165,11 +180,7 @@
 	async function close() {
 		const ok = await confirm({
 			title: t('counts.closeTitle'),
-			description: [
-				t('counts.closeText', session.value!.differences),
-				left(),
-				t('counts.final'),
-			]
+			description: [bookedText(), left(), t('counts.final'), notBooked()]
 				.filter(Boolean)
 				.join(' '),
 			confirmLabel: t('counts.close'),
@@ -207,7 +218,6 @@
 	const hasDevices = (l: CountLine) =>
 		l.product.tracking === 'serial' ||
 		l.rows.some((r) => r.lot?.kind === 'serial');
-	const lines = computed(() => session.value?.lines ?? []);
 	const amount = (n: string | null | undefined, line: CountLine) =>
 		n == null
 			? ''
@@ -351,26 +361,29 @@
 			<Alert
 				v-else-if="status === 'submitted'"
 				status="info"
-				:title="t('counts.differences', session.differences)"
+				:title="t('counts.differences', differences)"
 				data-testid="count-differences"
 			>
-				{{
-					t(session.differences ? 'counts.check' : 'counts.checkNone')
-				}}
-				{{ left() }}
+				<template v-if="!withheld && booked === differences">{{
+					t(differences ? 'counts.check' : 'counts.checkNone')
+				}}</template>
+				<template v-else
+					>{{ bookedText() }} {{ t('counts.final') }}</template
+				>
+				{{ left() }} {{ notBooked() }}
 				<template v-if="!manager">{{ t('counts.managers') }}</template>
 			</Alert>
 			<Alert
 				v-else-if="status === 'closed'"
-				status="success"
-				:title="t('counts.closedTitle', session.differences)"
+				:status="withheld ? 'warn' : 'success'"
+				:title="t('counts.closedTitle', differences)"
 				>{{
 					t('counts.closedText', {
 						name: session.closedBy?.name,
 						time: whenText(session.closedAt!),
 					})
 				}}
-				{{ left() }}</Alert
+				{{ left() }} {{ notBooked() }}</Alert
 			>
 			<Alert v-else status="info">{{ t('counts.cancelledText') }}</Alert>
 
@@ -490,13 +503,38 @@
 							v-if="row.difference != null"
 							class="flex flex-col items-end gap-1"
 						>
-							<Badge v-if="differs(row)" variant="warn"
+							<Badge
+								v-if="differs(row) || row.withheld"
+								variant="warn"
 								><TabularNum
 									:text="signed(Number(row.difference))"
 							/></Badge>
 							<span v-else class="text-muted">0</span>
 							<span
-								v-if="row.skipped"
+								v-if="row.withheld"
+								class="max-w-60 text-end text-[13px] text-muted max-sm:max-w-40"
+								data-testid="count-withheld"
+								>{{
+									t(
+										isBooked(row)
+											? 'counts.withheldPart'
+											: 'counts.withheldAll',
+										{
+											quantity: signed(
+												Number(row.correction)
+											),
+										}
+									)
+								}}</span
+							>
+							<span
+								v-if="
+									row.skipped &&
+									!(
+										row.withheld &&
+										row.skipped === 'COUNTED_LATER'
+									)
+								"
 								class="max-w-60 text-end text-[13px] text-muted"
 								data-testid="count-skipped"
 								>{{
@@ -548,9 +586,7 @@
 					:disabled="step.isPending.value"
 					data-testid="count-close"
 					@click="close"
-					>{{
-						t(session.differences ? 'counts.book' : 'counts.close')
-					}}</Button
+					>{{ t(booked ? 'counts.book' : 'counts.close') }}</Button
 				>
 				<!-- A download by the browser itself, so no error to show. -->
 				<Button as-child variant="outline"

@@ -62,6 +62,8 @@ type CountLine {
 	"What closing books (closed: has booked). Less than the difference when skipped is set."
 	correction: Decimal
 	skipped: CountSkip
+	"Closing does not book the difference, or not all of it, but only reports it (closed: has not booked): rows of a batch or date were counted by hand after this count, so the stock still differs from it. Count again there. Its rows keep needsReview."
+	withheld: Boolean!
 	"One per best-before date, opening day and lot."
 	rows: [CountRow!]!
 	"What was counted; the first one counts, the others were counted earlier."

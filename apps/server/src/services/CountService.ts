@@ -198,6 +198,7 @@ async function shownLines(
 			...line,
 			id: `${session.id}:${line.locationId}:${line.productId}`,
 			difference: line.counted?.minus(line.expected ?? 0) ?? null,
+			withheld: line.rows.some((r) => r.withheld),
 			product: products.get(line.productId)!,
 			location: places.find((l) => l.id === line.locationId)!,
 			path: paths.get(line.locationId)!,
@@ -901,7 +902,8 @@ async function doubledLots(tx: Tx, session: Session, lines: Line[]) {
 	});
 }
 
-/// A counted row has nothing left to check, also where nothing was wrong.
+/// A counted row has nothing left to check, also where nothing was wrong; it has
+/// where closing only reports the amount.
 async function clearMarks(tx: Tx, session: Session, lines: Line[]) {
 	const marked = await tx.stockItem.findMany({
 		where: {
@@ -925,7 +927,9 @@ async function clearMarks(tx: Tx, session: Session, lines: Line[]) {
 		return (
 			line?.counted &&
 			(!line.entries[0]?.rows ||
-				line.rows.some((r) => r.counted && rowKey(r) === key))
+				line.rows.some(
+					(r) => r.counted && !r.withheld && rowKey(r) === key
+				))
 		);
 	});
 	await tx.stockItem.updateMany({

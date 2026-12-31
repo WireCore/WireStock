@@ -381,6 +381,8 @@ async function moveLots(tx: Tx, keepId: string, dropId: string) {
 			WHERE productId = ${dropId} AND rowChanges LIKE ${`%${fromId}%`}`;
 		await tx.$executeRaw`UPDATE CountEntry SET \`rows\` = REPLACE(\`rows\`, ${fromId}, ${toId})
 			WHERE productId = ${dropId} AND \`rows\` LIKE ${`%${fromId}%`}`;
+		await tx.$executeRaw`UPDATE CountLine SET \`rows\` = REPLACE(\`rows\`, ${fromId}, ${toId})
+			WHERE productId = ${dropId} AND \`rows\` LIKE ${`%${fromId}%`}`;
 	}
 	await tx.lot.updateMany({
 		where: {
