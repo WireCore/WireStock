@@ -35,8 +35,15 @@ type PurchaseOrderLine {
 	unitName: String
 	unitQuantity: Decimal
 	received: Decimal!
+	"What is still expected: quantity less received, 0 once it is closed."
+	open: Decimal!
 	"The rest is not expected any more."
 	closed: Boolean!
+	"The base unit of the product today: what arrives is in stock in it. Differs from baseUnit when it was renamed since."
+	stockUnit: String!
+	"What the product needs when it arrives, also where product is null."
+	tracking: Tracking!
+	shelfLifeDays: Int
 	"The supplier's number of the product; of a draft the present one, else the one at the time of ordering. So is the price."
 	orderNumber: String
 	"Null also for a caller without Space.canSeePrices; so are sum, total and unpricedLines."
@@ -74,7 +81,30 @@ type PurchaseOrder {
 	total: Decimal
 	"Lines without a price, which total leaves out."
 	unpricedLines: Int
+	"What arrived, oldest first."
+	receipts: [GoodsReceipt!]!
 	revision: Int!
+}
+
+"A delivery of an order, or a part of it. A mistake is put right by a normal booking; that changes neither this nor PurchaseOrderLine.received."
+type GoodsReceipt {
+	id: ID!
+	user: MovementUser!
+	createdAt: DateTime!
+	"The day the goods arrived."
+	receivedOn: Date!
+	deliveryNote: String
+	positions: [ReceiptPosition!]!
+}
+
+type ReceiptPosition {
+	lineId: ID!
+	"Name and base unit as the order has them."
+	name: String!
+	baseUnit: String!
+	"The part of movement.quantity beyond what was ordered."
+	over: Decimal!
+	movement: Movement!
 }
 
 type PurchaseOrderList {
@@ -113,6 +143,43 @@ input UpdateOrderInput {
 	note: String
 	"All lines."
 	lines: [OrderLineInput!]
+}
+
+input ReceiptLineInput {
+	"May come more than once, for two batches."
+	lineId: ID!
+	"PurchaseOrderLine.open as the caller saw it; when it is another one now, nothing is booked (RECEIPT_OPEN_CHANGED)."
+	open: Decimal!
+	"Above 0; in base units, or with inUnit in the unit the line names, by its amounts (quantity / unitQuantity)."
+	quantity: Decimal!
+	inUnit: Boolean! = false
+	"The person confirmed that this is more than is open; else that is refused (RECEIPT_OVER)."
+	over: Boolean! = false
+	locationId: ID!
+	expiresOn: Date
+	"As in BookingInput."
+	lotCode: String
+	lotCodes: [String!]
+}
+
+input ReceiveOrderInput {
+	"Client-generated UUID; the same request again books nothing and gives the receipt as it is. Other content under the id is refused: RECEIPT_STORED."
+	id: ID!
+	"The number of the supplier's delivery note."
+	deliveryNote: String
+	"Today (null) or earlier, by the space's time zone. The stock counts from now on."
+	receivedOn: Date
+	"1 to 500."
+	lines: [ReceiptLineInput!]!
+	"Lines whose rest is not expected any more."
+	closeLineIds: [ID!]
+}
+
+type ReceiveOrderResult {
+	order: PurchaseOrder!
+	receipt: GoodsReceipt!
+	"As in BookingResult, for the supplier of the order."
+	keptSuppliers: [LotSupplier!]!
 }
 
 extend type Space {
@@ -180,4 +247,29 @@ extend type Mutation {
 	(ORDER_NOT_OPEN). It keeps its number.
 	"""
 	cancelOrder(spaceId: ID!, id: ID!, revision: Int!): PurchaseOrder!
+	"""
+	Member, also with the module off: the goods are there. Books what arrived as
+	receipts, all lines or none; batches without a supplier get that of the order.
+	Refusals carry extensions.order { id number status revision }: ORDER_NOT_PLACED;
+	RECEIPT_STORED, with extensions.receipt; with extensions.lines { lineId open }
+	RECEIPT_OPEN_CHANGED and RECEIPT_OVER. Those of a line carry
+	extensions.lineId: PRODUCT_GONE, LOCATION_GONE and what book refuses.
+	"""
+	receiveOrder(
+		spaceId: ID!
+		id: ID!
+		input: ReceiveOrderInput!
+	): ReceiveOrderResult!
+	"""
+	Member, also with the module off. The rest of these lines (null: of all) is not
+	expected any more, or with closed false is again. Not of a draft or a cancelled
+	order (ORDER_NOT_PLACED).
+	"""
+	closeOrderLines(
+		spaceId: ID!
+		id: ID!
+		revision: Int!
+		lineIds: [ID!]
+		closed: Boolean! = true
+	): PurchaseOrder!
 }

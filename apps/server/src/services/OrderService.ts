@@ -20,7 +20,7 @@ const { Decimal } = Prisma;
 export const MAX_LINES = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-function invalid(
+export function invalid(
 	message: string,
 	reason?: string,
 	extra?: Record<string, unknown>
@@ -32,32 +32,46 @@ function invalid(
 }
 
 /// For a refusal: the order that is there already.
-const named = ({ id, number, status, revision }: Row) => ({
+export const named = ({ id, number, status, revision }: Row) => ({
 	order: { id, number, status, revision },
 });
 
 /// What the caller may do and see: `prices` is `canSeePrices`, `visible` the
 /// products they may add.
-type Caller = By & {
+export type Caller = By & {
 	ownerKey: OwnerKey;
 	prices: boolean;
 	visible: Prisma.ProductWhereInput;
 };
 
-const whole = {
+export const whole = {
 	space: { select: { timezone: true } },
 	supplier: true,
 	location: true,
 	lines: {
 		include: {
 			product: {
-				select: { name: true, baseUnit: true, deletedAt: true },
+				select: {
+					name: true,
+					baseUnit: true,
+					tracking: true,
+					shelfLifeDays: true,
+					deletedAt: true,
+				},
 			},
 		},
 		orderBy: [{ position: 'asc' }, { id: 'asc' }],
 	},
 } satisfies Prisma.PurchaseOrderInclude;
-type Row = Prisma.PurchaseOrderGetPayload<{ include: typeof whole }>;
+export type Row = Prisma.PurchaseOrderGetPayload<{ include: typeof whole }>;
+
+/// What of a line is still expected.
+export const openOf = (
+	line: Pick<Row['lines'][number], 'closed' | 'quantity' | 'received'>
+) =>
+	line.closed
+		? new Decimal(0)
+		: Decimal.max(line.quantity.minus(line.received), 0);
 
 /// The entries of the suppliers of drafts, by supplier and product.
 async function entriesOf(db: Tx, rows: Row[]) {
@@ -103,6 +117,10 @@ export async function tell(db: Tx, rows: Row[], prices: boolean) {
 				name: line.productName ?? product.name,
 				baseUnit: line.baseUnit ?? product.baseUnit,
 				gone: product.deletedAt !== null,
+				open: openOf(line),
+				stockUnit: product.baseUnit,
+				tracking: product.tracking,
+				shelfLifeDays: product.shelfLifeDays,
 				orderNumber: draft
 					? (entry?.orderNumber ?? null)
 					: line.orderNumber,
@@ -146,7 +164,7 @@ export async function tell(db: Tx, rows: Row[], prices: boolean) {
 }
 export type OrderView = Awaited<ReturnType<typeof tell>>[number];
 
-const findRow = (db: Tx, spaceId: string, id: string) =>
+export const findRow = (db: Tx, spaceId: string, id: string) =>
 	db.purchaseOrder.findFirst({ where: { id, spaceId }, include: whole });
 
 /// The order as a caller with or without `prices` sees it, if it is one of the
@@ -279,11 +297,19 @@ const noteOf = (note: string | null | undefined) =>
 	optionalText(note, 'note', 1000);
 
 /// Drafts have no name yet: the log says which supplier they are for.
-const log = (
+export const log = (
 	tx: Tx,
 	{ userId }: By,
 	order: Pick<Row, 'id' | 'spaceId' | 'number' | 'supplierName' | 'supplier'>,
-	action: 'create' | 'order' | 'cancel' | 'delete'
+	action:
+		| 'create'
+		| 'order'
+		| 'receive'
+		| 'close'
+		| 'reopen'
+		| 'cancel'
+		| 'delete',
+	more?: object
 ) =>
 	record(
 		tx,
@@ -295,7 +321,10 @@ const log = (
 			id: order.id,
 			name: order.number ?? '',
 			action,
-			after: { supplier: order.supplierName ?? order.supplier.name },
+			after: {
+				supplier: order.supplierName ?? order.supplier.name,
+				...more,
+			},
 		}
 	);
 
@@ -360,8 +389,11 @@ async function place(tx: Tx, by: By, ownerKey: OwnerKey, order: Row) {
 	return placed;
 }
 
-const told = async (tx: Tx, row: Row, { prices }: Pick<Caller, 'prices'>) =>
-	(await tell(tx, [row], prices))[0]!;
+export const told = async (
+	tx: Tx,
+	row: Row,
+	{ prices }: Pick<Caller, 'prices'>
+) => (await tell(tx, [row], prices))[0]!;
 
 /// What a request asks for, however its amounts are written.
 const requestHash = (
@@ -429,7 +461,7 @@ export async function createOrder(
 
 /// The order with the revision the caller saw, else CONFLICT with what is saved
 /// now. It goes to whoever may change the order: it names no price.
-async function current(
+export async function current(
 	tx: Tx,
 	{ spaceId }: By,
 	id: string,

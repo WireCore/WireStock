@@ -113,6 +113,20 @@ type Movement {
 	countSessionId: ID
 	"Of an issue or a return: who had the device."
 	assignment: Assignment
+	"The delivery of an order this receipt belongs to; null for any other booking."
+	receipt: MovementReceipt
+	"Net EUR for one base unit, as the order said. Null also for a caller without Space.canSeePrices."
+	unitPrice: Price
+}
+
+type MovementReceipt {
+	"The receipt, see PurchaseOrder.receipts."
+	id: ID!
+	deliveryNote: String
+	orderId: ID!
+	orderNumber: String!
+	"The supplier as it was named when the order was placed."
+	supplierName: String!
 }
 
 type StockTotal {

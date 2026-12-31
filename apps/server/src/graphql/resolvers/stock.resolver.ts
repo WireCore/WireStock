@@ -40,6 +40,22 @@ export const stockResolvers = {
 			m.type === 'issue' || m.type === 'return'
 				? ctx.loaders.assignmentByMovement.load(m.id)
 				: null,
+		receipt: ({ receipt }: StockService.BookedMovement) =>
+			receipt && {
+				id: receipt.id,
+				deliveryNote: receipt.deliveryNote,
+				orderId: receipt.orderId,
+				orderNumber: receipt.order.number,
+				supplierName: receipt.order.supplierName,
+			},
+		unitPrice: async (
+			m: StockService.BookedMovement,
+			_: unknown,
+			ctx: Context
+		) =>
+			m.unitPrice && (await ctx.loaders.seesPricesOf.load(m.spaceId))
+				? m.unitPrice
+				: null,
 	},
 	Query: {
 		stock: async (

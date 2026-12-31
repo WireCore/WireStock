@@ -78,7 +78,15 @@ export const movementInclude = {
 	fromLocation: true,
 	toLocation: true,
 	movedLocation: true,
+	receipt: {
+		include: {
+			order: { select: { id: true, number: true, supplierName: true } },
+		},
+	},
 } satisfies Prisma.MovementInclude;
+export type BookedMovement = Prisma.MovementGetPayload<{
+	include: typeof movementInclude;
+}>;
 
 export type BookingInput = {
 	movementId: string;
@@ -131,6 +139,12 @@ export type BookingInput = {
 	occurredAt?: Date | null;
 	/// The clock of the device when it sent the booking.
 	sentAt?: Date | null;
+	/// Not in the API: the receipt of an order that books it.
+	receipt?: {
+		receiptId: string;
+		orderLineId: string;
+		unitPrice: Prisma.Decimal | null;
+	};
 };
 
 type Booker = { user: { id: string } | null };
@@ -1096,6 +1110,23 @@ async function productOf(tx: Tx, userId: string, input: BookingInput) {
 	);
 }
 
+/// The suppliers the lots of a receipt have instead of `supplierId`.
+export const keptSuppliers = (
+	tx: Tx,
+	supplierId: string,
+	changes: RowChange[]
+) =>
+	tx.supplier.findMany({
+		where: {
+			id: { not: supplierId },
+			lots: {
+				some: { id: { in: changes.flatMap((c) => c.lotId ?? []) } },
+			},
+		},
+		select: { id: true, name: true },
+		orderBy: { name: 'asc' },
+	});
+
 /// The booking's result: the movement, the product's rows at its locations and
 /// the suppliers its lots have instead of the one the receipt named.
 async function resultOf(
@@ -1118,22 +1149,11 @@ async function resultOf(
 				where: { id: movement.productId!, tracking: { not: 'none' } },
 			})) > 0,
 		keptSuppliers: supplierId
-			? await tx.supplier.findMany({
-					where: {
-						id: { not: supplierId },
-						lots: {
-							some: {
-								id: {
-									in: (
-										movement.rowChanges as RowChange[]
-									).flatMap((c) => c.lotId ?? []),
-								},
-							},
-						},
-					},
-					select: { id: true, name: true },
-					orderBy: { name: 'asc' },
-				})
+			? await keptSuppliers(
+					tx,
+					supplierId,
+					movement.rowChanges as RowChange[]
+				)
 			: [],
 		stockItems: movement.productId
 			? await tx.stockItem.findMany({
@@ -1541,6 +1561,7 @@ export async function bookIn(
 			occurredAt: input.occurredAt ?? new Date(),
 			payloadHash,
 			rowChanges: changes,
+			...input.receipt,
 		},
 	});
 	const corrected: RowChange[] = [];

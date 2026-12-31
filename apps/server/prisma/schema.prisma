@@ -521,6 +521,7 @@ model PurchaseOrder {
   updateHash     String?             @db.Char(64)
   updatedAt      DateTime            @updatedAt
   lines          PurchaseOrderLine[]
+  receipts       GoodsReceipt[]
 
   @@index([spaceId, createdAt])
   @@index([spaceId, status])
@@ -553,9 +554,30 @@ model PurchaseOrderLine {
   orderNumber  String?       @db.VarChar(255)
   /// Net EUR for one base unit. Only for `canSeePrices`.
   price        Decimal?      @db.Decimal(18, 4)
+  movements    Movement[]
 
   @@index([orderId])
   @@index([productId])
+}
+
+/// A delivery of an order, or a part of it: what was booked in for it are its
+/// `movements`, ordinary receipts.
+model GoodsReceipt {
+  /// From the client, so a retry books once.
+  id           String        @id @db.VarChar(36)
+  orderId      String        @db.VarChar(36)
+  order        PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  userId       String        @db.VarChar(64)
+  /// The number on the paper of the supplier.
+  deliveryNote String?       @db.VarChar(255)
+  /// The day the goods arrived; the stock counts from `createdAt`.
+  receivedOn   DateTime      @db.Date
+  createdAt    DateTime      @default(now())
+  /// Like `Movement.payloadHash`.
+  payloadHash  String        @db.VarChar(64)
+  movements    Movement[]
+
+  @@index([orderId])
 }
 
 /// The last order number of a catalog owner in a year, raised under the catalog
@@ -723,47 +745,54 @@ enum MovementType {
 /// A booking, append-only. The id comes from the client (UUIDv7), so a retry
 /// books once; `seq` orders the movements for sync.
 model Movement {
-  id              String        @id @db.VarChar(36)
-  seq             BigInt        @unique @default(autoincrement())
+  id              String             @id @db.VarChar(36)
+  seq             BigInt             @unique @default(autoincrement())
   spaceId         String
-  space           Space         @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  space           Space              @relation(fields: [spaceId], references: [id], onDelete: Cascade)
   type            MovementType
   productId       String?
-  product         Product?      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product         Product?           @relation(fields: [productId], references: [id], onDelete: Restrict)
   /// The (first) stock item the booking changed.
   stockItemId     String?
   /// The lot of that stock item; `rowChanges` has all of them.
   lotId           String?
-  lot             Lot?          @relation(fields: [lotId], references: [id], onDelete: Restrict)
+  lot             Lot?               @relation(fields: [lotId], references: [id], onDelete: Restrict)
   /// The delta (negative for consume and empty); for move and open the amount.
-  quantity        Decimal?      @db.Decimal(18, 3)
+  quantity        Decimal?           @db.Decimal(18, 3)
   fromLocationId  String?
-  fromLocation    Location?     @relation("MovementFrom", fields: [fromLocationId], references: [id], onDelete: Cascade)
+  fromLocation    Location?          @relation("MovementFrom", fields: [fromLocationId], references: [id], onDelete: Cascade)
   toLocationId    String?
-  toLocation      Location?     @relation("MovementTo", fields: [toLocationId], references: [id], onDelete: Cascade)
+  toLocation      Location?          @relation("MovementTo", fields: [toLocationId], references: [id], onDelete: Cascade)
   /// The container of a `container_move`.
   movedLocationId String?
-  movedLocation   Location?     @relation("MovementMoved", fields: [movedLocationId], references: [id], onDelete: Cascade)
-  expiresOn       DateTime?     @db.Date
-  note            String?       @db.VarChar(1000)
+  movedLocation   Location?          @relation("MovementMoved", fields: [movedLocationId], references: [id], onDelete: Cascade)
+  expiresOn       DateTime?          @db.Date
+  note            String?            @db.VarChar(1000)
   /// Set when booked in a unit: its name and the amount as entered.
-  unitName        String?       @db.VarChar(32)
-  unitQuantity    Decimal?      @db.Decimal(18, 3)
-  userId          String        @db.VarChar(64)
+  unitName        String?            @db.VarChar(32)
+  unitQuantity    Decimal?           @db.Decimal(18, 3)
+  userId          String             @db.VarChar(64)
   occurredAt      DateTime
-  createdAt       DateTime      @default(now())
+  createdAt       DateTime           @default(now())
   /// sha256 of the normalised input: a retry must send the same booking.
-  payloadHash     String        @db.VarChar(64)
+  payloadHash     String             @db.VarChar(64)
   /// When a merge gave the booking its product, so sync sends it again.
   mergedAt        DateTime?
   /// Every stock row the booking changed (`RowChange[]` of `CountState`), so
   /// a stock count can tell what a row held at an earlier moment.
   rowChanges      Json?
   /// A correction booked by this stock count.
-  countSessionId  String?       @db.VarChar(36)
-  countSession    CountSession? @relation(fields: [countSessionId], references: [id], onDelete: SetNull)
-  handedOut       Assignment?   @relation("Issued")
-  cameBack        Assignment?   @relation("Returned")
+  countSessionId  String?            @db.VarChar(36)
+  countSession    CountSession?      @relation(fields: [countSessionId], references: [id], onDelete: SetNull)
+  /// Booked by this receipt of an order, for this line of it.
+  receiptId       String?            @db.VarChar(36)
+  receipt         GoodsReceipt?      @relation(fields: [receiptId], references: [id], onDelete: SetNull)
+  orderLineId     String?
+  orderLine       PurchaseOrderLine? @relation(fields: [orderLineId], references: [id], onDelete: SetNull)
+  /// Net EUR for one base unit. Only for `canSeePrices`.
+  unitPrice       Decimal?           @db.Decimal(18, 4)
+  handedOut       Assignment?        @relation("Issued")
+  cameBack        Assignment?        @relation("Returned")
 
   @@index([spaceId, seq])
   @@index([spaceId, createdAt])

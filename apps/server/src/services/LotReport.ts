@@ -22,6 +22,9 @@ const TEXTS = {
 		product: 'Artikel',
 		until: 'Mindestens haltbar bis',
 		supplier: 'Lieferant',
+		order: 'Bestellung',
+		deliveredBy: 'Geliefert von',
+		deliveryNote: 'Lieferschein',
 		quantity: 'Menge',
 		unit: 'Einheit',
 		space: 'Bereich',
@@ -56,6 +59,9 @@ const TEXTS = {
 		product: 'Product',
 		until: 'Best before',
 		supplier: 'Supplier',
+		order: 'Order',
+		deliveredBy: 'Delivered by',
+		deliveryNote: 'Delivery note',
 		quantity: 'Quantity',
 		unit: 'Unit',
 		space: 'Space',
@@ -132,6 +138,7 @@ export async function traceCsv(
 	const { lot, product } = trace;
 	const f = formats(locale, timezone);
 	const { way, person, space } = await facts(trace);
+	const ordered = trace.steps.some((s) => s.movement.receipt);
 	return [
 		[
 			t.time,
@@ -147,6 +154,7 @@ export async function traceCsv(
 			t.person,
 			t.note,
 			...(lot.supplier ? [t.supplier] : []),
+			...(ordered ? [t.order, t.deliveredBy, t.deliveryNote] : []),
 		],
 		...trace.steps.map(({ movement: m, quantity }) => [
 			f.time(m.occurredAt),
@@ -162,6 +170,13 @@ export async function traceCsv(
 			person(m.userId),
 			m.note,
 			...(lot.supplier ? [lot.supplier.name] : []),
+			...(ordered
+				? [
+						m.receipt?.order.number,
+						m.receipt?.order.supplierName,
+						m.receipt?.deliveryNote,
+					]
+				: []),
 		]),
 		...(trace.elsewhere ? [[t.elsewhere]] : []),
 	].reduce((text, cells) => text + csvLine(cells, locale), BOM);
@@ -264,7 +279,19 @@ export async function tracePdf(
 					quantity,
 					['adjust', 'consume', 'empty'].includes(m.type)
 				),
-				[placeOf(m.spaceId, ...way(m)), person(m.userId), m.note]
+				[
+					placeOf(m.spaceId, ...way(m)),
+					person(m.userId),
+					...(m.receipt
+						? [
+								m.receipt.order.supplierName,
+								`${t.order} ${m.receipt.order.number}`,
+								m.receipt.deliveryNote &&
+									`${t.deliveryNote} ${m.receipt.deliveryNote}`,
+							]
+						: []),
+					m.note,
+				]
 					.filter(Boolean)
 					.join(', '),
 			].map((text) => ({ text, lines: LINES })),

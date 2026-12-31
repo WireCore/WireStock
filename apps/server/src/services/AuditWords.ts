@@ -45,6 +45,8 @@ const TEXTS: Record<
 		lotSupplier: string;
 		sublocations: [string, string];
 		invitedBy: string;
+		deliveryNote: string;
+		over: string;
 		counts: Record<string, [string, string]>;
 		/// Values with a fixed set of words, by field.
 		values: Record<string, Words>;
@@ -86,6 +88,9 @@ const TEXTS: Record<
 			'supplier.prefer': 'Bevorzugt für den Artikel {product}',
 			'order.create': 'Entwurf für {supplier} angelegt',
 			'order.order': 'Bestellt bei {supplier}',
+			'order.receive': 'Wareneingang gebucht',
+			'order.close': 'Rest nicht mehr erwartet: {lines}',
+			'order.reopen': 'Rest wieder erwartet: {lines}',
 			'order.cancel': 'Bestellung storniert',
 			'order.delete': 'Entwurf für {supplier} gelöscht',
 			'location.create': 'Ort angelegt',
@@ -152,6 +157,8 @@ const TEXTS: Record<
 		lotSupplier: 'Lieferant von {x}',
 		sublocations: ['mit 1 Unterort', 'mit {n} Unterorten'],
 		invitedBy: 'eingeladen von {x}',
+		deliveryNote: 'Lieferschein {x}',
+		over: 'mehr als offen war: {x}',
 		counts: {
 			created: ['1 Artikel angelegt', '{n} Artikel angelegt'],
 			completed: ['1 Artikel ergänzt', '{n} Artikel ergänzt'],
@@ -238,6 +245,9 @@ const TEXTS: Record<
 			'supplier.prefer': 'Preferred for the product {product}',
 			'order.create': 'Draft for {supplier} created',
 			'order.order': 'Ordered from {supplier}',
+			'order.receive': 'Goods receipt booked',
+			'order.close': 'Rest no longer expected: {lines}',
+			'order.reopen': 'Rest expected again: {lines}',
 			'order.cancel': 'Order cancelled',
 			'order.delete': 'Draft for {supplier} deleted',
 			'location.create': 'Location created',
@@ -304,6 +314,8 @@ const TEXTS: Record<
 		lotSupplier: 'Supplier of {x}',
 		sublocations: ['with 1 sub-location', 'with {n} sub-locations'],
 		invitedBy: 'invited by {x}',
+		deliveryNote: 'delivery note {x}',
+		over: 'more than was open: {x}',
 		counts: {
 			created: ['1 product created', '{n} products created'],
 			completed: ['1 product completed', '{n} products completed'],
@@ -502,13 +514,24 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 			if (typeof n === 'number' && n > 0) what.push(plural(forms, n));
 		}
 	} else if (sentence) {
-		const { sublocations, invitedBy } = after;
+		const { sublocations, invitedBy, deliveryNote, over } = after;
 		const more = [
 			sublocations && plural(w.sublocations, sublocations),
 			invitedBy &&
 				w.invitedBy.replace(
 					'{x}',
 					() => entry.inviterName || w.goneAccount
+				),
+			deliveryNote &&
+				w.deliveryNote.replace('{x}', () => deliveryNote as string),
+			over &&
+				w.over.replace('{x}', () =>
+					(over as Required<Amount>[])
+						.map(
+							(o) =>
+								`${quote(o.name)} ${number(o.amount)} ${o.unit}`
+						)
+						.join(', ')
 				),
 		];
 		what.push([fill(sentence), ...more].filter(Boolean).join(', '));

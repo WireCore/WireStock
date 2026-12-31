@@ -7,6 +7,7 @@ import {
 	onOrder,
 } from '../../services/MinStockService.js';
 import { activeModules } from '../../services/modules.js';
+import { receiptsOf } from '../../services/ReceiptService.js';
 import { entryInclude } from '../../services/SupplierService.js';
 import {
 	ownerOfSpace,
@@ -166,10 +167,28 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 			});
 			return ids.map((id) => rows.find((s) => s.id === id) ?? null);
 		}),
+		/// What arrived of orders.
+		receiptsByOrder: new DataLoader(
+			async (ids: readonly string[]) => {
+				const receipts = await receiptsOf(prisma, ids);
+				return ids.map((id) =>
+					receipts.filter((r) => r.orderId === id)
+				);
+			},
+			{ cache: false }
+		),
 		/// `canSeePrices` by catalog.
 		seesPrices: new DataLoader((ownerKeys: readonly string[]) =>
 			Promise.all(
 				ownerKeys.map((key) => canSeePrices({ prisma, user }, key))
+			)
+		),
+		/// The same by space.
+		seesPricesOf: new DataLoader((spaceIds: readonly string[]) =>
+			Promise.all(
+				spaceIds.map(async (id) =>
+					canSeePrices({ prisma, user }, await ownerOfSpace(id))
+				)
 			)
 		),
 		/// Who had the device, by the booking of the issue or return.

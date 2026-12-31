@@ -1,6 +1,7 @@
 import type { SpaceRole } from '../../generated/prisma/client.js';
 import type { InSpace as Key } from '../../services/MinStockService.js';
 import * as OrderService from '../../services/OrderService.js';
+import * as ReceiptService from '../../services/ReceiptService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import { assertOrder, assertOrders } from '../policies/order.policy.js';
@@ -35,6 +36,12 @@ export const orderResolvers = {
 		/// The lines need the space for the product the caller sees.
 		lines: (o: OrderService.OrderView) =>
 			o.lines.map((line) => ({ ...line, spaceId: o.spaceId })),
+		receipts: (o: OrderService.OrderView, _: unknown, ctx: Context) =>
+			ctx.loaders.receiptsByOrder.load(o.id),
+	},
+	GoodsReceipt: {
+		user: (r: ReceiptService.Receipt, _: unknown, ctx: Context) =>
+			nameOf(r.userId, ctx),
 	},
 	PurchaseOrderLine: {
 		product: (
@@ -141,6 +148,37 @@ export const orderResolvers = {
 					await callerFor(ctx, args.spaceId, 'manager'),
 					args.id,
 					args.revision
+				)
+			),
+		receiveOrder: async (
+			_: unknown,
+			args: InSpace & { id: string; input: ReceiptService.ReceiveInput },
+			ctx: Context
+		) =>
+			withHttpErrors(
+				ReceiptService.receiveOrder(
+					await callerFor(ctx, args.spaceId, 'member'),
+					args.id,
+					args.input
+				)
+			),
+		closeOrderLines: async (
+			_: unknown,
+			args: InSpace & {
+				id: string;
+				revision: number;
+				lineIds?: string[] | null;
+				closed: boolean;
+			},
+			ctx: Context
+		) =>
+			withHttpErrors(
+				ReceiptService.closeOrderLines(
+					await callerFor(ctx, args.spaceId, 'member'),
+					args.id,
+					args.revision,
+					args.lineIds,
+					args.closed
 				)
 			),
 	},

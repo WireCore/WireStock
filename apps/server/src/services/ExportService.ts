@@ -8,6 +8,7 @@ import prisma from '../database.js';
 import { personByMovement, shownNames } from './AssignmentService.js';
 import { pageOfOrders } from './OrderService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
+import { hasReceipts } from './ReceiptService.js';
 import { expiryOf, partsOf } from './StockService.js';
 
 export type ExportKind =
@@ -226,6 +227,12 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 const lotHeaders = (locale: ExportLocale) =>
 	locale === 'de' ? ['Charge', 'Seriennummer'] : ['Batch', 'Serial number'];
 
+/// Three more of `movements`, once the space has receipts of orders.
+const RECEIPT_HEADERS: Record<ExportLocale, string[]> = {
+	de: ['Bestellung', 'Lieferant', 'Lieferschein'],
+	en: ['Order', 'Supplier', 'Delivery note'],
+};
+
 /// Two more of `suppliers` and `orders`, for those who may see prices.
 const PRICE_HEADERS: Record<
 	ExportLocale,
@@ -371,6 +378,7 @@ export async function exportCsv(args: {
 			where: { product: ownerWhere(await ownerOfSpace(spaceId)) },
 			take: 1,
 		})) > 0;
+	const withReceipts = kind === 'movements' && (await hasReceipts(spaceId));
 	const lotsById = async (ids: (string | null | undefined)[]) =>
 		new Map(
 			(withLots
@@ -401,6 +409,11 @@ export async function exportCsv(args: {
 			line([
 				...HEADERS[locale][kind],
 				...(withLots ? lotHeaders(locale) : []),
+				// eslint-disable-next-line security/detect-object-injection -- closed union
+				...(withReceipts ? RECEIPT_HEADERS[locale] : []),
+				...(withReceipts && prices
+					? [PRICE_HEADERS[locale].orders![0]!]
+					: []),
 				// eslint-disable-next-line security/detect-object-injection -- closed unions
 				...((prices && PRICE_HEADERS[locale][kind]) || []),
 			])
@@ -588,7 +601,10 @@ export async function exportCsv(args: {
 			for await (const batch of pages((cursor) =>
 				prisma.movement.findMany({
 					where: { spaceId },
-					include: { product: true },
+					include: {
+						product: true,
+						receipt: { include: { order: true } },
+					},
 					orderBy: { id: 'asc' },
 					take: BATCH,
 					...(cursor && { cursor, skip: 1 }),
@@ -625,6 +641,14 @@ export async function exportCsv(args: {
 						m.unitName,
 						f.num(m.unitQuantity),
 						...lotCells(lotIds.get(m.id)!, lots),
+						...(withReceipts
+							? [
+									m.receipt?.order.number,
+									m.receipt?.order.supplierName,
+									m.receipt?.deliveryNote,
+								]
+							: []),
+						...(withReceipts && prices ? [f.num(m.unitPrice)] : []),
 					]);
 				}
 			}
