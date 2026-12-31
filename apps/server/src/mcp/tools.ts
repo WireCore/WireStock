@@ -7,7 +7,9 @@ import { visibleProductFilter } from '../graphql/policies/product.policy.js';
 import { assertSpaceRole } from '../graphql/policies/space.policy.js';
 import { pathOf } from '../services/CountService.js';
 import * as MinStockService from '../services/MinStockService.js';
+import { choiceName, shownValues } from '../services/customFieldValues.js';
 import {
+	keyOf,
 	listProducts,
 	type OwnerKey,
 	productSearch,
@@ -56,13 +58,28 @@ export function toolsFor(user: User) {
 	const has = (space: Space, module: string) =>
 		space.modules.includes(module);
 
-	const productOf = (p: ProductWithCodes) => ({
-		productId: p.id,
-		name: p.name,
-		manufacturer: p.manufacturer,
-		category: p.category,
-		tags: p.tags as string[],
-	});
+	const productOf = async (p: ProductWithCodes) => {
+		const fields = shownValues(
+			await loaders.customFields.load(keyOf(p)),
+			p
+		);
+		return {
+			productId: p.id,
+			name: p.name,
+			manufacturer: p.manufacturer,
+			category: p.category,
+			tags: p.tags as string[],
+			...(fields.length && {
+				customFields: fields.map(({ field, value }) => ({
+					name: field.name,
+					value:
+						field.type === 'choice'
+							? choiceName(field, value)
+							: value,
+				})),
+			}),
+		};
+	};
 
 	/// The rows of `load` for each space, named after it.
 	async function perSpace<T>(
@@ -179,19 +196,21 @@ export function toolsFor(user: User) {
 				])
 			);
 			return {
-				products: shown.map(
-					({ product, match, spaces: ownSpaces }) => ({
-						...productOf(product),
-						match,
-						unit: product.baseUnit,
-						stock: ownSpaces.map((s) => ({
-							spaceId: s.id,
-							space: s.name,
-							quantity: Number(
-								stock.get(`${s.id}:${product.id}`)
-							),
-						})),
-					})
+				products: await Promise.all(
+					shown.map(
+						async ({ product, match, spaces: ownSpaces }) => ({
+							...(await productOf(product)),
+							match,
+							unit: product.baseUnit,
+							stock: ownSpaces.map((s) => ({
+								spaceId: s.id,
+								space: s.name,
+								quantity: Number(
+									stock.get(`${s.id}:${product.id}`)
+								),
+							})),
+						})
+					)
 				),
 				more: found.length > MAX_PRODUCTS,
 			};

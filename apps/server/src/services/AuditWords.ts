@@ -26,6 +26,7 @@ const TEXTS: Record<
 		no: string;
 		days: [string, string];
 		top: string;
+		allCategories: string;
 		goneAccount: string;
 		otherPerson: string;
 		on: string;
@@ -59,6 +60,7 @@ const TEXTS: Record<
 		no: 'nein',
 		days: ['Tag', 'Tage'],
 		top: 'oberste Ebene',
+		allCategories: 'alle Kategorien',
 		goneAccount: 'Gelöschtes Konto',
 		otherPerson: 'Andere Person',
 		on: '{x} eingeschaltet',
@@ -86,6 +88,8 @@ const TEXTS: Record<
 			'supplier.entry': 'Artikel {product}',
 			'supplier.unassign': 'Artikel {product} nicht mehr zugeordnet',
 			'supplier.prefer': 'Bevorzugt für den Artikel {product}',
+			'customField.create': 'Eigenes Feld angelegt',
+			'customField.delete': 'Eigenes Feld gelöscht',
 			'order.create': 'Entwurf für {supplier} angelegt',
 			'order.order': 'Bestellt bei {supplier}',
 			'order.receive': 'Wareneingang gebucht',
@@ -128,6 +132,9 @@ const TEXTS: Record<
 			manufacturerNumber: 'Herstellernummer',
 			shelfLifeDays: 'Haltbarkeit',
 			openedLifeDays: 'Haltbarkeit nach dem Öffnen',
+			choices: 'Auswahlwerte',
+			appliesTo: 'Gilt für',
+			required: 'Pflichtfeld',
 			customerNumber: 'Kundennummer',
 			number: 'Nummer',
 			customer: 'Kunde',
@@ -225,6 +232,7 @@ const TEXTS: Record<
 		no: 'no',
 		days: ['day', 'days'],
 		top: 'top level',
+		allCategories: 'all categories',
 		goneAccount: 'Deleted account',
 		otherPerson: 'Someone else',
 		on: '{x} switched on',
@@ -252,6 +260,8 @@ const TEXTS: Record<
 			'supplier.entry': 'Product {product}',
 			'supplier.unassign': 'Product {product} no longer assigned',
 			'supplier.prefer': 'Preferred for the product {product}',
+			'customField.create': 'Custom field created',
+			'customField.delete': 'Custom field deleted',
 			'order.create': 'Draft for {supplier} created',
 			'order.order': 'Ordered from {supplier}',
 			'order.receive': 'Goods receipt booked',
@@ -294,6 +304,9 @@ const TEXTS: Record<
 			manufacturerNumber: 'Manufacturer number',
 			shelfLifeDays: 'Shelf life',
 			openedLifeDays: 'Shelf life after opening',
+			choices: 'Choices',
+			appliesTo: 'Applies to',
+			required: 'Required',
 			customerNumber: 'Customer number',
 			number: 'Number',
 			customer: 'Customer',
@@ -433,7 +446,11 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 
 	function value(field: string, v: unknown): string {
 		if (v == null || (Array.isArray(v) && !v.length))
-			return field === 'parent' ? w.top : '–';
+			return field === 'parent'
+				? w.top
+				: field === 'appliesTo'
+					? w.allCategories
+					: '–';
 		if (typeof v === 'boolean') return v ? w.yes : w.no;
 		if (typeof v === 'number') {
 			return /(Life|Time)Days$/.test(field)
@@ -453,6 +470,19 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 		if (isFields(v) && 'price' in v && 'unit' in v)
 			return `${euro(v.price)} / ${String(v.unit)}`;
 		return JSON.stringify(v);
+	}
+	/// The value of a custom field (`toldValue`).
+	function customText(v: unknown) {
+		if (v == null) return '–';
+		const { type, value: text } = v as { type: string; value: string };
+		if (type === 'number') return number(text);
+		if (type === 'boolean') return text === 'true' ? w.yes : w.no;
+		return type === 'date'
+			? new Intl.DateTimeFormat(locale, {
+					dateStyle: 'medium',
+					timeZone: 'UTC',
+				}).format(new Date(text))
+			: quote(text);
 	}
 	const fill = (text: string) =>
 		text.replace(/\{(\w+)\}/g, (_, key: string) => {
@@ -487,6 +517,12 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 			const code = String(((now ?? old) as Fields).code);
 			return [
 				`${w.codeUnit.replace('{x}', () => code)}: ${unit(old)} → ${unit(now)}`,
+			];
+		}
+		if (field.startsWith('custom:')) {
+			const told = (now ?? old) as Fields;
+			return [
+				`${String(told.field)}: ${customText(old)} → ${customText(now)}`,
 			];
 		}
 		if (field === 'lotSupplier') {

@@ -260,6 +260,44 @@ describe('tools', () => {
 		expect(await search('Mondrakete')).toEqual([]);
 	});
 
+	it('names the custom fields that are set and apply', async () => {
+		const field = (
+			name: string,
+			type: 'choice' | 'number',
+			more: object = {}
+		) =>
+			prisma.customFieldDefinition.create({
+				data: {
+					ownerUserId: owner.userId,
+					name,
+					type,
+					position: 1,
+					...more,
+				},
+			});
+		const ip = await field('Schutzart', 'choice', {
+			choices: [{ id: 'a', name: 'IP44' }],
+		});
+		const amps = await field('Nennstrom', 'number', {
+			categories: ['Schutztechnik'],
+		});
+		await prisma.product.update({
+			where: { id: await product('Dose') },
+			data: { customFields: { [ip.id]: 'a', [amps.id]: '16' } },
+		});
+		await product('Dosenbohrer');
+		const { products } = await read<{ products: object[] }>(
+			owner,
+			'search_products',
+			{ query: 'dose' }
+		);
+		expect(products).toHaveLength(2);
+		expect(products[0]).toMatchObject({
+			customFields: [{ name: 'Schutzart', value: 'IP44' }],
+		});
+		expect(products[1]).not.toHaveProperty('customFields');
+	});
+
 	it('puts the exact name first, whatever else matches', async () => {
 		const search = async (query: string) =>
 			(

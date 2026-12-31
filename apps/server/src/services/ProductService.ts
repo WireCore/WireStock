@@ -5,6 +5,17 @@ import { OPEN_COUNT } from './CountState.js';
 import { type By, changed, record } from './AuditService.js';
 import { createFile, imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import {
+	type FieldDefinition,
+	fieldCondition,
+	fieldError,
+	type FieldFilter,
+	type FieldValueInput,
+	liveFields,
+	toldValues,
+	valuesOf,
+	withValues,
+} from './customFieldValues.js';
 import { assertWithinLimit } from './LimitService.js';
 import { dropAutomatic, isOnOrder, syncMinStock } from './MinStockService.js';
 import { fetchWcpdImage, searchByGtin } from './WcpdClient.js';
@@ -31,6 +42,19 @@ export type ProductInput = {
 	wcpdProductId?: string | null;
 	tracking?: string | null;
 };
+
+/// The values the API shows, of live fields in their order; also those that do
+/// not apply to the category, so a form that changes it can show them.
+export function customFieldsOf(
+	fields: readonly { id: string }[],
+	product: { customFields: unknown }
+) {
+	const values = valuesOf(product);
+	return fields.flatMap(({ id }) => {
+		const value = values.get(id);
+		return value === undefined ? [] : [{ fieldId: id, value }];
+	});
+}
 
 export const withCodes = {
 	codes: { orderBy: { code: 'asc' } },
@@ -116,6 +140,10 @@ async function currentView(
 	});
 	return {
 		...view(p),
+		customFields: customFieldsOf(
+			await liveFields(db, ownerWhere(keyOf(p))),
+			p
+		),
 		units: units.map((u) => ({
 			id: u.id,
 			name: u.name,
@@ -271,18 +299,83 @@ export async function listProducts(
 		search,
 		take,
 		skip,
-	}: { search?: string | null; take: number; skip: number }
+		ids,
+	}: {
+		search?: string | null;
+		take: number;
+		skip: number;
+		/// Only these, in this order: that of names (`idsByField`).
+		ids?: string[];
+	}
 ) {
 	if (!Number.isInteger(take) || take < 1 || take > 200)
 		invalid('Invalid take');
 	if (!Number.isInteger(skip) || skip < 0) invalid('Invalid skip');
+	const where = [visible, productSearch(search), { deletedAt: null }];
+	const orderBy = [
+		{ name: 'asc' },
+		{ id: 'asc' },
+	] satisfies Prisma.ProductOrderByWithRelationInput[];
+	if (!ids)
+		return prisma.product.findMany({
+			where: { AND: where },
+			include: withCodes,
+			orderBy,
+			take,
+			skip,
+		});
+	// In parts: a statement takes 65,535 parameters.
+	const page: string[] = [];
+	for (let i = 0; i < ids.length && page.length < skip + take; i += PART) {
+		const part = await prisma.product.findMany({
+			where: { AND: [...where, { id: { in: ids.slice(i, i + PART) } }] },
+			select: { id: true },
+			orderBy,
+			take: skip + take - page.length,
+		});
+		page.push(...part.map((p) => p.id));
+	}
 	return prisma.product.findMany({
-		where: { AND: [visible, productSearch(search), { deletedAt: null }] },
+		where: { id: { in: page.slice(skip) }, deletedAt: null },
 		include: withCodes,
-		orderBy: [{ name: 'asc' }, { id: 'asc' }],
-		take,
-		skip,
+		orderBy,
 	});
+}
+const PART = 5000;
+
+/// The products of the catalog that match a filter over a custom field, by name.
+export async function idsByField(ownerKey: OwnerKey, filter: FieldFilter) {
+	const owner = ownerWhere(ownerKey);
+	const field =
+		(await liveFields(prisma, owner)).find(
+			(f) => f.id === filter.fieldId
+		) ?? fieldError('FIELD_GONE', filter.fieldId);
+	const rows = await prisma.$queryRaw<{ id: string }[]>`
+		SELECT id FROM Product WHERE deletedAt IS NULL AND ${
+			owner.organizationId
+				? Prisma.sql`organizationId = ${owner.organizationId}`
+				: Prisma.sql`ownerUserId = ${owner.ownerUserId}`
+		} AND ${fieldCondition(field, filter)}
+		ORDER BY name, id`;
+	return rows.map((r) => r.id);
+}
+
+/// The categories of live products, by name; of two spellings the first.
+export async function categoriesOf(visible: Prisma.ProductWhereInput) {
+	const rows = await prisma.product.findMany({
+		where: {
+			AND: [visible, { deletedAt: null, category: { not: null } }],
+		},
+		distinct: ['category'],
+		select: { category: true },
+		orderBy: { category: 'asc' },
+	});
+	const names = new Map<string, string>();
+	for (const { category } of rows) {
+		const key = category!.toLowerCase();
+		if (!names.has(key)) names.set(key, category!);
+	}
+	return [...names.values()];
 }
 
 /// The first live product matching all `filters` (combined with AND), or null.
@@ -334,7 +427,12 @@ export const recordProduct = (
 /// The import calls it directly: it has one event for all its lines.
 export async function createProduct(
 	ownerKey: OwnerKey,
-	input: ProductInput & { name: string; codes?: string[] | null },
+	input: ProductInput & {
+		name: string;
+		codes?: string[] | null;
+		/// Of custom fields, checked by the import.
+		values?: ReadonlyMap<string, string>;
+	},
 	db: Prisma.TransactionClient = prisma
 ) {
 	const data = columns(input);
@@ -348,6 +446,7 @@ export async function createProduct(
 				...ownerWhere(ownerKey),
 				name,
 				tags,
+				customFields: Object.fromEntries(input.values ?? []),
 				searchText: searchTextOf({
 					name,
 					category: data.category ?? null,
@@ -441,14 +540,18 @@ export const sameName = (a: string, b: string) =>
 export async function updateProduct(
 	by: By,
 	product: ProductWithCodes,
-	input: ProductInput & { revision: number }
+	input: ProductInput & {
+		revision: number;
+		customFields?: FieldValueInput[] | null;
+	}
 ) {
 	const data = columns(input);
+	const { customFields } = input;
 	const { count } = await prisma.$transaction(
 		async (tx) => {
 			// The catalog lock: no unit of the same name may appear meanwhile,
-			// and every booking sees one tracking.
-			if (data.baseUnit || data.tracking)
+			// every booking sees one tracking, and the custom fields stay.
+			if (data.baseUnit || data.tracking || customFields)
 				await lockCatalog(tx, keyOf(product));
 			if (data.baseUnit) {
 				const units = await tx.productUnit.findMany({
@@ -487,14 +590,25 @@ export async function updateProduct(
 			}
 			if (data.tracking && data.tracking !== 'serial')
 				await assertNoneOut(tx, product.id);
+			const fields: FieldDefinition[] = customFields
+				? await liveFields(tx, ownerWhere(keyOf(now)))
+				: [];
+			const before = valuesOf(now);
+			const values = withValues(fields, before, customFields ?? []);
 			await tx.product.updateMany({
 				where: { id: product.id },
 				data: {
 					...data,
+					...(customFields && {
+						customFields: Object.fromEntries(values),
+					}),
 					searchText: searchTextOf({ ...now, ...data }),
 				},
 			});
-			const diff = changed(now, data);
+			const diff = changed(
+				{ ...now, ...toldValues(fields, before) },
+				{ ...data, ...toldValues(fields, values) }
+			);
 			if (diff) {
 				await recordProduct(
 					tx,
@@ -600,7 +714,9 @@ export async function completeProduct(
 		| 'openedLifeDays'
 		| 'tags'
 	>,
-	codes: string[]
+	codes: string[],
+	/// Of custom fields.
+	values: ReadonlyMap<string, string>
 ) {
 	// Locks the row: an edit does not need the catalog lock.
 	await tx.product.updateMany({
@@ -622,7 +738,11 @@ export async function completeProduct(
 	});
 	await tx.product.updateMany({
 		where: { id },
-		data: { ...data, searchText: searchTextOf({ ...now, ...data }) },
+		data: {
+			...data,
+			customFields: Object.fromEntries([...values, ...valuesOf(now)]),
+			searchText: searchTextOf({ ...now, ...data }),
+		},
 	});
 	await tx.productCode.createMany({
 		data: codes.map((code) => ({ productId: id, code, ownerKey })),

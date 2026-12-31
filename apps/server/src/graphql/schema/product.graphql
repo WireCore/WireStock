@@ -53,6 +53,12 @@ type Product {
 	wcpdProductId: ID
 	"In the link of its QR label; null until one was made. Gives no access."
 	labelCode: String
+	"""
+	The values of the custom fields, in their order, without the empty ones. Also of
+	fields that do not apply to the present category (CustomFieldDefinition.categories):
+	a client hides those and leaves them as they are.
+	"""
+	customFields: [CustomFieldValue!]!
 	revision: Int!
 }
 
@@ -92,6 +98,12 @@ input UpdateProductInput {
 	out (DEVICES_OUT).
 	"""
 	tracking: Tracking
+	"""
+	Only the fields named here change, one with value null is cleared. Reasons:
+	FIELD_GONE (no field of this catalog, or deleted), FIELD_VALUE (no value of it),
+	both with fieldId. A required field may stay empty.
+	"""
+	customFields: [CustomFieldValueInput!]
 	"The revision the client saw; a stale one gives CONFLICT."
 	revision: Int!
 }
@@ -144,6 +156,18 @@ type MergePreview {
 	sharedDrafts: Int!
 	"Open orders with both products: both lines stay, and both amounts count as ordered."
 	sharedOrders: Int!
+	"Custom fields that are empty at the product keepId and take the value of dropId."
+	customFieldsFilled: [CustomFieldValue!]!
+	"Custom fields with another value at each: that of the kept product stays."
+	customFieldsKept: [MergedCustomField!]!
+}
+
+type MergedCustomField {
+	fieldId: ID!
+	"The value of the product keepId."
+	keep: String!
+	"The value of the product dropId."
+	drop: String!
 }
 
 type MergedBatch {
@@ -173,7 +197,7 @@ input LinkProductInput {
 
 "Who gave a field the value it has now, and when."
 type ProductFieldChange {
-	"name, category, shelfLifeDays, openedLifeDays or minQuantity (of the space)."
+	"name, category, shelfLifeDays, openedLifeDays, minQuantity (of the space) or custom:<id> of a custom field."
 	field: String!
 	"Null for a person the caller may not know, and for a deleted account."
 	person: String
@@ -197,6 +221,7 @@ extend type Query {
 	products(
 		spaceId: ID!
 		search: String
+		customField: CustomFieldFilter
 		take: Int = 50
 		skip: Int = 0
 	): [Product!]!
@@ -227,8 +252,8 @@ extend type Mutation {
 	same number becomes one, a serial number both have is refused (SERIALS_COLLIDE,
 	with codes). Neither may have been counted in an
 	open stock count (reason IN_COUNT, with count { id name } where the caller may
-	read its space). Of the fields only an empty picture and
-	empty openedLifeDays are filled. Stock rows of the same location, best-before
+	read its space). Of the fields only an empty picture,
+	empty openedLifeDays and empty custom fields are filled. Stock rows of the same location, best-before
 	date, opening day and lot become one; a unit of the same name and factor too, with
 	another factor it gets a number: "Karton (2)". Later requests that name dropId
 	in book, addShoppingItem and markAlmostEmpty act on keepId, also with its old

@@ -4,6 +4,14 @@ import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { gaveUp } from '../utils/gaveUp.js';
 import { uuidv7 } from '../utils/uuid.js';
 import { recordImport } from './AuditService.js';
+import {
+	appliesTo,
+	choicesOf,
+	type FieldDefinition,
+	liveFields,
+	normalValue,
+	valuesOf,
+} from './customFieldValues.js';
 import { productsLeft } from './LimitService.js';
 import { assertMovementId } from './LocationService.js';
 import {
@@ -53,9 +61,12 @@ export type ImportRow = {
 	minQuantity?: string | null;
 	note?: string | null;
 	units?: string | null;
+	/// Of custom fields, texts as in the file too.
+	customFields?: { fieldId: string; value?: string | null }[] | null;
 	mode?: 'add' | 'set' | 'skip' | null;
 };
-type Field = Exclude<keyof ImportRow, 'line' | 'mode'>;
+type Column = Exclude<keyof ImportRow, 'line' | 'mode' | 'customFields'>;
+type Field = Column | `custom:${string}`;
 
 type Options = {
 	spaceId: string;
@@ -95,6 +106,8 @@ type Item = {
 	/// In lower case, with the unit the code belongs to.
 	codes: Map<string, Unit | null>;
 	units: Unit[];
+	/// Of custom fields.
+	values: Map<string, string>;
 	min: Decimal | null;
 	defaultAt: Place | null;
 	/// The caller may book it by its code, but does not see it.
@@ -201,6 +214,47 @@ function parseUnits(text: string, comma: boolean): Unit[] {
 	return units;
 }
 
+/// The text of a cell as the value of a custom field.
+function customValue(
+	field: FieldDefinition,
+	text: string,
+	comma: boolean,
+	stored: string | undefined
+): string {
+	const at = `custom:${field.id}` as const;
+	const of = (value: string, reason: string) =>
+		normalValue(field, value, stored) ?? fail(reason, at);
+	const same = lower(text);
+	switch (field.type) {
+		case 'text':
+			return of(text, 'TOO_LONG');
+		case 'number': {
+			const [, minus = '', digits = ''] = /^([-\u2212]?)(.*)$/s.exec(
+				text
+			)!;
+			const plain =
+				plainNumber(digits, comma) ?? fail('FIELD_NUMBER', at);
+			return of(`${minus && '-'}${plain}`, 'FIELD_NUMBER');
+		}
+		case 'date':
+			return day(dateOf(text, at));
+		case 'choice': {
+			const named = choicesOf(field).filter(
+				(c) => lower(c.name) === same
+			);
+			// One that was removed counts only where the product has it.
+			const choice =
+				named.find((c) => !c.removed) ??
+				named.find((c) => c.id === stored);
+			return choice?.id ?? fail('FIELD_CHOICE', at);
+		}
+		case 'boolean':
+			if (['ja', 'yes', 'true', '1'].includes(same)) return 'true';
+			if (['nein', 'no', 'false', '0'].includes(same)) return 'false';
+			return fail('FIELD_BOOLEAN', at);
+	}
+}
+
 const pathKey = (path: string) =>
 	path
 		.split('/')
@@ -227,6 +281,8 @@ type State = {
 	counted: Set<string>;
 	/// Dated and opened rows and those of lots together, by product and place.
 	others: Map<string, Decimal>;
+	/// The custom fields of the catalog.
+	fields: Map<string, FieldDefinition>;
 	left: number | null;
 	manager: boolean;
 	createLocations: boolean;
@@ -352,6 +408,7 @@ async function load(
 				])
 			),
 			units,
+			values: valuesOf(p),
 			min: setting?.minQuantity ?? null,
 			defaultAt: setting?.defaultLocationId
 				? place(setting.defaultLocationId)
@@ -414,6 +471,11 @@ async function load(
 		stock,
 		counted: new Set(),
 		others,
+		fields: new Map(
+			rows.some((r) => r.customFields?.length)
+				? (await liveFields(db, owner)).map((f) => [f.id, f])
+				: []
+		),
 		left: await productsLeft(db, who.ownerKey),
 		manager: who.manager,
 		createLocations: !!options.createLocations,
@@ -477,7 +539,7 @@ type Plan = ReturnType<typeof plan>;
 
 /// What a line would do, or a LineError. Changes nothing.
 function plan(s: State, row: ImportRow) {
-	const text = (field: Field, max: number) => {
+	const text = (field: Column, max: number) => {
 		// eslint-disable-next-line security/detect-object-injection -- closed union
 		const value = row[field]?.trim() ?? '';
 		return value.length > max ? fail('TOO_LONG', field) : value;
@@ -507,6 +569,7 @@ function plan(s: State, row: ImportRow) {
 		tags: [],
 		codes: new Map(),
 		units: [],
+		values: new Map(),
 		min: null,
 		defaultAt: null,
 		hidden: false,
@@ -527,7 +590,7 @@ function plan(s: State, row: ImportRow) {
 		return undefined;
 	};
 	const equal = <T>(a: T, b: T) => a === b;
-	const days = (field: Field) => {
+	const days = (field: Column) => {
 		const value = text(field, 32);
 		if (!value) return null;
 		return /^\d{1,5}$/.test(value) && Number(value) <= 36_500
@@ -583,6 +646,24 @@ function plan(s: State, row: ImportRow) {
 			(a, b) => a.length === b.length && a.every((t) => b.includes(t))
 		),
 	};
+	const values = new Map<string, string>();
+	const category = item.category ?? data.category ?? null;
+	for (const { fieldId, value } of row.customFields ?? []) {
+		const cell = value?.trim();
+		if (!cell) continue;
+		const at = `custom:${fieldId}` as const;
+		const field = s.fields.get(fieldId) ?? fail('FIELD_GONE', at);
+		const stored = item.values.get(fieldId);
+		const read = customValue(field, cell, s.comma, stored);
+		if (read === stored) continue;
+		// Nobody would see it there.
+		if (!appliesTo(field, category)) {
+			kept.push(at);
+			continue;
+		}
+		const filled = fill(at, read, stored ?? null, equal);
+		if (filled !== undefined) values.set(fieldId, filled);
+	}
 	let newCodes = codes.filter((c) => !item.codes.has(lower(c)));
 	if (newCodes.length && !s.manager) {
 		newCodes = [];
@@ -674,12 +755,14 @@ function plan(s: State, row: ImportRow) {
 			: now;
 	const completes =
 		Object.values(data).some((v) => v !== undefined) ||
+		values.size > 0 ||
 		newCodes.length > 0 ||
 		units.length > 0;
 	return {
 		item,
 		isNew: !found,
 		data,
+		values,
 		codes: newCodes,
 		units,
 		completes,
@@ -733,6 +816,7 @@ function commit(s: State, p: Plan) {
 	item.openedLifeDays ??= p.data.openedLifeDays ?? null;
 	if (p.data.tags) item.tags = p.data.tags;
 	item.units.push(...p.units);
+	for (const [id, value] of p.values) item.values.set(id, value);
 	item.min ??= p.min ?? null;
 	item.defaultAt ??= p.defaultAt ?? null;
 	if (p.key && p.after) s.stock.set(p.key, p.after);
@@ -832,12 +916,19 @@ async function apply(
 		const { name, baseUnit } = item;
 		const product = await createProduct(
 			who.ownerKey,
-			{ name, baseUnit, ...p.data, codes: p.codes },
+			{ name, baseUnit, ...p.data, codes: p.codes, values: p.values },
 			tx
 		);
 		item.id = product.id;
 	} else if (p.completes) {
-		await completeProduct(tx, who.ownerKey, item.id!, p.data, p.codes);
+		await completeProduct(
+			tx,
+			who.ownerKey,
+			item.id!,
+			p.data,
+			p.codes,
+			p.values
+		);
 	}
 	const productId = item.id!;
 	for (const unit of p.units) {

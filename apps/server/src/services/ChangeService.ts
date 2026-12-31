@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
-import { withCodes } from './ProductService.js';
+import { type OwnerKey, ownerWhere, withCodes } from './ProductService.js';
 import { movementInclude, stockInclude } from './StockService.js';
 
 const PAGE = 500;
@@ -50,14 +50,17 @@ const cursorOf = (seq: bigint, at: Date, sight: string) =>
 /// `hasMore` beyond), before them known ones that a merge gave another product,
 /// stock items with their lots, settings, locations and the `visible`
 /// products by updatedAt, plus the products of the returned rows and those that
-/// stock, settings or counts of the caller's spaces may just have made visible.
+/// stock, settings or counts of the caller's spaces may just have made visible,
+/// and the custom fields of the catalog.
 /// Without movements the cursor skips them all, so there is one page only.
 /// Bookings hold the space lock, so seq follows commit order within a space.
 export async function changes(
 	{
+		ownerKey,
 		visible: { where: visible, sight: seen },
 		spaceIds,
 	}: {
+		ownerKey: OwnerKey;
 		visible: { where: Prisma.ProductWhereInput; sight: string };
 		/// The spaces of the catalog the caller can read.
 		spaceIds: string[];
@@ -174,6 +177,10 @@ export async function changes(
 				},
 				include: withCodes,
 			});
+			const fields = await tx.customFieldDefinition.findMany({
+				where: { ...ownerWhere(ownerKey), ...changed },
+				orderBy: [{ position: 'asc' }, { id: 'asc' }],
+			});
 			return {
 				cursor: cursorOf(
 					last && last.seq > seq ? last.seq : seq,
@@ -194,6 +201,10 @@ export async function changes(
 				deletedProductIds: products
 					.filter((p) => p.deletedAt)
 					.map((p) => p.id),
+				customFields: fields.filter((f) => !f.deletedAt),
+				deletedCustomFieldIds: fields
+					.filter((f) => f.deletedAt)
+					.map((f) => f.id),
 			};
 		},
 		{ isolationLevel: 'RepeatableRead', timeout: 30_000 }

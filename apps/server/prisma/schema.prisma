@@ -32,20 +32,20 @@ model InstanceInvite {
 // (emailAndPassword, organization with teams, twoFactor, passkey, bearer);
 // the field names are its own.
 model User {
-  id               String              @id
-  name             String              @db.Text
-  email            String              @db.VarChar(255)
-  emailVerified    Boolean             @default(false)
-  image            String?             @db.Text
-  createdAt        DateTime            @default(now())
-  updatedAt        DateTime            @updatedAt
+  id               String                  @id
+  name             String                  @db.Text
+  email            String                  @db.VarChar(255)
+  emailVerified    Boolean                 @default(false)
+  image            String?                 @db.Text
+  createdAt        DateTime                @default(now())
+  updatedAt        DateTime                @updatedAt
   /// `admin` for the instance admin, null for everyone else.
-  role             String?             @db.VarChar(16)
-  twoFactorEnabled Boolean             @default(false)
+  role             String?                 @db.VarChar(16)
+  twoFactorEnabled Boolean                 @default(false)
   /// The language of this account's mails: `de` or `en`.
-  locale           String              @default("de") @db.VarChar(8)
+  locale           String                  @default("de") @db.VarChar(8)
   /// WireCloud mode: the contract grants private use (personal spaces).
-  privateAccess    Boolean             @default(false)
+  privateAccess    Boolean                 @default(false)
   sessions         Session[]
   accounts         Account[]
   twoFactor        TwoFactor?
@@ -57,6 +57,7 @@ model User {
   spaceGrants      SpaceGrant[]
   products         Product[]
   suppliers        Supplier[]
+  customFields     CustomFieldDefinition[]
   projects         Project[]
   setting          UserSetting?
   pushPreference   PushPreference?
@@ -179,19 +180,20 @@ model Passkey {
 }
 
 model Organization {
-  id          String       @id
-  name        String       @db.Text
-  slug        String       @db.VarChar(255)
-  logo        String?      @db.Text
-  createdAt   DateTime
-  metadata    String?      @db.Text
-  members     Member[]
-  invitations Invitation[]
-  teams       Team[]
-  spaces      Space[]
-  products    Product[]
-  suppliers   Supplier[]
-  projects    Project[]
+  id           String                  @id
+  name         String                  @db.Text
+  slug         String                  @db.VarChar(255)
+  logo         String?                 @db.Text
+  createdAt    DateTime
+  metadata     String?                 @db.Text
+  members      Member[]
+  invitations  Invitation[]
+  teams        Team[]
+  spaces       Space[]
+  products     Product[]
+  suppliers    Supplier[]
+  customFields CustomFieldDefinition[]
+  projects     Project[]
 
   @@unique([slug])
 }
@@ -407,6 +409,10 @@ model Product {
   /// In the QR label's link, like `Location.code`. A merged product keeps its
   /// code: its label opens the kept product.
   labelCode          String?               @unique @db.VarChar(64)
+  /// By `CustomFieldDefinition.id`, as text: `{"<id>":"16.5"}`; a day as
+  /// YYYY-MM-DD, `true` or `false`, of a choice its id. Values of deleted fields
+  /// and of those that do not apply to the category stay.
+  customFields       Json                  @default("{}")
   /// Lowercase name, category, manufacturer and tags for `products(search)`.
   searchText         String                @db.Text
   revision           Int                   @default(1)
@@ -432,6 +438,41 @@ model Product {
   lots               Lot[]
   suppliers          SupplierProduct[]
   orderLines         PurchaseOrderLine[]
+
+  @@index([ownerUserId])
+  @@index([organizationId])
+}
+
+enum CustomFieldType {
+  text
+  number
+  date
+  choice
+  boolean
+}
+
+/// A field its owner adds to the products of the catalog; the values are in
+/// `Product.customFields`. Names are unique among the live ones.
+model CustomFieldDefinition {
+  id             String          @id @default(uuid())
+  ownerUserId    String?
+  ownerUser      User?           @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  organizationId String?
+  organization   Organization?   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String          @db.VarChar(64)
+  /// Never changes.
+  type           CustomFieldType
+  /// `[{"id":"…","name":"IP20"}]`; with `removed` one that products still have.
+  choices        Json            @default("[]")
+  /// The categories it applies to, `[]`: all.
+  categories     Json            @default("[]")
+  /// Asked for in the web editor, refused nowhere.
+  required       Boolean         @default(false)
+  position       Int
+  revision       Int             @default(1)
+  deletedAt      DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   @@index([ownerUserId])
   @@index([organizationId])

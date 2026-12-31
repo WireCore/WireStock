@@ -1,8 +1,15 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { changed } from './AuditService.js';
 import { mergeAverages } from './AveragePrice.js';
 import { assertNotInCount } from './CountService.js';
+import {
+	appliesTo,
+	liveFields,
+	toldValues,
+	valuesOf,
+} from './customFieldValues.js';
 import type { ExportLocale } from './ExportService.js';
 import { moveOrderLines, ordersWithBoth } from './OrderService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
@@ -130,7 +137,23 @@ export async function mergePreview(
 		orderBy: { name: 'asc' },
 	});
 	const both = await ordersWithBoth(prisma, keepId, dropId);
+	const [kept, dropped] = [valuesOf(keep), valuesOf(drop)];
+	// Those that are hidden at the kept product say nothing here.
+	const fields = (await liveFields(prisma, ownerWhere(ownerKey))).flatMap(
+		(f) => {
+			const value = dropped.get(f.id);
+			return value !== undefined && appliesTo(f, keep.category)
+				? [{ fieldId: f.id, keep: kept.get(f.id), drop: value }]
+				: [];
+		}
+	);
 	return {
+		customFieldsFilled: fields
+			.filter((f) => f.keep === undefined)
+			.map(({ fieldId, drop }) => ({ fieldId, value: drop })),
+		customFieldsKept: fields.filter(
+			(f) => f.keep !== undefined && f.keep !== f.drop
+		),
 		sharedDrafts: both.filter((o) => o.status === 'draft').length,
 		sharedOrders: both.filter(
 			(o) => o.status === 'ordered' || o.status === 'partial'
@@ -268,9 +291,13 @@ async function merge(
 		data: { ...toKeep, revision: { increment: 1 } },
 	});
 
+	const fields = await liveFields(tx, ownerWhere(ownerKey));
+	// Hidden ones and those of deleted fields too.
+	const values = new Map([...valuesOf(drop), ...valuesOf(keep)]);
 	await tx.product.updateMany({
 		where: { id: keepId },
 		data: {
+			customFields: Object.fromEntries(values),
 			imageFileId: keep.imageFileId ?? drop.imageFileId,
 			openedLifeDays: keep.openedLifeDays ?? drop.openedLifeDays,
 		},
@@ -283,10 +310,17 @@ async function merge(
 		where: { id: dropId },
 		data: { deletedAt: new Date() },
 	});
-	await recordProduct(tx, { userId, spaceId }, keep, {
-		action: 'merge',
-		after: { merged: drop.name },
-	});
+	const filled = changed(
+		toldValues(fields, valuesOf(keep)),
+		toldValues(fields, values)
+	);
+	await recordProduct(
+		tx,
+		{ userId, spaceId },
+		keep,
+		{ action: 'merge', after: { merged: drop.name } },
+		...(filled ? [{ action: 'update', ...filled }] : [])
+	);
 }
 
 /// Where both products have the same supplier the entry of the kept one wins, and

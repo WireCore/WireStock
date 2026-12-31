@@ -1,0 +1,141 @@
+enum CustomFieldType {
+	"1 to 1000 characters."
+	text
+	"Up to 12 integer and 3 fraction digits, with a point and maybe a minus."
+	number
+	"YYYY-MM-DD, from the year 1000."
+	date
+	"The id of a choice of the field."
+	choice
+	"true or false."
+	boolean
+}
+
+type CustomFieldChoice {
+	id: ID!
+	name: String!
+	"Products still have it, but it cannot be chosen any more."
+	removed: Boolean!
+}
+
+"A field the owner of a catalog adds to its products."
+type CustomFieldDefinition {
+	id: ID!
+	"Unique in the catalog, whatever the case."
+	name: String!
+	type: CustomFieldType!
+	"Empty for the other types."
+	choices: [CustomFieldChoice!]!
+	"The product categories it applies to, compared without case; empty: all."
+	categories: [String!]!
+	"The web editor asks for it. Nothing else does: a product without it is accepted everywhere."
+	required: Boolean!
+	"Fields are shown by position, then by id."
+	position: Int!
+	revision: Int!
+}
+
+"The value a product has, as text in the form of the type (CustomFieldType)."
+type CustomFieldValue {
+	fieldId: ID!
+	value: String!
+}
+
+input CustomFieldValueInput {
+	fieldId: ID!
+	"In the form of the type; null or empty clears it."
+	value: String
+}
+
+input CustomFieldChoiceInput {
+	"Of a choice that is kept or renamed; none for a new one."
+	id: ID
+	"1 to 64 characters."
+	name: String!
+}
+
+input CreateCustomFieldInput {
+	"1 to 64 characters."
+	name: String!
+	"Cannot be changed later."
+	type: CustomFieldType!
+	"Of the type choice: 1 to 100, each name once. For the others none."
+	choices: [CustomFieldChoiceInput!]
+	"None: all."
+	categories: [String!]
+	required: Boolean
+}
+
+"Absent fields stay."
+input UpdateCustomFieldInput {
+	name: String
+	"""
+	All choices in their order. One with its id and another name is renamed, also at
+	the products. One left out can no longer be chosen; products that have it keep
+	it (removed) until they are edited.
+	"""
+	choices: [CustomFieldChoiceInput!]
+	categories: [String!]
+	required: Boolean
+	"The revision the client saw; a stale one gives CONFLICT."
+	revision: Int!
+}
+
+"""
+Only products the field applies to. Without a condition: those with a value.
+Conditions of another type give FIELD_VALUE, an unknown field FIELD_GONE.
+"""
+input CustomFieldFilter {
+	fieldId: ID!
+	"Those without a value; no other condition goes with it."
+	empty: Boolean
+	"choice, boolean."
+	equals: String
+	"text, without case and accents."
+	contains: String
+	"number, date: this and above."
+	from: String
+	"number, date: this and below."
+	to: String
+}
+
+type CustomFieldUsage {
+	"Products with a value."
+	products: Int!
+	choices: [CustomFieldChoiceUsage!]!
+}
+
+type CustomFieldChoiceUsage {
+	id: ID!
+	products: Int!
+}
+
+extend type Query {
+	"Viewer. The fields of the space's catalog in their order, at most 50; the same in all spaces of its owner."
+	customFields(spaceId: ID!): [CustomFieldDefinition!]!
+	"Manager. For the question before a field or choice is removed."
+	customFieldUsage(spaceId: ID!, id: ID!): CustomFieldUsage!
+	"Viewer. The categories of the products the caller sees, each once, by name."
+	productCategories(spaceId: ID!): [String!]!
+}
+
+# Manager. Reasons: FIELD_GONE, FIELD_TAKEN (the name), FIELD_CHOICES, FIELD_LIMIT (50).
+extend type Mutation {
+	createCustomField(
+		spaceId: ID!
+		input: CreateCustomFieldInput!
+	): CustomFieldDefinition!
+	updateCustomField(
+		spaceId: ID!
+		id: ID!
+		input: UpdateCustomFieldInput!
+	): CustomFieldDefinition!
+	"The products keep their values, hidden. Cannot be undone."
+	deleteCustomField(spaceId: ID!, id: ID!, revision: Int!): Boolean!
+	"One place up or down; gives the new order."
+	moveCustomField(
+		spaceId: ID!
+		id: ID!
+		down: Boolean!
+	): [CustomFieldDefinition!]!
+}

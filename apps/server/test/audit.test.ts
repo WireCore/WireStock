@@ -1532,6 +1532,19 @@ describe('reading', () => {
 					labelCode: false,
 					searchText: false,
 					mergedIntoId: false,
+					// Each by its own name, as `custom:<id>`.
+					customFields: false,
+				},
+			],
+			[
+				'customField',
+				Prisma.CustomFieldDefinitionScalarFieldEnum,
+				{
+					...own,
+					categories: 'appliesTo',
+					// Never changes.
+					type: false,
+					position: false,
 				},
 			],
 			[

@@ -40,7 +40,8 @@ word; the hosts are what WireStock has checked.
 ## What a client sees
 
 Exactly what the person may see in WireStock: the same spaces, and in them the
-same products, locations and amounts. It cannot book or change anything.
+same products with their custom fields, locations and amounts. It cannot book or
+change anything.
 
 | Tool                | Answers                                               |
 | ------------------- | ----------------------------------------------------- |

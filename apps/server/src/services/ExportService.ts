@@ -7,6 +7,12 @@ import type {
 } from '../generated/prisma/client.js';
 import prisma from '../database.js';
 import { personByMovement, shownNames } from './AssignmentService.js';
+import {
+	choiceName,
+	type FieldDefinition,
+	liveFields,
+	shownValues,
+} from './customFieldValues.js';
 import { pageOfOrders } from './OrderService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { activeModules } from './modules.js';
@@ -302,6 +308,27 @@ export const PRICE_HEADERS: Record<
 	},
 };
 
+/// What the import takes a title for: its letters. "Problem" is the column of its
+/// file of errors.
+const letters = (title: string) =>
+	title.toLowerCase().replace(/[^\p{L}]/gu, '');
+const TAKEN = new Set(
+	[
+		...Object.values(HEADERS).flatMap((h) => [...h.products, ...h.stock]),
+		...lotHeaders('de'),
+		...lotHeaders('en'),
+		'Problem',
+	].map(letters)
+);
+
+/// The title of a custom field's column, another one than our own columns have in
+/// either language. The import knows both forms (`suggest` in
+/// apps/web/src/lib/csvImport.ts).
+export const fieldTitle = (name: string, locale: ExportLocale) =>
+	TAKEN.has(letters(name))
+		? `${name} (${locale === 'de' ? 'eigenes Feld' : 'custom field'})`
+		: name;
+
 /// A formatted quantity: a number, so a leading minus is not a formula.
 class Num {
 	constructor(readonly text: string) {}
@@ -511,6 +538,24 @@ export async function exportCsv(args: {
 				? args.values
 				: prices;
 
+	const fields =
+		kind === 'products'
+			? await liveFields(prisma, ownerWhere(await ownerOfSpace(spaceId)))
+			: [];
+	const [yes, no] = locale === 'de' ? ['ja', 'nein'] : ['yes', 'no'];
+	const fieldCell = ({ type, choices }: FieldDefinition, value: string) =>
+		type === 'number'
+			? f.num(value)
+			: type === 'date'
+				? f.date(new Date(value))
+				: type === 'choice'
+					? choiceName({ choices }, value)
+					: type === 'boolean'
+						? value === 'true'
+							? yes
+							: no
+						: value;
+
 	async function* rows(): AsyncGenerator<string> {
 		yield (
 			BOM +
@@ -524,6 +569,7 @@ export async function exportCsv(args: {
 					: []),
 				// eslint-disable-next-line security/detect-object-injection -- closed unions
 				...((priceColumns && PRICE_HEADERS[locale][kind]) || []),
+				...fields.map((field) => fieldTitle(field.name, locale)),
 			])
 		);
 		if (kind === 'products') {
@@ -544,6 +590,12 @@ export async function exportCsv(args: {
 				})
 			)) {
 				for (const p of batch) {
+					const values = new Map(
+						shownValues(fields, p).map(({ field, value }) => [
+							field.id,
+							fieldCell(field, value),
+						])
+					);
 					yield line([
 						p.name,
 						p.category,
@@ -562,6 +614,7 @@ export async function exportCsv(args: {
 						f.num(p.settings[0]?.minQuantity ?? null),
 						path(p.settings[0]?.defaultLocationId ?? null),
 						p.openedLifeDays,
+						...fields.map((field) => values.get(field.id)),
 					]);
 				}
 			}
@@ -606,8 +659,6 @@ export async function exportCsv(args: {
 				})
 			)) {
 				const nameOf = await shownNames(batch);
-				const [yes, no] =
-					locale === 'de' ? ['ja', 'nein'] : ['yes', 'no'];
 				for (const a of batch) {
 					yield line([
 						a.lot.product.name,

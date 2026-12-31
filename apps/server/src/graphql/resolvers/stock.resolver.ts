@@ -132,6 +132,7 @@ export const stockResolvers = {
 			return withHttpErrors(
 				ChangeService.changes(
 					{
+						ownerKey,
 						visible: await visibleProducts(ctx, ownerKey),
 						spaceIds: await readableSpaceIds(ctx, ownerKey),
 					},

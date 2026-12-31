@@ -9,10 +9,13 @@ import {
 import { activeModules } from '../../services/modules.js';
 import { closingsOf, receiptsOf } from '../../services/ReceiptService.js';
 import { lastWithdrawals } from '../../services/ProjectService.js';
+import { liveFields } from '../../services/customFieldValues.js';
 import { entryInclude } from '../../services/SupplierService.js';
 import {
 	keyOf,
+	type OwnerKey,
 	ownerOfSpace,
+	ownerWhere,
 	type ProductWithCodes,
 	unitsQuery,
 	withCodes,
@@ -43,6 +46,15 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 					rows.filter((l) => l.spaceId === id)
 				);
 			}
+		),
+		/// The live custom fields of catalogs, by owner key. Batches only: a
+		/// mutation of the same request may have changed them.
+		customFields: new DataLoader(
+			(owners: readonly OwnerKey[]) =>
+				Promise.all(
+					owners.map((key) => liveFields(prisma, ownerWhere(key)))
+				),
+			{ cache: false }
 		),
 		/// The units of products with their codes.
 		unitsByProduct: new DataLoader(

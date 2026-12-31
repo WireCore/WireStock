@@ -1,5 +1,10 @@
 import { lastChanges } from '../../services/AuditService.js';
 import { imageUrl } from '../../services/FileService.js';
+import {
+	type FieldFilter,
+	toldValues,
+	valuesOf,
+} from '../../services/customFieldValues.js';
 import { withinLimit } from '../../services/LimitService.js';
 import * as MergeService from '../../services/MergeService.js';
 import * as MinStockService from '../../services/MinStockService.js';
@@ -50,6 +55,11 @@ export const productResolvers = {
 		imageUrl: (p: ProductWithCodes) => imageUrl(p.imageFileId),
 		units: (p: ProductWithCodes, _: unknown, ctx: Context) =>
 			ctx.loaders.unitsByProduct.load(p.id),
+		customFields: async (p: ProductWithCodes, _: unknown, ctx: Context) =>
+			ProductService.customFieldsOf(
+				await ctx.loaders.customFields.load(ProductService.keyOf(p)),
+				p
+			),
 	},
 	ProductUnit: {
 		codes: (u: { codes: { code: string }[] }) => u.codes.map((c) => c.code),
@@ -60,12 +70,14 @@ export const productResolvers = {
 			args: {
 				spaceId: string;
 				search?: string | null;
+				customField?: FieldFilter | null;
 				take: number;
 				skip: number;
 			},
 			ctx: Context
 		) => {
 			await requireUser(ctx);
+			const { customField } = args;
 			const ownerKey = await assertCatalogRole(
 				ctx,
 				args.spaceId,
@@ -74,7 +86,14 @@ export const productResolvers = {
 			return withHttpErrors(
 				ProductService.listProducts(
 					await visibleProductFilter(ctx, ownerKey),
-					args
+					{
+						...args,
+						...(customField && {
+							ids: await withHttpErrors(
+								ProductService.idsByField(ownerKey, customField)
+							),
+						}),
+					}
 				)
 			);
 		},
@@ -116,6 +135,10 @@ export const productResolvers = {
 					category: product.category,
 					shelfLifeDays: product.shelfLifeDays,
 					openedLifeDays: product.openedLifeDays,
+					...toldValues(
+						await ctx.loaders.customFields.load(ownerKey),
+						valuesOf(product)
+					),
 					// As `setSetting` records it.
 					minQuantity: minQuantity && {
 						amount: minQuantity.toString(),

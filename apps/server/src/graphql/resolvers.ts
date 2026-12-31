@@ -2,6 +2,7 @@ import type { IResolvers } from 'mercurius';
 import { assignmentResolvers } from './resolvers/assignment.resolver.js';
 import { auditResolvers } from './resolvers/audit.resolver.js';
 import { countResolvers } from './resolvers/count.resolver.js';
+import { customFieldResolvers } from './resolvers/customField.resolver.js';
 import { importResolvers } from './resolvers/import.resolver.js';
 import { labelResolvers } from './resolvers/label.resolver.js';
 import { locationResolvers } from './resolvers/location.resolver.js';
@@ -39,6 +40,7 @@ export const resolvers = {
 	...orderResolvers,
 	...projectResolvers,
 	...valuationResolvers,
+	...customFieldResolvers,
 	...settingsResolvers,
 	Space: {
 		...spaceResolvers.Space,
@@ -66,6 +68,7 @@ export const resolvers = {
 		...orderResolvers.Query,
 		...projectResolvers.Query,
 		...valuationResolvers.Query,
+		...customFieldResolvers.Query,
 	},
 	Mutation: {
 		...(meResolvers as { Mutation?: object }).Mutation,
@@ -85,5 +88,6 @@ export const resolvers = {
 		...orderResolvers.Mutation,
 		...projectResolvers.Mutation,
 		...valuationResolvers.Mutation,
+		...customFieldResolvers.Mutation,
 	},
 } as unknown as IResolvers;

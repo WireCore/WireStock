@@ -181,6 +181,10 @@ type Changes {
 	deletedLocationIds: [ID!]!
 	"Merged ones included; what they had comes under the kept product."
 	deletedProductIds: [ID!]!
+	"Definitions of the catalog that are new, edited or moved; their values are in Product.customFields."
+	customFields: [CustomFieldDefinition!]!
+	"The values of these are hidden: a client ignores them. The products do not come again."
+	deletedCustomFieldIds: [ID!]!
 }
 
 """

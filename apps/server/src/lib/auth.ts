@@ -329,6 +329,9 @@ export const auth = betterAuth({
 						prisma.supplier.deleteMany({
 							where: { organizationId: organization.id },
 						}),
+						prisma.customFieldDefinition.deleteMany({
+							where: { organizationId: organization.id },
+						}),
 						prisma.project.deleteMany({
 							where: { organizationId: organization.id },
 						}),

@@ -52,6 +52,12 @@ input ImportRowInput {
 	note: String
 	"Further units as the export writes them: Karton=12;Pack=6, a backslash before ; = or a backslash in a name."
 	units: String
+	"""
+	Of custom fields, texts as in the file: numbers in the numberFormat, days as
+	expiresOn, a choice by its name, ja, nein, yes, no, true, false, 1 or 0. One of a
+	field that does not apply to the category is left out (kept).
+	"""
+	customFields: [CustomFieldValueInput!]
 	mode: ImportMode = add
 }
 
@@ -69,10 +75,10 @@ type ImportPreviewRow {
 	Of an error: NAME_MISSING, CODE, CODE_NUMBER, CODE_TAKEN, CODES_DIFFER, NAME_AMBIGUOUS,
 	QUANTITY, SET_TWICE (an earlier line sets this stock), QUANTITY_MISSING, NEGATIVE, UNIT, UNITS, LOCATION,
 	LOCATION_MISSING, LOCATION_UNKNOWN, LOCATION_AMBIGUOUS, DATE, DAYS, MIN_QUANTITY,
-	TOO_LONG, MANAGER, LIMIT.
+	TOO_LONG, MANAGER, LIMIT, FIELD_GONE, FIELD_NUMBER, FIELD_CHOICE, FIELD_BOOLEAN.
 	"""
 	reason: String
-	"The field of ImportRowInput the reason is about."
+	"The field of ImportRowInput the reason is about, custom:<id> for a custom field."
 	field: String
 	"Null for a new product, an error, and a product the caller does not see."
 	productId: ID
@@ -93,7 +99,7 @@ type ImportPreviewRow {
 	stockKey: String
 	"Stock of the product there in other rows (dated, opened or of a lot); null if none."
 	otherStock: Decimal
-	"Fields that stay as they are although the line has another value."
+	"Fields that stay as they are although the line has another value; custom:<id> for custom ones."
 	kept: [String!]!
 	"Nothing would change."
 	unchanged: Boolean!

@@ -15,6 +15,7 @@ export type Change = {
 	kind:
 		| 'product'
 		| 'supplier'
+		| 'customField'
 		| 'order'
 		| 'project'
 		| 'price'
