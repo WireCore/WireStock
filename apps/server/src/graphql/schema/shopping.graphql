@@ -20,7 +20,7 @@ type ShoppingItem {
 	"Free-text lines only; a product line uses the product's base unit."
 	unit: String
 	source: ShoppingSource!
-	"Automatic lines only: the stock in the space, in base units."
+	"Automatic lines only: the stock in the space with the devices that are handed out, in base units."
 	onHand: Decimal
 	"Automatic lines only: the minimum stock, if one is set."
 	minQuantity: Decimal

@@ -383,4 +383,10 @@ export async function forgetGoneAccounts() {
 			data: { targetName: '' },
 		});
 	}
+	// Who had a device that is back; one that is out stays with its person.
+	await prisma.$executeRaw`
+		UPDATE Assignment a LEFT JOIN \`User\` u ON u.id = a.userId
+		SET a.personName = '', a.updatedAt = ${new Date()}
+		WHERE a.userId IS NOT NULL AND a.returnedAt IS NOT NULL
+			AND a.personName <> '' AND u.id IS NULL`;
 }

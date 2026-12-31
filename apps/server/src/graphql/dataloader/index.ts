@@ -1,5 +1,6 @@
 import DataLoader from 'dataloader';
 import type { PrismaClient } from '../../generated/prisma/client.js';
+import { byMovement } from '../../services/AssignmentService.js';
 import { type InSpace, onHand } from '../../services/MinStockService.js';
 import {
 	ownerOfSpace,
@@ -106,6 +107,11 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 			});
 			const lots = new Map(rows.map((l) => [l.id, l]));
 			return ids.map((id) => lots.get(id) ?? null);
+		}),
+		/// Who had the device, by the booking of the issue or return.
+		assignmentByMovement: new DataLoader(async (ids: readonly string[]) => {
+			const found = await byMovement(ids);
+			return ids.map((id) => found.get(id) ?? null);
 		}),
 		/// Id and name of users, for the history (never the e-mail).
 		userNames: new DataLoader(async (ids: readonly string[]) => {

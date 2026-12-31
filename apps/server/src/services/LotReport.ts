@@ -10,6 +10,7 @@ import {
 	locationPaths,
 	TYPES,
 } from './ExportService.js';
+import { personByMovement } from './AssignmentService.js';
 import type { LotTrace } from './LotService.js';
 
 const TEXTS = {
@@ -31,6 +32,7 @@ const TEXTS = {
 		received: 'Eingegangen',
 		corrected: 'Korrekturen',
 		used: 'Verbraucht',
+		handedOut: 'Ausgegeben',
 		inStock: 'Noch vorhanden',
 		asOf: 'Stand',
 		way: 'Weg',
@@ -63,6 +65,7 @@ const TEXTS = {
 		received: 'Received',
 		corrected: 'Corrections',
 		used: 'Used',
+		handedOut: 'Handed out',
 		inStock: 'Still there',
 		asOf: 'As of',
 		way: 'History',
@@ -104,7 +107,13 @@ async function facts(trace: LotTrace) {
 		).map((u) => [u.id, u.name])
 	);
 	const spaces = new Map(trace.spaces.map((s) => [s.id, s.name]));
+	const holder = await personByMovement(trace.steps.map((s) => s.movement));
 	return {
+		/// Where from and where to; a device goes to a person and comes back.
+		way: (m: LotTrace['steps'][number]['movement']) => [
+			m.type === 'return' ? holder(m.id) : path(m.fromLocationId),
+			m.type === 'issue' ? holder(m.id) : path(m.toLocationId),
+		],
 		path,
 		person: (id: string) => people.get(id) ?? '',
 		space: (id: string) => spaces.get(id) ?? '',
@@ -120,7 +129,7 @@ export async function traceCsv(
 	const t = TEXTS[locale];
 	const { lot, product } = trace;
 	const f = formats(locale, timezone);
-	const { path, person, space } = await facts(trace);
+	const { way, person, space } = await facts(trace);
 	return [
 		[
 			t.time,
@@ -146,8 +155,7 @@ export async function traceCsv(
 			f.num(quantity),
 			product.baseUnit,
 			space(m.spaceId),
-			path(m.fromLocationId),
-			path(m.toLocationId),
+			...way(m),
 			person(m.userId),
 			m.note,
 		]),
@@ -162,7 +170,7 @@ export async function tracePdf(
 	// eslint-disable-next-line security/detect-object-injection -- closed union
 	const t = TEXTS[locale];
 	const { lot, product } = trace;
-	const { path, person, space } = await facts(trace);
+	const { path, way, person, space } = await facts(trace);
 	const number = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
 	const amount = (q: Prisma.Decimal, sign = false) =>
 		`${sign && q.gt(0) ? '+' : ''}${number.format(q.toNumber()).replace('-', '\u2212')} ${product.baseUnit}`;
@@ -173,12 +181,9 @@ export async function tracePdf(
 	});
 	const name = `${t.lot[lot.kind]} ${lot.code}`;
 	const several = trace.spaces.length > 1;
-	const placeOf = (spaceId: string, ...ids: (string | null)[]) => {
-		const way = ids
-			.filter((id) => id !== null)
-			.map(path)
-			.join(' → ');
-		return several ? `${space(spaceId)}: ${way}` : way;
+	const placeOf = (spaceId: string, ...places: string[]) => {
+		const text = places.filter(Boolean).join(' → ');
+		return several ? `${space(spaceId)}: ${text}` : text;
 	};
 
 	const report = newReport({
@@ -218,6 +223,9 @@ export async function tracePdf(
 					]),
 			[t.used, amount(trace.used)],
 			[t.inStock, amount(trace.inStock)],
+			...(trace.handedOut.isZero()
+				? []
+				: [[t.handedOut, amount(trace.handedOut)] as [string, string]]),
 			[t.asOf, time.format(new Date())],
 		],
 		LINES
@@ -249,11 +257,7 @@ export async function tracePdf(
 					quantity,
 					['adjust', 'consume', 'empty'].includes(m.type)
 				),
-				[
-					placeOf(m.spaceId, m.fromLocationId, m.toLocationId),
-					person(m.userId),
-					m.note,
-				]
+				[placeOf(m.spaceId, ...way(m)), person(m.userId), m.note]
 					.filter(Boolean)
 					.join(', '),
 			].map((text) => ({ text, lines: LINES })),
@@ -266,7 +270,7 @@ export async function tracePdf(
 		await place([
 			[
 				{
-					text: placeOf(location.spaceId, location.id),
+					text: placeOf(location.spaceId, path(location.id)),
 					lines: LINES,
 				},
 				{ text: amount(quantity) },

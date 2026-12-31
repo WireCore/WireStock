@@ -138,22 +138,38 @@ type Level = Awaited<ReturnType<typeof levels>>[number];
 export type InSpace = { spaceId: string; productId: string };
 
 /// The stock of products in spaces: the sum over all locations, negative rows
-/// included.
-export async function onHand(db: Tx, keys: readonly InSpace[]) {
+/// included. With `out` also the devices persons have: they come back, so
+/// nothing is to be bought for them.
+export async function onHand(db: Tx, keys: readonly InSpace[], out = true) {
 	if (!keys.length) return [];
 	const productIds = [...new Set(keys.map((k) => k.productId))];
+	const spaceId = { in: [...new Set(keys.map((k) => k.spaceId))] };
+	// A statement takes 65,535 parameters: many products, all rows.
+	const ofProducts = productIds.length <= 1000 && {
+		productId: { in: productIds },
+	};
 	const sums = await db.stockItem.groupBy({
 		by: ['spaceId', 'productId'],
-		where: {
-			spaceId: { in: [...new Set(keys.map((k) => k.spaceId))] },
-			// A statement takes 65,535 parameters: many products, all rows.
-			...(productIds.length <= 1000 && { productId: { in: productIds } }),
-		},
+		where: { spaceId, ...ofProducts },
 		_sum: { quantity: true },
 	});
 	const byKey = new Map(
 		sums.map((s) => [`${s.spaceId}:${s.productId}`, s._sum.quantity])
 	);
+	const issued = out
+		? await db.assignment.findMany({
+				where: {
+					spaceId,
+					returnedAt: null,
+					...(ofProducts && { lot: ofProducts }),
+				},
+				select: { spaceId: true, lot: { select: { productId: true } } },
+			})
+		: [];
+	for (const { spaceId, lot } of issued) {
+		const key = `${spaceId}:${lot.productId}`;
+		byKey.set(key, new Decimal(byKey.get(key) ?? 0).plus(1));
+	}
 	return keys.map(
 		(k) => byKey.get(`${k.spaceId}:${k.productId}`) ?? new Decimal(0)
 	);

@@ -32,6 +32,14 @@ export const stockResolvers = {
 		parts: StockService.partsOf,
 		user: (m: { userId: string }, _: unknown, ctx: Context) =>
 			ctx.loaders.userNames.load(m.userId),
+		assignment: (
+			m: { id: string; type: string },
+			_: unknown,
+			ctx: Context
+		) =>
+			m.type === 'issue' || m.type === 'return'
+				? ctx.loaders.assignmentByMovement.load(m.id)
+				: null,
 	},
 	Query: {
 		stock: async (

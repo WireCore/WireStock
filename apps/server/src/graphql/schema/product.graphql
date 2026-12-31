@@ -88,7 +88,8 @@ input UpdateProductInput {
 	"""
 	batch and serial need the module batches or serials in a space of this catalog
 	that the caller manages (reason MODULE_OFF). Present stock stays without a lot.
-	Away from serial only while no device is in stock (SERIALS_IN_STOCK).
+	Away from serial only while no device is in stock (SERIALS_IN_STOCK) or handed
+	out (DEVICES_OUT).
 	"""
 	tracking: Tracking
 	"The revision the client saw; a stale one gives CONFLICT."

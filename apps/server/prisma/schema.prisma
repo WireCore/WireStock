@@ -286,6 +286,7 @@ model Space {
   shoppingSnoozes ShoppingSnooze[]
   importLines     ImportLine[]
   countSessions   CountSession[]
+  assignments     Assignment[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -432,19 +433,20 @@ enum LotKind {
 /// A merge leaves a batch behind that the kept product already had; late
 /// bookings find the kept one by its code.
 model Lot {
-  id         String      @id @default(uuid())
-  productId  String
-  product    Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
-  kind       LotKind
+  id          String       @id @default(uuid())
+  productId   String
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  kind        LotKind
   /// Trimmed. The migration gives it a collation that ignores case, but not
   /// accents.
-  code       String      @db.VarChar(64)
+  code        String       @db.VarChar(64)
   /// The best-before date of the batch; an opened pack may have an earlier one.
-  expiresOn  DateTime?   @db.Date
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
-  stockItems StockItem[]
-  movements  Movement[]
+  expiresOn   DateTime?    @db.Date
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  stockItems  StockItem[]
+  movements   Movement[]
+  assignments Assignment[]
 
   @@unique([productId, code])
   @@index([code])
@@ -562,6 +564,10 @@ enum MovementType {
   container_move
   migration
   open
+  /// A device was handed out to a person (`Assignment`).
+  issue
+  /// It came back.
+  return
 }
 
 /// A booking, append-only. The id comes from the client (UUIDv7), so a retry
@@ -606,11 +612,43 @@ model Movement {
   /// A correction booked by this stock count.
   countSessionId  String?       @db.VarChar(36)
   countSession    CountSession? @relation(fields: [countSessionId], references: [id], onDelete: SetNull)
+  handedOut       Assignment?   @relation("Issued")
+  cameBack        Assignment?   @relation("Returned")
 
   @@index([spaceId, seq])
   @@index([spaceId, createdAt])
   @@index([spaceId, mergedAt])
   @@index([spaceId, userId])
+}
+
+/// A device handed out to a person: out of its location by the movement
+/// `issued`, back into one of the same space by `returned`.
+model Assignment {
+  /// From the client; the movement of the issue has the same id.
+  id               String    @id @db.VarChar(36)
+  issued           Movement  @relation("Issued", fields: [id], references: [id], onDelete: Cascade)
+  returnMovementId String?   @unique @db.VarChar(36)
+  returned         Movement? @relation("Returned", fields: [returnMovementId], references: [id], onDelete: Cascade)
+  spaceId          String
+  space            Space     @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  lotId            String
+  lot              Lot       @relation(fields: [lotId], references: [id], onDelete: Cascade)
+  /// `lotId` until the device is back, then null: unique, so nobody has a
+  /// device that somebody else has.
+  openLotId        String?   @unique
+  /// The account; null for a free name. No foreign key, as `Movement.userId`:
+  /// the device stays with the person when the account goes.
+  userId           String?   @db.VarChar(191)
+  /// At that time. Emptied once the device is back and the account is gone.
+  personName       String    @db.VarChar(255)
+  dueOn            DateTime? @db.Date
+  note             String?   @db.VarChar(1000)
+  issuedAt         DateTime
+  returnedAt       DateTime?
+  updatedAt        DateTime  @updatedAt
+
+  @@index([spaceId, returnedAt])
+  @@index([userId])
 }
 
 enum ShoppingSource {
@@ -768,6 +806,8 @@ enum CountSkip {
   COUNTED_LATER
   /// The device is in stock at another place, which nobody counted without it.
   SERIAL_ELSEWHERE
+  /// The device is handed out to somebody: its return is not booked.
+  SERIAL_ISSUED
 }
 
 /// The result of a line, written once by closing. While a count is open its

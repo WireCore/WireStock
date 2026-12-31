@@ -637,8 +637,17 @@ export async function openLines(
 	return all;
 }
 
-/// A device counted at one place while another one still has it is not booked:
-/// it would be in stock twice. Whether there were counted devices to book.
+/// Those of these devices that a person has.
+export async function issuedLots(tx: Tx, lotIds: string[]) {
+	const open = await tx.assignment.findMany({
+		where: { openLotId: { in: lotIds } },
+		select: { lotId: true },
+	});
+	return new Set(open.map((a) => a.lotId));
+}
+
+/// A device counted at one place while another one still has it, or a person, is
+/// not booked: it would be there twice. Whether there were counted devices to book.
 async function skipDevicesElsewhere(tx: Tx, lines: Line[]) {
 	const devices = lines.flatMap((line) =>
 		line.rows
@@ -647,6 +656,10 @@ async function skipDevicesElsewhere(tx: Tx, lines: Line[]) {
 	);
 	const found = devices.filter(({ row }) => row.correction.gt(0));
 	if (!found.length) return false;
+	const out = await issuedLots(
+		tx,
+		found.map((f) => f.lotId)
+	);
 	const held = new Map(
 		(
 			await tx.stockItem.groupBy({
@@ -661,9 +674,11 @@ async function skipDevicesElsewhere(tx: Tx, lines: Line[]) {
 	for (const { row, lotId } of devices)
 		if (row.correction.isNeg()) add(lotId, row.correction);
 	for (const { line, row, lotId } of found) {
-		if (held.get(lotId)?.gt(0)) {
+		if (out.has(lotId) || held.get(lotId)?.gt(0)) {
 			row.correction = ZERO;
-			line.skipped = 'SERIAL_ELSEWHERE';
+			line.skipped = out.has(lotId)
+				? 'SERIAL_ISSUED'
+				: 'SERIAL_ELSEWHERE';
 			line.correction = total(line.rows.map((r) => r.correction));
 		} else add(lotId, row.correction);
 	}
@@ -797,7 +812,7 @@ export async function alreadyCounted(
 }
 
 /// Whether the change is the one closing could not book, as the device was
-/// still in stock elsewhere: now that it arrived, nothing is to be taken back.
+/// still in stock elsewhere or handed out: now that it arrived, nothing is to be taken back.
 async function leftOut(tx: Tx, count: CountEntry, change: RowChange) {
 	if (!change.lotId) return false;
 	const { sessionId, productId, locationId } = count;
@@ -811,7 +826,8 @@ async function leftOut(tx: Tx, count: CountEntry, change: RowChange) {
 		},
 	});
 	const row =
-		line?.skipped === 'SERIAL_ELSEWHERE' &&
+		(line?.skipped === 'SERIAL_ELSEWHERE' ||
+			line?.skipped === 'SERIAL_ISSUED') &&
 		(line.rows as StoredRow[]).find((r) => rowKey(r) === rowKey(change));
 	return (
 		!!row &&

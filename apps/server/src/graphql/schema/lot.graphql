@@ -1,6 +1,6 @@
 """
 What became of a batch or a device, in the spaces the caller may read. The
-figures add up: received + corrected - used = inStock.
+figures add up: received + corrected - used = inStock + handedOut.
 """
 type LotTrace {
 	lot: Lot!
@@ -15,6 +15,8 @@ type LotTrace {
 	"Consumed or emptied."
 	used: Decimal!
 	inStock: Decimal!
+	"1 for a device that a person has."
+	handedOut: Decimal!
 	"Oldest first."
 	steps: [LotStep!]!
 	"Where it lies now."
@@ -50,6 +52,8 @@ enum DeviceStatus {
 	available
 	"In stock in another space, which is all the caller learns: lot.expiresOn is null."
 	elsewhere
+	"Handed out to a person, see assignment."
+	issued
 	"Not in stock any more."
 	gone
 }
@@ -61,10 +65,12 @@ type Device {
 	status: DeviceStatus!
 	"Where it is; null unless available."
 	stockItem: StockItem
+	"Who has it. Null unless issued, and where it was handed out from a space the caller may not read (lot.expiresOn is null then too)."
+	assignment: Assignment
 }
 
 type DeviceList {
-	"Those in stock first, then by number."
+	"Those in stock first, then those handed out, then by number."
 	devices: [Device!]!
 	"More match."
 	hasMore: Boolean!
@@ -73,11 +79,11 @@ type DeviceList {
 	"""
 	The five below are about the product, whatever is searched: 0 or empty without
 	productId.
-	In stock: devices that are or were in a space the caller may read, and goods
-	without a serial number in those.
+	In stock or handed out: devices that are or were in a space the caller may read,
+	and goods without a serial number in those.
 	"""
 	total: Decimal!
-	"The part of total in spaces the caller may read."
+	"The part of total in stock in spaces the caller may read."
 	available: Decimal!
 	"There are devices of it only in spaces the caller may not read."
 	elsewhere: Boolean!
@@ -90,7 +96,7 @@ extend type Query {
 	Viewer. The devices (serial numbers) of a product, or with search or codes alone
 	of all visible products, that are or were in a space the caller may read. search
 	looks into the number. codes asks for exactly these numbers (at most 200) and
-	also finds those in stock elsewhere. take: 1 to 1000. Also with the module off.
+	also finds those in stock or handed out elsewhere. take: 1 to 1000. Also with the module off.
 	"""
 	devices(
 		spaceId: ID!

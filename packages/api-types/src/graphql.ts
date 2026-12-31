@@ -87,7 +87,8 @@ export type AuditFilter = {
  * refused with LOT_DATE and the known date in expiresOn.
  * Serial numbers: quantity is whole (WHOLE_NUMBER, in base units) and one per
  * device (SERIAL_COUNT). Refused with codes: SERIAL_IN_STOCK (somewhere in the
- * catalog), SERIAL_NOT_IN_STOCK (not here). NOT_TRACKED: a code for a product that
+ * catalog), SERIAL_ISSUED (handed out to somebody: book its return, see
+ * returnDevice), SERIAL_NOT_IN_STOCK (not here). NOT_TRACKED: a code for a product that
  * is not tracked, or tracked otherwise; lotCodes without tracking serial.
  * lotIds instead of lotId takes several devices in one consume or move, all or none.
  * identify: productId, locationId, stockItemId (a row without a serial number), quantity
@@ -213,7 +214,9 @@ export type CountSkip =
   /** The stock is less than what the correction takes away; it became 0. */
   | 'NEGATIVE'
   /** A counted device is still in stock at another location: count it there too, or move it. Nothing was booked for it. */
-  | 'SERIAL_ELSEWHERE';
+  | 'SERIAL_ELSEWHERE'
+  /** A counted device is handed out: book its return (returnDevice). Nothing was booked for it. */
+  | 'SERIAL_ISSUED';
 
 export type CountStatus =
   | 'cancelled'
@@ -259,7 +262,9 @@ export type DeviceStatus =
   /** In stock in another space, which is all the caller learns: lot.expiresOn is null. */
   | 'elsewhere'
   /** Not in stock any more. */
-  | 'gone';
+  | 'gone'
+  /** Handed out to a person, see assignment. */
+  | 'issued';
 
 export type ImportAction =
   | 'create'
@@ -400,10 +405,14 @@ export type MovementType =
   | 'consume'
   | 'container_move'
   | 'empty'
+  /** A device was handed out to a person, see assignment. */
+  | 'issue'
   | 'migration'
   | 'move'
   | 'open'
-  | 'receive';
+  | 'receive'
+  /** It came back. */
+  | 'return';
 
 export type OrgRole =
   | 'admin'
@@ -515,7 +524,8 @@ export type UpdateProductInput = {
   /**
    * batch and serial need the module batches or serials in a space of this catalog
    * that the caller manages (reason MODULE_OFF). Present stock stays without a lot.
-   * Away from serial only while no device is in stock (SERIALS_IN_STOCK).
+   * Away from serial only while no device is in stock (SERIALS_IN_STOCK) or handed
+   * out (DEVICES_OUT).
    */
   tracking?: Tracking | null | undefined;
   wcpdProductId?: string | number | null | undefined;

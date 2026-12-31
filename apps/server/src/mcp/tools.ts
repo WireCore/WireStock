@@ -170,15 +170,13 @@ export function toolsFor(user: User) {
 					productId: f.product.id,
 				}))
 			);
-			const levels = await loaders.stockLevel.loadMany(keys);
+			// What is there: not the devices persons have.
+			const amounts = await MinStockService.onHand(prisma, keys, false);
 			const stock = new Map(
-				keys.map((key, i) => {
-					const level = levels.at(i);
-					if (!level || level instanceof Error) {
-						throw level ?? new Error('no stock level');
-					}
-					return [`${key.spaceId}:${key.productId}`, level.onHand];
-				})
+				keys.map((key, i) => [
+					`${key.spaceId}:${key.productId}`,
+					amounts.at(i),
+				])
 			);
 			return {
 				products: shown.map(

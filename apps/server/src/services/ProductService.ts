@@ -485,6 +485,8 @@ export async function updateProduct(
 			) {
 				invalid('Devices are in stock', 'SERIALS_IN_STOCK');
 			}
+			if (data.tracking && data.tracking !== 'serial')
+				await assertNoneOut(tx, product.id);
 			await tx.product.updateMany({
 				where: { id: product.id },
 				data: {
@@ -509,6 +511,14 @@ export async function updateProduct(
 	if (!current) invalid('Product is gone');
 	if (!count) throw conflictError(await currentView(current));
 	return current;
+}
+
+/// A device a person has must be able to come back.
+async function assertNoneOut(tx: Prisma.TransactionClient, productId: string) {
+	const out = await tx.assignment.count({
+		where: { returnedAt: null, lot: { productId } },
+	});
+	if (out) invalid('Devices are handed out', 'DEVICES_OUT');
 }
 
 export const MAX_BULK = 200;
@@ -693,6 +703,7 @@ export async function deleteProduct(
 				where: { productId: product.id, quantity: { not: 0 } },
 			});
 			if (stock) invalid('Product has stock', 'HAS_STOCK');
+			await assertNoneOut(tx, product.id);
 			// Closing the count may still book it in.
 			const counted = await tx.countEntry.count({
 				where: {

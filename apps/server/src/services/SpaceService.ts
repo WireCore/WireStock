@@ -190,6 +190,65 @@ export async function createSpace(
 	return (await getSpace(userId, space.id)) as SpaceView;
 }
 
+/// The accounts with a role in the space, by name.
+export async function peopleOf(db: Prisma.TransactionClient, spaceId: string) {
+	const user = { select: { id: true, name: true } };
+	const { ownerUser, organization, grants, ...space } =
+		await db.space.findUniqueOrThrow({
+			where: { id: spaceId },
+			select: {
+				ownerUserId: true,
+				organizationId: true,
+				ownerUser: user,
+				organization: {
+					select: { members: { select: { role: true, user } } },
+				},
+				grants: {
+					select: {
+						role: true,
+						teamId: true,
+						user,
+						team: {
+							select: {
+								organizationId: true,
+								members: { select: { user } },
+							},
+						},
+					},
+				},
+			},
+		});
+	const members = organization?.members ?? [];
+	const people = new Map(
+		[
+			ownerUser,
+			...members.map((m) => m.user),
+			...grants.flatMap((g) => [
+				g.user,
+				...(g.team?.members.map((m) => m.user) ?? []),
+			]),
+		].flatMap((u) => (u ? [[u.id, u] as const] : []))
+	);
+	return [...people.values()]
+		.filter(({ id }) =>
+			roleOf(
+				{
+					...space,
+					organization: organization && {
+						members: members.filter((m) => m.user.id === id),
+					},
+					grants: grants.filter(
+						(g) =>
+							g.user?.id === id ||
+							g.team?.members.some((m) => m.user.id === id)
+					),
+				},
+				id
+			)
+		)
+		.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export async function updateSpace(
 	userId: string,
 	id: string,

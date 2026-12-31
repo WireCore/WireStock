@@ -17,6 +17,7 @@ import {
 	countsSince,
 	dayDate,
 	dayText,
+	issuedLots,
 	latestFirst,
 	namesRow,
 	OPEN_COUNT,
@@ -79,7 +80,8 @@ export const movementInclude = {
 export type BookingInput = {
 	movementId: string;
 	spaceId: string;
-	/// `migration` only for imports (not in the API): a receipt of a known product.
+	/// Not in the API: `migration` is a receipt of a known product (imports),
+	/// `issue` and `return` belong to an assignment (`AssignmentService`).
 	type:
 		| 'receive'
 		| 'consume'
@@ -88,7 +90,9 @@ export type BookingInput = {
 		| 'empty'
 		| 'open'
 		| 'identify'
-		| 'migration';
+		| 'migration'
+		| 'issue'
+		| 'return';
 	productId?: string | null;
 	productName?: string | null;
 	/// Base unit of the product a free-text receipt creates.
@@ -161,7 +165,7 @@ async function idUnique<T>(work: Promise<T>): Promise<T> {
 /// same payload hash (or one of `sameAs`) gives `replay` (no second booking),
 /// another payload VALIDATION. READ COMMITTED, so reads after the lock see what
 /// the previous holder committed.
-async function once<T>(
+export async function once<T>(
 	spaceId: string,
 	movementId: string,
 	payloadHash: string,
@@ -661,8 +665,9 @@ async function rowOfLot(tx: Tx, source: Source & { lot: Lot }): Promise<Row> {
 }
 
 /// A device is one thing: refuses (with the serial numbers) when a booking
-/// leaves one in stock twice in the whole catalog, or less than not at all. The
-/// caller holds the catalog lock, so bookings in other spaces wait.
+/// leaves one in stock twice in the whole catalog, less than not at all, or at
+/// all while a person has it. The caller holds the catalog lock, so bookings in
+/// other spaces wait.
 async function assertSerials(tx: Tx, changes: RowChange[]) {
 	const ids = [...new Set(changes.flatMap((c) => c.lotId ?? []))];
 	if (!ids.length) return;
@@ -671,16 +676,22 @@ async function assertSerials(tx: Tx, changes: RowChange[]) {
 		include: { stockItems: { where: { quantity: { not: 0 } } } },
 		orderBy: { code: 'asc' },
 	});
+	const out = await issuedLots(tx, ids);
 	const refuse = (
-		wrong: (rows: StockItem[]) => boolean,
+		wrong: (rows: StockItem[], id: string) => boolean,
 		message: string,
 		reason: string
 	) => {
 		const codes = devices
-			.filter((d) => wrong(d.stockItems))
+			.filter((d) => wrong(d.stockItems, d.id))
 			.map((d) => d.code);
 		if (codes.length) invalid(message, reason, { codes });
 	};
+	refuse(
+		(rows, id) => rows.length > 0 && out.has(id),
+		'The device is handed out',
+		'SERIAL_ISSUED'
+	);
 	refuse(
 		(rows) => rows.some((r) => r.quantity.isNeg()),
 		'The device is not in stock here',
@@ -990,7 +1001,7 @@ async function opening(
 	return { openedOn: day, expiresOn: keeps ? own : until! };
 }
 
-async function liveLocation(tx: Tx, spaceId: string, id: string) {
+export async function liveLocation(tx: Tx, spaceId: string, id: string) {
 	const location = await tx.location.findFirst({
 		where: { id, spaceId, deletedAt: null },
 	});
@@ -1272,6 +1283,7 @@ export async function bookIn(
 				});
 	const changes: RowChange[] = [];
 	switch (input.type) {
+		case 'return':
 		case 'receive': {
 			const devices = lots.some((l) => l.kind === 'serial');
 			if (devices && !q.eq(lots.length))
@@ -1279,7 +1291,11 @@ export async function bookIn(
 			for (const l of lots.length ? lots : [null]) {
 				const row = await rowFor(tx, {
 					...source,
-					expiresOn: l ? await lotDate(tx, l, input) : expiresOn,
+					// A device goes back into the row it came from.
+					expiresOn:
+						l && input.type === 'receive'
+							? await lotDate(tx, l, input)
+							: expiresOn,
 					openedOn: input.openedOn,
 					lotId: l?.id,
 				});
@@ -1391,6 +1407,7 @@ export async function bookIn(
 			({ expiresOn } = first!);
 			break;
 		}
+		case 'issue':
 		case 'consume':
 		case 'move': {
 			first = picked ?? undefined;
@@ -1414,7 +1431,7 @@ export async function bookIn(
 					await shift(tx, row, target, take, changes, product);
 				} else await change(tx, row, take.neg(), changes, product);
 			}
-			if (input.type === 'consume') delta = q.neg();
+			if (input.type !== 'move') delta = q.neg();
 			break;
 		}
 	}
@@ -1429,9 +1446,13 @@ export async function bookIn(
 					: joined.minus(q)
 		);
 	}
-	const into = ['receive', 'adjust', 'migration', 'identify'].includes(
-		input.type
-	);
+	const into = [
+		'receive',
+		'adjust',
+		'migration',
+		'identify',
+		'return',
+	].includes(input.type);
 	const movement = await tx.movement.create({
 		data: {
 			id: input.movementId,
@@ -1521,10 +1542,13 @@ export async function bookIn(
 	await assertSerials(tx, changes);
 	await outdateChecks(tx, movement, changes);
 	await link?.onBooked(tx, movement);
+	// Handed out or back, it is there for the minimum stock all the time.
+	const owned = input.type === 'issue' || input.type === 'return';
+	if (owned) noteChange(tx, { spaceId, productId: product.id }, delta.neg());
 	// These leave the stock as it is, and so the shopping list.
 	if (input.type !== 'open' && !identify && sync) {
 		// A row counted as empty after a negative one is no new stock.
-		const added = into && q.gt(0) && delta.gt(0);
+		const added = into && !owned && q.gt(0) && delta.gt(0);
 		await syncMinStock(tx, userId, spaceId, [product.id], added);
 	}
 	return movement;

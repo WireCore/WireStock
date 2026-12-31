@@ -1,6 +1,7 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { assignmentInclude } from './AssignmentService.js';
 import type { By } from './AuditService.js';
 import type { RowChange } from './CountState.js';
 import {
@@ -71,24 +72,32 @@ const inStock = { quantity: { not: 0 } } satisfies Prisma.StockItemWhereInput;
 const withDevice = {
 	...withProduct,
 	stockItems: { where: inStock, include: stockInclude },
+	assignments: { where: { returnedAt: null }, include: assignmentInclude },
 } satisfies Prisma.LotInclude;
 type DeviceRow = Prisma.LotGetPayload<{ include: typeof withDevice }>;
 
 /// The device for somebody who reads these spaces.
 function deviceFor(spaceIds: string[], row: DeviceRow, first?: string) {
-	const { product, stockItems, ...lot } = row;
+	const { product, stockItems, assignments, ...lot } = row;
 	const here = stockItems.filter((r) => spaceIds.includes(r.spaceId));
 	const stockItem = here.find((r) => r.spaceId === first) ?? here[0] ?? null;
 	const status = stockItem
 		? ('available' as const)
 		: stockItems.length
 			? ('elsewhere' as const)
-			: ('gone' as const);
-	// Of one that lies where they may not look, not its date either.
+			: assignments.length
+				? ('issued' as const)
+				: ('gone' as const);
+	const assignment =
+		assignments.find((a) => spaceIds.includes(a.spaceId)) ?? null;
+	// Of one that is where they may not look, not its date either.
+	const hidden =
+		status === 'elsewhere' || (status === 'issued' && !assignment);
 	return {
-		lot: status === 'elsewhere' ? { ...lot, expiresOn: null } : lot,
+		lot: hidden ? { ...lot, expiresOn: null } : lot,
 		product,
 		stockItem,
+		assignment,
 		status,
 	};
 }
@@ -97,9 +106,14 @@ function deviceFor(spaceIds: string[], row: DeviceRow, first?: string) {
 export const seenIn = (spaceIds: string[]): Prisma.LotWhereInput => ({
 	stockItems: { some: { spaceId: { in: spaceIds } } },
 });
+const isOut = { returnedAt: null } satisfies Prisma.AssignmentWhereInput;
+/// In stock or with a person, anywhere.
+const owned: Prisma.LotWhereInput = {
+	OR: [{ stockItems: { some: inStock } }, { assignments: { some: isOut } }],
+};
 /// What somebody who has the number may learn: that the device is somewhere.
-const seenOrInStock = (spaceIds: string[]): Prisma.LotWhereInput => ({
-	OR: [seenIn(spaceIds), { stockItems: { some: inStock } }],
+const seenOrOwned = (spaceIds: string[]): Prisma.LotWhereInput => ({
+	OR: [seenIn(spaceIds), owned],
 });
 
 export async function getDevice(id: string, spaceIds: string[]) {
@@ -124,7 +138,7 @@ export async function deviceByCode(input: {
 			kind: 'serial',
 			code: code.trim(),
 			product: { AND: [visible, { deletedAt: null }] },
-			...seenOrInStock(spaceIds),
+			...seenOrOwned(spaceIds),
 		},
 		include: withDevice,
 		orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -133,6 +147,7 @@ export async function deviceByCode(input: {
 	return (
 		devices.find((d) => d.stockItem?.spaceId === spaceId) ??
 		devices.find((d) => d.stockItem) ??
+		devices.find((d) => d.assignment) ??
 		devices[0] ??
 		null
 	);
@@ -170,7 +185,7 @@ export async function listDevices(input: {
 					where: {
 						AND: [
 							ofProduct,
-							codes ? seenOrInStock(spaceIds) : seenIn(spaceIds),
+							codes ? seenOrOwned(spaceIds) : seenIn(spaceIds),
 							search ? { code: { contains: search } } : {},
 							codes
 								? { code: { in: codes.map((c) => c.trim()) } }
@@ -180,7 +195,12 @@ export async function listDevices(input: {
 					select: {
 						id: true,
 						code: true,
-						_count: { select: { stockItems: { where: inStock } } },
+						_count: {
+							select: {
+								stockItems: { where: inStock },
+								assignments: { where: isOut },
+							},
+						},
 					},
 				})
 			: [];
@@ -189,6 +209,7 @@ export async function listDevices(input: {
 		.sort(
 			(a, b) =>
 				Number(!a._count.stockItems) - Number(!b._count.stockItems) ||
+				Number(!a._count.assignments) - Number(!b._count.assignments) ||
 				order.compare(a.code, b.code)
 		)
 		.slice(0, take)
@@ -219,7 +240,6 @@ export async function listDevices(input: {
 			})
 		: [];
 	const goods = unnamed.reduce((n, r) => n.plus(r.quantity), new Decimal(0));
-	const any = { stockItems: { some: inStock } };
 	return {
 		devices: ids.flatMap((id) => {
 			const row = rows.get(id);
@@ -231,9 +251,9 @@ export async function listDevices(input: {
 			select: { id: true, name: true },
 			orderBy: [{ name: 'asc' }, { id: 'asc' }],
 		}),
-		total: goods.plus(await count(any, seenIn(spaceIds))),
+		total: goods.plus(await count(owned, seenIn(spaceIds))),
 		available: goods.plus(await count({ stockItems: { some: here } })),
-		elsewhere: (await count(any, { NOT: seenIn(spaceIds) })) > 0,
+		elsewhere: (await count(owned, { NOT: seenIn(spaceIds) })) > 0,
 		unnamed,
 	};
 }
@@ -294,6 +314,7 @@ async function traceIn(
 	let received = new Decimal(0);
 	let corrected = new Decimal(0);
 	let used = new Decimal(0);
+	let handedOut = new Decimal(0);
 	const uses = new Map<string | null, Prisma.Decimal>();
 	const steps = movements.map((movement) => {
 		const deltas = (movement.rowChanges as RowChange[])
@@ -310,6 +331,8 @@ async function traceIn(
 		}
 		if (type === 'receive' || type === 'migration')
 			received = received.plus(sum);
+		else if (type === 'issue' || type === 'return')
+			handedOut = handedOut.minus(sum);
 		// Emptying a row below zero is a correction, nothing was used.
 		else if ((type === 'consume' || type === 'empty') && !sum.gt(0)) {
 			used = used.minus(sum);
@@ -347,6 +370,7 @@ async function traceIn(
 		received,
 		corrected,
 		used,
+		handedOut,
 		inStock: rows.reduce((a, r) => a.plus(r.quantity), new Decimal(0)),
 		steps,
 		places: [...places.values()],

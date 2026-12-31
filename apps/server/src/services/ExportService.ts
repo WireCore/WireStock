@@ -1,15 +1,17 @@
 import { Readable } from 'node:stream';
 import type { MovementType, Prisma } from '../generated/prisma/client.js';
 import prisma from '../database.js';
+import { personByMovement, shownNames } from './AssignmentService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { expiryOf, partsOf } from './StockService.js';
 
-export type ExportKind = 'products' | 'stock' | 'movements';
+export type ExportKind = 'products' | 'stock' | 'movements' | 'assignments';
 export type ExportLocale = 'de' | 'en';
 export const EXPORT_KINDS: readonly string[] = [
 	'products',
 	'stock',
 	'movements',
+	'assignments',
 ];
 
 export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
@@ -22,6 +24,8 @@ export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
 		container_move: 'Container move',
 		migration: 'Migration',
 		open: 'Opened',
+		issue: 'Issue',
+		return: 'Return',
 	},
 	de: {
 		receive: 'Zugang',
@@ -32,6 +36,8 @@ export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
 		container_move: 'Behälter umgelagert',
 		migration: 'Übernahme',
 		open: 'Geöffnet',
+		issue: 'Ausgabe',
+		return: 'Rückgabe',
 	},
 };
 
@@ -76,6 +82,18 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Entry unit',
 			'Entry quantity',
 		],
+		assignments: [
+			'Device',
+			'Serial number',
+			'Person',
+			'WireStock account',
+			'Issued on',
+			'Return by',
+			'Returned on',
+			'From',
+			'Returned to',
+			'Note',
+		],
 	},
 	de: {
 		products: [
@@ -113,6 +131,18 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Notiz',
 			'Einheit',
 			'Menge in Einheit',
+		],
+		assignments: [
+			'Gerät',
+			'Seriennummer',
+			'Person',
+			'WireStock-Konto',
+			'Ausgegeben am',
+			'Rückgabe bis',
+			'Zurück am',
+			'Von',
+			'Zurück nach',
+			'Notiz',
 		],
 	},
 };
@@ -244,7 +274,7 @@ export async function exportCsv(args: {
 	const path = await locationPaths([spaceId]);
 
 	const withLots =
-		kind !== 'products' &&
+		(kind === 'stock' || kind === 'movements') &&
 		(await prisma.lot.count({
 			where: { product: ownerWhere(await ownerOfSpace(spaceId)) },
 			take: 1,
@@ -345,6 +375,38 @@ export async function exportCsv(args: {
 					]);
 				}
 			}
+		} else if (kind === 'assignments') {
+			for await (const batch of pages((cursor) =>
+				prisma.assignment.findMany({
+					where: { spaceId },
+					include: {
+						lot: { include: { product: true } },
+						issued: true,
+						returned: true,
+					},
+					orderBy: { id: 'asc' },
+					take: BATCH,
+					...(cursor && { cursor, skip: 1 }),
+				})
+			)) {
+				const nameOf = await shownNames(batch);
+				const [yes, no] =
+					locale === 'de' ? ['ja', 'nein'] : ['yes', 'no'];
+				for (const a of batch) {
+					yield line([
+						a.lot.product.name,
+						a.lot.code,
+						nameOf(a),
+						a.userId ? yes : no,
+						f.time(a.issuedAt),
+						f.date(a.dueOn),
+						a.returnedAt && f.time(a.returnedAt),
+						path(a.issued.fromLocationId),
+						path(a.returned?.toLocationId ?? null),
+						a.note,
+					]);
+				}
+			}
 		} else {
 			const names = new Map<string, string>();
 			for await (const batch of pages((cursor) =>
@@ -368,14 +430,19 @@ export async function exportCsv(args: {
 					batch.map((m) => [m.id, partsOf(m).map((p) => p.lotId)])
 				);
 				const lots = await lotsById([...lotIds.values()].flat());
+				const person = await personByMovement(batch);
 				for (const m of batch) {
 					yield line([
 						f.time(m.occurredAt),
 						TYPES[locale][m.type],
 						m.product?.name,
 						f.num(m.quantity),
-						path(m.fromLocationId ?? m.movedLocationId),
-						path(m.toLocationId),
+						m.type === 'return'
+							? person(m.id)
+							: path(m.fromLocationId ?? m.movedLocationId),
+						m.type === 'issue'
+							? person(m.id)
+							: path(m.toLocationId),
 						f.date(m.expiresOn),
 						names.get(m.userId),
 						m.note,

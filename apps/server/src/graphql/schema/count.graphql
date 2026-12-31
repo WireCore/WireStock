@@ -13,6 +13,8 @@ enum CountSkip {
 	COUNTED_LATER
 	"A counted device is still in stock at another location: count it there too, or move it. Nothing was booked for it."
 	SERIAL_ELSEWHERE
+	"A counted device is handed out: book its return (returnDevice). Nothing was booked for it."
+	SERIAL_ISSUED
 }
 
 "A stock count of some locations."
