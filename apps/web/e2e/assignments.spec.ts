@@ -50,7 +50,7 @@ test('hand a device out by its number, see who has it, take it back', async ({
 				productId: product.id,
 				locationId: shelf.id,
 				quantity: '2',
-				lotCodes: ['SN-1', 'SN-2'],
+				lotCodes: ['AG-1', 'AG-2'],
 			},
 		}
 	);
@@ -61,22 +61,22 @@ test('hand a device out by its number, see who has it, take it back', async ({
 	// Enter finds the device, the button books.
 	await tabs.getByRole('link', { name: 'Ausgabe' }).click();
 	await page.getByTestId('issue-device').click();
-	await dialog.getByTestId('issue-search').fill('SN-1');
+	await dialog.getByTestId('issue-search').fill('AG-1');
 	await page.keyboard.press('Enter');
 	await expect(dialog.getByTestId('issue-chosen')).toContainText(
-		'SN-1, liegt in Regal 1'
+		'AG-1, liegt in Regal 1'
 	);
 	await dialog.getByTestId('issue-person').selectOption('free');
 	await dialog.getByTestId('issue-name').fill('Anton Weiß');
 	await dialog.getByTestId('issue-submit').click();
 	await expect(dialog).toHaveCount(0);
 	await expect(
-		page.getByRole('row').filter({ hasText: 'SN-1' })
+		page.getByRole('row').filter({ hasText: 'AG-1' })
 	).toContainText('Anton Weiß');
 	await page.getByText('Personen', { exact: true }).click();
 	const person = page.getByTestId('assignment-person');
 	await expect(person).toContainText('Ohne WireStock-Konto');
-	await expect(person).toContainText('SN-1');
+	await expect(person).toContainText('AG-1');
 
 	// Received again: refused with who has it; the return opens on top and the
 	// receipt stays as it was typed.
@@ -86,10 +86,10 @@ test('hand a device out by its number, see who has it, take it back', async ({
 	await page.getByTestId('product-option').first().click();
 	await page.getByTestId('quantity').fill('2');
 	await page.getByTestId('location').selectOption(shelf.id);
-	await dialog.getByTestId('serial').nth(0).fill('SN-1');
-	await dialog.getByTestId('serial').nth(1).fill('SN-3');
+	await dialog.getByTestId('serial').nth(0).fill('AG-1');
+	await dialog.getByTestId('serial').nth(1).fill('AG-3');
 	await page.getByTestId('book-submit').click();
-	await expect(dialog).toContainText('SN-1 (ausgegeben an Anton Weiß)');
+	await expect(dialog).toContainText('AG-1 (ausgegeben an Anton Weiß)');
 	await page.getByTestId('return-issued').click();
 	const back = page.getByTestId('return-form');
 	await expect(back.getByTestId('return-location')).toHaveValue(shelf.id);
@@ -97,7 +97,7 @@ test('hand a device out by its number, see who has it, take it back', async ({
 	await page.getByTestId('return-submit').click();
 	await expect(back).toHaveCount(0);
 	await expect(dialog.getByTestId('serial')).toHaveCount(1);
-	await expect(dialog.getByTestId('serial')).toHaveValue('SN-3');
+	await expect(dialog.getByTestId('serial')).toHaveValue('AG-3');
 	await page.getByTestId('book-submit').click();
 	await expect(dialog).toHaveCount(0);
 
@@ -106,7 +106,7 @@ test('hand a device out by its number, see who has it, take it back', async ({
 	await page.getByRole('button', { name, exact: true }).click();
 	await page.getByText('Seriennummern', { exact: true }).click();
 	await expect(page.getByTestId('figures')).toContainText('Verfügbar3 Stück');
-	await page.getByTestId('device-row').filter({ hasText: 'SN-1' }).click();
+	await page.getByTestId('device-row').filter({ hasText: 'AG-1' }).click();
 	const steps = page.getByTestId('way').getByRole('listitem');
 	await expect(steps).toHaveCount(3);
 	await expect(steps.nth(1)).toContainText('An Anton Weiß ausgegeben');
