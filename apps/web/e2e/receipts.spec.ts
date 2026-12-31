@@ -105,7 +105,7 @@ test('an order arrives in part with a batch, then the rest', async ({
 	await expect(receipts).toHaveCount(2);
 
 	await page.goto(`/spaces/${spaceId}/history`);
-	await expect(page.getByTestId('history-receipt').last()).toContainText(
-		`Nordfisch ${stamp}, Lieferschein 88213`
-	);
+	const receipt = page.getByTestId('history-receipt').last();
+	await expect(receipt).toContainText(`Nordfisch ${stamp}, Bestellung B-`);
+	await expect(receipt).toContainText(', Lieferschein 88213');
 });

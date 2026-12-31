@@ -161,7 +161,9 @@ test('household stock flow', async ({ page }) => {
 	await expect(row).toContainText('1 Stück');
 	await expect(row).not.toContainText('2 Stück');
 	await page.getByRole('link', { name: 'Verlauf', exact: true }).click();
-	await expect(page.getByText('Behälter verschoben')).toBeVisible();
+	await expect(
+		history.filter({ hasText: 'Behälter verschoben' })
+	).toBeVisible();
 
 	// The location page: path, only the stock below this place.
 	await page.getByRole('link', { name: 'Kühlschrank', exact: true }).click();
