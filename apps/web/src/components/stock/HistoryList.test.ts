@@ -461,6 +461,32 @@ describe('the filters', () => {
 		}
 	});
 
+	it('that are not set are empty, also after they are cleared', async () => {
+		const wrapper = await mountList(
+			{ projects: true },
+			'?product=p&project=pr'
+		);
+		const values = () =>
+			['filter-product', 'filter-project'].map((name) => {
+				const at = wrapper.get(id(name)).element;
+				return (
+					at instanceof HTMLInputElement
+						? at
+						: at.querySelector('input')!
+				).value;
+			});
+		expect(values()).toEqual(['Milk', 'Neubau, P-1']);
+		await wrapper.get(id('filter-clear')).trigger('click');
+		await flushPromises();
+		expect(values()).toEqual(['', '']);
+		const fresh = await mountList({ projects: true });
+		await flushPromises();
+		expect(fresh.get(id('filter-product')).element.outerHTML).not.toContain(
+			'Unknown'
+		);
+		expect(values()).toEqual(['', '']);
+	});
+
 	it('of something that is gone stay, and say so', async () => {
 		const wrapper = await mountList({}, '?location=gone&project=gone');
 		const select = wrapper.get(id('filter-location'));

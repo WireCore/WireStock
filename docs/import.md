@@ -54,7 +54,7 @@ Each line is added to the stock, sets it, or is skipped.
   batches stay. Without a column "Geöffnet am" the opened packs of the batch are
   part of the amount; with it, an empty cell means the unopened ones.
 - **Set with serial numbers** says that these devices are there. The preview
-  names the others at this location, "werden ausgebucht" ("will be booked out"),
+  names the others at this location ("Wird ausgebucht", "Will be booked out"),
   and the person decides for each location. An import books out at most 200 per
   location and says how many are left. With quantity 0 the devices of the line are
   not there any more.

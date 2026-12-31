@@ -971,7 +971,7 @@
 		"until": "best before {date}",
 		"from": "from",
 		"to": "to",
-		"other": "{quantity} dated or opened stay beside it.",
+		"other": "{quantity} with a batch, dated or opened stay beside it.",
 		"kept": "Stays as it is: {fields}",
 		"actions": {
 			"create": "New",
@@ -1059,7 +1059,7 @@
 		},
 		"format": "Number format",
 		"formatChoose": "Please choose",
-		"formatHint": "How WireStock reads quantities, minimum stock and number fields.",
+		"formatHint": "How WireStock reads quantities, prices, minimum stock and number fields.",
 		"formatOpen": "The file does not tell how its numbers are meant. Choose the format that fits: “{comma}” or “{point}”.",
 		"formatGives": "{sample} – {example} becomes {value}",
 		"formatNot": "{sample} – {example} is then an error",
@@ -1083,7 +1083,9 @@
 			"MODULE": "The module Valuation is off in this space. Everything else is imported."
 		},
 		"otherLoose": "{quantity} without a number stay beside it.",
-		"leftover": "{n} device that is not in the file will be booked out | {n} devices that are not in the file will be booked out",
+		"leftover": "Book out {n} device that is not in the file | Book out {n} devices that are not in the file",
+		"goes": "Will be booked out: {names}",
+		"remains": "Stays in stock: {names}",
 		"leftoverCut": "{n} more stay: an import books out at most 200 per location."
 	},
 	"labels": {

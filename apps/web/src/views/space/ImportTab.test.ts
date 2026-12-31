@@ -626,9 +626,9 @@ it('names the devices that are not in the file and books out what the person lea
 	await get(w, 'import-mode').setValue('set');
 	const box = () => get(w, 'import-leftover');
 	expect(tidy(box().text())).toContain(
-		'6 devices that are not in the file will be booked out'
+		'Book out 6 devices that are not in the file'
 	);
-	expect(box().text()).toContain('C1, C2, C3, C4, C5');
+	expect(box().text()).toContain('Will be booked out: C1, C2, C3, C4, C5');
 	expect(box().text()).not.toContain('C6');
 	await box().get('button').trigger('click');
 	expect(box().text()).toContain('C6');
@@ -638,6 +638,7 @@ it('names the devices that are not in the file and books out what the person lea
 
 	await box().get('input').trigger('click');
 	expect(changes(w)).toEqual(['from 7 → to 8 pc']);
+	expect(box().text()).toContain('Stays in stock: C1');
 	// Another choice and back keeps the decision.
 	await get(w, 'import-mode').setValue('skip');
 	await get(w, 'import-mode').setValue('set');

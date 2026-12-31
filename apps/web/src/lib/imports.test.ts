@@ -127,10 +127,12 @@ describe('nextBatch', () => {
 		Array.from({ length: n }, (_, i) => ({ line: i, ...more }));
 	const numbers = Array.from({ length: 200 }, (_, i) => `N${i}`);
 	it('takes fewer lines when they hold many devices', () => {
-		const many = rows(6, { serials: numbers.join(',') });
+		const many = rows(6, { serials: numbers.slice(100).join(',') });
 		expect(nextBatch(many, 0)).toHaveLength(2);
 		expect(nextBatch(many, 5)).toHaveLength(1);
-		expect(nextBatch(rows(4, { removes: numbers }), 0)).toHaveLength(2);
+		expect(
+			nextBatch(rows(4, { removes: numbers.slice(100) }), 0)
+		).toHaveLength(2);
 		// One line always goes, or nothing would.
 		expect(
 			nextBatch(

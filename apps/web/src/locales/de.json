@@ -971,7 +971,7 @@
 		"until": "haltbar bis {date}",
 		"from": "von",
 		"to": "auf",
-		"other": "{quantity} mit Datum oder geöffnet bleiben daneben.",
+		"other": "{quantity} mit Charge, Datum oder geöffnet bleiben daneben.",
 		"kept": "Bleibt, wie es ist: {fields}",
 		"actions": {
 			"create": "Neu",
@@ -1059,7 +1059,7 @@
 		},
 		"format": "Zahlenformat",
 		"formatChoose": "Bitte wählen",
-		"formatHint": "So liest WireStock Mengen, Mindestbestände und Zahlenfelder.",
+		"formatHint": "So liest WireStock Mengen, Preise, Mindestbestände und Zahlenfelder.",
 		"formatOpen": "Aus der Datei geht nicht hervor, wie ihre Zahlen gemeint sind. Wähle das passende Format: „{comma}“ oder „{point}“.",
 		"formatGives": "{sample} – aus {example} wird {value}",
 		"formatNot": "{sample} – {example} ist dann ein Fehler",
@@ -1083,7 +1083,9 @@
 			"MODULE": "Das Modul Bewertung ist in diesem Bereich aus. Alles andere wird importiert."
 		},
 		"otherLoose": "{quantity} ohne Nummer bleiben daneben.",
-		"leftover": "{n} Gerät, das nicht in der Datei steht, wird ausgebucht | {n} Geräte, die nicht in der Datei stehen, werden ausgebucht",
+		"leftover": "{n} Gerät ausbuchen, das nicht in der Datei steht | {n} Geräte ausbuchen, die nicht in der Datei stehen",
+		"goes": "Wird ausgebucht: {names}",
+		"remains": "Bleibt im Bestand: {names}",
 		"leftoverCut": "{n} weitere bleiben: ein Import bucht je Ort höchstens 200 aus."
 	},
 	"labels": {

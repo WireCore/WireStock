@@ -85,12 +85,12 @@ export type Mode = 'add' | 'set' | 'skip';
 /// Lines per page of the overview and of the result.
 export const PAGE = 50;
 
-/// Each batch holds the locks of the space for about a second at most, so people
+/// Each batch holds the locks of the space for about a second, so people
 /// can book in between (a booking gives up after 5 s).
 export const BATCH = 50;
-/// For the same reason: serial numbers per batch. A line may have 200, and book
-/// out as many.
-const DEVICES = 400;
+/// For the same reason: serial numbers per batch, about two seconds. A line may
+/// have 200, and book out as many.
+const DEVICES = 200;
 export function nextBatch(
 	rows: readonly ImportRow[],
 	from: number

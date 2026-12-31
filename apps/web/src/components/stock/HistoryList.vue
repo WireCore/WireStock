@@ -360,11 +360,12 @@
 				</Field>
 				<Field :label="t('history.product')" class="min-w-0 sm:w-56">
 					<Combobox
-						v-model="productId"
+						:model-value="productId || null"
 						:items="[]"
 						:data-source="products"
 						:placeholder="t('history.any')"
 						data-testid="filter-product"
+						@update:model-value="(v) => (productId = v ?? '')"
 					/>
 				</Field>
 				<Field :label="t('history.location')" class="min-w-0 sm:w-48">
@@ -406,11 +407,12 @@
 					class="col-span-2 min-w-0 sm:w-56"
 				>
 					<Combobox
-						v-model="projectId"
+						:model-value="projectId || null"
 						:items="[]"
 						:data-source="projectsOf"
 						:placeholder="t('history.any')"
 						data-testid="filter-project"
+						@update:model-value="(v) => (projectId = v ?? '')"
 					/>
 				</Field>
 				<Field :label="t('history.from')" class="min-w-0 sm:w-44">

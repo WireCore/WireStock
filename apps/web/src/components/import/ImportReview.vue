@@ -442,7 +442,12 @@
 							}}</Checkbox
 						>
 						<span class="text-muted wrap-anywhere">{{
-							namesOf(row).join(', ')
+							t(
+								row.leftover.out
+									? 'import.goes'
+									: 'import.remains',
+								{ names: namesOf(row).join(', ') }
+							)
 						}}</span>
 						<Button
 							v-if="

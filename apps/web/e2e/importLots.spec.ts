@@ -132,7 +132,7 @@ test('import batches and devices, find them in the history, import the own expor
 		`/api/v1/spaces/${id}/export/stock.csv?locale=de`
 	);
 	const left = await after.text();
-	expect(left).toContain('BH-1');
-	expect(left).not.toContain('BH-2');
+	expect(left).toMatch(/;1;Stück;.*;BH-1;/);
+	expect(left).not.toMatch(/;1;Stück;.*;BH-2;/);
 	expect(left).toContain(`LOT-${stamp}`);
 });
