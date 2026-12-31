@@ -56,5 +56,6 @@ export const resolvers = {
 		...importResolvers.Mutation,
 		...labelResolvers.Mutation,
 		...countResolvers.Mutation,
+		...lotResolvers.Mutation,
 	},
 } as unknown as IResolvers;

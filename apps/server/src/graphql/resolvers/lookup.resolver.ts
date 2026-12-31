@@ -3,9 +3,8 @@ import {
 	normalizeCode,
 	ownerWhere,
 	unitsQuery,
-	withCodes,
 } from '../../services/ProductService.js';
-import { stockInclude } from '../../services/StockService.js';
+import { deviceByCode } from '../../services/LotService.js';
 import { assertRateLimit } from '../../lib/rateLimits.js';
 import {
 	searchByGtin,
@@ -28,44 +27,6 @@ const suggestionOf = (hit: WcpdHit) => ({
 	imageUrl: hit.imageId && `/api/v1/wcpd/images/${hit.imageId}`,
 });
 
-/// The device with this serial number, of a product the caller sees; first the
-/// one that is in stock in this space, then in another one they can read.
-async function deviceOf(
-	ctx: Context,
-	ownerKey: string,
-	spaceId: string,
-	code: string
-) {
-	const lots = await ctx.prisma.lot.findMany({
-		where: {
-			kind: 'serial',
-			code: code.trim(),
-			product: {
-				AND: [
-					await visibleProductFilter(ctx, ownerKey),
-					{ deletedAt: null },
-				],
-			},
-		},
-		include: {
-			product: { include: withCodes },
-			stockItems: {
-				where: {
-					quantity: { gt: 0 },
-					spaceId: { in: await readableSpaceIds(ctx, ownerKey) },
-				},
-				include: stockInclude,
-			},
-		},
-		orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-	});
-	const lot =
-		lots.find((l) => l.stockItems.some((s) => s.spaceId === spaceId)) ??
-		lots.find((l) => l.stockItems.length) ??
-		lots[0];
-	return lot && { lot, product: lot.product, stockItem: lot.stockItems[0] };
-}
-
 export const lookupResolvers = {
 	Query: {
 		lookupCode: async (
@@ -87,10 +48,14 @@ export const lookupResolvers = {
 				Promise.resolve().then(() => normalizeCode(code))
 			);
 			const byCode = { codes: { some: { code: clean } } };
-			const product = await findProduct(
-				await visibleProductFilter(ctx, ownerKey),
-				byCode
-			);
+			const visible = await visibleProductFilter(ctx, ownerKey);
+			const product = await findProduct(visible, byCode);
+			const device = await deviceByCode({
+				code,
+				spaceId,
+				spaceIds: await readableSpaceIds(ctx, ownerKey),
+				visible,
+			});
 			const unitOfCode = (productId: string) =>
 				ctx.prisma.productUnit.findFirst({
 					where: { productId, codes: { some: { code: clean } } },
@@ -101,6 +66,7 @@ export const lookupResolvers = {
 				return {
 					product,
 					unit,
+					device,
 					suggestion: null,
 					existsInCatalog: true,
 				};
@@ -112,13 +78,18 @@ export const lookupResolvers = {
 					product: null,
 					// Enough to book the pack; its other codes stay unsaid.
 					unit: unit && { ...unit, codes: [{ code: clean }] },
+					device,
 					suggestion: null,
 					existsInCatalog: true,
 				};
 			}
-			const device = await deviceOf(ctx, ownerKey, spaceId, code);
 			if (device)
-				return { ...device, suggestion: null, existsInCatalog: true };
+				return {
+					product: device.product,
+					device,
+					suggestion: null,
+					existsInCatalog: true,
+				};
 			const [hit] = await searchByGtin(clean);
 			return {
 				product: null,

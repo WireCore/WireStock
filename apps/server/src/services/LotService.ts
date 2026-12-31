@@ -1,9 +1,16 @@
 import prisma from '../database.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import type { By } from './AuditService.js';
 import type { RowChange } from './CountState.js';
-import { type OwnerKey, ownerWhere, withCodes } from './ProductService.js';
-import { movementInclude } from './StockService.js';
+import {
+	changeProduct,
+	MAX_BULK,
+	type OwnerKey,
+	ownerWhere,
+	withCodes,
+} from './ProductService.js';
+import { lotCode, movementInclude, stockInclude } from './StockService.js';
 
 const { Decimal } = Prisma;
 
@@ -57,6 +64,192 @@ export function listLots(input: {
 		},
 		orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
 		take,
+	});
+}
+
+const inStock = { quantity: { not: 0 } } satisfies Prisma.StockItemWhereInput;
+const withDevice = {
+	...withProduct,
+	stockItems: { where: inStock, include: stockInclude },
+} satisfies Prisma.LotInclude;
+type DeviceRow = Prisma.LotGetPayload<{ include: typeof withDevice }>;
+
+/// The device for somebody who reads these spaces.
+function deviceFor(spaceIds: string[], row: DeviceRow, first?: string) {
+	const { product, stockItems, ...lot } = row;
+	const here = stockItems.filter((r) => spaceIds.includes(r.spaceId));
+	const stockItem = here.find((r) => r.spaceId === first) ?? here[0] ?? null;
+	const status = stockItem
+		? ('available' as const)
+		: stockItems.length
+			? ('elsewhere' as const)
+			: ('gone' as const);
+	return { lot, product, stockItem, status };
+}
+
+/// Lots with a row in these spaces, also an empty one.
+const seenIn = (spaceIds: string[]): Prisma.LotWhereInput => ({
+	stockItems: { some: { spaceId: { in: spaceIds } } },
+});
+/// What somebody who has the number may learn: that the device is somewhere.
+const seenOrInStock = (spaceIds: string[]): Prisma.LotWhereInput => ({
+	OR: [seenIn(spaceIds), { stockItems: { some: inStock } }],
+});
+
+export async function getDevice(id: string, spaceIds: string[]) {
+	const row = await prisma.lot.findFirst({
+		where: { id, kind: 'serial' },
+		include: withDevice,
+	});
+	return row && deviceFor(spaceIds, row);
+}
+
+/// The device with this number; first the one that is in stock in `spaceId`,
+/// then in another space of these.
+export async function deviceByCode(input: {
+	code: string;
+	spaceId: string;
+	spaceIds: string[];
+	visible: Prisma.ProductWhereInput;
+}) {
+	const { code, spaceId, spaceIds, visible } = input;
+	const rows = await prisma.lot.findMany({
+		where: {
+			kind: 'serial',
+			code: code.trim(),
+			product: { AND: [visible, { deletedAt: null }] },
+			...seenOrInStock(spaceIds),
+		},
+		include: withDevice,
+		orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+	});
+	const devices = rows.map((row) => deviceFor(spaceIds, row, spaceId));
+	return (
+		devices.find((d) => d.stockItem?.spaceId === spaceId) ??
+		devices.find((d) => d.stockItem) ??
+		devices[0] ??
+		null
+	);
+}
+
+/// shortcut: sorts all matching numbers in memory, page in the database once a
+/// product has tens of thousands of devices.
+export async function listDevices(input: {
+	spaceIds: string[];
+	visible: Prisma.ProductWhereInput;
+	productId?: string | null;
+	search?: string | null;
+	codes?: string[] | null;
+	take: number;
+}) {
+	const { spaceIds, visible, productId, codes, take } = input;
+	if (
+		!Number.isInteger(take) ||
+		take < 1 ||
+		take > 1000 ||
+		(codes && codes.length > MAX_BULK)
+	) {
+		throw new HttpError(400, ErrorCodes.VALIDATION);
+	}
+	const search = input.search?.trim();
+	const ofProduct: Prisma.LotWhereInput = {
+		kind: 'serial',
+		...(productId
+			? { productId }
+			: { product: { AND: [visible, { deletedAt: null }] } }),
+	};
+	const found =
+		productId || search || codes
+			? await prisma.lot.findMany({
+					where: {
+						AND: [
+							ofProduct,
+							codes ? seenOrInStock(spaceIds) : seenIn(spaceIds),
+							search ? { code: { contains: search } } : {},
+							codes
+								? { code: { in: codes.map((c) => c.trim()) } }
+								: {},
+						],
+					},
+					select: {
+						id: true,
+						code: true,
+						_count: { select: { stockItems: { where: inStock } } },
+					},
+				})
+			: [];
+	const order = new Intl.Collator('en', { numeric: true });
+	const ids = found
+		.sort(
+			(a, b) =>
+				Number(!a._count.stockItems) - Number(!b._count.stockItems) ||
+				order.compare(a.code, b.code)
+		)
+		.slice(0, take)
+		.map((l) => l.id);
+	const rows = new Map(
+		(
+			await prisma.lot.findMany({
+				where: { id: { in: ids } },
+				include: withDevice,
+			})
+		).map((r) => [r.id, r])
+	);
+	const here = { ...inStock, spaceId: { in: spaceIds } };
+	const count = (...where: Prisma.LotWhereInput[]) =>
+		productId
+			? prisma.lot.count({ where: { AND: [ofProduct, ...where] } })
+			: 0;
+	const unnamed = productId
+		? await prisma.stockItem.findMany({
+				where: {
+					...here,
+					productId,
+					product: { tracking: 'serial' },
+					OR: [{ lotId: null }, { lot: { kind: 'batch' } }],
+				},
+				include: stockInclude,
+				orderBy: [{ location: { name: 'asc' } }, { id: 'asc' }],
+			})
+		: [];
+	const goods = unnamed.reduce((n, r) => n.plus(r.quantity), new Decimal(0));
+	const any = { stockItems: { some: inStock } };
+	return {
+		devices: ids.flatMap((id) => {
+			const row = rows.get(id);
+			return row ? [deviceFor(spaceIds, row)] : [];
+		}),
+		hasMore: found.length > ids.length,
+		spaces: await prisma.space.findMany({
+			where: { id: { in: spaceIds } },
+			select: { id: true, name: true },
+			orderBy: [{ name: 'asc' }, { id: 'asc' }],
+		}),
+		total: goods.plus(await count(any, seenIn(spaceIds))),
+		available: goods.plus(await count({ stockItems: { some: here } })),
+		elsewhere: (await count(any, { NOT: seenIn(spaceIds) })) > 0,
+		unnamed,
+	};
+}
+
+/// Corrects the number of a device, under the catalog lock as every booking.
+export async function renameDevice(
+	by: By,
+	lot: NonNullable<Awaited<ReturnType<typeof findLot>>>,
+	text: string
+) {
+	const code = lotCode(text);
+	await changeProduct(by, lot.product, async (tx) => {
+		const now = await tx.lot.findUniqueOrThrow({ where: { id: lot.id } });
+		const { productId } = now;
+		const other = await tx.lot.findUnique({
+			where: { productId_code: { productId, code } },
+		});
+		if (other && other.id !== lot.id)
+			throw new HttpError(400, ErrorCodes.VALIDATION, 'SERIAL_TAKEN');
+		if (now.code === code) return null;
+		await tx.lot.update({ where: { id: lot.id }, data: { code } });
+		return { before: { serial: now.code }, after: { serial: code } };
 	});
 }
 

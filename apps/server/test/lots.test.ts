@@ -98,7 +98,8 @@ const MERGE = `mutation ($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
 const PREVIEW = `query ($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
 	mergePreview(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) { result { stock } } }`;
 const LOOKUP = `query ($spaceId: ID!, $code: String!) { lookupCode(spaceId: $spaceId, code: $code) {
-	product { id } ${LOT} stockItem { spaceId location { id } } existsInCatalog } }`;
+	product { id } device { product { id } ${LOT} status stockItem { spaceId location { id } } }
+	existsInCatalog } }`;
 const CHANGES = `query ($spaceId: ID!, $since: String) { changes(spaceId: $spaceId, since: $since) {
 	cursor lots { id productId code kind expiresOn } stockItems { id lotId quantity } } }`;
 const START = `mutation ($id: ID!, $spaceId: ID!, $locationIds: [ID!]!) {
@@ -2450,17 +2451,15 @@ describe('reading', () => {
 	it('lookupCode finds a serial number after product codes', async () => {
 		const t = await setup('serial');
 		await t.book('receive', '2', { lotCodes: ['SN 1-044', '4711'] });
-		type Found = {
-			product: { id: string } | null;
-			lot: Lot | null;
-			stockItem: { location: { id: string } } | null;
-		};
 		const lookup = (code: string, auth: Auth = t.owner) =>
-			ok<Found>(auth, LOOKUP, { spaceId: t.spaceId, code });
+			ok(auth, LOOKUP, { spaceId: t.spaceId, code });
 		expect(await lookup(' sn 1-044 ')).toMatchObject({
 			product: { id: t.salmon },
-			lot: { code: 'SN 1-044' },
-			stockItem: { location: { id: t.shelf } },
+			device: {
+				lot: { code: 'SN 1-044' },
+				status: 'available',
+				stockItem: { location: { id: t.shelf } },
+			},
 			existsInCatalog: true,
 		});
 		const other = await t.product('Salz', {
@@ -2468,16 +2467,18 @@ describe('reading', () => {
 				create: { code: '4711', ownerKey: `u:${t.owner.userId}` },
 			},
 		});
+		// Both meanings of the code.
 		expect(await lookup('4711')).toMatchObject({
 			product: { id: other },
-			lot: null,
+			device: { product: { id: t.salmon }, lot: { code: '4711' } },
 		});
 		await prisma.space.updateMany({ data: { modules: [] } });
 		await t.book('consume', '1', { lotId: await t.lotId('SN 1-044') });
-		expect(await lookup('SN 1-044')).toMatchObject({
+		const gone = {
 			product: { id: t.salmon },
-			stockItem: null,
-		});
+			device: { status: 'gone', stockItem: null },
+		};
+		expect(await lookup('SN 1-044')).toMatchObject(gone);
 		// A member does not learn where in a foreign space it is.
 		const member = await t.guest('member');
 		const car = await t.space('Bus');
@@ -2488,8 +2489,8 @@ describe('reading', () => {
 			lotCode: 'SN 1-044',
 		});
 		expect(await lookup('SN 1-044', member)).toMatchObject({
-			product: { id: t.salmon },
-			stockItem: null,
+			...gone,
+			device: { status: 'elsewhere', stockItem: null },
 		});
 	});
 
@@ -2498,7 +2499,11 @@ describe('reading', () => {
 		await t.book('receive', '1', { lotCode: 'L1' });
 		expect(
 			await ok(t.owner, LOOKUP, { spaceId: t.spaceId, code: 'L1' })
-		).toMatchObject({ product: null, lot: null, existsInCatalog: false });
+		).toMatchObject({
+			product: null,
+			device: null,
+			existsInCatalog: false,
+		});
 	});
 
 	it('changes sends the lots of the space with its rows', async () => {
@@ -3112,6 +3117,409 @@ describe('tracing', () => {
 		expect(await list('lotKind: batch')).toHaveLength(3);
 		expect(await list('lotKind: serial')).toHaveLength(0);
 		expect(await list(`productId: "${t.salmon}"`)).toHaveLength(3);
+	});
+});
+
+describe('devices', () => {
+	type Device = {
+		lot: Lot;
+		product: { id: string };
+		status: string;
+		stockItem: { spaceId: string; location: { id: string } } | null;
+	};
+	type List = {
+		devices: Device[];
+		hasMore: boolean;
+		spaces: { name: string }[];
+		total: string;
+		available: string;
+		elsewhere: boolean;
+		unnamed: { quantity: string }[];
+	};
+	const DEVICE = `{ ${LOT} product { id } status stockItem { spaceId location { id } } }`;
+	const DEVICES = `query ($spaceId: ID!, $productId: ID, $search: String, $codes: [String!], $take: Int) {
+		devices(spaceId: $spaceId, productId: $productId, search: $search, codes: $codes, take: $take) {
+			devices ${DEVICE} hasMore spaces { name } total available elsewhere unnamed { quantity } } }`;
+	const ONE = `query ($spaceId: ID!, $lotId: ID!) { device(spaceId: $spaceId, lotId: $lotId) ${DEVICE} }`;
+	const RENAME = `mutation ($spaceId: ID!, $lotId: ID!, $code: String!) {
+		renameDevice(spaceId: $spaceId, lotId: $lotId, code: $code) ${DEVICE} }`;
+	type T = Awaited<ReturnType<typeof setup>>;
+	const list = (t: T, auth: Auth, args: object = { productId: t.salmon }) =>
+		ok<List>(auth, DEVICES, { spaceId: t.spaceId, take: 50, ...args });
+	const names = (l: List) =>
+		l.devices.map((d) => `${d.lot.code} ${d.status}`);
+	const ids = async (t: T, ...codes: string[]) =>
+		Promise.all(codes.map((c) => t.lotId(c)));
+	/// Three devices here and 3 pieces without a number.
+	async function mixed() {
+		const t = await setup('serial');
+		await t.book('receive', '3', { lotCodes: ['A', 'B', 'C'] });
+		await t.book('receive', '3');
+		const { id: row } = await prisma.stockItem.findFirstOrThrow({
+			where: { lotId: null },
+		});
+		return { ...t, row };
+	}
+
+	it('go out and move together, all or none', async () => {
+		const t = await mixed();
+		const [a, b, c] = await ids(t, 'A', 'B', 'C');
+		const input = t.booking('consume', '2', { lotIds: [a, c] });
+		for (let i = 0; i < 2; i++) {
+			const { movement } = await ok<Booked>(t.owner, BOOK, { input });
+			expect(partsText(movement.parts)).toEqual(['A 1', 'C 1']);
+		}
+		expect(await t.stock()).toEqual(['- 3', 'B 1']);
+		expect(
+			await t.refused('move', '2', {
+				lotIds: [b, a],
+				toLocationId: t.other,
+			})
+		).toMatchObject({ reason: 'SERIAL_NOT_IN_STOCK', codes: ['A'] });
+		expect(await t.stock()).toEqual(['- 3', 'B 1']);
+		await t.book('move', '1', { lotIds: [b], toLocationId: t.other });
+		expect(await t.stock(t.other)).toEqual(['B 1']);
+	});
+
+	it('refuses lists that are not what is booked', async () => {
+		const t = await mixed();
+		const [a, b] = await ids(t, 'A', 'B');
+		const cheese = await t.product('Kaese', { tracking: 'batch' });
+		await t.book('receive', '1', { productId: cheese, lotCode: 'L1' });
+		const batch = await t.lotId('L1', cheese);
+		for (const [type, quantity, input, reason] of [
+			['consume', '1', { lotIds: [a, b] }, 'SERIAL_COUNT'],
+			['consume', '2', { lotIds: [a, a] }, 'VALIDATION'],
+			['consume', '1', { lotIds: [] }, 'VALIDATION'],
+			['consume', '1', { lotIds: [a], lotId: a }, 'VALIDATION'],
+			['consume', '1', { lotIds: [a], stockItemId: t.row }, 'VALIDATION'],
+			['receive', '1', { lotIds: [a] }, 'VALIDATION'],
+			['adjust', '1', { lotIds: [a] }, 'VALIDATION'],
+			[
+				'consume',
+				'1',
+				{ productId: cheese, lotIds: [batch] },
+				'VALIDATION',
+			],
+		] as const) {
+			const e = await t.refused(type, quantity, input);
+			expect(e.reason ?? e.code, JSON.stringify(input)).toBe(reason);
+		}
+		expect(await t.stock()).toEqual(['- 3', 'A 1', 'B 1', 'C 1']);
+	});
+
+	it('get their numbers later, in one step and once', async () => {
+		const t = await mixed();
+		await prisma.stockItem.update({
+			where: { id: t.row },
+			data: { expiresOn: new Date(JAN) },
+		});
+		const input = t.booking('identify', '2', {
+			stockItemId: t.row,
+			lotCodes: ['D', ' E '],
+		});
+		for (let i = 0; i < 2; i++) {
+			const { movement } = await ok<Booked>(t.owner, BOOK, { input });
+			expect(movement.quantity).toBe('0');
+			expect(partsText(movement.parts).sort()).toEqual([
+				'- -2',
+				'D 1',
+				'E 1',
+			]);
+		}
+		expect(await t.stock()).toEqual([
+			'- 1',
+			'A 1',
+			'B 1',
+			'C 1',
+			'D 1',
+			'E 1',
+		]);
+		const history = await ok<{ type: string }[]>(t.owner, HISTORY, t);
+		expect(history.map((m) => m.type).sort()).toEqual([
+			'adjust',
+			'receive',
+			'receive',
+		]);
+		// The device takes over the date of the goods.
+		expect(
+			await prisma.lot.findFirst({ where: { code: 'D' } })
+		).toMatchObject({ expiresOn: new Date(JAN) });
+	});
+
+	it('refuses numbers for more than is there, twice or of no product with some', async () => {
+		const t = await mixed();
+		const stockItemId = t.row;
+		const four = ['D', 'E', 'F', 'G'];
+		const device = await prisma.stockItem.findFirstOrThrow({
+			where: { lot: { code: 'A' } },
+		});
+		for (const [quantity, input, reason] of [
+			['4', { stockItemId, lotCodes: four }, 'NOT_ENOUGH'],
+			['2', { stockItemId, lotCodes: ['D', 'A'] }, 'SERIAL_IN_STOCK'],
+			['2', { stockItemId, lotCodes: ['D', 'd'] }, 'SERIAL_IN_STOCK'],
+			['2', { stockItemId, lotCodes: ['D'] }, 'SERIAL_COUNT'],
+			['1', { stockItemId }, 'VALIDATION'],
+			['1', { lotCodes: ['D'] }, 'VALIDATION'],
+			['1', { stockItemId: device.id, lotCodes: ['D'] }, 'VALIDATION'],
+		] as const) {
+			const e = await t.refused('identify', quantity, input);
+			expect(e.reason ?? e.code, JSON.stringify(input)).toBe(reason);
+		}
+		const plain = await t.product('Salz', { tracking: 'none' });
+		const { stockItems } = await t.book('receive', '1', {
+			productId: plain,
+		});
+		expect(
+			await t.refused('identify', '1', {
+				productId: plain,
+				stockItemId: stockItems[0]!.id,
+				lotCodes: ['D'],
+			})
+		).toMatchObject({ reason: 'NOT_TRACKED' });
+		expect(await t.stock()).toEqual(['- 3', 'A 1', 'B 1', 'C 1']);
+		expect(await prisma.lot.count()).toBe(3);
+	});
+
+	it.each([false, true])(
+		'given a number during a count they are not counted twice (sent late: %s)',
+		async (late) => {
+			const t = await mixed();
+			const id = await t.start();
+			const lots = await ids(t, 'A', 'B', 'C');
+			await t.count(id, {
+				rows: [
+					{ lotId: null, quantity: '3' },
+					...lots.map((lotId) => ({
+						lotId,
+						expiresOn: null,
+						openedOn: null,
+						quantity: '1',
+					})),
+				],
+			});
+			await t.book('identify', '2', {
+				stockItemId: t.row,
+				lotCodes: ['D', 'E'],
+				...(late && { occurredAt: at(-30), sentAt: at(0) }),
+			});
+			await t.close(id);
+			expect(await t.stock()).toEqual([
+				'- 1',
+				'A 1',
+				'B 1',
+				'C 1',
+				'D 1',
+				'E 1',
+			]);
+		}
+	);
+
+	it('are listed with figures and what has no number', async () => {
+		const t = await mixed();
+		await t.book('receive', '2', { lotCodes: ['A10', 'A9'] });
+		await t.book('consume', '1', { lotId: await t.lotId('A') });
+		const all = await list(t, t.owner);
+		expect(names(all)).toEqual([
+			'A9 available',
+			'A10 available',
+			'B available',
+			'C available',
+			'A gone',
+		]);
+		expect(all).toMatchObject({
+			hasMore: false,
+			total: '7',
+			available: '7',
+			elsewhere: false,
+			unnamed: [{ quantity: '3' }],
+		});
+		const some = await list(t, t.owner, {
+			productId: t.salmon,
+			search: 'a',
+			take: 2,
+		});
+		expect(names(some)).toEqual(['A9 available', 'A10 available']);
+		expect(some).toMatchObject({ hasMore: true, total: '7' });
+		// Of the whole catalog only by number.
+		expect(names(await list(t, t.owner, { search: 'a1' }))).toEqual([
+			'A10 available',
+		]);
+		expect(await list(t, t.owner, {})).toMatchObject({
+			devices: [],
+			total: '0',
+		});
+	});
+
+	it('of spaces the person may not see are only somewhere', async () => {
+		const t = await mixed();
+		const van = await t.space('Transporter');
+		const box = await t.place(van, 'Kiste');
+		const inVan = { spaceId: van, locationId: box };
+		await t.book('receive', '2', { ...inVan, lotCodes: ['V1', 'V2'] });
+		await t.book('receive', '5', inVan);
+		const [a] = await ids(t, 'A');
+		await t.book('consume', '1', { lotIds: [a] });
+		await t.book('receive', '1', { ...inVan, lotCode: 'A' });
+		expect(await list(t, t.owner)).toMatchObject({
+			total: '13',
+			available: '13',
+			elsewhere: false,
+			spaces: [{ name: 'Lager' }, { name: 'Transporter' }],
+		});
+		const v1 = await t.lotId('V1');
+		for (const role of ['viewer', 'member', 'manager'] as const) {
+			const guest = await t.guest(role);
+			const part = await list(t, guest);
+			expect(names(part), role).toEqual([
+				'A elsewhere',
+				'B available',
+				'C available',
+			]);
+			expect(part).toMatchObject({
+				total: '6',
+				available: '5',
+				elsewhere: true,
+				spaces: [{ name: 'Lager' }],
+				unnamed: [{ quantity: '3' }],
+			});
+			expect(names(await list(t, guest, { search: 'v' }))).toEqual([]);
+			// Who knows a number learns that it is taken.
+			const known = await list(t, guest, { codes: ['v1', 'B', 'X'] });
+			expect(names(known)).toEqual(['B available', 'V1 elsewhere']);
+			expect(JSON.stringify([part, known])).not.toContain(box);
+			expect(
+				await ok(guest, ONE, { spaceId: t.spaceId, lotId: a })
+			).toMatchObject({ status: 'elsewhere', stockItem: null });
+			expect(
+				reasonOf(
+					await gql(guest, ONE, { spaceId: t.spaceId, lotId: v1 })
+				)
+			).toBe('NOT_FOUND');
+		}
+	});
+
+	it('are read by viewers, booked by members, renamed by managers', async () => {
+		const t = await mixed();
+		const [a, b, c] = await ids(t, 'A', 'B', 'C');
+		const { spaceId } = t;
+		const reads = (auth: Auth) =>
+			Promise.all([
+				gql(auth, DEVICES, { spaceId, productId: t.salmon, take: 5 }),
+				gql(auth, DEVICES, { spaceId, codes: ['A'], take: 5 }),
+				gql(auth, ONE, { spaceId, lotId: a }),
+				// Looking up a code is for members, as before.
+				gql(auth, LOOKUP, { spaceId, code: 'A' }),
+			]);
+		const rename = (auth: Auth, code: string) =>
+			gql(auth, RENAME, { spaceId, lotId: b, code });
+		const books = async (auth: Auth, lotId: string, code: string) => [
+			await gql(auth, BOOK, {
+				input: t.booking('identify', '1', {
+					stockItemId: t.row,
+					lotCodes: [code],
+				}),
+			}),
+			await gql(auth, BOOK, {
+				input: t.booking('move', '1', {
+					lotIds: [lotId],
+					toLocationId: t.other,
+				}),
+			}),
+		];
+		const all = async (role: 'viewer' | 'member' | 'manager') => {
+			const auth = await t.guest(role);
+			return {
+				reads: (await reads(auth)).map(reasonOf),
+				books: (
+					await books(auth, role === 'member' ? a! : c!, `N-${role}`)
+				).map(reasonOf),
+				rename: reasonOf(await rename(auth, `B-${role}`)),
+			};
+		};
+		const fine = Array<undefined>(4).fill(undefined);
+		const no = 'A-FORBIDDEN';
+		expect(await all('viewer')).toEqual({
+			reads: [undefined, undefined, undefined, no],
+			books: [no, no],
+			rename: no,
+		});
+		expect(await all('member')).toEqual({
+			reads: fine,
+			books: [undefined, undefined],
+			rename: no,
+		});
+		expect(await all('manager')).toEqual({
+			reads: fine,
+			books: [undefined, undefined],
+			rename: undefined,
+		});
+		const stranger = await t.guest();
+		for (const res of [
+			...(await reads(stranger)),
+			...(await books(stranger, b!, 'X')),
+			await rename(stranger, 'X'),
+		])
+			expect(reasonOf(res)).toBe('NOT_FOUND');
+		const nobody = { token: 'none', userId: '' };
+		for (const res of [...(await reads(nobody)), await rename(nobody, 'X')])
+			expect(reasonOf(res)).toBe('A-AUTH');
+	});
+
+	it('with the module off: no new numbers, the known ones still work', async () => {
+		const t = await mixed();
+		const [a, b] = await ids(t, 'A', 'B');
+		await t.book('consume', '1', { lotIds: [a] });
+		await prisma.space.updateMany({ data: { modules: ['inventory'] } });
+		const stockItemId = t.row;
+		expect(
+			await t.refused('identify', '1', { stockItemId, lotCodes: ['D'] })
+		).toMatchObject({ reason: 'MODULE_OFF' });
+		// A known one may lie there without its number.
+		await t.book('identify', '1', { stockItemId, lotCodes: ['A'] });
+		await t.book('move', '1', { lotIds: [b], toLocationId: t.other });
+		expect(names(await list(t, t.owner))).toEqual([
+			'A available',
+			'B available',
+			'C available',
+		]);
+		expect(
+			await ok(t.owner, ONE, { spaceId: t.spaceId, lotId: b })
+		).toMatchObject({ stockItem: { location: { id: t.other } } });
+		expect(
+			await ok(t.owner, RENAME, {
+				spaceId: t.spaceId,
+				lotId: b,
+				code: 'B2',
+			})
+		).toMatchObject({ lot: { code: 'B2' } });
+	});
+
+	it('a wrongly typed number is corrected, once per product', async () => {
+		const t = await mixed();
+		const [a] = await ids(t, 'A');
+		const rename = (code: string, lotId = a!) =>
+			gql(t.owner, RENAME, { spaceId: t.spaceId, lotId, code });
+		expect(reasonOf(await rename('b'))).toBe('SERIAL_TAKEN');
+		expect(reasonOf(await rename(' '))).toBe('VALIDATION');
+		expect(reasonOf(await rename('x'.repeat(65)))).toBe('VALIDATION');
+		// Only the case of a letter, then nothing, then another number.
+		for (const code of ['a', 'a', ' A-1 '])
+			expect((await rename(code)).errors).toBeUndefined();
+		expect(await t.stock()).toEqual(['- 3', 'A-1 1', 'B 1', 'C 1']);
+		const events = await prisma.auditEvent.findMany({
+			where: { targetId: t.salmon },
+			orderBy: { id: 'asc' },
+		});
+		expect(events.map(({ before, after }) => ({ before, after }))).toEqual([
+			{ before: { serial: 'A' }, after: { serial: 'a' } },
+			{ before: { serial: 'a' }, after: { serial: 'A-1' } },
+		]);
+		const cheese = await t.product('Kaese', { tracking: 'batch' });
+		await t.book('receive', '1', { productId: cheese, lotCode: 'L1' });
+		expect(reasonOf(await rename('L2', await t.lotId('L1', cheese)))).toBe(
+			'NOT_FOUND'
+		);
 	});
 });
 

@@ -776,7 +776,7 @@ export const MAX_UNITS = 20;
 /// Runs `work` under the catalog lock, bumps the product's revision (so sync
 /// sees the change), records what `work` says it changed (null: nothing) and
 /// returns the product.
-async function changeProduct(
+export async function changeProduct(
 	by: By,
 	product: ProductWithCodes,
 	work: (tx: Prisma.TransactionClient) => Promise<{

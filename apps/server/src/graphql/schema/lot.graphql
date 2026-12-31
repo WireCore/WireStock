@@ -45,7 +45,62 @@ type LotUse {
 	quantity: Decimal!
 }
 
+enum DeviceStatus {
+	"In stock in a space the caller may read, see stockItem."
+	available
+	"In stock in another space, which is all the caller learns."
+	elsewhere
+	"Not in stock any more."
+	gone
+}
+
+"A product with its serial number."
+type Device {
+	lot: Lot!
+	product: Product!
+	status: DeviceStatus!
+	"Where it is; null unless available."
+	stockItem: StockItem
+}
+
+type DeviceList {
+	"Those in stock first, then by number."
+	devices: [Device!]!
+	"More match."
+	hasMore: Boolean!
+	"The spaces the caller may read, to name those of the rows."
+	spaces: [LotSpace!]!
+	"""
+	The five below are about the product, whatever is searched: 0 or empty without
+	productId.
+	In stock: devices that are or were in a space the caller may read, and goods
+	without a serial number in those.
+	"""
+	total: Decimal!
+	"The part of total in spaces the caller may read."
+	available: Decimal!
+	"There are devices of it only in spaces the caller may not read."
+	elsewhere: Boolean!
+	"Goods without a serial number in the spaces the caller may read."
+	unnamed: [StockItem!]!
+}
+
 extend type Query {
+	"""
+	Viewer. The devices (serial numbers) of a product, or with search or codes alone
+	of all visible products, that are or were in a space the caller may read. search
+	looks into the number. codes asks for exactly these numbers (at most 200) and
+	also finds those in stock elsewhere. take: 1 to 1000. Also with the module off.
+	"""
+	devices(
+		spaceId: ID!
+		productId: ID
+		search: String
+		codes: [String!]
+		take: Int = 50
+	): DeviceList!
+	"Viewer. NOT_FOUND as for lotTrace, and for a batch."
+	device(spaceId: ID!, lotId: ID!): Device!
 	"""
 	Viewer. The lots of a product that are or were in a space the caller may read,
 	newest first; search looks into the code.
@@ -57,4 +112,13 @@ extend type Query {
 	/api/v1/spaces/:id/lots/:lotId/trace.csv and trace.pdf.
 	"""
 	lotTrace(spaceId: ID!, lotId: ID!): LotTrace!
+}
+
+extend type Mutation {
+	"""
+	Manager, like the edits of a product. Corrects a serial number that was typed
+	wrongly; the change log keeps the old one. SERIAL_TAKEN: the product has a device
+	with this number.
+	"""
+	renameDevice(spaceId: ID!, lotId: ID!, code: String!): Device!
 }

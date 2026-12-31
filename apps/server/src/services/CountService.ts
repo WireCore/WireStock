@@ -45,7 +45,8 @@ const { Decimal } = Prisma;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /// Rows of one line that can be counted one by one.
-const MAX_ROWS = 200;
+/// Every device at a place is a row of its own.
+const MAX_ROWS = 1000;
 /// Places that can be chosen for a count.
 const MAX_PLACES = 500;
 

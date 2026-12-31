@@ -89,6 +89,12 @@ export type AuditFilter = {
  * device (SERIAL_COUNT). Refused with codes: SERIAL_IN_STOCK (somewhere in the
  * catalog), SERIAL_NOT_IN_STOCK (not here). NOT_TRACKED: a code for a product that
  * is not tracked, or tracked otherwise; lotCodes without tracking serial.
+ * lotIds instead of lotId takes several devices in one consume or move, all or none.
+ * identify: productId, locationId, stockItemId (a row without a serial number), quantity
+ * in base units and as many lotCodes. That many leave the row and come back with their numbers at the same
+ * place: the stock stays the same. It is stored as an adjust of quantity 0, see
+ * Movement.parts. More than the row holds: NOT_ENOUGH. It counts from when it
+ * arrives, occurredAt is not used: it says nothing about where goods were.
  * adjust with lotId and without stockItemId sets the one row that has stock of the
  * lot here; with several it is refused (LOT_ROWS). Rows booked before their lot had
  * a date stay without expiresOn; they are taken and reported by the lot's date.
@@ -101,10 +107,12 @@ export type BookingInput = {
   locationId?: string | number | null | undefined;
   /** Only for receive, 1 to 64 characters. */
   lotCode?: string | null | undefined;
-  /** Only for receive with tracking serial, instead of lotCode: 1 to 200 serial numbers, as many as quantity. All or none. */
+  /** For identify, and for receive with tracking serial instead of lotCode: 1 to 200 serial numbers, as many as quantity. All or none. */
   lotCodes?: Array<string> | null | undefined;
   /** A lot of the product that this space has or had; with stockItemId the lot of that row. */
   lotId?: string | number | null | undefined;
+  /** Only for consume and move, instead of lotId and stockItemId: 1 to 200 different devices, as many as quantity. All or none. */
+  lotIds?: Array<string | number> | null | undefined;
   /** Client-generated UUID (v7); a retry with the same id books once. */
   movementId: string | number;
   note?: string | null | undefined;
@@ -129,6 +137,8 @@ export type BookingType =
   | 'adjust'
   | 'consume'
   | 'empty'
+  /** Gives devices in stock without a serial number theirs. */
+  | 'identify'
   | 'move'
   | 'open'
   | 'receive';

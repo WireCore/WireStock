@@ -21,10 +21,12 @@ type CodeLookup {
 	then only this code is listed).
 	"""
 	unit: ProductUnit
-	"Set when the code is no product code but a serial number of the product."
-	lot: Lot
-	"Where that device is; null when it is not in stock in a space the caller can read."
-	stockItem: StockItem
+	"""
+	The device with this serial number. Product codes win: beside one it is a second
+	meaning of the code, maybe of another product; else product is that of the
+	device.
+	"""
+	device: Device
 	suggestion: WcpdSuggestion
 	existsInCatalog: Boolean!
 }

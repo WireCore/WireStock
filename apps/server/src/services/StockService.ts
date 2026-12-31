@@ -87,6 +87,7 @@ export type BookingInput = {
 		| 'adjust'
 		| 'empty'
 		| 'open'
+		| 'identify'
 		| 'migration';
 	productId?: string | null;
 	productName?: string | null;
@@ -96,13 +97,15 @@ export type BookingInput = {
 	locationId?: string | null;
 	toLocationId?: string | null;
 	/// The row a consume, move, adjust or empty acts on (instead of FEFO);
-	/// required for open.
+	/// required for open and identify.
 	stockItemId?: string | null;
 	/// A lot of the product that this space has or had.
 	lotId?: string | null;
+	/// Several devices to consume or move in one booking.
+	lotIds?: string[] | null;
 	/// Only to receive: the batch or serial number, created if it is new.
 	lotCode?: string | null;
-	/// Only to receive several devices: one serial number for each.
+	/// To receive or identify devices: one serial number for each.
 	lotCodes?: string[] | null;
 	/// A `Decimal` scalar string.
 	quantity?: string | null;
@@ -541,7 +544,7 @@ const setJoined = (tx: Tx, id: string, joinedQuantity: Decimal) =>
 const MODULE_OF = { batch: 'batches', serial: 'serials' } as const;
 
 /// The code of a lot as it is stored.
-function lotCode(code: string) {
+export function lotCode(code: string) {
 	const clean = code.trim();
 	if (!clean || clean.length > 64) invalid('Invalid lotCode');
 	return clean;
@@ -584,12 +587,15 @@ async function lotInSpace(
 async function lotsOf(
 	tx: Tx,
 	product: { id: string; tracking: string },
-	{ spaceId, type, lotId, lotCode: one, lotCodes }: BookingInput
+	{ spaceId, type, lotId, lotIds, lotCode: one, lotCodes }: BookingInput
 ): Promise<Lot[]> {
 	if (lotCodes && product.tracking !== 'serial')
 		invalid('The product has no serial numbers', 'NOT_TRACKED');
 	const lots: Lot[] = [];
-	if (lotId) lots.push(await lotInSpace(tx, spaceId, product.id, lotId));
+	for (const id of lotIds ?? (lotId ? [lotId] : []))
+		lots.push(await lotInSpace(tx, spaceId, product.id, id));
+	if (lotIds && lots.some((l) => l.kind !== 'serial'))
+		invalid('Invalid lotIds');
 	for (const text of lotCodes ?? (one == null ? [] : [one])) {
 		const key = { productId: product.id, code: lotCode(text) };
 		const known = await tx.lot.findUnique({
@@ -605,7 +611,10 @@ async function lotsOf(
 			lots.push(await tx.lot.create({ data: { ...key, kind } }));
 		}
 	}
-	if (type === 'receive' && lots.some((l) => l.kind !== product.tracking))
+	if (
+		(type === 'receive' || type === 'identify') &&
+		lots.some((l) => l.kind !== product.tracking)
+	)
 		invalid('The product is not tracked like this lot', 'NOT_TRACKED');
 	return lots;
 }
@@ -1084,13 +1093,28 @@ function checked(input: BookingInput) {
 		);
 		need(!input.stockItemId, 'stockItemId');
 	}
-	if (input.type === 'open') need(input.stockItemId, 'stockItemId');
-	const { lotId, lotCode: code, lotCodes } = input;
+	const identify = input.type === 'identify';
+	if (input.type === 'open' || identify)
+		need(input.stockItemId, 'stockItemId');
+	const { lotId, lotIds, lotCode: code, lotCodes } = input;
+	const fits = (list?: string[] | null) =>
+		!list || (list.length > 0 && list.length <= MAX_BULK);
 	need(
-		[lotId, code, lotCodes].filter((v) => v != null).length < 2 &&
-			(input.type === 'receive' || (code == null && lotCodes == null)) &&
-			(!lotCodes || (lotCodes.length && lotCodes.length <= MAX_BULK)),
+		[lotId, lotIds, code, lotCodes].filter((v) => v != null).length < 2 &&
+			(input.type === 'receive' || code == null) &&
+			(input.type === 'receive' || identify || lotCodes == null) &&
+			(!identify || lotCodes) &&
+			fits(lotCodes),
 		'lot'
+	);
+	need(
+		!lotIds ||
+			((input.type === 'consume' || input.type === 'move') &&
+				!input.stockItemId &&
+				!input.expiresOn &&
+				fits(lotIds) &&
+				new Set(lotIds).size === lotIds.length),
+		'lotIds'
 	);
 	// Only a move has a target; elsewhere it would create stock.
 	need(
@@ -1104,7 +1128,7 @@ function checked(input: BookingInput) {
 	const note = input.note?.trim() || null;
 	if (note && note.length > 1000) invalid('Invalid note');
 	const { unitId, unitFactor } = input;
-	if (unitId != null && (!unitId || input.type === 'empty')) {
+	if (unitId != null && (!unitId || input.type === 'empty' || identify)) {
 		invalid('Invalid unitId');
 	}
 	if (
@@ -1212,8 +1236,17 @@ export async function bookIn(
 	}
 	const lots = await lotsOf(tx, product, input);
 	const [lot = null] = lots;
-	if (picked && lot && picked.lotId !== lot.id) invalid('Invalid lotId');
+	const identify = input.type === 'identify';
+	if (
+		picked &&
+		(identify
+			? picked.lot?.kind === 'serial'
+			: lot && picked.lotId !== lot.id)
+	)
+		invalid('Invalid lotId');
 	if (input.type !== 'empty') assertDevices(product, q);
+	if ((input.lotIds || identify) && !q.eq(lots.length))
+		invalid('One serial number for each device', 'SERIAL_COUNT');
 	const source = {
 		spaceId,
 		productId: product.id,
@@ -1335,11 +1368,45 @@ export async function bookIn(
 			);
 			break;
 		}
+		case 'identify': {
+			const from = picked!;
+			if (q.gt(from.quantity))
+				invalid('More than the row holds', 'NOT_ENOUGH');
+			delta = new Decimal(0);
+			await change(tx, from, q.neg(), changes, product);
+			for (const l of lots) {
+				// A known one keeps its date, a new one takes that of the goods.
+				const date = l.expiresOn ? null : from.expiresOn;
+				const row = await rowFor(tx, {
+					...from,
+					expiresOn: await lotDate(tx, l, {
+						type: 'receive',
+						expiresOn: date,
+					}),
+					lotId: l.id,
+				});
+				first ??= row;
+				await change(tx, row, new Decimal(1), changes, product);
+			}
+			({ expiresOn } = first!);
+			break;
+		}
 		case 'consume':
 		case 'move': {
 			first = picked ?? undefined;
-			for (const part of await withdrawal(tx, source, q, picked)) {
-				const { row: found, take } = part;
+			const parts = input.lotIds
+				? await Promise.all(
+						lots.map((lot) =>
+							withdrawal(
+								tx,
+								{ ...source, lot },
+								new Decimal(1),
+								null
+							)
+						)
+					)
+				: [await withdrawal(tx, source, q, picked)];
+			for (const { row: found, take } of parts.flat()) {
 				const row = found.id ? found : await rowFor(tx, found);
 				first ??= row;
 				if (to) {
@@ -1362,12 +1429,15 @@ export async function bookIn(
 					: joined.minus(q)
 		);
 	}
-	const into = ['receive', 'adjust', 'migration'].includes(input.type);
+	const into = ['receive', 'adjust', 'migration', 'identify'].includes(
+		input.type
+	);
 	const movement = await tx.movement.create({
 		data: {
 			id: input.movementId,
 			spaceId,
-			type: input.type,
+			// Known to every app, and it changes no amount.
+			type: input.type === 'identify' ? 'adjust' : input.type,
 			productId: product.id,
 			stockItemId: first?.id ?? null,
 			lotId: first?.lotId ?? null,
@@ -1451,8 +1521,8 @@ export async function bookIn(
 	await assertSerials(tx, changes);
 	await outdateChecks(tx, movement, changes);
 	await link?.onBooked(tx, movement);
-	// Opening leaves the stock as it is, and so the shopping list.
-	if (input.type !== 'open' && sync) {
+	// These leave the stock as it is, and so the shopping list.
+	if (input.type !== 'open' && !identify && sync) {
 		// A row counted as empty after a negative one is no new stock.
 		const added = into && q.gt(0) && delta.gt(0);
 		await syncMinStock(tx, userId, spaceId, [product.id], added);
@@ -1481,6 +1551,7 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 			// Left out when unset, so hashes of earlier bookings stay the same.
 			stockItemId: input.stockItemId ?? undefined,
 			lotId: input.lotId ?? undefined,
+			lotIds: input.lotIds ?? undefined,
 			lotCode: input.lotCode?.trim(),
 			lotCodes: input.lotCodes?.map((c) => c.trim()),
 			shoppingItemId: link?.id,
@@ -1502,7 +1573,12 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 	const payloadHash = hashFor(input.productId ?? null);
 	const booking = {
 		...input,
-		occurredAt: serverTime(input.occurredAt, input.sentAt),
+		// A count made before a number arrived found the goods without one, so
+		// numbers are given when they arrive: never counted twice.
+		occurredAt:
+			input.type === 'identify'
+				? null
+				: serverTime(input.occurredAt, input.sentAt),
 	};
 	return once(
 		input.spaceId,
