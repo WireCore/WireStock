@@ -519,6 +519,38 @@ it('after a lost answer a changed form is a new request', async () => {
 	});
 });
 
+it('after a lost answer a batch moved to another line is a new request', async () => {
+	modules = ['orders'];
+	order.lines = [
+		line('Fish', { tracking: 'batch' }),
+		line('Milk', { tracking: 'batch' }),
+	];
+	state.answers.Lots = () => ({
+		lots: [
+			{
+				id: 'b1',
+				code: 'L1',
+				kind: 'batch',
+				expiresOn: null,
+				supplier: null,
+			},
+		],
+	});
+	await open();
+	await type('known-lot', 'L1');
+	state.errors = [{ message: 'Failed to fetch' }];
+	await submit();
+	await type('known-lot', '');
+	await type('known-lot', 'L1', 1);
+	await submit();
+	expect(
+		received().map((r) => r.lines.map((l) => l.lotCode ?? null))
+	).toEqual([
+		['L1', null],
+		[null, 'L1'],
+	]);
+});
+
 it('a code goes to its line and changes no amount', async () => {
 	order.lines.push(line('Done', { received: '30', open: '0' }));
 	state.answers.LookupCode = ({ code }) => ({

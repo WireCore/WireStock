@@ -127,9 +127,10 @@
 			deliveryNote.value,
 			receivedOn.value,
 			rows.value,
-			[...forms.values()]
-				.map((f) => f.input())
-				.filter((i) => i.lotCode || i.lotCodes),
+			rows.value.flatMap(({ lineId }) => {
+				const lot = forms.get(lineId)?.input();
+				return lot?.lotCode || lot?.lotCodes ? [[lineId, lot]] : [];
+			}),
 		]);
 	let before = '';
 	const leaving = ref(false);
