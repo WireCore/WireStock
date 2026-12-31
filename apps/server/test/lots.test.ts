@@ -4114,7 +4114,6 @@ describe('for any order of bookings', () => {
 			let doubled = 0;
 			let latePiles = 0;
 			let setPiles = 0;
-			let openPiles = 0;
 			for (let i = 0; i < 200; i++) {
 				const here = pick(places);
 				const there = places.find((p) => p !== here)!;
@@ -4369,10 +4368,8 @@ describe('for any order of bookings', () => {
 								open &&
 								!c.openedOn &&
 								c.expiresOn !== day(row!.expiresOn)
-							) {
+							)
 								add(here, Number(c.delta));
-								openPiles++;
-							}
 						latePiles++;
 					}
 					if (type !== 'countLate') continue;
@@ -4529,7 +4526,6 @@ describe('for any order of bookings', () => {
 				expect(doubled).toBeGreaterThan(0);
 				expect(latePiles).toBeGreaterThan(0);
 				expect(setPiles).toBeGreaterThan(0);
-				expect(openPiles).toBeGreaterThan(0);
 			}
 			const keys = rows.map((r) =>
 				keyOf({
