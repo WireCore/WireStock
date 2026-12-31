@@ -49,6 +49,7 @@ vi.mock('../../lib/graphql', () => ({
 				keep: usage('p1', 'Milk', '6', 2),
 				drop: usage('p2', 'Whole milk', '1', 0),
 				result: usage('p1', 'Milk', '7', 2),
+				sharedSuppliers: ['Dairy Ltd', 'Nord'],
 			},
 			updateProduct: {
 				...milk,
@@ -141,6 +142,9 @@ it('merges into the chosen item after showing what comes together', async () => 
 	expect(at('merge-result')!.textContent).toContain('7 l in stock');
 	await press('merge-keep-p2');
 	expect(at('merge-result')!.textContent).toContain('Result: Whole milk');
+	expect(at('merge-suppliers')!.textContent).toMatch(
+		/Dairy Ltd, Nord as supplier.*of Whole milk stay/
+	);
 	await press('merge-confirm');
 	expect(last('MergeProducts')).toEqual({
 		spaceId: 's',

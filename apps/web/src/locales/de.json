@@ -159,7 +159,11 @@
 			"NOT_A_MEMBER": "Die Person hat keinen Zugriff mehr auf diesen Bereich. Wähle eine andere oder gib das Gerät an den freien Namen aus.",
 			"ALREADY_RETURNED": "Die Rückgabe hat schon jemand gebucht.",
 			"LOCATION_GONE": "Diesen Ort gibt es nicht mehr. Bitte wähle einen anderen.",
-			"DEVICES_OUT": "Davon sind noch Geräte ausgegeben. Buche zuerst ihre Rückgabe."
+			"DEVICES_OUT": "Davon sind noch Geräte ausgegeben. Buche zuerst ihre Rückgabe.",
+			"SUPPLIER_TAKEN": "Einen Lieferanten mit diesem Namen gibt es schon.",
+			"EMAIL": "Bitte eine gültige E-Mail-Adresse eingeben.",
+			"SUPPLIER_GONE": "Den Lieferanten gibt es nicht mehr. Er wurde inzwischen gelöscht.",
+			"LOT_SUPPLIER": "Diese Charge kommt schon von einem anderen Lieferanten. Eine Charge hat nur einen."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -532,7 +536,8 @@
 		"stock": "Bestand (CSV)",
 		"movements": "Bewegungen (CSV)",
 		"products": "Artikel (CSV)",
-		"assignments": "Ausgaben (CSV)"
+		"assignments": "Ausgaben (CSV)",
+		"suppliers": "Lieferanten (CSV)"
 	},
 	"catalog": {
 		"title": "Katalog",
@@ -789,7 +794,8 @@
 		"result": "Ergebnis: {name}",
 		"resultText": "{stock} Bestand, {codes}, {movements}, über alle Bereiche dieses Katalogs. Das lässt sich nicht rückgängig machen.",
 		"other": "Anderen Artikel wählen",
-		"done": "Zusammengeführt zu {name}."
+		"done": "Zusammengeführt zu {name}.",
+		"suppliers": "Beide Artikel haben {suppliers} als Lieferanten. Es gelten Bestellnummer, Preis und Lieferzeit von {name}, die des anderen Artikels gehen verloren."
 	},
 	"link": {
 		"action": "Verknüpfen",
@@ -1354,5 +1360,49 @@
 		"backTo": "Zurück nach",
 		"outTo": "ausgegeben an {name}",
 		"otherSpace": "Dieses Gerät wurde im Bereich {name} ausgegeben und kommt dorthin zurück."
+	},
+	"suppliers": {
+		"tab": "Bestellungen",
+		"title": "Lieferanten",
+		"one": "Lieferant",
+		"new": "Neuer Lieferant",
+		"search": "Lieferant suchen",
+		"empty": "Noch keine Lieferanten",
+		"emptyText": "Lege fest, bei wem du einkaufst und welche Artikel es dort gibt. Verwalter können Lieferanten anlegen.",
+		"noneYet": "Noch keine Lieferanten. Du legst sie im Reiter Bestellungen an.",
+		"count": "kein Artikel | {n} Artikel | {n} Artikel",
+		"more": "Weitere laden",
+		"customerNumber": "Kundennummer",
+		"email": "E-Mail für Bestellungen",
+		"usualLeadTime": "Übliche Lieferzeit",
+		"products": "Artikel bei diesem Lieferanten",
+		"productsNone": "Noch keine Artikel zugeordnet.",
+		"saveFirst": "Nach dem Speichern kannst du Artikel zuordnen.",
+		"assign": "Artikel zuordnen",
+		"assignSupplier": "Lieferant zuordnen",
+		"assignAction": "Zuordnen",
+		"assigned": "{name} zugeordnet",
+		"unassign": "Entfernen",
+		"entryTitle": "Zuordnung bearbeiten",
+		"orderNumber": "Bestellnummer",
+		"price": "Preis",
+		"priceHint": "Netto, bis zu 4 Nachkommastellen.",
+		"priceInvalid": "Bitte einen Preis wie 2,40 eingeben, mit bis zu 4 Nachkommastellen und ohne Tausenderpunkt.",
+		"leadTime": "Lieferzeit",
+		"leadTimeUsual": "Leer gilt die übliche Lieferzeit: {days}.",
+		"days": "0 Tage | {n} Tag | {n} Tage",
+		"saved": "{name} gespeichert",
+		"deleteText": "Dem Lieferanten ist kein Artikel zugeordnet. Das lässt sich nicht rückgängig machen. | {n} Artikel verliert die Zuordnung mit Bestellnummer, Preis und Lieferzeit. Das lässt sich nicht rückgängig machen. | {n} Artikel verlieren die Zuordnung mit Bestellnummer, Preis und Lieferzeit. Das lässt sich nicht rückgängig machen.",
+		"conflictTitle": "Jemand anderes hat diesen Lieferanten geändert",
+		"leaveText": "Deine Änderungen an diesem Lieferanten sind noch nicht gespeichert.",
+		"stay": "Weiter bearbeiten",
+		"purchase": "Einkauf",
+		"purchaseNone": "Noch kein Lieferant zugeordnet.",
+		"preferred": "Bevorzugt",
+		"prefer": "Bevorzugen",
+		"preferOf": "{name} bevorzugen",
+		"ofBatch": "Steht bei dieser Charge schon fest.",
+		"unassignTitle": "{product} bei {supplier} entfernen?",
+		"unassignText": "Bestellnummer, Preis und Lieferzeit dieser Zuordnung gehen verloren."
 	}
 }

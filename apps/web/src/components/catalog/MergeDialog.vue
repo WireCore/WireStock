@@ -227,6 +227,22 @@
 							)
 						}}</Alert
 					>
+					<Alert
+						v-if="
+							kept && preview?.mergePreview.sharedSuppliers.length
+						"
+						status="info"
+						data-testid="merge-suppliers"
+						>{{
+							t('merge.suppliers', {
+								suppliers:
+									preview.mergePreview.sharedSuppliers.join(
+										', '
+									),
+								name: kept.product.name,
+							})
+						}}</Alert
+					>
 					<Button
 						type="button"
 						variant="text"

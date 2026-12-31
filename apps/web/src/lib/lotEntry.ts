@@ -13,6 +13,7 @@ import type { AssignmentRow } from './assignments';
 import { errorText } from './errorText';
 import { gql, type GqlError } from './graphql';
 import { dayText, lotsQuery, type Tracking } from './lots';
+import { suppliersQuery } from './suppliers';
 
 /// What a receipt says about the batch or the serial numbers of the goods.
 /// `expiresOn` is the date of the form: a known batch brings its own.
@@ -22,6 +23,8 @@ export function useLotEntry(options: {
 	/// The modules of the space: new batches and serial numbers can come in.
 	batches: () => boolean | undefined;
 	serials: () => boolean | undefined;
+	/// Its module `orders`: a batch can say who it came from.
+	orders: () => boolean | undefined;
 	expiresOn: Ref<string | null>;
 	/// The date is only a suggestion.
 	suggested?: Ref<boolean>;
@@ -35,6 +38,8 @@ export function useLotEntry(options: {
 	const { expiresOn, suggested = ref(false) } = options;
 
 	const lotCode = ref('');
+	/// '' says nothing.
+	const supplierId = ref('');
 	const serials = ref<string[]>([]);
 	/// The person books them in without.
 	const without = ref(false);
@@ -56,7 +61,7 @@ export function useLotEntry(options: {
 		untracked.value ? 'none' : (options.product()?.tracking ?? 'none')
 	);
 	watch(
-		() => [options.batches(), options.serials()],
+		() => [options.batches(), options.serials(), options.orders()],
 		() => (moduleOff.value = false)
 	);
 	/// The space takes new ones.
@@ -92,6 +97,32 @@ export function useLotEntry(options: {
 			: undefined
 	);
 
+	/// shortcut: the first 200 by name, a search once catalogs have more.
+	const { data: supplierData } = useQuery({
+		queryKey: ['suppliers', options.spaceId, 'choose'],
+		queryFn: () =>
+			gql(suppliersQuery, { spaceId: options.spaceId, take: 200 }),
+		enabled: () => !!options.orders() && tracking.value === 'batch',
+	});
+	/// A batch comes from one supplier: a known one brings its own.
+	const supplier = computed(() => {
+		const of = knownLot.value?.supplier;
+		const items = (supplierData.value?.suppliers.suppliers ?? []).map(
+			(s) => ({ value: s.id, label: s.name })
+		);
+		return {
+			ask:
+				!!options.orders() &&
+				(newOnes.value || !!knownLot.value) &&
+				(!!of || !!items.length),
+			known: !!of,
+			value: of?.id ?? supplierId.value,
+			items: of
+				? [{ value: of.id, label: of.name }]
+				: [{ value: '', label: '–' }, ...items],
+		};
+	});
+
 	function setExpiresOn(value: string | null) {
 		expiresOn.value = value;
 		suggested.value = false;
@@ -119,7 +150,7 @@ export function useLotEntry(options: {
 	/// Another product: what was said about the last one goes.
 	function reset() {
 		if (brought.value) setExpiresOn(null);
-		lotCode.value = '';
+		lotCode.value = supplierId.value = '';
 		serials.value = [];
 		without.value = untracked.value = false;
 		refused.value = '';
@@ -161,7 +192,11 @@ export function useLotEntry(options: {
 		return !lotError.value;
 	}
 	/// Never a new code the form does not show any more.
-	function input(): { lotCode?: string; lotCodes?: string[] } {
+	function input(): {
+		lotCode?: string;
+		lotCodes?: string[];
+		supplierId?: string;
+	} {
 		if (without.value) return {};
 		if (tracking.value === 'serial')
 			return codes().length ? { lotCodes: codes() } : {};
@@ -169,7 +204,12 @@ export function useLotEntry(options: {
 		const code = newOnes.value
 			? lotCode.value.trim()
 			: knownLot.value?.code;
-		return code ? { lotCode: code } : {};
+		if (!code) return {};
+		const { ask, known, value } = supplier.value;
+		return {
+			lotCode: code,
+			...(ask && !known && value && { supplierId: value }),
+		};
 	}
 
 	/// What to say about a refused receipt. Everything typed stays.
@@ -182,6 +222,10 @@ export function useLotEntry(options: {
 			void queryClient.invalidateQueries({
 				queryKey: ['space', options.spaceId],
 			});
+		}
+		if (reason === 'SUPPLIER_GONE') {
+			supplierId.value = '';
+			void queryClient.invalidateQueries({ queryKey: ['suppliers'] });
 		}
 		knownDate.value = (reason === 'LOT_DATE' && known) || '';
 		if (knownDate.value)
@@ -243,6 +287,8 @@ export function useLotEntry(options: {
 
 	return reactive({
 		lotCode,
+		supplierId,
+		supplier,
 		serials,
 		without,
 		lotError,

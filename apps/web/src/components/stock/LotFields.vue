@@ -62,6 +62,20 @@
 				@update:model-value="(code) => (entry.lotCode = code)"
 			/>
 		</Field>
+		<Field
+			v-if="entry.supplier.ask"
+			:label="t('suppliers.one')"
+			:helper-text="
+				entry.supplier.known ? t('suppliers.ofBatch') : undefined
+			"
+			optional
+			><NativeSelect
+				:model-value="entry.supplier.value"
+				:items="entry.supplier.items"
+				:disabled="entry.supplier.known"
+				data-testid="lot-supplier"
+				@update:model-value="(id) => (entry.supplierId = id)"
+		/></Field>
 	</template>
 	<div
 		v-else-if="entry.tracking === 'serial' && !entry.without"

@@ -88,10 +88,16 @@
 	);
 	/// Also with the module off, as long as somebody has a device.
 	const assignments = computed(() => issuing.value || !!out.value?.open);
+	const orders = computed(
+		() => space.value?.modules.includes('orders') ?? false
+	);
 	const tabs = computed(() => [
 		{ name: 'space', label: t('stock.tab') },
 		...(shopping.value
 			? [{ name: 'space-shopping', label: t('shopping.tab') }]
+			: []),
+		...(orders.value
+			? [{ name: 'space-suppliers', label: t('suppliers.tab') }]
 			: []),
 		...(space.value?.modules.includes('batches')
 			? [{ name: 'space-batches', label: t('lots.tab') }]
@@ -127,6 +133,7 @@
 			'space-batch',
 			'space-assignments',
 			'space-device',
+			'space-suppliers',
 		].includes(String(route.name))
 	);
 	const changes = computed(
@@ -165,6 +172,9 @@
 				'movements',
 				'products',
 				...(assignments.value ? (['assignments'] as const) : []),
+				...(orders.value || space.value?.hasSuppliers
+					? (['suppliers'] as const)
+					: []),
 			] as const
 		).map((kind) => ({
 			value: kind,
@@ -211,6 +221,7 @@
 		role: tabRole,
 		manager: computed(() => role.value === 'manager'),
 		modules: computed(() => space.value?.modules ?? []),
+		prices: computed(() => space.value?.canSeePrices ?? false),
 		locations,
 		book,
 		issue: (device) => (issue.value = { device }),
@@ -443,6 +454,7 @@
 			:min-stock="space.modules.includes('minStock')"
 			:batches="space.modules.includes('batches')"
 			:serials="space.modules.includes('serials')"
+			:orders="orders"
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"

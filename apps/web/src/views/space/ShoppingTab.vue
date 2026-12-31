@@ -15,6 +15,7 @@
 		:min-stock="space.modules.value.includes('minStock')"
 		:batches="space.modules.value.includes('batches')"
 		:serials="space.modules.value.includes('serials')"
+		:orders="space.modules.value.includes('orders')"
 		:locations="space.locations.value"
 	/>
 </template>

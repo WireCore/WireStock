@@ -66,7 +66,10 @@ export const Decimal = new GraphQLScalarType({
 });
 
 function toPrice(value: unknown): string {
-	if (typeof value !== 'string' || !/^\d{1,14}(\.\d{1,4})?$/.test(value)) {
+	if (
+		typeof value !== 'string' ||
+		!/^\d{1,14}$|^\d{1,14}\.\d{1,4}$/.test(value)
+	) {
 		throw invalid('Price');
 	}
 	return value;

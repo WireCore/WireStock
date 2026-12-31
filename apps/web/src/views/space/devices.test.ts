@@ -193,6 +193,7 @@ async function open(
 					role: computed(() => role),
 					manager: computed(() => role === 'manager'),
 					modules: computed(() => modules),
+					prices: computed(() => false),
 					locations: computed(() => places),
 					book,
 					giveBack,

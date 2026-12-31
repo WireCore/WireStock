@@ -159,7 +159,11 @@
 			"NOT_A_MEMBER": "The person has no access to this space any more. Choose somebody else or hand the device out to the free name.",
 			"ALREADY_RETURNED": "Somebody has booked the return already.",
 			"LOCATION_GONE": "This location no longer exists. Please choose another one.",
-			"DEVICES_OUT": "Some of its devices are still handed out. Book their return first."
+			"DEVICES_OUT": "Some of its devices are still handed out. Book their return first.",
+			"SUPPLIER_TAKEN": "There already is a supplier with this name.",
+			"EMAIL": "Please enter a valid e-mail address.",
+			"SUPPLIER_GONE": "This supplier is gone. It was deleted in the meantime.",
+			"LOT_SUPPLIER": "This batch already came from another supplier. A batch has only one."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -532,7 +536,8 @@
 		"stock": "Stock (CSV)",
 		"movements": "Movements (CSV)",
 		"products": "Products (CSV)",
-		"assignments": "Handed out (CSV)"
+		"assignments": "Handed out (CSV)",
+		"suppliers": "Suppliers (CSV)"
 	},
 	"catalog": {
 		"title": "Catalog",
@@ -789,7 +794,8 @@
 		"result": "Result: {name}",
 		"resultText": "{stock} in stock, {codes}, {movements}, across all spaces of this catalog. This cannot be undone.",
 		"other": "Choose another item",
-		"done": "Merged into {name}."
+		"done": "Merged into {name}.",
+		"suppliers": "Both items have {suppliers} as supplier. The order number, price and lead time of {name} stay, those of the other item are lost."
 	},
 	"link": {
 		"action": "Link",
@@ -1354,5 +1360,49 @@
 		"backTo": "Back to",
 		"outTo": "handed out to {name}",
 		"otherSpace": "This device was handed out in the space {name} and comes back there."
+	},
+	"suppliers": {
+		"tab": "Orders",
+		"title": "Suppliers",
+		"one": "Supplier",
+		"new": "New supplier",
+		"search": "Search suppliers",
+		"empty": "No suppliers yet",
+		"emptyText": "Say where you buy and which items you get there. Managers can add suppliers.",
+		"noneYet": "No suppliers yet. You add them in the tab Orders.",
+		"count": "no items | {n} item | {n} items",
+		"more": "Load more",
+		"customerNumber": "Customer number",
+		"email": "E-mail for orders",
+		"usualLeadTime": "Usual lead time",
+		"products": "Items from this supplier",
+		"productsNone": "No items assigned yet.",
+		"saveFirst": "Once it is saved you can assign items.",
+		"assign": "Assign item",
+		"assignSupplier": "Assign supplier",
+		"assignAction": "Assign",
+		"assigned": "{name} assigned",
+		"unassign": "Remove",
+		"entryTitle": "Edit assignment",
+		"orderNumber": "Order number",
+		"price": "Price",
+		"priceHint": "Net, up to 4 decimals.",
+		"priceInvalid": "Please enter a price like 2.40, with up to 4 decimals and no thousands separator.",
+		"leadTime": "Lead time",
+		"leadTimeUsual": "If empty, the usual lead time applies: {days}.",
+		"days": "0 days | {n} day | {n} days",
+		"saved": "{name} saved",
+		"deleteText": "No item is assigned to this supplier. This cannot be undone. | {n} item loses its assignment with order number, price and lead time. This cannot be undone. | {n} items lose their assignment with order number, price and lead time. This cannot be undone.",
+		"conflictTitle": "Someone else changed this supplier",
+		"leaveText": "Your changes to this supplier are not saved yet.",
+		"stay": "Keep editing",
+		"purchase": "Purchasing",
+		"purchaseNone": "No supplier assigned yet.",
+		"preferred": "Preferred",
+		"prefer": "Prefer",
+		"preferOf": "Prefer {name}",
+		"ofBatch": "Already set for this batch.",
+		"unassignTitle": "Remove {product} from {supplier}?",
+		"unassignText": "The order number, price and lead time of this assignment are lost."
 	}
 }

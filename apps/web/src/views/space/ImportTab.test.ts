@@ -141,6 +141,7 @@ async function open(role = 'manager', modules = ['units', 'minStock']) {
 					role: computed(() => role),
 					manager: computed(() => role === 'manager'),
 					modules: computed(() => modules),
+					prices: computed(() => false),
 					locations: computed(() => []),
 					book: () => {},
 					issue: () => {},

@@ -70,6 +70,9 @@
 				label: t('stock.bestBefore'),
 				text: r.lot.expiresOn ? dayText(r.lot.expiresOn) : '–',
 			},
+			...(r.lot.supplier
+				? [{ label: t('suppliers.one'), text: r.lot.supplier.name }]
+				: []),
 		];
 	});
 

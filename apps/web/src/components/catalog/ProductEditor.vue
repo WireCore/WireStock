@@ -25,6 +25,7 @@
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
 	import LinkDialog from './LinkDialog.vue';
 	import MergeDialog from './MergeDialog.vue';
+	import ProductPurchase from './ProductPurchase.vue';
 	import ProductSetting from './ProductSetting.vue';
 	import ProductUnits from './ProductUnits.vue';
 	import {
@@ -53,6 +54,8 @@
 		locations?: LocationRow[];
 		/// The ways of tracking to choose from.
 		trackings?: Tracking[];
+		/// The person sees and sets prices.
+		prices?: boolean;
 	}>();
 	const emit = defineEmits<{ done: []; label: [] }>();
 	const { t, locale } = useI18n();
@@ -600,6 +603,17 @@
 			:choose-unit="unitsOn"
 			:locations="locations ?? []"
 			:can-edit="canEdit"
+		/>
+		<ProductPurchase
+			v-if="modules?.includes('orders')"
+			:space-id="spaceId"
+			:product="{
+				id: product.id,
+				name: savedName,
+				baseUnit: saved.baseUnit,
+			}"
+			:can-edit="canEdit"
+			:prices="prices"
 		/>
 
 		<div v-if="!canEdit">

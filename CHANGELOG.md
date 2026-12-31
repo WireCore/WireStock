@@ -42,6 +42,14 @@ All notable changes to WireStock. The format follows
   is out counts for the total and the minimum stock, not as available. Receiving or
   moving its number is refused and offers the return, a stock count leaves it out
   and does the same. With the module off devices can still come back.
+- Suppliers (module "Lieferanten und Bestellungen"): the tab "Bestellungen" has the
+  page "Lieferanten" with customer number, e-mail for orders, usual lead time and the
+  articles of each supplier. The product in the catalog gets the section "Einkauf":
+  its suppliers with order number, net price per base unit and lead time, and the
+  preferred one. Merging products moves their suppliers. A batch can name its
+  supplier when it is received; its page, CSV and PDF show it.
+- Prices are shown only to managers of a space of the catalog and to owners and
+  admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get
   those of their spaces, a person with an account their own.
 - API: `assignments`, `assignmentPersons`, `assignees`, `issueDevice` and
@@ -49,6 +57,11 @@ All notable changes to WireStock. The format follows
   `Movement.assignment`, `Device.assignment`, the device status `issued`,
   `LotTrace.handedOut`, and the export `assignments.csv`. `issueDevice` takes
   `occurredAt` for a device handed out offline.
+- API: `suppliers`, `supplier`, `supplierProducts` and the mutations to create, change
+  and delete a supplier, to assign, remove and prefer it for a product;
+  `Space.canSeePrices`, `Space.hasSuppliers`, `Lot.supplier`, `BookingInput.supplierId`,
+  `MergePreview.sharedSuppliers`, and the export `suppliers.csv`, also with the module
+  off.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

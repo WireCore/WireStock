@@ -400,6 +400,7 @@ export const mergePreviewQuery = graphql(`
 				codes
 				movements
 			}
+			sharedSuppliers
 		}
 	}
 `);

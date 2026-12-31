@@ -66,6 +66,8 @@
 		/// The modules `batches` and `serials`: new ones can come in.
 		batches?: boolean;
 		serials?: boolean;
+		/// The module `orders`: a batch can say who it came from.
+		orders?: boolean;
 	}>();
 	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
@@ -174,6 +176,7 @@
 		product: () => checking.value?.product,
 		batches: () => props.batches,
 		serials: () => props.serials,
+		orders: () => props.orders,
 		expiresOn,
 		count: () => {
 			const q = parseQuantity(receiveQuantity.value);

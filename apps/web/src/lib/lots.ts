@@ -21,6 +21,10 @@ export const lotsQuery = graphql(`
 			code
 			kind
 			expiresOn
+			supplier {
+				id
+				name
+			}
 		}
 	}
 `);
@@ -58,6 +62,10 @@ export const lotTraceQuery = graphql(`
 				code
 				kind
 				expiresOn
+				supplier {
+					id
+					name
+				}
 			}
 			product {
 				id

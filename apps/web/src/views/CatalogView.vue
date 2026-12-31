@@ -148,6 +148,7 @@
 					:modules="space.modules.value"
 					:locations="space.locations.value"
 					:trackings="trackings"
+					:prices="space.prices.value"
 					@done="selected = null"
 					@label="space.printLabels('product', [selected.id])"
 				/>

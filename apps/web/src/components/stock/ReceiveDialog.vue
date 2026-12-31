@@ -66,6 +66,8 @@
 		batches?: boolean;
 		/// The same for the module `serials` and new serial numbers.
 		serials?: boolean;
+		/// The module `orders`: a batch can say who it came from.
+		orders?: boolean;
 	}>();
 	const emit = defineEmits<{
 		done: [];
@@ -167,6 +169,7 @@
 			},
 		batches: () => props.batches,
 		serials: () => props.serials,
+		orders: () => props.orders,
 		expiresOn,
 		suggested,
 		count: () => count.value,

@@ -28,6 +28,8 @@ export interface SpaceContext {
 	manager: ComputedRef<boolean>;
 	/// The space's modules, e.g. 'expiry'.
 	modules: ComputedRef<string[]>;
+	/// The person sees and sets prices; for the others they are null.
+	prices: ComputedRef<boolean>;
 	locations: ComputedRef<LocationRow[]>;
 	book: (type: BookingKind, item?: StockRow, take?: TakeFrom) => void;
 	/// Opens the dialog to hand a device out, or to take it back.
