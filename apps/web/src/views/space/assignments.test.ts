@@ -742,8 +742,10 @@ describe('where a device shows', () => {
 			template: '<HistoryList space-id="s1" :locations="[]" />',
 		});
 		const rows = body.findAll('tbody tr').map((r) => tidy(r.text()));
-		expect(rows[0]).toContain('Sophie Lange → Shelf 1');
-		expect(rows[1]).toContain('Shelf 1 → Sophie Lange');
+		const person = (key: string) => t(key, { name: 'Sophie Lange' });
+		expect(rows[0]).toContain('Shelf 1');
+		expect(rows[0]).toContain(person('history.fromPerson'));
+		expect(rows[1]).toContain(person('history.toPerson'));
 		expect(rows[1]).toContain(t('history.types.issue'));
 	});
 });
