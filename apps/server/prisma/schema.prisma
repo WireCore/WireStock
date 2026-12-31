@@ -289,6 +289,7 @@ model Space {
   importLines     ImportLine[]
   countSessions   CountSession[]
   assignments     Assignment[]
+  orders          PurchaseOrder[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -370,6 +371,7 @@ model Location {
   countPlaces  CountPlace[]
   countEntries CountEntry[]
   countLines   CountLine[]
+  orders       PurchaseOrder[]
 
   @@index([spaceId, parentId])
 }
@@ -421,6 +423,7 @@ model Product {
   countLines         CountLine[]
   lots               Lot[]
   suppliers          SupplierProduct[]
+  orderLines         PurchaseOrderLine[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -446,6 +449,7 @@ model Supplier {
   updatedAt      DateTime          @updatedAt
   products       SupplierProduct[]
   lots           Lot[]
+  orders         PurchaseOrder[]
 
   @@index([ownerUserId])
   @@index([organizationId])
@@ -470,6 +474,90 @@ model SupplierProduct {
 
   @@unique([supplierId, productId])
   @@index([productId])
+}
+
+enum OrderStatus {
+  draft
+  ordered
+  /// Something arrived.
+  partial
+  delivered
+  cancelled
+}
+
+/// An order of a space at a supplier. A draft is changed freely and shows the
+/// supplier as it is now; ordering gives the number and freezes what the order
+/// says of the supplier and its prices (`OrderService`).
+model PurchaseOrder {
+  /// From the client, so a retry creates one.
+  id             String              @id @db.VarChar(36)
+  spaceId        String
+  space          Space               @relation(fields: [spaceId], references: [id], onDelete: Cascade)
+  status         OrderStatus         @default(draft)
+  /// `B-YYYY-NNN`, from `OrderCounter`.
+  number         String?             @db.VarChar(32)
+  /// Also a deleted one.
+  supplierId     String
+  supplier       Supplier            @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  /// When it was ordered.
+  supplierName   String?             @db.VarChar(255)
+  customerNumber String?             @db.VarChar(255)
+  /// A draft without one gets it from the lead time when it is ordered.
+  deliveryOn     DateTime?           @db.Date
+  /// Where it goes.
+  locationId     String?
+  location       Location?           @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  note           String?             @db.VarChar(1000)
+  createdById    String              @db.VarChar(64)
+  createdAt      DateTime            @default(now())
+  orderedById    String?             @db.VarChar(64)
+  orderedAt      DateTime?
+  cancelledById  String?             @db.VarChar(64)
+  cancelledAt    DateTime?
+  revision       Int                 @default(1)
+  updatedAt      DateTime            @updatedAt
+  lines          PurchaseOrderLine[]
+
+  @@index([spaceId, createdAt])
+  @@index([spaceId, status])
+}
+
+/// A product of an order: once per order, but twice in one that was ordered
+/// before two products were merged.
+model PurchaseOrderLine {
+  id           String        @id @default(uuid())
+  orderId      String        @db.VarChar(36)
+  order        PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  position     Int
+  productId    String
+  product      Product       @relation(fields: [productId], references: [id], onDelete: Restrict)
+  /// In base units, like `received`.
+  quantity     Decimal       @db.Decimal(18, 3)
+  /// Set when entered in a unit: its name and the amount as entered.
+  unitId       String?
+  unit         ProductUnit?  @relation(fields: [unitId], references: [id], onDelete: SetNull)
+  unitName     String?       @db.VarChar(32)
+  unitQuantity Decimal?      @db.Decimal(18, 3)
+  received     Decimal       @default(0) @db.Decimal(18, 3)
+  /// The rest is not expected any more.
+  closed       Boolean       @default(false)
+  /// Of the supplier when it was ordered; null in a draft.
+  orderNumber  String?       @db.VarChar(255)
+  /// Net EUR for one base unit. Only for `canSeePrices`.
+  price        Decimal?      @db.Decimal(18, 4)
+
+  @@index([orderId])
+  @@index([productId])
+}
+
+/// The last order number of a catalog owner in a year, raised under the catalog
+/// lock.
+model OrderCounter {
+  ownerKey String @db.VarChar(200)
+  year     Int
+  last     Int
+
+  @@id([ownerKey, year])
 }
 
 enum LotKind {
@@ -515,6 +603,7 @@ model ProductUnit {
   factor    Decimal               @db.Decimal(18, 3)
   codes     ProductCode[]
   reorders  ProductSpaceSetting[]
+  ordered   PurchaseOrderLine[]
 
   @@unique([productId, name])
 }

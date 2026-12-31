@@ -6,7 +6,7 @@ import { type By, changed, record } from './AuditService.js';
 import { createFile, imageUrl } from './FileService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertWithinLimit } from './LimitService.js';
-import { dropAutomatic, syncMinStock } from './MinStockService.js';
+import { dropAutomatic, isOnOrder, syncMinStock } from './MinStockService.js';
 import { fetchWcpdImage, searchByGtin } from './WcpdClient.js';
 
 function invalid(message: string, reason?: string): never {
@@ -712,6 +712,8 @@ export async function deleteProduct(
 				},
 			});
 			if (counted) invalid('Product is being counted', 'IN_COUNT');
+			if (await isOnOrder(tx, product.id))
+				invalid('Product is on order', 'ON_ORDER');
 			const { count } = await tx.product.updateMany({
 				where: { id: product.id, revision, deletedAt: null },
 				data: { deletedAt: new Date(), revision: { increment: 1 } },

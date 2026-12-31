@@ -1,0 +1,178 @@
+enum OrderStatus {
+	"Can be changed freely; has no number yet."
+	draft
+	"Cannot be changed any more."
+	ordered
+	"Something arrived."
+	partial
+	delivered
+	cancelled
+}
+
+"The supplier of an order; of an ordered one as it was then."
+type OrderSupplier {
+	id: ID!
+	name: String!
+	customerNumber: String
+	"Deleted since. A draft with it cannot be ordered."
+	gone: Boolean!
+}
+
+type PurchaseOrderLine {
+	id: ID!
+	"Null once it is deleted, and where the caller does not see it in the catalog."
+	product: Product
+	name: String!
+	baseUnit: String!
+	"The product was deleted. A draft with it cannot be ordered."
+	gone: Boolean!
+	"In base units, like received."
+	quantity: Decimal!
+	"Set when entered in a unit: its name and the amount as entered."
+	unitId: ID
+	unitName: String
+	unitQuantity: Decimal
+	received: Decimal!
+	"The rest is not expected any more."
+	closed: Boolean!
+	"The supplier's number of the product; of a draft the present one, else the one at the time of ordering. So is the price."
+	orderNumber: String
+	"Null also for a caller without Space.canSeePrices; so are sum, total and unpricedLines."
+	price: Price
+	"quantity times price, rounded to cents."
+	sum: Decimal
+	"Of a draft: how many days the supplier needs for the product, else usually."
+	leadTimeDays: Int
+}
+
+"An order of a space at a supplier."
+type PurchaseOrder {
+	id: ID!
+	status: OrderStatus!
+	"B-YYYY-NNN, counted per catalog owner; null for a draft."
+	number: String
+	supplier: OrderSupplier!
+	deliveryOn: Date
+	"The delivery date has passed and something is still missing."
+	overdue: Boolean!
+	"Where it goes; null too once that location is deleted."
+	location: Location
+	note: String
+	createdBy: MovementUser!
+	createdAt: DateTime!
+	orderedBy: MovementUser
+	orderedAt: DateTime
+	cancelledBy: MovementUser
+	cancelledAt: DateTime
+	lines: [PurchaseOrderLine!]!
+	lineCount: Int!
+	"Lines that arrived in full."
+	receivedCount: Int!
+	"Net, the sum of the lines with a price; null when none has one."
+	total: Decimal
+	"Lines without a price, which total leaves out."
+	unpricedLines: Int
+	revision: Int!
+}
+
+type PurchaseOrderList {
+	orders: [PurchaseOrder!]!
+	"More match."
+	hasMore: Boolean!
+}
+
+input OrderLineInput {
+	"Once per order (ORDER_DUPLICATE); a new one has to be visible to the caller (PRODUCT_GONE)."
+	productId: ID!
+	"Above 0; in base units, or in the unit."
+	quantity: Decimal!
+	unitId: ID
+}
+
+input CreateOrderInput {
+	"Client-generated UUID; the same id again changes nothing and gives the order as it is."
+	id: ID!
+	supplierId: ID!
+	"Null: when it is ordered, today plus the longest lead time of its lines."
+	deliveryOn: Date
+	locationId: ID
+	note: String
+	"At most 500."
+	lines: [OrderLineInput!]!
+}
+
+"Absent fields stay; null clears an optional one."
+input UpdateOrderInput {
+	"The revision the client saw; a stale one gives CONFLICT."
+	revision: Int!
+	supplierId: ID
+	deliveryOn: Date
+	locationId: ID
+	note: String
+	"All lines."
+	lines: [OrderLineInput!]
+}
+
+extend type Space {
+	"It has orders, also with the module orders off: they stay readable."
+	hasOrders: Boolean!
+}
+
+extend type LowStock {
+	"On open orders of the space, in base units. suggestedQuantity leaves it out and is 0 when it covers what is missing."
+	onOrder: Decimal!
+	"The product at its preferred supplier; null without one and with the module orders off."
+	preferredSupplier: SupplierProduct
+}
+
+extend type ShoppingItem {
+	"On open orders of the space, in base units; null without any."
+	onOrder: Decimal
+}
+
+# Reading works with the module orders off.
+extend type Query {
+	"""
+	Viewer. The newest first. search looks into the number, the supplier and the
+	products. take: 1 to 100. File: GET /api/v1/spaces/:id/export/orders.csv.
+	"""
+	orders(
+		spaceId: ID!
+		search: String
+		status: [OrderStatus!]
+		take: Int = 50
+		skip: Int = 0
+	): PurchaseOrderList!
+	"Viewer. File: GET /api/v1/spaces/:id/orders/:orderId/order.pdf."
+	order(spaceId: ID!, id: ID!): PurchaseOrder!
+}
+
+extend type Mutation {
+	"""
+	Member, module orders. A draft, or with place an order at once: it gets its
+	number and keeps the supplier, order numbers and prices of now. Reasons:
+	SUPPLIER_GONE, PRODUCT_GONE, ORDER_EMPTY.
+	"""
+	createOrder(
+		spaceId: ID!
+		input: CreateOrderInput!
+		place: Boolean! = false
+	): PurchaseOrder!
+	"""
+	Member, module orders. Changes a draft (ORDER_NOT_DRAFT) and with place orders
+	it, as createOrder; both or nothing.
+	"""
+	updateOrder(
+		spaceId: ID!
+		id: ID!
+		input: UpdateOrderInput!
+		place: Boolean! = false
+	): PurchaseOrder!
+	"Member, also with the module off. Drafts only (ORDER_NOT_DRAFT)."
+	deleteOrder(spaceId: ID!, id: ID!, revision: Int!): Boolean!
+	"""
+	Manager, also with the module off. Only an ordered one of which nothing arrived
+	(ORDER_NOT_OPEN). It keeps its number.
+	"""
+	cancelOrder(spaceId: ID!, id: ID!, revision: Int!): PurchaseOrder!
+}

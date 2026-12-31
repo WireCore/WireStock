@@ -8,6 +8,7 @@ import { locationResolvers } from './resolvers/location.resolver.js';
 import { lookupResolvers } from './resolvers/lookup.resolver.js';
 import { lotResolvers } from './resolvers/lot.resolver.js';
 import { meResolvers } from './resolvers/me.resolver.js';
+import { orderResolvers } from './resolvers/order.resolver.js';
 import { productResolvers } from './resolvers/product.resolver.js';
 import { pushResolvers } from './resolvers/push.resolver.js';
 import { shoppingResolvers } from './resolvers/shopping.resolver.js';
@@ -33,8 +34,13 @@ export const resolvers = {
 	...auditResolvers,
 	...assignmentResolvers,
 	...supplierResolvers,
+	...orderResolvers,
 	...settingsResolvers,
-	Space: { ...spaceResolvers.Space, ...supplierResolvers.Space },
+	Space: {
+		...spaceResolvers.Space,
+		...supplierResolvers.Space,
+		...orderResolvers.Space,
+	},
 	Query: {
 		...meResolvers.Query,
 		...spaceResolvers.Query,
@@ -52,6 +58,7 @@ export const resolvers = {
 		...auditResolvers.Query,
 		...assignmentResolvers.Query,
 		...supplierResolvers.Query,
+		...orderResolvers.Query,
 	},
 	Mutation: {
 		...(meResolvers as { Mutation?: object }).Mutation,
@@ -68,5 +75,6 @@ export const resolvers = {
 		...lotResolvers.Mutation,
 		...assignmentResolvers.Mutation,
 		...supplierResolvers.Mutation,
+		...orderResolvers.Mutation,
 	},
 } as unknown as IResolvers;

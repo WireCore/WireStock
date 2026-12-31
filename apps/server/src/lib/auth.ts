@@ -335,6 +335,9 @@ export const auth = betterAuth({
 						prisma.auditEvent.deleteMany({
 							where: { scope: `o:${organization.id}` },
 						}),
+						prisma.orderCounter.deleteMany({
+							where: { ownerKey: `o:${organization.id}` },
+						}),
 					]);
 				},
 			},

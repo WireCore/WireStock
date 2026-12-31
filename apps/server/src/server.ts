@@ -18,6 +18,7 @@ import { registerLabelRoutes } from './routes/labels.route.js';
 import { registerLotRoutes } from './routes/lots.route.js';
 import { registerMcpRoutes } from './routes/mcp.route.js';
 import { registerMobileRoutes } from './routes/mobile.route.js';
+import { registerOrderRoutes } from './routes/orders.route.js';
 import { registerSessionRoutes } from './routes/sessions.route.js';
 import { registerWireCloudRoutes } from './routes/wirecloud.route.js';
 import { ErrorCodes, HttpError } from './utils/ErrorCodes.js';
@@ -91,6 +92,7 @@ export function buildServer(
 	registerLabelRoutes(app);
 	registerCountRoutes(app);
 	registerLotRoutes(app);
+	registerOrderRoutes(app);
 	if (env.MCP) registerMcpRoutes(app);
 	registerMobileRoutes(app);
 	registerSessionRoutes(app);

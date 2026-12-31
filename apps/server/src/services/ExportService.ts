@@ -1,12 +1,17 @@
 import { Readable } from 'node:stream';
-import type { MovementType, Prisma } from '../generated/prisma/client.js';
+import type {
+	MovementType,
+	OrderStatus,
+	Prisma,
+} from '../generated/prisma/client.js';
 import prisma from '../database.js';
 import { personByMovement, shownNames } from './AssignmentService.js';
+import { pageOfOrders } from './OrderService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { expiryOf, partsOf } from './StockService.js';
 
 export type ExportKind =
-	'products' | 'stock' | 'movements' | 'assignments' | 'suppliers';
+	'products' | 'stock' | 'movements' | 'assignments' | 'suppliers' | 'orders';
 export type ExportLocale = 'de' | 'en';
 export const EXPORT_KINDS: readonly string[] = [
 	'products',
@@ -14,6 +19,7 @@ export const EXPORT_KINDS: readonly string[] = [
 	'movements',
 	'assignments',
 	'suppliers',
+	'orders',
 ];
 
 export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
@@ -40,6 +46,23 @@ export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
 		open: 'Geöffnet',
 		issue: 'Ausgabe',
 		return: 'Rückgabe',
+	},
+};
+
+const STATUS: Record<ExportLocale, Record<OrderStatus, string>> = {
+	en: {
+		draft: 'Draft',
+		ordered: 'Ordered',
+		partial: 'Partly received',
+		delivered: 'Received',
+		cancelled: 'Cancelled',
+	},
+	de: {
+		draft: 'Entwurf',
+		ordered: 'Bestellt',
+		partial: 'Teilweise da',
+		delivered: 'Geliefert',
+		cancelled: 'Storniert',
 	},
 };
 
@@ -106,6 +129,21 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Lead time in days',
 			'Preferred',
 		],
+		orders: [
+			'Order',
+			'Status',
+			'Supplier',
+			'Customer number',
+			'Ordered on',
+			'Delivery date',
+			'Deliver to',
+			'Product',
+			'Order number',
+			'Quantity',
+			'Unit',
+			'Quantity as ordered',
+			'Received',
+		],
 	},
 	de: {
 		products: [
@@ -166,6 +204,21 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Lieferzeit in Tagen',
 			'Bevorzugt',
 		],
+		orders: [
+			'Bestellung',
+			'Status',
+			'Lieferant',
+			'Kundennummer',
+			'Bestellt am',
+			'Liefertermin',
+			'Lieferort',
+			'Artikel',
+			'Bestellnummer',
+			'Menge',
+			'Einheit',
+			'Menge wie bestellt',
+			'Eingegangen',
+		],
 	},
 };
 
@@ -173,11 +226,20 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 const lotHeaders = (locale: ExportLocale) =>
 	locale === 'de' ? ['Charge', 'Seriennummer'] : ['Batch', 'Serial number'];
 
-/// Two more of `suppliers`, for those who may see prices.
-const priceHeaders = (locale: ExportLocale) =>
-	locale === 'de'
-		? ['Nettopreis in EUR', 'Preis je']
-		: ['Net price in EUR', 'Price per'];
+/// Two more of `suppliers` and `orders`, for those who may see prices.
+const PRICE_HEADERS: Record<
+	ExportLocale,
+	Partial<Record<ExportKind, string[]>>
+> = {
+	de: {
+		suppliers: ['Nettopreis in EUR', 'Preis je'],
+		orders: ['Nettopreis in EUR', 'Summe netto in EUR'],
+	},
+	en: {
+		suppliers: ['Net price in EUR', 'Price per'],
+		orders: ['Net price in EUR', 'Net sum in EUR'],
+	},
+};
 
 /// A formatted quantity: a number, so a leading minus is not a formula.
 class Num {
@@ -339,7 +401,8 @@ export async function exportCsv(args: {
 			line([
 				...HEADERS[locale][kind],
 				...(withLots ? lotHeaders(locale) : []),
-				...(kind === 'suppliers' && prices ? priceHeaders(locale) : []),
+				// eslint-disable-next-line security/detect-object-injection -- closed unions
+				...((prices && PRICE_HEADERS[locale][kind]) || []),
 			])
 		);
 		if (kind === 'products') {
@@ -489,6 +552,36 @@ export async function exportCsv(args: {
 						...own.get(id)!,
 						...Array<null>(prices ? 6 : 4).fill(null),
 					]);
+			}
+		} else if (kind === 'orders') {
+			for await (const batch of pages((cursor) =>
+				pageOfOrders({ spaceId }, prices, {
+					take: BATCH,
+					...(cursor && { cursor, skip: 1 }),
+				})
+			)) {
+				for (const o of batch) {
+					for (const l of o.lines) {
+						yield line([
+							o.number,
+							// eslint-disable-next-line security/detect-object-injection -- closed unions
+							STATUS[locale][o.status],
+							o.supplier.name,
+							o.supplier.customerNumber,
+							o.orderedAt && f.time(o.orderedAt),
+							f.date(o.deliveryOn),
+							path(o.locationId),
+							l.name,
+							l.orderNumber,
+							f.num(l.quantity),
+							l.baseUnit,
+							l.unitQuantity &&
+								`${f.num(l.unitQuantity).text} ${l.unitName}`,
+							f.num(l.received),
+							...(prices ? [f.num(l.price), f.num(l.sum)] : []),
+						]);
+					}
+				}
 			}
 		} else {
 			const names = new Map<string, string>();

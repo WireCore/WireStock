@@ -44,6 +44,16 @@ export const shoppingResolvers = {
 			(await levelOf(item, ctx))?.onHand ?? null,
 		minQuantity: async (item: ShoppingItem, _: unknown, ctx: Context) =>
 			(await levelOf(item, ctx))?.minQuantity ?? null,
+		onOrder: async (
+			{ spaceId, productId }: ShoppingItem,
+			_: unknown,
+			ctx: Context
+		) => {
+			const amount =
+				productId &&
+				(await ctx.loaders.onOrder.load({ spaceId, productId }));
+			return amount && amount.gt(0) ? amount : null;
+		},
 	},
 	Query: {
 		shoppingList: async (

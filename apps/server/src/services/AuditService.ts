@@ -15,6 +15,7 @@ export type Change = {
 	kind:
 		| 'product'
 		| 'supplier'
+		| 'order'
 		| 'import'
 		| 'location'
 		| 'count'

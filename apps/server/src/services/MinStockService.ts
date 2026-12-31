@@ -106,8 +106,58 @@ export function underBookingLocks<T>(
 	});
 }
 
-/// The settings of live products with the stock and what is missing to the
-/// minimum (0 without a minimum), by product name.
+/// Lines of which something is still expected. (`received` is compared by the
+/// caller: `quantity` is another column.)
+const EXPECTED = {
+	closed: false,
+	order: { status: { in: ['ordered', 'partial'] } },
+} satisfies Prisma.PurchaseOrderLineWhereInput;
+
+/// What is still to come on open orders of the space, in base units. Also with
+/// the module off: the goods arrive all the same.
+export async function onOrder(db: Tx, keys: readonly InSpace[]) {
+	const sums = new Map<string, Prisma.Decimal>();
+	if (keys.length) {
+		const productIds = [...new Set(keys.map((k) => k.productId))];
+		const spaceId = { in: [...new Set(keys.map((k) => k.spaceId))] };
+		const lines = await db.purchaseOrderLine.findMany({
+			where: {
+				...EXPECTED,
+				order: { ...EXPECTED.order, spaceId },
+				...(productIds.length <= 1000 && {
+					productId: { in: productIds },
+				}),
+			},
+			select: {
+				productId: true,
+				quantity: true,
+				received: true,
+				order: { select: { spaceId: true } },
+			},
+		});
+		for (const { productId, quantity, received, order } of lines) {
+			const key = `${order.spaceId}:${productId}`;
+			const rest = Decimal.max(quantity.minus(received), 0);
+			sums.set(key, rest.plus(sums.get(key) ?? 0));
+		}
+	}
+	return keys.map(
+		(k) => sums.get(`${k.spaceId}:${k.productId}`) ?? new Decimal(0)
+	);
+}
+
+/// Whether anything of the product is still to come, in any space.
+export const isOnOrder = async (db: Tx, productId: string) =>
+	(
+		await db.purchaseOrderLine.findMany({
+			where: { ...EXPECTED, productId },
+			select: { quantity: true, received: true },
+		})
+	).some((l) => l.received.lt(l.quantity));
+
+/// The settings of live products with the stock, what is missing to the minimum
+/// (0 without a minimum) and what of that is not on order either (`gap`), by
+/// product name.
 async function levels(db: Tx, where: Prisma.ProductSpaceSettingWhereInput) {
 	const settings = await db.productSpaceSetting.findMany({
 		where: { ...where, product: { deletedAt: null } },
@@ -119,7 +169,7 @@ async function levels(db: Tx, where: Prisma.ProductSpaceSettingWhereInput) {
 		orderBy: [{ product: { name: 'asc' } }, { productId: 'asc' }],
 	});
 	const stock = await onHand(db, settings);
-	return settings.map((setting, i) => {
+	const rows = settings.map((setting, i) => {
 		// eslint-disable-next-line security/detect-object-injection -- array index
 		const have = stock[i]!;
 		return {
@@ -129,6 +179,17 @@ async function levels(db: Tx, where: Prisma.ProductSpaceSettingWhereInput) {
 				setting.minQuantity?.minus(have) ?? 0,
 				new Decimal(0)
 			),
+		};
+	});
+	const low = rows.filter((r) => r.missing.gt(0));
+	const coming = await onOrder(db, low);
+	const ordered = new Map(low.map((r, i) => [r, coming.at(i)!]));
+	return rows.map((row) => {
+		const onOrder = ordered.get(row) ?? new Decimal(0);
+		return {
+			...row,
+			onOrder,
+			gap: Decimal.max(row.missing.minus(onOrder), 0),
 		};
 	});
 }
@@ -176,18 +237,19 @@ export async function onHand(db: Tx, keys: readonly InSpace[], out = true) {
 }
 
 /// What to buy: the reorder amount, or enough whole reorder units to cover
-/// what is missing; without a reorder amount what is missing. `base` is the
-/// same in base units.
-function suggestion({ reorderQuantity, reorderUnit, missing }: Level) {
+/// the gap; without a reorder amount the gap. Nothing when open orders cover what
+/// is missing. `base` is the same in base units.
+function suggestion({ reorderQuantity, reorderUnit, missing, gap }: Level) {
 	const factor = reorderUnit?.factor ?? new Decimal(1);
-	const needed = missing.div(factor);
-	const quantity = !reorderQuantity
-		? missing
-		: reorderQuantity.gte(needed)
-			? reorderQuantity
-			: reorderUnit
-				? needed.ceil()
-				: needed;
+	const needed = gap.div(factor);
+	const quantity =
+		!reorderQuantity || (missing.gt(0) && gap.isZero())
+			? gap
+			: reorderQuantity.gte(needed)
+				? reorderQuantity
+				: reorderUnit
+					? needed.ceil()
+					: needed;
 	return {
 		quantity,
 		unit: reorderUnit,
@@ -201,10 +263,11 @@ function suggestion({ reorderQuantity, reorderUnit, missing }: Level) {
 const active = (modules: string[]) =>
 	modules.includes('minStock') && modules.includes('shopping');
 
-/// Whether the product is below its minimum and the space writes entries.
+/// Whether the product is below its minimum, also with what is on order, and the
+/// space writes entries.
 export const isLow = async (tx: Tx, key: InSpace) =>
 	active(await activeModules(tx, key.spaceId)) &&
-	(await levels(tx, key)).some((l) => l.missing.gt(0));
+	(await levels(tx, key)).some((l) => l.gap.gt(0));
 
 /// Takes automatic open entries off the list. The rows stay, so a phone that
 /// was offline can still check them off.
@@ -216,7 +279,7 @@ export const dropAutomatic = (tx: Tx, where: Prisma.ShoppingItemWhereInput) =>
 
 /// Brings the `minStock` entries of the space in line with stock, settings and
 /// modules (`productIds`: only of these products): one open entry per product
-/// below its minimum, unless it is snoozed. Automatic entries give way to
+/// below its minimum, unless it is snoozed or open orders cover it. Automatic entries give way to
 /// manual ones, `minStock` to `almostEmpty`. `added`: stock was added, which
 /// ends the "almost empty" entries. An entry that goes is marked as removed. The caller holds the booking locks; with `userId` null nothing is
 /// created and the catalog lock is enough.
@@ -245,7 +308,7 @@ export async function syncMinStock(
 	);
 	if (userId) noteFall(tx, userId, spaceId, settings);
 	const wanted = active(await activeModules(tx, spaceId))
-		? new Map(low)
+		? new Map([...low].filter(([, l]) => l.gap.gt(0)))
 		: new Map<string, Level>();
 	const ended: string[] = [];
 	for (const { productId } of await tx.shoppingSnooze.findMany({
@@ -315,6 +378,8 @@ export async function lowStock(spaceId: string) {
 				suggestedQuantity: quantity,
 				suggestedUnit: unit,
 				location: l.defaultLocation,
+				onOrder: l.onOrder,
+				spaceId,
 			};
 		});
 }

@@ -227,6 +227,10 @@ export async function deleteLocation(
 				where: { defaultLocationId: { in: ids } },
 				data: { defaultLocationId: null, revision: { increment: 1 } },
 			});
+			await tx.purchaseOrder.updateMany({
+				where: { locationId: { in: ids } },
+				data: { locationId: null, revision: { increment: 1 } },
+			});
 			await recordLocation(tx, userId, location, {
 				action: 'delete',
 				...(ids.length > 1 && {

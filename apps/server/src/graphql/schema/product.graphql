@@ -140,6 +140,10 @@ type MergePreview {
 	sharedSuppliers: [String!]!
 	"Batches both products have, from different suppliers: that of the kept product stays."
 	batchSuppliers: [MergedBatch!]!
+	"Drafts of orders with both products: the amounts become one line."
+	sharedDrafts: Int!
+	"Open orders with both products: both lines stay, and both amounts count as ordered."
+	sharedOrders: Int!
 }
 
 type MergedBatch {

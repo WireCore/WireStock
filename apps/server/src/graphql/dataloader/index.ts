@@ -1,7 +1,13 @@
 import DataLoader from 'dataloader';
-import type { PrismaClient } from '../../generated/prisma/client.js';
+import type { Prisma, PrismaClient } from '../../generated/prisma/client.js';
 import { byMovement } from '../../services/AssignmentService.js';
-import { type InSpace, onHand } from '../../services/MinStockService.js';
+import {
+	type InSpace,
+	onHand,
+	onOrder,
+} from '../../services/MinStockService.js';
+import { activeModules } from '../../services/modules.js';
+import { entryInclude } from '../../services/SupplierService.js';
 import {
 	ownerOfSpace,
 	type ProductWithCodes,
@@ -13,6 +19,10 @@ import {
 	canSeePrices,
 	visibleProductFilter,
 } from '../policies/product.policy.js';
+
+type PreferredSupplier = Prisma.SupplierProductGetPayload<{
+	include: ReturnType<typeof entryInclude>;
+}>;
 
 /// The DataLoaders of one request; every resolver that would query per parent
 /// goes through one of them.
@@ -103,6 +113,37 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 			},
 			{ cache: false }
 		),
+		/// What of a product is still to come. Batches only, like `stockLevel`.
+		onOrder: new DataLoader(
+			(keys: readonly InSpace[]) => onOrder(prisma, keys),
+			{ cache: false }
+		),
+		/// The product at its preferred supplier; null while the space has no
+		/// orders. For products the caller sees, else null.
+		preferredSupplier: new DataLoader(async (keys: readonly InSpace[]) => {
+			const found = new Map<string, PreferredSupplier>();
+			for (const spaceId of new Set(keys.map((k) => k.spaceId))) {
+				const modules = await activeModules(prisma, spaceId);
+				if (!modules.includes('orders')) continue;
+				const visible = await visibleProductFilter(
+					{ prisma, user },
+					await ownerOfSpace(spaceId)
+				);
+				const productId = {
+					in: keys
+						.filter((k) => k.spaceId === spaceId)
+						.map((k) => k.productId),
+				};
+				for (const e of await prisma.supplierProduct.findMany({
+					where: { preferred: true, productId, product: visible },
+					include: entryInclude(visible),
+				}))
+					found.set(`${spaceId}:${e.productId}`, e);
+			}
+			return keys.map(
+				(k) => found.get(`${k.spaceId}:${k.productId}`) ?? null
+			);
+		}),
 		/// Lots by id; whoever sees the row or booking sees its lot.
 		lots: new DataLoader(async (ids: readonly string[]) => {
 			const rows = await prisma.lot.findMany({

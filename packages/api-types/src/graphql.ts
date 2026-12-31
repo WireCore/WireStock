@@ -31,7 +31,7 @@ export type AddShoppingItemInput = {
 export type AuditArea =
   /** Who may use the space; invitations. */
   | 'access'
-  /** Products, codes, units, minimum stock, suppliers, CSV imports. */
+  /** Products, codes, units, minimum stock, suppliers, orders, CSV imports. */
   | 'catalog'
   /** Locations and stock counts. */
   | 'locations'

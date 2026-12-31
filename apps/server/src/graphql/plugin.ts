@@ -47,6 +47,7 @@ const LARGE_FIELDS = new Set([
 	'countSessions',
 	'importPreview',
 	'lowStock',
+	'orders',
 	'reopenCount',
 	'shoppingList',
 	'stock',

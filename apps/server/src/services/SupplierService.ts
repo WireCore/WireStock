@@ -31,7 +31,7 @@ const withCount = (visible: Prisma.ProductWhereInput) =>
 		_count: { select: { products: { where: { product: visible } } } },
 	}) satisfies Prisma.SupplierInclude;
 
-const entryInclude = (visible: Prisma.ProductWhereInput) =>
+export const entryInclude = (visible: Prisma.ProductWhereInput) =>
 	({
 		supplier: { include: withCount(visible) },
 		product: { include: withCodes },

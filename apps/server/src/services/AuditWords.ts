@@ -64,6 +64,7 @@ const TEXTS: Record<
 		subjects: {
 			access: 'Zugriff',
 			import: 'CSV-Import',
+			draft: 'Bestellung',
 			modules: 'Module',
 			space: 'Einstellungen',
 		},
@@ -83,6 +84,10 @@ const TEXTS: Record<
 			'supplier.entry': 'Artikel {product}',
 			'supplier.unassign': 'Artikel {product} nicht mehr zugeordnet',
 			'supplier.prefer': 'Bevorzugt für den Artikel {product}',
+			'order.create': 'Entwurf für {supplier} angelegt',
+			'order.order': 'Bestellt bei {supplier}',
+			'order.cancel': 'Bestellung storniert',
+			'order.delete': 'Entwurf für {supplier} gelöscht',
 			'location.create': 'Ort angelegt',
 			'location.delete': 'Ort gelöscht',
 			'count.start': 'Inventur gestartet',
@@ -211,6 +216,7 @@ const TEXTS: Record<
 		subjects: {
 			access: 'Access',
 			import: 'CSV import',
+			draft: 'Order',
 			modules: 'Modules',
 			space: 'Settings',
 		},
@@ -230,6 +236,10 @@ const TEXTS: Record<
 			'supplier.entry': 'Product {product}',
 			'supplier.unassign': 'Product {product} no longer assigned',
 			'supplier.prefer': 'Preferred for the product {product}',
+			'order.create': 'Draft for {supplier} created',
+			'order.order': 'Ordered from {supplier}',
+			'order.cancel': 'Order cancelled',
+			'order.delete': 'Draft for {supplier} deleted',
 			'location.create': 'Location created',
 			'location.delete': 'Location deleted',
 			'count.start': 'Stock count started',
@@ -515,7 +525,9 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 		? 'access'
 		: kind === 'space' && fields.join() === 'modules'
 			? 'modules'
-			: kind;
+			: kind === 'order' && !entry.targetName
+				? 'draft'
+				: kind;
 	return {
 		person: entry.hidden
 			? w.otherPerson

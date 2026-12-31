@@ -3,6 +3,7 @@ import { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { assertNotInCount } from './CountService.js';
 import type { ExportLocale } from './ExportService.js';
+import { moveOrderLines, ordersWithBoth } from './OrderService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
 import {
 	findProduct,
@@ -127,7 +128,12 @@ export async function mergePreview(
 		select: { name: true },
 		orderBy: { name: 'asc' },
 	});
+	const both = await ordersWithBoth(prisma, keepId, dropId);
 	return {
+		sharedDrafts: both.filter((o) => o.status === 'draft').length,
+		sharedOrders: both.filter(
+			(o) => o.status === 'ordered' || o.status === 'partial'
+		).length,
 		sharedSuppliers: shared.map((s) => s.name),
 		batchSuppliers: lots.flatMap(({ code, keep, drop }) =>
 			keep && drop ? { code, keep, drop } : []
@@ -155,6 +161,7 @@ async function spacesOf(db: Tx, ownerKey: OwnerKey, productId: string) {
 				{ shoppingItems: some },
 				{ productSettings: some },
 				{ shoppingSnoozes: some },
+				{ orders: { some: { lines: some } } },
 			],
 		},
 		select: { id: true },
@@ -236,6 +243,7 @@ async function merge(
 	await tx.shoppingSnooze.deleteMany({ where: ofDrop });
 
 	await moveSuppliers(tx, keepId, dropId);
+	await moveOrderLines(tx, keepId, dropId);
 	await moveLots(tx, keepId, dropId);
 	await moveStockRows(tx, keepId, dropId);
 	await tx.movement.updateMany({
@@ -294,7 +302,7 @@ async function moveSuppliers(tx: Tx, keepId: string, dropId: string) {
 }
 
 /// A unit the kept product has too (name and factor) hands over its codes and
-/// reorder amounts and stays behind, so late bookings still find it. The others
+/// reorder amounts and order lines and stays behind, so late bookings still find it. The others
 /// move, under a free name ("Karton (2)") where the factor differs.
 async function moveUnits(
 	tx: Tx,
@@ -316,6 +324,10 @@ async function moveUnits(
 			await tx.productSpaceSetting.updateMany({
 				where: { reorderUnitId: unit.id },
 				data: { reorderUnitId: same.id },
+			});
+			await tx.purchaseOrderLine.updateMany({
+				where: { unitId: unit.id },
+				data: { unitId: same.id },
 			});
 			continue;
 		}
