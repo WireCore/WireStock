@@ -83,6 +83,11 @@
 		event.preventDefault();
 		void focus(Math.max(put(list, i, changed(i, '')), 0));
 	}
+	/// Several typed into one field get one each.
+	function onBlur(i: number) {
+		const list = splitCodes(at(i));
+		if (list.length > 1) put(list, i, changed(i, ''));
+	}
 	/// Hand scanners end with Enter: on to the next one, it never books.
 	function onEnter(i: number) {
 		const list = splitCodes(at(i));
@@ -146,6 +151,7 @@
 						(v) => (codes = changed(i, String(v ?? '')))
 					"
 					@paste="(e: ClipboardEvent) => onPaste(e, i)"
+					@blur="onBlur(i)"
 					@keydown.enter.prevent="onEnter(i)"
 				/>
 			</Field>

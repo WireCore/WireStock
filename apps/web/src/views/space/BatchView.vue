@@ -103,7 +103,7 @@
 					icon: m.countSessionId ? ClipboardCheck : icons[m.type],
 					title: [
 						t(
-							`history.types.${m.countSessionId ? 'count' : isNaming(m) ? 'identify' : m.type}`
+							`history.types.${m.countSessionId ? 'count' : isNaming(m, q !== 0) ? 'identify' : m.type}`
 						),
 						// A count tells the difference, the others an amount; what
 						// emptying below zero adds was not used either.

@@ -41,6 +41,7 @@
 	} from '../../lib/counts';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { useLeaveGuard } from '../../lib/leaveGuard';
 	import { canBook, locationLabel } from '../../lib/stock';
 	import { vTableRoles } from '../../lib/tableRoles';
 	import { spaceKey } from './context';
@@ -97,11 +98,13 @@
 			if (name === 'close')
 				for (const key of ['stock', 'movements', 'shopping'])
 					await queryClient.invalidateQueries({ queryKey: [key] });
-			if (name === 'cancel')
+			if (name === 'cancel') {
+				cancelled = true;
 				await router.push({
 					name: 'space-counts',
 					params: { id: space.id },
 				});
+			}
 		},
 		// Also after an error: somebody else may have been faster.
 		onSettled: reload,
@@ -109,9 +112,28 @@
 	const left = () =>
 		uncounted.value ? t('counts.left', uncounted.value) : '';
 	/// The fields of the lines, by line id.
-	type Fields = { save: () => Promise<boolean>; product: string };
+	type Fields = {
+		save: () => Promise<boolean>;
+		product: string;
+		/// Has what only its button stores.
+		touched?: boolean;
+	};
 	const inputs = new Map<string, Fields>();
 	const unstored = ref('');
+	const touched = () => [...inputs.values()].filter((i) => i.touched);
+	let cancelled = false;
+	useLeaveGuard(
+		() => !cancelled && touched().length > 0,
+		() => ({
+			title: t('counts.leaveTitle'),
+			description: t('counts.leaveText', {
+				names: [...new Set(touched().map((i) => i.product))].join(', '),
+			}),
+			status: 'warn',
+			confirmLabel: t('counts.leave'),
+			cancelLabel: t('counts.goOn'),
+		})
+	);
 	/// Stores what is typed; names what could not be stored.
 	async function storeAll() {
 		const names = await Promise.all(

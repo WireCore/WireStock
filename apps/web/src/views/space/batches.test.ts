@@ -328,6 +328,22 @@ it('shows corrections, other spaces and that some are not shown', async () => {
 	expect(wrapper.text()).toContain(i18n.global.t('lots.usesNone'));
 });
 
+it('tells giving numbers from a count by hand that was right', async () => {
+	api.trace = trace({
+		steps: [
+			step('adjust', '0', { quantity: '0' }),
+			step('adjust', '-2', { quantity: '0' }),
+		],
+	});
+	const wrapper = await open(BatchView);
+	const [right, naming] = wrapper
+		.get('[data-testid="way"]')
+		.findAll('li')
+		.map((l) => l.text());
+	expect(right).toContain(i18n.global.t('history.types.adjust'));
+	expect(naming).toContain(i18n.global.t('history.types.identify'));
+});
+
 it('a long way starts with its first bookings and shows all on demand', async () => {
 	api.trace = trace({
 		steps: Array.from({ length: 150 }, (_, i) =>

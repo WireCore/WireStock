@@ -183,7 +183,12 @@
 	const shownLots = (m: Row) =>
 		unfolded.value.has(m.id) ? lots(m) : lots(m).slice(0, SHOWN);
 	const named = (m: Row) =>
-		isNaming(m) && m.parts?.some((p) => p.lot?.kind === 'serial');
+		isNaming(
+			m,
+			!!m.parts?.some(
+				(p) => p.lot?.kind === 'serial' && Number(p.quantity) > 0
+			)
+		);
 	const rowId = (m: Row) => m.id;
 	const who = (m: Row) =>
 		m.user.id === props.meId ? t('history.you') : m.user.name;

@@ -2,9 +2,9 @@ import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { computed, type Component } from 'vue';
-import { createMemoryHistory, createRouter } from 'vue-router';
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { toast } from '@wirecore/wirelayer-vue';
+import { confirm, toast } from '@wirecore/wirelayer-vue';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import { labelsPdf } from '../../lib/labels';
@@ -36,6 +36,7 @@ const state = vi.hoisted((): State => ({
 vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
 	...(await importOriginal<object>()),
 	toast: vi.fn(),
+	confirm: vi.fn(() => Promise.resolve(false)),
 }));
 vi.mock('../../lib/labels', async (importOriginal) => ({
 	...(await importOriginal<object>()),
@@ -173,7 +174,8 @@ async function open(
 		].map(([path, name]) => ({
 			path: path!,
 			name: name!,
-			component: stub,
+			// Only shown by a RouterView.
+			component: name === 'space-count' ? CountView : stub,
 		})),
 	});
 	await router.push(path);
@@ -212,6 +214,7 @@ beforeEach(() => {
 	modules = ['serials', 'inventory'];
 	book.mockClear();
 	vi.mocked(toast).mockClear();
+	vi.mocked(confirm).mockClear();
 	state.answers = {
 		Book: booked,
 		Devices: () => list([]),
@@ -300,6 +303,22 @@ describe('receiving', () => {
 		expect(sent('Book')).toMatchObject([
 			{ quantity: '4', lotCodes: ['A', 'B', 'C', 'D'] },
 		]);
+	});
+
+	it('numbers typed into one field are split when it is left', async () => {
+		await receive();
+		await all('serial').at(0)!.setValue('A, B');
+		await all('serial').at(0)!.trigger('blur');
+		await flushPromises();
+		expect(serials()).toEqual(['A', 'B', '']);
+	});
+
+	it('numbers typed into one field are never sent as one', async () => {
+		await receive({}, '1');
+		await all('serial').at(0)!.setValue('A; B');
+		await submit();
+		expect(sent('Book')).toEqual([]);
+		expect(text('serials-error')).toBe(t('devices.more', { n: 2, all: 1 }));
 	});
 
 	it('Enter goes to the next free field and never books', async () => {
@@ -730,14 +749,98 @@ describe('counting', () => {
 		]);
 	});
 
-	it('one only an earlier count found is taken back by leaving it out', async () => {
+	it('one only an earlier count found is taken back when it is not ticked', async () => {
 		await count(countRow('A', '1', '1'), countRow('Z', '0', '1'));
 		await click('count-as-before');
 		await tick('Z');
 		await click('count-save');
 		await click('count-save');
-		const rows = sent('CountLine')[0]!.rows as Vars[];
-		expect(rows.map((r) => r.lotId)).toEqual(['lot-A']);
+		expect(sent('CountLine')).toMatchObject([
+			{
+				rows: [
+					{ lotId: 'lot-A', quantity: '1' },
+					{ lotId: 'lot-Z', openedOn: null, quantity: '0' },
+				],
+			},
+		]);
+	});
+
+	it('shows and asks for what came after the first count', async () => {
+		await count(
+			countRow('A', '1', '1'),
+			countRow('B', '0'),
+			{ ...countRow(null, '0'), expiresOn: '2027-03-01' },
+			countRow(null, '2', '2')
+		);
+		await tick('A');
+		const [first, second] = all('count-unnamed');
+		await second!.setValue('2');
+		await click('count-save');
+		// The later goods first, then the later device.
+		expect(sent('CountLine')).toEqual([]);
+		expect(body.text()).toContain('03/01/2027');
+		await first!.setValue('4');
+		await click('count-save');
+		expect(text('count-missing')).toContain('1 not found: B.');
+		await click('count-save');
+		expect(sent('CountLine')).toMatchObject([
+			{
+				rows: [
+					{ lotId: 'lot-A', quantity: '1' },
+					{
+						lotId: 'lot-B',
+						expiresOn: '2027-01-01',
+						openedOn: null,
+						quantity: '0',
+					},
+					{ lotId: null, expiresOn: '2027-03-01', quantity: '4' },
+					{ lotId: null, expiresOn: null, quantity: '2' },
+				],
+			},
+		]);
+	});
+
+	it('asks before the page is left with ticks that are not saved', async () => {
+		state.answers.CountSession = () => session([countRow('A')]);
+		state.answers.CountLine = () => ({ countLine: { id: 'x' } });
+		const { router } = await open(
+			RouterView,
+			{},
+			'manager',
+			'/s/s1/counts/c1'
+		);
+		const unload = () => {
+			const event = new Event('beforeunload', { cancelable: true });
+			window.dispatchEvent(event);
+			return event.defaultPrevented;
+		};
+		expect(unload()).toBe(false);
+		await tick('A');
+		expect(unload()).toBe(true);
+		await router.push('/s/s1');
+		expect(confirm).toHaveBeenCalledOnce();
+		expect(router.currentRoute.value.name).toBe('space-count');
+		await click('count-save');
+		expect(unload()).toBe(false);
+		await router.push('/s/s1');
+		expect(confirm).toHaveBeenCalledOnce();
+		expect(router.currentRoute.value.name).toBe('space');
+	});
+
+	it('a cancelled count does not ask for its ticks', async () => {
+		state.answers.CountSession = () => session([countRow('A')]);
+		state.answers.CancelCount = () => ({ cancelCount: { id: 'c1' } });
+		const { router } = await open(
+			RouterView,
+			{},
+			'manager',
+			'/s/s1/counts/c1'
+		);
+		await tick('A');
+		vi.mocked(confirm).mockResolvedValueOnce(true);
+		await click('count-cancel');
+		expect(confirm).toHaveBeenCalledOnce();
+		expect(router.currentRoute.value.name).toBe('space-counts');
 	});
 
 	it('keeps the ticks when the stock changed meanwhile', async () => {
@@ -850,6 +953,60 @@ describe('the serial numbers of a product', () => {
 		expect(values('new-serial')).toEqual(['']);
 	});
 
+	it('takes several numbers in the field for one as an error', async () => {
+		await show('member');
+		await get('new-serial').setValue('N1, N2');
+		await get('new-serial-location').setValue('l1');
+		await get('add-device-form').trigger('submit');
+		await flushPromises();
+		expect(sent('Book')).toEqual([]);
+		expect(text('add-error')).toBe(t('devices.more', { n: 2, all: 1 }));
+	});
+
+	it('gives at most 200 numbers at once, each of at most 64 signs', async () => {
+		const devices = state.answers.Devices!;
+		state.answers.Devices = (vars) => {
+			const answer = devices(vars) as ReturnType<typeof list>;
+			answer.devices.unnamed = [{ ...unnamed, quantity: '300' }] as never;
+			return answer;
+		};
+		await show();
+		await click('name-devices');
+		const paste = async (codes: string[]) => {
+			const event = new Event('paste', {
+				cancelable: true,
+				bubbles: true,
+			});
+			Object.assign(event, {
+				clipboardData: { getData: () => codes.join('\n') },
+			});
+			all('serial').at(0)!.element.dispatchEvent(event);
+			await flushPromises();
+		};
+		await paste(Array.from({ length: 201 }, (_, i) => `N${i}`));
+		await submit('name-submit');
+		expect(sent('Book')).toEqual([]);
+		expect(body.text()).toContain(t('devices.tooMany', { max: 200 }));
+	});
+
+	it('gives no number of more than 64 signs', async () => {
+		await show();
+		await click('name-devices');
+		await all('serial').at(0)!.setValue('N'.repeat(65));
+		await submit('name-submit');
+		expect(sent('Book')).toEqual([]);
+	});
+
+	it('gives numbers typed into one field one by one', async () => {
+		await show();
+		await click('name-devices');
+		await all('serial').at(0)!.setValue('N1, N2');
+		await submit('name-submit');
+		expect(sent('Book')).toMatchObject([
+			{ quantity: '2', lotCodes: ['N1', 'N2'] },
+		]);
+	});
+
 	it('gives numbers to goods without one, as many as are entered', async () => {
 		await show();
 		await click('name-devices');
@@ -958,11 +1115,21 @@ describe('the page of a device', () => {
 			step('1', 'receive'),
 			step('-1', 'adjust', { countSessionId: 'c' }),
 			step('1', 'adjust', { quantity: '0' }),
+			// Counted by hand, and it was there.
+			step('0', 'adjust'),
+			step('1', 'open'),
 		]);
 		const way = tidy(get('way').text());
-		const titles = ['in', 'move', 'out', 'back', 'missing', 'identify'].map(
-			(k) => t(`devices.steps.${k}`)
-		);
+		const titles = [
+			'in',
+			'move',
+			'out',
+			'back',
+			'missing',
+			'identify',
+			'counted',
+			'open',
+		].map((k) => t(`devices.steps.${k}`));
 		let from = 0;
 		for (const title of titles) {
 			from = way.indexOf(title, from);
@@ -982,6 +1149,27 @@ describe('the page of a device', () => {
 		expect(
 			wrapper.find('[data-testid="device-back"]').attributes('href')
 		).toBe('/s/s1/catalog?product=p1&view=serials');
+	});
+
+	it('says the day of the first receipt as it was here', async () => {
+		vi.stubEnv('TZ', 'Europe/Berlin');
+		try {
+			await show(row('A'), 'viewer', [
+				step('1', 'receive', { occurredAt: '2026-11-30T23:30:00Z' }),
+			]);
+			expect(text('device-first')).toContain('12/01/2026');
+		} finally {
+			vi.unstubAllEnvs();
+		}
+	});
+
+	it('a number is corrected to one number', async () => {
+		await show(row('A'));
+		await click('device-rename');
+		await get('rename-code').setValue('A2, A3');
+		await submit('rename-submit');
+		expect(state.calls.some((c) => c.name === 'RenameDevice')).toBe(false);
+		expect(body.text()).toContain(t('devices.more', { n: 2, all: 1 }));
 	});
 
 	it.each(['gone', 'elsewhere'] as const)(

@@ -1,7 +1,13 @@
 import { computed, reactive, ref, watch, type Ref } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import { i18n } from '../i18n';
-import { MAX_SERIALS, sameCode, takenText } from './devices';
+import {
+	codesProblem,
+	MAX_SERIALS,
+	sameCode,
+	splitCodes,
+	takenText,
+} from './devices';
 import { errorText } from './errorText';
 import { gql, type GqlError } from './graphql';
 import { dayText, lotsQuery, type Tracking } from './lots';
@@ -118,7 +124,8 @@ export function useLotEntry(options: {
 		lotError.value = '';
 	}
 
-	const codes = () => serials.value.map((c) => c.trim()).filter(Boolean);
+	/// Several typed into one field are several, never one with a comma.
+	const codes = () => serials.value.flatMap(splitCodes);
 	/// With the module off numbers are optional, but all or none.
 	function serialProblem(): string {
 		const list = codes();
@@ -127,9 +134,8 @@ export function useLotEntry(options: {
 		if (!Number.isInteger(count)) return t('errors.reasons.WHOLE_NUMBER');
 		if (count > MAX_SERIALS)
 			return t('devices.tooMany', { max: MAX_SERIALS });
-		if (list.some((c, i) => list.findIndex((o) => sameCode(o, c)) !== i))
-			return t('devices.twiceError');
-		if (list.some((c) => c.length > 64)) return t('devices.tooLong');
+		const problem = codesProblem(list);
+		if (problem) return problem;
 		if (list.length < count)
 			return t('devices.missing', count - list.length);
 		return list.length > count

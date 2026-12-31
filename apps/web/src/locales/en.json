@@ -1065,6 +1065,9 @@
 		"submit": "Submit for review",
 		"submitTitle": "Submit the count for review?",
 		"goOn": "Keep counting",
+		"leaveTitle": "Leave the count?",
+		"leaveText": "Not saved yet, and lost then: {names}.",
+		"leave": "Leave",
 		"differences": "No differences | {n} difference | {n} differences",
 		"check": "Closing books them as corrections. After that the count can no longer be changed.",
 		"checkNone": "Once closed, the count can no longer be changed.",
@@ -1275,6 +1278,8 @@
 			"move": "Moved",
 			"identify": "Serial number given",
 			"found": "Found when counting",
+			"counted": "Counted, was there",
+			"open": "Opened",
 			"missing": "Not found when counting"
 		},
 		"rename": "Correct number",

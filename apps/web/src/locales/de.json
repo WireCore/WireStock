@@ -1065,6 +1065,9 @@
 		"submit": "Zur Prüfung geben",
 		"submitTitle": "Zählung zur Prüfung geben?",
 		"goOn": "Weiter zählen",
+		"leaveTitle": "Zählung verlassen?",
+		"leaveText": "Noch nicht gespeichert und dann verloren: {names}.",
+		"leave": "Verlassen",
 		"differences": "Keine Differenzen | {n} Differenz | {n} Differenzen",
 		"check": "Beim Abschluss werden sie als Korrektur gebucht. Danach lässt sich die Inventur nicht mehr ändern.",
 		"checkNone": "Nach dem Abschluss lässt sich die Inventur nicht mehr ändern.",
@@ -1275,6 +1278,8 @@
 			"move": "Verschoben",
 			"identify": "Seriennummer vergeben",
 			"found": "Beim Zählen gefunden",
+			"counted": "Gezählt, war da",
+			"open": "Geöffnet",
 			"missing": "Beim Zählen nicht gefunden"
 		},
 		"rename": "Nummer berichtigen",

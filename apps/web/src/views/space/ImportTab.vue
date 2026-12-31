@@ -10,7 +10,6 @@
 		watch,
 	} from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { onBeforeRouteLeave } from 'vue-router';
 	import { useQueryClient } from '@tanstack/vue-query';
 	import { formatQuantity, newMovementId } from '@wirestock/client';
 	import {
@@ -61,6 +60,7 @@
 		type Mode,
 		type PreviewRow,
 	} from '../../lib/imports';
+	import { useLeaveGuard } from '../../lib/leaveGuard';
 	import { meDocument } from '../../lib/me';
 	import { canBook } from '../../lib/stock';
 	import { spaceKey } from './context';
@@ -356,24 +356,16 @@
 		step.value = 'file';
 	}
 
-	const warn = (event: BeforeUnloadEvent) => {
-		if (running.value) event.preventDefault();
-	};
-	window.addEventListener('beforeunload', warn);
-	onUnmounted(() => {
-		gone = true;
-		window.removeEventListener('beforeunload', warn);
-	});
-	onBeforeRouteLeave(
-		() =>
-			!running.value ||
-			confirm({
-				title: t('import.leaveTitle'),
-				description: t('import.leaveText'),
-				status: 'warn',
-				confirmLabel: t('import.leave'),
-				cancelLabel: t('import.keepOn'),
-			})
+	onUnmounted(() => (gone = true));
+	useLeaveGuard(
+		() => running.value,
+		() => ({
+			title: t('import.leaveTitle'),
+			description: t('import.leaveText'),
+			status: 'warn',
+			confirmLabel: t('import.leave'),
+			cancelLabel: t('import.keepOn'),
+		})
 	);
 	const whole = (n: number) => formatQuantity(n, '', locale.value).trim();
 	const dateTime = (at: number) =>

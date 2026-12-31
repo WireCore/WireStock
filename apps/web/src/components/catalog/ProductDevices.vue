@@ -28,6 +28,7 @@
 	import { useDebounced } from '../../lib/debounced';
 	import {
 		devicesQuery,
+		oneCodeProblem,
 		placeText,
 		splitCodes,
 		takenText,
@@ -167,7 +168,7 @@
 		onSuccess: async (_, lotCode) => {
 			sent = { content: '', id: '' };
 			// Not what was typed meanwhile.
-			if (code.value.trim() === lotCode) code.value = '';
+			if (splitCodes(code.value)[0] === lotCode) code.value = '';
 			toast({
 				type: 'success',
 				title: t('devices.added', { code: lotCode }),
@@ -193,13 +194,11 @@
 		},
 	});
 	function submit() {
-		const text = code.value.trim();
-		addError.value = !text
-			? t('devices.enterOne')
-			: !locationId.value
-				? t('devices.chooseLocation')
-				: '';
-		if (!addError.value && !add.isPending.value) add.mutate(text);
+		addError.value =
+			oneCodeProblem(code.value) ||
+			(locationId.value ? '' : t('devices.chooseLocation'));
+		if (!addError.value && !add.isPending.value)
+			add.mutate(splitCodes(code.value)[0]!);
 	}
 	function onScan(text: string) {
 		code.value = splitCodes(text)[0] ?? '';

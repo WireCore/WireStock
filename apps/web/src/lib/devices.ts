@@ -190,6 +190,26 @@ export const splitCodes = (text: string) =>
 		.map((c) => c.trim())
 		.filter(Boolean);
 
+/// What is wrong with the numbers of one booking.
+export function codesProblem(list: string[]): string {
+	const { t } = i18n.global;
+	if (list.length > MAX_SERIALS)
+		return t('devices.tooMany', { max: MAX_SERIALS });
+	if (list.some((c, i) => list.findIndex((o) => sameCode(o, c)) !== i))
+		return t('devices.twiceError');
+	return list.some((c) => c.length > 64) ? t('devices.tooLong') : '';
+}
+
+/// What is wrong with a field for one number.
+export function oneCodeProblem(text: string): string {
+	const { t } = i18n.global;
+	const list = splitCodes(text);
+	if (!list.length) return t('devices.enterOne');
+	return list.length > 1
+		? t('devices.more', { n: list.length, all: 1 })
+		: codesProblem(list);
+}
+
 /// "SN 1 (Halle / Regal 1)" for each number that is in stock already.
 export async function takenText(
 	spaceId: string,

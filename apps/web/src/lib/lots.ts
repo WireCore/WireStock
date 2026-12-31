@@ -158,12 +158,20 @@ type Part = {
 	lot?: Pick<LotRow, 'id' | 'code' | 'kind'> | null;
 	quantity: string;
 };
-/// Goods in stock got their serial numbers: stored as an adjust of nothing.
-export const isNaming = (m: {
-	type: string;
-	quantity?: string | null;
-	countSessionId?: string | null;
-}) => m.type === 'adjust' && !m.countSessionId && Number(m.quantity) === 0;
+/// Goods in stock got their serial numbers: stored as an adjust of nothing that
+/// changed its lots (`changed`). A count by hand that was right changed none.
+export const isNaming = (
+	m: {
+		type: string;
+		quantity?: string | null;
+		countSessionId?: string | null;
+	},
+	changed: boolean
+) =>
+	m.type === 'adjust' &&
+	!m.countSessionId &&
+	Number(m.quantity) === 0 &&
+	changed;
 
 /// The parts of an amount per lot, in their order.
 export function byLot(parts: readonly Part[]) {

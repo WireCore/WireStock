@@ -36,14 +36,10 @@
 	const queryClient = useQueryClient();
 
 	const order = new Intl.Collator(undefined, { numeric: true });
-	const some = (r: CountRow) => Number(r.expected) !== 0;
-	/// Those that lie here by the stock, or were found here before.
+	/// All of the line: in a counted one those that came since have 0 expected.
 	const devices = computed(() =>
 		props.line.rows
-			.filter(
-				(r) =>
-					r.lot?.kind === 'serial' && (some(r) || r.counted != null)
-			)
+			.filter((r) => r.lot?.kind === 'serial')
 			.sort((a, b) => order.compare(a.lot!.code, b.lot!.code))
 	);
 	/// Found here now, by their number.
@@ -67,11 +63,12 @@
 		else ticked.value.delete(id);
 	}
 
+	const goods = computed(() =>
+		props.line.rows.filter((r) => r.lot?.kind !== 'serial')
+	);
 	/// Goods without a serial number, one empty row where there are none.
 	const unnamed = computed<CountRow[]>(() => {
-		const rows = props.line.rows.filter(
-			(r) => r.lot?.kind !== 'serial' && (some(r) || r.counted != null)
-		);
+		const rows = goods.value;
 		return rows.length
 			? rows
 			: [
@@ -127,8 +124,8 @@
 	function rows() {
 		const list = all.value.map(({ id, row }) => {
 			const quantity = ticked.value.has(id) ? '1' : '0';
-			// Exactly the row on the screen where the device lies here.
-			return row && some(row)
+			// Exactly the row on the screen where the line has one.
+			return row
 				? {
 						lotId: id,
 						expiresOn: row.expiresOn,
@@ -137,16 +134,16 @@
 					}
 				: { lotId: id, quantity };
 		});
-		// One only an earlier count found is taken back by leaving it out.
+		// One only added here is taken back by leaving it out.
 		const kept = list.filter((r) => 'openedOn' in r || r.quantity === '1');
-		const goods = unnamed.value.flatMap((r) => {
+		const others = unnamed.value.flatMap((r) => {
 			const quantity = parseQuantity(textOf(r));
 			const { expiresOn, openedOn, lot } = r;
 			return quantity
 				? [{ expiresOn, openedOn, lotId: lot?.id ?? null, quantity }]
 				: [];
 		});
-		const sent = [...kept, ...goods];
+		const sent = [...kept, ...others];
 		return sent.length ? sent : list;
 	}
 	// The same content keeps its id until it is stored, so sending it again
@@ -165,7 +162,7 @@
 			error.value = t('devices.countWhole');
 			return false;
 		}
-		const open = unnamed.value.filter((r) => some(r) && !textOf(r).trim());
+		const open = goods.value.filter((r) => !textOf(r).trim());
 		if (open.length) {
 			error.value = t('devices.countUnnamed', {
 				rows: open.map(nameOf).join('; '),
@@ -213,7 +210,7 @@
 	/// From the page, before the count is handed in: nothing done, nothing
 	/// to store.
 	const save = async () => !touched.value || store();
-	defineExpose({ save, product: props.line.product.name });
+	defineExpose({ save, touched, product: props.line.product.name });
 
 	function countHere(device: DeviceRow, close: () => void) {
 		const { id, code } = device.lot;

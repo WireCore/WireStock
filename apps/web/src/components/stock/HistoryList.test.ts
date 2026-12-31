@@ -247,17 +247,23 @@ it('names the batch of a booking, several with their amounts', async () => {
 });
 
 it('giving numbers to goods in stock is no correction', async () => {
+	const lot = { id: 'A', code: 'A', kind: 'serial' };
 	state.movements = [
+		// Counted by hand, and it was there.
+		{
+			...move,
+			id: 'right',
+			type: 'adjust',
+			quantity: '0',
+			parts: [{ lot, quantity: '0' }],
+		},
 		{
 			...move,
 			type: 'adjust',
 			quantity: '0',
 			parts: [
 				{ lot: null, quantity: '-1' },
-				{
-					lot: { id: 'A', code: 'A', kind: 'serial' },
-					quantity: '1',
-				},
+				{ lot, quantity: '1' },
 			],
 		},
 	];
@@ -269,9 +275,9 @@ it('giving numbers to goods in stock is no correction', async () => {
 		},
 	});
 	await flushPromises();
-	expect(wrapper.find('tbody tr').text()).toContain(
-		i18n.global.t('history.types.identify')
-	);
+	const [right, naming] = wrapper.findAll('tbody tr').map((r) => r.text());
+	expect(right).toContain(i18n.global.t('history.types.adjust'));
+	expect(naming).toContain(i18n.global.t('history.types.identify'));
 });
 
 it('a booking of many devices shows a few, the others on request', async () => {

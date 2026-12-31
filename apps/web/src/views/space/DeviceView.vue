@@ -11,6 +11,7 @@
 		ClipboardList,
 		Import,
 		PackageMinus,
+		PackageOpen,
 		PackagePlus,
 		Pencil,
 		QrCode,
@@ -29,15 +30,17 @@
 	import ProductTile from '../../components/stock/ProductTile.vue';
 	import {
 		deviceQuery,
+		oneCodeProblem,
 		placeText,
 		renameDeviceMutation,
+		splitCodes,
 	} from '../../lib/devices';
 	import { errorText } from '../../lib/errorText';
 	import { gql, type GqlError } from '../../lib/graphql';
 	import { download } from '../../lib/imports';
 	import { labelsPdf, type LabelFormat } from '../../lib/labels';
 	import { dayText, isNaming, lotTraceQuery } from '../../lib/lots';
-	import { canBook, dateTimeText } from '../../lib/stock';
+	import { canBook, dateTimeText, localDayText } from '../../lib/stock';
 	import { spaceKey } from './context';
 
 	const { t, locale } = useI18n();
@@ -85,7 +88,7 @@
 				? [
 						{
 							label: t('devices.firstIn'),
-							text: dayText(first.occurredAt.slice(0, 10)),
+							text: localDayText(first.occurredAt, locale.value),
 							testId: 'device-first',
 						},
 					]
@@ -109,6 +112,7 @@
 		['identify', Barcode],
 		['adjust', ClipboardList],
 		['migration', Import],
+		['open', PackageOpen],
 	]);
 	function inSpace(spaceId: string, place: string) {
 		const name = spaces.value.find((s) => s.id === spaceId)?.name;
@@ -121,18 +125,20 @@
 			const to = m.toLocation?.name;
 			const kind = m.countSessionId
 				? 'count'
-				: isNaming(m)
+				: isNaming(m, q !== 0)
 					? 'identify'
 					: m.type;
 			// It was here before, so it came back.
 			const again = i > 0 && all.slice(0, i).some((s) => +s.quantity > 0);
 			const title =
-				kind === 'identify' || kind === 'move'
+				kind === 'identify' || kind === 'move' || kind === 'open'
 					? kind
 					: kind === 'count' || kind === 'adjust'
 						? q > 0
 							? 'found'
-							: 'missing'
+							: q < 0
+								? 'missing'
+								: 'counted'
 						: q > 0
 							? again
 								? 'back'
@@ -173,7 +179,7 @@
 			gql(renameDeviceMutation, {
 				spaceId: space.id,
 				lotId,
-				code: code.value.trim(),
+				code: splitCodes(code.value)[0]!,
 			}),
 		onSuccess: async () => {
 			for (const key of ['stock', 'movements', 'lots', 'counts'])
@@ -183,7 +189,7 @@
 		onError: (e) => (renameError.value = errorText(e)),
 	});
 	function submitRename() {
-		renameError.value = code.value.trim() ? '' : t('devices.enterOne');
+		renameError.value = oneCodeProblem(code.value);
 		if (!renameError.value && !rename.isPending.value) rename.mutate();
 	}
 

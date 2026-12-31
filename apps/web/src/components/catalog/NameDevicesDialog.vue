@@ -12,9 +12,10 @@
 		toast,
 	} from '@wirecore/wirelayer-vue';
 	import {
+		codesProblem,
 		MAX_SERIALS,
 		placeText,
-		sameCode,
+		splitCodes,
 		takenText,
 		type DeviceList,
 	} from '../../lib/devices';
@@ -39,9 +40,7 @@
 
 	const there = Math.floor(Number(props.row.quantity));
 	const serials = ref<string[]>([]);
-	const codes = computed(() =>
-		serials.value.map((c) => c.trim()).filter(Boolean)
-	);
+	const codes = computed(() => serials.value.flatMap(splitCodes));
 	const taken = ref<string[]>([]);
 	const error = ref('');
 	const problem = ref('');
@@ -51,11 +50,10 @@
 		const list = codes.value;
 		problem.value = !list.length
 			? t('devices.enterOne')
-			: list.some((c, i) => list.findIndex((o) => sameCode(o, c)) !== i)
-				? t('devices.twiceError')
-				: list.length > there
+			: codesProblem(list) ||
+				(list.length > there
 					? t('devices.more', { n: list.length, all: there })
-					: '';
+					: '');
 		if (!problem.value && !name.isPending.value) name.mutate();
 	}
 	const name = useMutation({
