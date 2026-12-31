@@ -1,0 +1,513 @@
+<script setup lang="ts">
+	import { computed, inject, ref, shallowRef, watch } from 'vue';
+	import { useI18n } from 'vue-i18n';
+	import { RouterLink, useRoute, useRouter } from 'vue-router';
+	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
+	import {
+		ArrowLeft,
+		CircleX,
+		FilePlus,
+		FileText,
+		ShoppingCart,
+		Trash2,
+	} from '@lucide/vue';
+	import { formatQuantity } from '@wirestock/client';
+	import {
+		Alert,
+		Badge,
+		Button,
+		confirm,
+		Timeline,
+		toast,
+	} from '@wirecore/wirelayer-vue';
+	import {
+		DataTable,
+		type DataTableColumn,
+	} from '@wirecore/wirelayer-vue/data-table';
+	import OrderEditor from '../../components/orders/OrderEditor.vue';
+	import TabularNum from '../../components/TabularNum.vue';
+	import { cards } from '../../lib/counts';
+	import { errorText } from '../../lib/errorText';
+	import { gql } from '../../lib/graphql';
+	import { useLeaveGuard } from '../../lib/leaveGuard';
+	import { dayText } from '../../lib/lots';
+	import {
+		cancelOrderMutation,
+		deleteOrderMutation,
+		moneyText,
+		orderBadge,
+		orderedText,
+		orderKeys,
+		orderQuery,
+		pdfLink,
+		typedAmount,
+		type DraftLine,
+		type Order,
+		type OrderLine,
+		type SavedOrder,
+	} from '../../lib/orders';
+	import { priceText } from '../../lib/prices';
+	import { canBook, dateTimeText, locationLabel } from '../../lib/stock';
+	import { vTableRoles } from '../../lib/tableRoles';
+	import { spaceKey } from './context';
+
+	const { t, locale } = useI18n();
+	const space = inject(spaceKey)!;
+	const router = useRouter();
+	const queryClient = useQueryClient();
+	const orderId = String(useRoute().params.orderId);
+	const { data, error } = useQuery({
+		// Under the orders, so whatever changes one reloads it.
+		queryKey: ['orders', space.id, 'one', orderId],
+		queryFn: () => gql(orderQuery, { spaceId: space.id, id: orderId }),
+	});
+	const order = computed(() => data.value?.order);
+	const writable = computed(() => canBook(space.role.value));
+	const draft = computed(() => order.value?.status === 'draft');
+	const editable = computed(
+		() =>
+			draft.value &&
+			writable.value &&
+			space.modules.value.includes('orders')
+	);
+
+	/// A line of a draft as it is typed.
+	function lineOf(l: OrderLine): DraftLine {
+		// The person may not see the product: then only the unit it has is known.
+		const units =
+			l.product?.units ??
+			(l.unitId
+				? [
+						{
+							id: l.unitId,
+							name: l.unitName!,
+							factor: String(
+								Number(l.quantity) / Number(l.unitQuantity)
+							),
+						},
+					]
+				: []);
+		const unit = units.find((u) => u.id === l.unitId);
+		return {
+			productId: l.productId,
+			name: l.name,
+			baseUnit: l.baseUnit,
+			units,
+			gone: l.gone,
+			on: !l.gone,
+			text: typedAmount(Number(unit ? l.unitQuantity : l.quantity)),
+			unitId: unit?.id ?? '',
+		};
+	}
+	/// The draft as it was opened: a later answer of the server does not replace
+	/// what is typed, saving then tells what changed.
+	const editing = shallowRef<{ order: Order; n: number }>();
+	const lines = ref<DraftLine[]>([]);
+	const editor = ref<{ dirty: () => boolean }>();
+	watch(
+		order,
+		(now) => {
+			if (!now || now.status !== 'draft') return;
+			const seen = editing.value;
+			if (
+				seen &&
+				(seen.order.revision === now.revision || editor.value?.dirty())
+			)
+				return;
+			lines.value = now.lines.map(lineOf);
+			editing.value = { order: now, n: (seen?.n ?? 0) + 1 };
+		},
+		{ immediate: true }
+	);
+	/// Saved: the next answer is the new start.
+	function saved({ status }: SavedOrder) {
+		if (status === 'draft') editing.value = undefined;
+	}
+	const leaving = ref(false);
+	useLeaveGuard(
+		() => !leaving.value && editable.value && !!editor.value?.dirty(),
+		() => ({
+			title: t('catalog.unsavedTitle'),
+			description: t('orders.leaveText'),
+			status: 'warn',
+			confirmLabel: t('catalog.discard'),
+			cancelLabel: t('suppliers.stay'),
+		})
+	);
+
+	const reload = async () => {
+		for (const queryKey of orderKeys(space.id))
+			await queryClient.invalidateQueries({ queryKey });
+	};
+	const remove = useMutation({
+		mutationFn: () =>
+			gql(deleteOrderMutation, {
+				spaceId: space.id,
+				id: orderId,
+				revision: order.value!.revision,
+			}),
+		onSuccess: async () => {
+			leaving.value = true;
+			toast({ type: 'success', title: t('orders.deleted') });
+			await router.push({
+				name: 'space-orders',
+				params: { id: space.id },
+			});
+			queryClient.removeQueries({
+				queryKey: ['orders', space.id, 'one', orderId],
+			});
+			await reload();
+		},
+		onError: reload,
+	});
+	const cancel = useMutation({
+		mutationFn: () =>
+			gql(cancelOrderMutation, {
+				spaceId: space.id,
+				id: orderId,
+				revision: order.value!.revision,
+			}),
+		onSettled: reload,
+	});
+	async function askRemove() {
+		if (
+			await confirm({
+				title: t('orders.deleteTitle'),
+				description: t('orders.deleteText'),
+				status: 'danger',
+				confirmLabel: t('orders.delete'),
+				cancelLabel: t('common.cancel'),
+			})
+		)
+			remove.mutate();
+	}
+	async function askCancel() {
+		if (
+			await confirm({
+				title: t('orders.cancelTitle', { number: order.value!.number }),
+				description: t('orders.cancelText'),
+				status: 'danger',
+				confirmLabel: t('orders.cancel'),
+				cancelLabel: t('orders.keep'),
+			})
+		)
+			cancel.mutate();
+	}
+	const canCancel = computed(
+		() =>
+			space.role.value === 'manager' &&
+			order.value?.status === 'ordered' &&
+			order.value.lines.every((l) => !Number(l.received))
+	);
+
+	const facts = computed(() => {
+		const o = order.value!;
+		return [
+			{ label: t('suppliers.one'), text: o.supplier.name },
+			{
+				label: t('suppliers.customerNumber'),
+				text: o.supplier.customerNumber,
+			},
+			{
+				label: t('orders.deliveryOn'),
+				text: o.deliveryOn && dayText(o.deliveryOn),
+				overdue: o.overdue,
+			},
+			{
+				label: t('orders.location'),
+				text: o.location && locationLabel(o.location),
+			},
+			{ label: t('stock.note'), text: o.note },
+		].map((f) => ({ ...f, text: f.text || '–' }));
+	});
+	const course = computed(() => {
+		const o = order.value!;
+		return [
+			{
+				at: o.cancelledAt,
+				by: o.cancelledBy,
+				key: 'cancelled',
+				icon: CircleX,
+			},
+			{
+				at: o.orderedAt,
+				by: o.orderedBy,
+				key: 'ordered',
+				icon: ShoppingCart,
+			},
+			{
+				at: o.createdAt,
+				by: o.createdBy,
+				key: 'created',
+				icon: FilePlus,
+			},
+		].flatMap(({ at, by, key, icon }) =>
+			at
+				? [
+						{
+							time: dateTimeText(at, locale.value),
+							datetime: at,
+							icon,
+							title: t(`orders.course.${key}`),
+							description: by?.name || undefined,
+						},
+					]
+				: []
+		);
+	});
+
+	const rowId = (l: OrderLine) => l.id;
+	const columns = computed<DataTableColumn<OrderLine>[]>(() => [
+		{
+			id: 'name',
+			header: t('stock.product'),
+			cellClass: 'max-sm:row-start-1 max-sm:col-span-2 wrap-anywhere',
+		},
+		{
+			id: 'quantity',
+			header: t('orders.ordered'),
+			cellClass: 'max-sm:row-start-2 max-sm:col-span-2',
+		},
+		...(draft.value
+			? []
+			: [
+					{
+						id: 'received',
+						header: t('orders.received'),
+						cellClass: 'max-sm:row-start-3 max-sm:col-span-2',
+					},
+				]),
+		...(space.prices.value
+			? [
+					{
+						id: 'price',
+						header: t('suppliers.price'),
+						cellClass: 'max-sm:row-start-4 sm:whitespace-nowrap',
+					},
+					{
+						id: 'sum',
+						header: t('orders.sum'),
+						align: 'end' as const,
+						cellClass:
+							'max-sm:row-start-4 max-sm:col-start-2 whitespace-nowrap',
+					},
+				]
+			: []),
+	]);
+	const receivedText = (l: OrderLine) =>
+		t('orders.partOf', {
+			have: formatQuantity(Number(l.received), '', locale.value).trim(),
+			all: formatQuantity(Number(l.quantity), l.baseUnit, locale.value),
+		});
+	const actionError = computed(
+		() => remove.error.value ?? cancel.error.value
+	);
+</script>
+
+<template>
+	<div class="ws-touch flex min-w-0 flex-col gap-6">
+		<div>
+			<Button as-child variant="text" size="sm"
+				><RouterLink
+					:to="{ name: 'space-orders', params: { id: space.id } }"
+					><ArrowLeft class="size-4" aria-hidden="true" />{{
+						t('orders.all')
+					}}</RouterLink
+				></Button
+			>
+		</div>
+		<Alert v-if="error" status="danger">{{ errorText(error) }}</Alert>
+		<template v-if="order">
+			<div class="flex flex-wrap items-start justify-between gap-3">
+				<div class="flex min-w-0 flex-wrap items-center gap-3">
+					<h2 class="text-lg font-semibold wrap-anywhere">
+						{{
+							order.number
+								? t('orders.title', { number: order.number })
+								: t('orders.draftFor', {
+										name: order.supplier.name,
+									})
+						}}
+					</h2>
+					<Badge
+						:variant="orderBadge[order.status]"
+						data-testid="order-state"
+						>{{ t(`orders.statuses.${order.status}`) }}</Badge
+					>
+				</div>
+				<div v-if="!editable" class="flex flex-wrap gap-2">
+					<!-- Downloads by the browser itself, so no error to show. -->
+					<Button as-child variant="outline"
+						><a
+							:href="pdfLink(space.id, order.id)"
+							download
+							data-testid="order-pdf"
+							><FileText class="size-4" aria-hidden="true" />{{
+								t('orders.pdf')
+							}}</a
+						></Button
+					>
+					<Button
+						v-if="canCancel"
+						variant="outline"
+						:leading-icon="CircleX"
+						:disabled="cancel.isPending.value"
+						data-testid="order-cancel"
+						@click="askCancel"
+						>{{ t('orders.cancel') }}</Button
+					>
+					<Button
+						v-if="draft && writable"
+						variant="outline"
+						:leading-icon="Trash2"
+						:disabled="remove.isPending.value"
+						data-testid="order-delete"
+						@click="askRemove"
+						>{{ t('orders.delete') }}</Button
+					>
+				</div>
+			</div>
+			<Alert v-if="actionError" status="danger">{{
+				errorText(actionError)
+			}}</Alert>
+			<template v-if="editable">
+				<OrderEditor
+					v-if="editing"
+					:key="editing.n"
+					ref="editor"
+					v-model:lines="lines"
+					:space-id="space.id"
+					:supplier="editing.order.supplier"
+					:order="editing.order"
+					:prices="space.prices.value"
+					:units="space.modules.value.includes('units')"
+					:shopping="space.modules.value.includes('shopping')"
+					:locations="space.locations.value"
+					@saved="saved"
+				>
+					<template #actions>
+						<Button
+							variant="outline"
+							:leading-icon="Trash2"
+							:disabled="remove.isPending.value"
+							data-testid="order-delete"
+							@click="askRemove"
+							>{{ t('orders.delete') }}</Button
+						>
+					</template>
+				</OrderEditor>
+			</template>
+			<div v-else class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+				<div v-table-roles class="flex min-w-0 flex-col gap-4">
+					<DataTable
+						:data="order.lines"
+						:columns="columns"
+						:caption="
+							t('orders.linesOf', { name: order.supplier.name })
+						"
+						:get-row-id="rowId"
+						:classes="cards"
+					>
+						<template #cell-name="{ row }">
+							<span class="flex flex-col items-start">
+								<span class="font-semibold">{{
+									row.name
+								}}</span>
+								<span
+									v-if="row.orderNumber"
+									class="text-[13px] text-muted"
+									>{{ row.orderNumber }}</span
+								>
+								<Badge v-if="row.gone" variant="outline">{{
+									t('orders.gone')
+								}}</Badge>
+							</span>
+						</template>
+						<!-- On phones the headers are not visible. -->
+						<template #cell-quantity="{ row }">
+							<span
+								class="text-muted sm:hidden"
+								aria-hidden="true"
+								>{{ t('orders.ordered') }}{{ ' ' }}</span
+							><TabularNum :text="orderedText(row)" />
+						</template>
+						<template #cell-received="{ row }">
+							<span
+								class="text-muted sm:hidden"
+								aria-hidden="true"
+								>{{ t('orders.received') }}{{ ' ' }}</span
+							><TabularNum :text="receivedText(row)" />
+						</template>
+						<template #cell-price="{ row }">
+							<TabularNum
+								:text="
+									row.price == null
+										? '–'
+										: priceText(row.price, row.baseUnit)
+								"
+							/>
+						</template>
+						<template #cell-sum="{ row }">
+							<TabularNum
+								:text="
+									row.sum == null ? '–' : moneyText(row.sum)
+								"
+							/>
+						</template>
+					</DataTable>
+					<p
+						v-if="space.prices.value"
+						class="flex flex-col items-end"
+					>
+						<span
+							>{{ t('orders.total') }}{{ ' '
+							}}<TabularNum
+								class="font-semibold"
+								data-testid="order-total"
+								:text="
+									order.total == null
+										? '–'
+										: moneyText(order.total)
+								"
+						/></span>
+						<span
+							v-if="order.unpricedLines"
+							class="text-[13px] text-muted"
+							>{{
+								t('orders.unpriced', order.unpricedLines)
+							}}</span
+						>
+					</p>
+				</div>
+				<div class="flex flex-col gap-6">
+					<section :aria-label="t('orders.delivery')">
+						<h3 class="mb-2 text-base font-semibold">
+							{{ t('orders.delivery') }}
+						</h3>
+						<dl class="flex flex-col gap-2 text-sm">
+							<div v-for="f in facts" :key="f.label">
+								<dt class="text-muted">{{ f.label }}</dt>
+								<dd class="whitespace-pre-line wrap-anywhere">
+									{{ f.text }}
+									<Badge v-if="f.overdue" variant="danger">{{
+										t('orders.overdue')
+									}}</Badge>
+								</dd>
+							</div>
+						</dl>
+					</section>
+					<section :aria-label="t('orders.courseTitle')">
+						<h3 class="mb-2 text-base font-semibold">
+							{{ t('orders.courseTitle') }}
+						</h3>
+						<Timeline
+							:items="course"
+							:label="t('orders.courseTitle')"
+							data-testid="order-course"
+						/>
+					</section>
+				</div>
+			</div>
+		</template>
+	</div>
+</template>

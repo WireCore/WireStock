@@ -295,7 +295,21 @@
 			? formatQuantity(Number(r.quantity), unitOf(r), locale.value).trim()
 			: '';
 	const automatic = (r: ShoppingRow) => !!r.source && r.source !== 'manual';
-	/// Why an automatic line is on the list.
+	/// Why an automatic line is on the list, and what is on its way.
+	const about = (r: ShoppingRow) =>
+		[
+			reason(r),
+			r.onOrder &&
+				t('orders.onOrder', {
+					amount: formatQuantity(
+						Number(r.onOrder),
+						unitOf(r),
+						locale.value
+					),
+				}),
+		]
+			.filter(Boolean)
+			.join(', ');
 	function reason(r: ShoppingRow) {
 		if (r.source === 'almostEmpty') return t('shopping.almostEmpty');
 		if (r.source !== 'minStock' || r.minQuantity == null) return '';
@@ -402,9 +416,10 @@
 						>
 							<span class="font-semibold">{{ row.name }}</span>
 							<TabularNum
-								v-if="reason(row)"
+								v-if="about(row)"
 								class="text-[13px] text-muted"
-								:text="reason(row)"
+								data-testid="shopping-about"
+								:text="about(row)"
 							/>
 						</span>
 						{{ ' ' }}

@@ -10,6 +10,7 @@
 		PackagePlus,
 		QrCode,
 		ScanBarcode,
+		ShoppingCart,
 		Upload,
 	} from '@lucide/vue';
 	import {
@@ -96,8 +97,8 @@
 		...(shopping.value
 			? [{ name: 'space-shopping', label: t('shopping.tab') }]
 			: []),
-		...(orders.value
-			? [{ name: 'space-suppliers', label: t('suppliers.tab') }]
+		...(orders.value || space.value?.hasOrders
+			? [{ name: 'space-orders', label: t('orders.tab') }]
 			: []),
 		...(space.value?.modules.includes('batches')
 			? [{ name: 'space-batches', label: t('lots.tab') }]
@@ -134,6 +135,9 @@
 			'space-assignments',
 			'space-device',
 			'space-suppliers',
+			'space-orders',
+			'space-order-new',
+			'space-order',
 		].includes(String(route.name))
 	);
 	const changes = computed(
@@ -146,6 +150,10 @@
 		const name = String(route.name);
 		if (name === 'space-count') return 'space-counts';
 		if (name === 'space-batch') return 'space-batches';
+		if (
+			['space-suppliers', 'space-order-new', 'space-order'].includes(name)
+		)
+			return 'space-orders';
 		if (name === 'space-device') return 'catalog';
 		return ['space-import', 'space-labels', 'space-location'].includes(name)
 			? 'space'
@@ -174,6 +182,9 @@
 				...(assignments.value ? (['assignments'] as const) : []),
 				...(orders.value || space.value?.hasSuppliers
 					? (['suppliers'] as const)
+					: []),
+				...(orders.value || space.value?.hasOrders
+					? (['orders'] as const)
 					: []),
 			] as const
 		).map((kind) => ({
@@ -304,7 +315,10 @@
 					(route.name === 'space-counts' &&
 						tabRole === 'manager' &&
 						space.modules.includes('inventory')) ||
-					(route.name === 'space-assignments' && writable && issuing)
+					(route.name === 'space-assignments' &&
+						writable &&
+						issuing) ||
+					(route.name === 'space-orders' && writable && orders)
 				"
 				#actions
 			>
@@ -316,6 +330,15 @@
 					data-testid="issue-device"
 					@click="issue = {}"
 					>{{ t('assignments.issueTitle') }}</Button
+				>
+				<Button v-else-if="route.name === 'space-orders'" as-child
+					><RouterLink
+						:to="{ name: 'space-order-new', params: { id } }"
+						data-testid="order-new"
+						><ShoppingCart class="size-4" aria-hidden="true" />{{
+							t('orders.new')
+						}}</RouterLink
+					></Button
 				>
 				<Button
 					v-else-if="ownPage"

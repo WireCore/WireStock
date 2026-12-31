@@ -279,7 +279,7 @@ export type LocationRow = {
 };
 
 /// "House / Kitchen / Box" for a location.
-export const locationLabel = (l: LocationRow) =>
+export const locationLabel = (l: Pick<LocationRow, 'name' | 'path'>) =>
 	[...(l.path ?? []).map((p) => p.name), l.name].join(' / ');
 
 /// The locations in tree order, each with its depth.

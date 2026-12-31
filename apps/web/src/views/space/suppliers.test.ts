@@ -131,6 +131,7 @@ async function open(path = '/s/s1/orders/suppliers') {
 					...[
 						['', 'space'],
 						['shopping', 'space-shopping'],
+						['orders', 'space-orders'],
 						['batches', 'space-batches'],
 						['history', 'space-history'],
 						['catalog', 'catalog'],
@@ -286,9 +287,7 @@ describe('the page', () => {
 	it('is a tab with the module, and the export stays without it', async () => {
 		const { wrapper } = await open();
 		expect(has('supplier-search')).toBe(true);
-		expect(body.get('[aria-current="page"]').text()).toBe(
-			t('suppliers.tab')
-		);
+		expect(body.get('[aria-current="page"]').text()).toBe(t('orders.tab'));
 		expect(all('supplier-row').map((r) => tidy(r.text()))).toEqual([
 			'Cable & Cono items',
 			'Nord1 item',
@@ -299,7 +298,7 @@ describe('the page', () => {
 		const off = await open();
 		expect(has('supplier-search')).toBe(false);
 		expect(sent('Suppliers')).toHaveLength(1);
-		expect(document.body.textContent).not.toContain(t('suppliers.tab'));
+		expect(document.body.textContent).not.toContain(t('orders.tab'));
 		await off.router.push('/s/s1');
 		await flushPromises();
 		await click('export');

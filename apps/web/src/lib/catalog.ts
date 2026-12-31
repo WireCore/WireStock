@@ -406,6 +406,8 @@ export const mergePreviewQuery = graphql(`
 				keep
 				drop
 			}
+			sharedDrafts
+			sharedOrders
 		}
 	}
 `);

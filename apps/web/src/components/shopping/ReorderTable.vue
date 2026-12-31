@@ -56,9 +56,9 @@
 		queryFn: () => gql(lowStockQuery, { spaceId: props.spaceId }),
 	});
 
-	/// Products that were unticked, and amounts that were typed, by product. The
+	/// What a person ticked or unticked, and amounts that were typed, by product. The
 	/// unit stays with the text: a changed list line must not give it another.
-	const skipped = ref(new Set<string>());
+	const ticks = ref(new Map<string, boolean>());
 	const typed = ref(
 		new Map<
 			string,
@@ -116,7 +116,12 @@
 					!!entry &&
 					!!edit &&
 					orderBase !== Number(entry.quantity ?? 0),
-				ticked: !entry && !skipped.value.has(product.id),
+				onOrder: Number(low.onOrder),
+				// Open orders cover it: only when a person ticks it.
+				ticked:
+					!entry &&
+					(ticks.value.get(product.id) ??
+						Number(low.suggestedQuantity) > 0),
 			};
 		})
 	);
@@ -157,11 +162,6 @@
 	const quantityText = (n: number, r: Row) =>
 		formatQuantity(n, r.product.baseUnit, locale.value);
 	const share = (r: Row) => Math.max(0, r.onHand / r.min);
-
-	function tick(id: string, on: boolean) {
-		if (on) skipped.value.delete(id);
-		else skipped.value.add(id);
-	}
 
 	const put = useMutation({
 		mutationFn: async (list: Row[]) => {
@@ -268,7 +268,7 @@
 							base: 'min-h-11 min-w-11 items-center',
 						}"
 						data-testid="reorder-tick"
-						@update:checked="(on) => tick(row.id, on === true)"
+						@update:checked="(on) => ticks.set(row.id, on === true)"
 					/>
 					<!-- Keeps the names in line with those that have a tick. -->
 					<span
@@ -314,6 +314,16 @@
 								})
 							"
 					/></span>
+					<TabularNum
+						v-if="row.onOrder"
+						class="text-[13px] text-muted"
+						data-testid="reorder-on-order"
+						:text="
+							t('orders.onOrder', {
+								amount: quantityText(row.onOrder, row),
+							})
+						"
+					/>
 					<Progress
 						size="xs"
 						hide-label

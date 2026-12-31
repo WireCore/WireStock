@@ -10,6 +10,7 @@
 		EmptyState,
 		Input,
 	} from '@wirecore/wirelayer-vue';
+	import OrdersNav from '../../components/orders/OrdersNav.vue';
 	import SupplierForm from '../../components/suppliers/SupplierForm.vue';
 	import { useDebounced } from '../../lib/debounced';
 	import { errorText } from '../../lib/errorText';
@@ -70,7 +71,8 @@
 		t('errors.reasons.MODULE_OFF')
 	}}</Alert>
 	<div v-else class="flex min-w-0 flex-col gap-5">
-		<h2 class="text-lg font-semibold">{{ t('suppliers.title') }}</h2>
+		<OrdersNav :space-id="space.id" />
+		<h2 class="sr-only">{{ t('suppliers.title') }}</h2>
 		<EmptyState
 			v-if="data && !term && !suppliers.length && !open"
 			variant="dashed"

@@ -254,6 +254,31 @@
 						}}</Alert
 					>
 					<Alert
+						v-if="
+							kept &&
+							(preview?.mergePreview.sharedDrafts ||
+								preview?.mergePreview.sharedOrders)
+						"
+						status="info"
+						data-testid="merge-orders"
+						><p v-if="preview.mergePreview.sharedDrafts">
+							{{
+								t(
+									'merge.drafts',
+									preview.mergePreview.sharedDrafts
+								)
+							}}
+						</p>
+						<p v-if="preview.mergePreview.sharedOrders">
+							{{
+								t(
+									'merge.orders',
+									preview.mergePreview.sharedOrders
+								)
+							}}
+						</p></Alert
+					>
+					<Alert
 						v-if="batches.length"
 						status="warn"
 						:title="t('merge.batchSuppliers')"

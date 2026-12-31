@@ -13,6 +13,7 @@ export const shoppingListQuery = graphql(`
 			source
 			onHand
 			minQuantity
+			onOrder
 			checkedAt
 			revision
 			product {
@@ -58,6 +59,7 @@ export const lowStockQuery = graphql(`
 			}
 			onHand
 			minQuantity
+			onOrder
 			suggestedQuantity
 			suggestedUnit {
 				id
@@ -114,6 +116,8 @@ export type ShoppingRow = {
 	/// Automatic lines only: the stock and the minimum, in base units.
 	onHand?: string | null;
 	minQuantity?: string | null;
+	/// On open orders, in base units; null without any.
+	onOrder?: string | null;
 	checkedAt?: string | null;
 	revision: number;
 	product?: {

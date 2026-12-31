@@ -96,10 +96,28 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 									import('./views/space/ShoppingTab.vue'),
 							},
 							{
+								path: 'orders',
+								name: 'space-orders',
+								component: () =>
+									import('./views/space/OrdersTab.vue'),
+							},
+							{
+								path: 'orders/new',
+								name: 'space-order-new',
+								component: () =>
+									import('./views/space/NewOrderView.vue'),
+							},
+							{
 								path: 'orders/suppliers',
 								name: 'space-suppliers',
 								component: () =>
 									import('./views/space/SuppliersTab.vue'),
+							},
+							{
+								path: 'orders/:orderId',
+								name: 'space-order',
+								component: () =>
+									import('./views/space/OrderView.vue'),
 							},
 							{
 								path: 'history',
