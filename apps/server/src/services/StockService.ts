@@ -49,6 +49,7 @@ import {
 	withCodes,
 } from './ProductService.js';
 import { lockSpace } from './SpaceService.js';
+import { setLotSupplier } from './SupplierService.js';
 
 type Tx = Prisma.TransactionClient;
 type Decimal = Prisma.Decimal;
@@ -111,6 +112,8 @@ export type BookingInput = {
 	lotCode?: string | null;
 	/// To receive or identify devices: one serial number for each.
 	lotCodes?: string[] | null;
+	/// To receive a lot: who it came from.
+	supplierId?: string | null;
 	/// A `Decimal` scalar string.
 	quantity?: string | null;
 	/// `quantity` is in this unit of the product.
@@ -1142,6 +1145,11 @@ function checked(input: BookingInput) {
 		'lot'
 	);
 	need(
+		input.supplierId == null ||
+			(input.type === 'receive' && (lotId ?? code ?? lotCodes) != null),
+		'supplierId'
+	);
+	need(
 		!lotIds ||
 			((input.type === 'consume' || input.type === 'move') &&
 				!input.stockItemId &&
@@ -1270,6 +1278,8 @@ export async function bookIn(
 	}
 	const lots = await lotsOf(tx, product, input);
 	const [lot = null] = lots;
+	if (input.supplierId)
+		await setLotSupplier(tx, spaceId, lots, input.supplierId);
 	const identify = input.type === 'identify';
 	if (
 		picked &&
@@ -1613,6 +1623,7 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 			lotIds: input.lotIds ?? undefined,
 			lotCode: input.lotCode?.trim(),
 			lotCodes: input.lotCodes?.map((c) => c.trim()),
+			supplierId: input.supplierId ?? undefined,
 			shoppingItemId: link?.id,
 			unitId: unitId ?? undefined,
 			unitFactor:

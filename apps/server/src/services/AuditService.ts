@@ -14,6 +14,7 @@ export type Change = {
 	area: AuditArea;
 	kind:
 		| 'product'
+		| 'supplier'
 		| 'import'
 		| 'location'
 		| 'count'

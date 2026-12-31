@@ -76,6 +76,12 @@ const TEXTS: Record<
 			'product.create': 'Artikel angelegt',
 			'product.delete': 'Artikel gelöscht',
 			'product.merge': 'Mit {merged} zusammengeführt',
+			'supplier.create': 'Lieferant angelegt',
+			'supplier.delete': 'Lieferant gelöscht',
+			'supplier.assign': 'Artikel {product} zugeordnet',
+			'supplier.entry': 'Artikel {product}',
+			'supplier.unassign': 'Artikel {product} nicht mehr zugeordnet',
+			'supplier.prefer': 'Bevorzugt für den Artikel {product}',
 			'location.create': 'Ort angelegt',
 			'location.delete': 'Ort gelöscht',
 			'count.start': 'Inventur gestartet',
@@ -106,6 +112,12 @@ const TEXTS: Record<
 			manufacturerNumber: 'Herstellernummer',
 			shelfLifeDays: 'Haltbarkeit',
 			openedLifeDays: 'Haltbarkeit nach dem Öffnen',
+			customerNumber: 'Kundennummer',
+			email: 'E-Mail für Bestellungen',
+			leadTimeDays: 'Übliche Lieferzeit',
+			orderNumber: 'Bestellnummer',
+			price: 'Preis',
+			entryLeadTimeDays: 'Lieferzeit',
 			tracking: 'Verfolgung',
 			serial: 'Seriennummer',
 			unit: 'Einheit',
@@ -210,6 +222,12 @@ const TEXTS: Record<
 			'product.create': 'Product created',
 			'product.delete': 'Product deleted',
 			'product.merge': 'Merged with {merged}',
+			'supplier.create': 'Supplier created',
+			'supplier.delete': 'Supplier deleted',
+			'supplier.assign': 'Product {product} assigned',
+			'supplier.entry': 'Product {product}',
+			'supplier.unassign': 'Product {product} no longer assigned',
+			'supplier.prefer': 'Preferred for the product {product}',
 			'location.create': 'Location created',
 			'location.delete': 'Location deleted',
 			'count.start': 'Stock count started',
@@ -240,6 +258,12 @@ const TEXTS: Record<
 			manufacturerNumber: 'Manufacturer number',
 			shelfLifeDays: 'Shelf life',
 			openedLifeDays: 'Shelf life after opening',
+			customerNumber: 'Customer number',
+			email: 'E-mail for orders',
+			leadTimeDays: 'Usual lead time',
+			orderNumber: 'Order number',
+			price: 'Price',
+			entryLeadTimeDays: 'Lead time',
 			tracking: 'Tracking',
 			serial: 'Serial number',
 			unit: 'Unit',
@@ -354,6 +378,12 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 		new Intl.NumberFormat(locale, { maximumFractionDigits: 3 }).format(
 			Number(n)
 		);
+	const euro = (price: unknown) =>
+		new Intl.NumberFormat(locale, {
+			style: 'currency',
+			currency: 'EUR',
+			maximumFractionDigits: 4,
+		}).format(Number(price));
 	const plural = ([one, many]: [string, string], n: unknown) =>
 		n === 1 ? one : many.replace('{n}', number(n));
 	const name = entry.targetName || w.goneAccount;
@@ -363,7 +393,7 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 			return field === 'parent' ? w.top : '–';
 		if (typeof v === 'boolean') return v ? w.yes : w.no;
 		if (typeof v === 'number') {
-			return field.endsWith('LifeDays')
+			return /(Life|Time)Days$/.test(field)
 				? `${number(v)} ${v === 1 ? w.days[0] : w.days[1]}`
 				: number(v);
 		}
@@ -377,6 +407,8 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 			const amount = `${number(v.amount)} ${v.unit}`;
 			return v.name === undefined ? amount : `${v.name} = ${amount}`;
 		}
+		if (isFields(v) && 'price' in v && 'unit' in v)
+			return `${euro(v.price)} / ${String(v.unit)}`;
 		return JSON.stringify(v);
 	}
 	const fill = (text: string) =>
@@ -460,6 +492,9 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 				),
 		];
 		what.push([fill(sentence), ...more].filter(Boolean).join(', '));
+		// What the entry of the product says at this supplier.
+		if (kind === 'supplier')
+			what.push(...fields.filter((f) => f !== 'product').flatMap(change));
 	} else {
 		if (!['update', 'move'].includes(action)) what.push(action);
 		what.push(...fields.flatMap(change));

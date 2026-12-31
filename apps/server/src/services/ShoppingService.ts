@@ -282,6 +282,7 @@ export async function check(
 		expiresOn?: Date | null;
 		lotCode?: string | null;
 		lotCodes?: string[] | null;
+		supplierId?: string | null;
 		occurredAt?: Date | null;
 		sentAt?: Date | null;
 	} | null
@@ -331,6 +332,7 @@ export async function check(
 			expiresOn: receive.expiresOn,
 			lotCode: receive.lotCode,
 			lotCodes: receive.lotCodes,
+			supplierId: receive.supplierId,
 			occurredAt: receive.occurredAt,
 			sentAt: receive.sentAt,
 		},

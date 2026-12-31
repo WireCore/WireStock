@@ -3,6 +3,7 @@ import type { Readable } from 'node:stream';
 import prisma from '../database.js';
 import {
 	assertCatalogRole,
+	canSeePrices,
 	visibleProductFilter,
 } from '../graphql/policies/product.policy.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
@@ -66,7 +67,7 @@ export function registerExportRoutes(app: FastifyInstance): void {
 			throw new HttpError(400, ErrorCodes.VALIDATION);
 		}
 		const locale = fileLocale(user, requested);
-		const { productWhere, name } = await asHttp(
+		const { productWhere, prices, name } = await asHttp(
 			(async () => {
 				const ownerKey = await assertCatalogRole(
 					{ user, prisma },
@@ -82,6 +83,7 @@ export function registerExportRoutes(app: FastifyInstance): void {
 						{ user, prisma },
 						ownerKey
 					),
+					prices: await canSeePrices({ user, prisma }, ownerKey),
 					name: space.name,
 				};
 			})()
@@ -97,6 +99,7 @@ export function registerExportRoutes(app: FastifyInstance): void {
 			kind: kind as ExportKind,
 			locale,
 			productWhere,
+			prices,
 		});
 		return sendCsv(reply, filename, stream);
 	});

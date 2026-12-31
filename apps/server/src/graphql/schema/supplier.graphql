@@ -1,0 +1,154 @@
+"""
+A net price in EUR for one base unit, as a string: 0 or more, up to 14 integer
+and 4 fraction digits.
+"""
+scalar Price
+
+"Where products are bought. It belongs to the catalog, like the products."
+type Supplier {
+	id: ID!
+	name: String!
+	"The number they know us by."
+	customerNumber: String
+	"Where orders go."
+	email: String
+	leadTimeDays: Int
+	"Of the products the caller may see."
+	productCount: Int!
+	revision: Int!
+}
+
+type SupplierList {
+	"By name."
+	suppliers: [Supplier!]!
+	"More match."
+	hasMore: Boolean!
+}
+
+"A product at a supplier; one entry for each pair."
+type SupplierProduct {
+	supplier: Supplier!
+	product: Product!
+	"The supplier's number of the product."
+	orderNumber: String
+	"Null also for a caller without Space.canSeePrices."
+	price: Price
+	"Null: that of the supplier."
+	leadTimeDays: Int
+	"At most one supplier of a product is."
+	preferred: Boolean!
+}
+
+type SupplierProductList {
+	"Of a supplier by product name; of a product the preferred one first, then by name."
+	entries: [SupplierProduct!]!
+	"There are more."
+	hasMore: Boolean!
+}
+
+"What a batch says of its supplier, also once that is deleted."
+type LotSupplier {
+	id: ID!
+	name: String!
+}
+
+input CreateSupplierInput {
+	"1 to 255 characters, unique in the catalog whatever the case (SUPPLIER_TAKEN)."
+	name: String!
+	customerNumber: String
+	"One address (reason EMAIL)."
+	email: String
+	"0 to 365."
+	leadTimeDays: Int
+}
+
+"Absent fields stay; null clears an optional field."
+input UpdateSupplierInput {
+	name: String
+	customerNumber: String
+	email: String
+	leadTimeDays: Int
+	"The revision the client saw; a stale one gives CONFLICT."
+	revision: Int!
+}
+
+"Absent fields stay; null clears."
+input SupplierProductInput {
+	supplierId: ID!
+	productId: ID!
+	orderNumber: String
+	price: Price
+	"0 to 365."
+	leadTimeDays: Int
+}
+
+extend type Space {
+	"The caller manages a space of this catalog or is an owner or admin of its organization. For everybody else prices are null."
+	canSeePrices: Boolean!
+	"The catalog has suppliers, also with the module orders off: there is something to export."
+	hasSuppliers: Boolean!
+}
+
+extend type Lot {
+	"Who the batch came from. Null too where the lot is in a space the caller may not read."
+	supplier: LotSupplier
+}
+
+# All of them need the module orders in the space (reason MODULE_OFF).
+extend type Query {
+	"""
+	Viewer. search looks into the name. take: 1 to 200. File: GET
+	/api/v1/spaces/:id/export/suppliers.csv, also with the module off.
+	"""
+	suppliers(
+		spaceId: ID!
+		search: String
+		take: Int = 50
+		skip: Int = 0
+	): SupplierList!
+	"Viewer."
+	supplier(spaceId: ID!, id: ID!): Supplier!
+	"""
+	Viewer. The products of a supplier or the suppliers of a product: exactly one of
+	supplierId and productId. Only products the caller may see. take: 1 to 200.
+	"""
+	supplierProducts(
+		spaceId: ID!
+		supplierId: ID
+		productId: ID
+		take: Int = 50
+		skip: Int = 0
+	): SupplierProductList!
+}
+
+extend type Mutation {
+	"Manager, like the edits of a product; so are all below."
+	createSupplier(spaceId: ID!, input: CreateSupplierInput!): Supplier!
+	updateSupplier(
+		spaceId: ID!
+		id: ID!
+		input: UpdateSupplierInput!
+	): Supplier!
+	"Its products lose it; batches keep its name."
+	deleteSupplier(spaceId: ID!, id: ID!, revision: Int!): Boolean!
+	"""
+	Assigns the product to the supplier, or changes the entry there is. The first
+	supplier of a product becomes the preferred one.
+	"""
+	setSupplierProduct(
+		spaceId: ID!
+		input: SupplierProductInput!
+	): SupplierProduct!
+	"False: it was not assigned. No other supplier becomes the preferred one by it."
+	removeSupplierProduct(
+		spaceId: ID!
+		supplierId: ID!
+		productId: ID!
+	): Boolean!
+	"NOT_FOUND unless the product is assigned to the supplier."
+	setPreferredSupplier(
+		spaceId: ID!
+		supplierId: ID!
+		productId: ID!
+	): SupplierProduct!
+}

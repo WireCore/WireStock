@@ -125,13 +125,13 @@ async function currentView(
 	};
 }
 
-function text(value: string, what: string, max: number): string {
+export function text(value: string, what: string, max: number): string {
 	const trimmed = value.trim();
 	if (!trimmed || trimmed.length > max) invalid(`Invalid ${what}`);
 	return trimmed;
 }
 
-const optionalText = (
+export const optionalText = (
 	value: string | null | undefined,
 	what: string,
 	max: number
@@ -720,6 +720,9 @@ export async function deleteProduct(
 				throw conflictError(await currentView(product, tx));
 			}
 			await tx.productCode.deleteMany({
+				where: { productId: product.id },
+			});
+			await tx.supplierProduct.deleteMany({
 				where: { productId: product.id },
 			});
 			await recordProduct(tx, by, product, { action: 'delete' });

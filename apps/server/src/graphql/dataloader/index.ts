@@ -9,7 +9,10 @@ import {
 	withCodes,
 } from '../../services/ProductService.js';
 import type { User } from '../context.js';
-import { visibleProductFilter } from '../policies/product.policy.js';
+import {
+	canSeePrices,
+	visibleProductFilter,
+} from '../policies/product.policy.js';
 
 /// The DataLoaders of one request; every resolver that would query per parent
 /// goes through one of them.
@@ -108,6 +111,20 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 			const lots = new Map(rows.map((l) => [l.id, l]));
 			return ids.map((id) => lots.get(id) ?? null);
 		}),
+		/// Id and name of suppliers, also of deleted ones.
+		suppliers: new DataLoader(async (ids: readonly string[]) => {
+			const rows = await prisma.supplier.findMany({
+				where: { id: { in: [...ids] } },
+				select: { id: true, name: true },
+			});
+			return ids.map((id) => rows.find((s) => s.id === id) ?? null);
+		}),
+		/// `canSeePrices` by catalog.
+		seesPrices: new DataLoader((ownerKeys: readonly string[]) =>
+			Promise.all(
+				ownerKeys.map((key) => canSeePrices({ prisma, user }, key))
+			)
+		),
 		/// Who had the device, by the booking of the issue or return.
 		assignmentByMovement: new DataLoader(async (ids: readonly string[]) => {
 			const found = await byMovement(ids);

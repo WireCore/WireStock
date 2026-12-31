@@ -14,12 +14,14 @@ import { shoppingResolvers } from './resolvers/shopping.resolver.js';
 import { settingsResolvers } from './resolvers/settings.resolver.js';
 import { spaceResolvers } from './resolvers/space.resolver.js';
 import { stockResolvers } from './resolvers/stock.resolver.js';
-import { DateScalar, DateTime, Decimal, JSONScalar } from './scalars.js';
+import { supplierResolvers } from './resolvers/supplier.resolver.js';
+import { DateScalar, DateTime, Decimal, JSONScalar, Price } from './scalars.js';
 
 export const resolvers = {
 	DateTime,
 	Date: DateScalar,
 	Decimal,
+	Price,
 	JSON: JSONScalar,
 	...meResolvers,
 	...spaceResolvers,
@@ -30,7 +32,9 @@ export const resolvers = {
 	...countResolvers,
 	...auditResolvers,
 	...assignmentResolvers,
+	...supplierResolvers,
 	...settingsResolvers,
+	Space: { ...spaceResolvers.Space, ...supplierResolvers.Space },
 	Query: {
 		...meResolvers.Query,
 		...spaceResolvers.Query,
@@ -47,6 +51,7 @@ export const resolvers = {
 		...countResolvers.Query,
 		...auditResolvers.Query,
 		...assignmentResolvers.Query,
+		...supplierResolvers.Query,
 	},
 	Mutation: {
 		...(meResolvers as { Mutation?: object }).Mutation,
@@ -62,5 +67,6 @@ export const resolvers = {
 		...countResolvers.Mutation,
 		...lotResolvers.Mutation,
 		...assignmentResolvers.Mutation,
+		...supplierResolvers.Mutation,
 	},
 } as unknown as IResolvers;

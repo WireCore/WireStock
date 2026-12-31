@@ -5,13 +5,15 @@ import { personByMovement, shownNames } from './AssignmentService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { expiryOf, partsOf } from './StockService.js';
 
-export type ExportKind = 'products' | 'stock' | 'movements' | 'assignments';
+export type ExportKind =
+	'products' | 'stock' | 'movements' | 'assignments' | 'suppliers';
 export type ExportLocale = 'de' | 'en';
 export const EXPORT_KINDS: readonly string[] = [
 	'products',
 	'stock',
 	'movements',
 	'assignments',
+	'suppliers',
 ];
 
 export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
@@ -94,6 +96,16 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Returned to',
 			'Note',
 		],
+		suppliers: [
+			'Supplier',
+			'Customer number',
+			'E-mail for orders',
+			'Usual lead time in days',
+			'Product',
+			'Order number',
+			'Lead time in days',
+			'Preferred',
+		],
 	},
 	de: {
 		products: [
@@ -144,12 +156,28 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Zurück nach',
 			'Notiz',
 		],
+		suppliers: [
+			'Lieferant',
+			'Kundennummer',
+			'E-Mail für Bestellungen',
+			'Übliche Lieferzeit in Tagen',
+			'Artikel',
+			'Bestellnummer',
+			'Lieferzeit in Tagen',
+			'Bevorzugt',
+		],
 	},
 };
 
 /// Two more columns of `stock` and `movements`, once the owner has lots.
 const lotHeaders = (locale: ExportLocale) =>
 	locale === 'de' ? ['Charge', 'Seriennummer'] : ['Batch', 'Serial number'];
+
+/// Two more of `suppliers`, for those who may see prices.
+const priceHeaders = (locale: ExportLocale) =>
+	locale === 'de'
+		? ['Nettopreis in EUR', 'Preis je']
+		: ['Net price in EUR', 'Price per'];
 
 /// A formatted quantity: a number, so a leading minus is not a formula.
 class Num {
@@ -262,8 +290,10 @@ export async function exportCsv(args: {
 	kind: ExportKind;
 	locale: ExportLocale;
 	productWhere: Prisma.ProductWhereInput;
+	/// `canSeePrices`: without it no column says a price.
+	prices: boolean;
 }): Promise<Readable> {
-	const { spaceId, kind, locale, productWhere } = args;
+	const { spaceId, kind, locale, productWhere, prices } = args;
 	const space = await prisma.space.findUniqueOrThrow({
 		where: { id: spaceId },
 		select: { timezone: true },
@@ -309,6 +339,7 @@ export async function exportCsv(args: {
 			line([
 				...HEADERS[locale][kind],
 				...(withLots ? lotHeaders(locale) : []),
+				...(kind === 'suppliers' && prices ? priceHeaders(locale) : []),
 			])
 		);
 		if (kind === 'products') {
@@ -405,6 +436,61 @@ export async function exportCsv(args: {
 						path(a.returned?.toLocationId ?? null),
 						a.note,
 					]);
+				}
+			}
+		} else if (kind === 'suppliers') {
+			const where = {
+				...ownerWhere(await ownerOfSpace(spaceId)),
+				deletedAt: null,
+			};
+			for await (const batch of pages((cursor) =>
+				prisma.supplier.findMany({
+					where,
+					orderBy: { id: 'asc' },
+					take: BATCH,
+					...(cursor && { cursor, skip: 1 }),
+				})
+			)) {
+				for (const s of batch) {
+					const own = [
+						s.name,
+						s.customerNumber,
+						s.email,
+						s.leadTimeDays,
+					];
+					let empty = true;
+					for await (const entries of pages((cursor) =>
+						prisma.supplierProduct.findMany({
+							where: { supplierId: s.id, product: productWhere },
+							include: { product: true },
+							orderBy: { id: 'asc' },
+							take: BATCH,
+							...(cursor && { cursor, skip: 1 }),
+						})
+					)) {
+						for (const e of entries) {
+							empty = false;
+							yield line([
+								...own,
+								e.product.name,
+								e.orderNumber,
+								e.leadTimeDays,
+								e.preferred
+									? locale === 'de'
+										? 'ja'
+										: 'yes'
+									: '',
+								...(prices
+									? [f.num(e.price), e.product.baseUnit]
+									: []),
+							]);
+						}
+					}
+					if (empty)
+						yield line([
+							...own,
+							...Array<null>(prices ? 6 : 4).fill(null),
+						]);
 				}
 			}
 		} else {

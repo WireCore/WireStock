@@ -15,7 +15,8 @@ import { isOrgAdmin } from './space.policy.js';
 ///   with the whole catalog, like an import). Never of another owner;
 /// - who joins or leaves the organization and its teams: its owners and admins.
 /// Who changed a product in a space they cannot read stays unnamed, except to
-/// the owner and the members of the organization.
+/// the owner and the members of the organization. Changes name prices: whoever
+/// manages a space of the catalog passes `canSeePrices`.
 export async function auditView(
 	ctx: Pick<Context, 'user' | 'prisma'>,
 	spaceId: string

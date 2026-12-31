@@ -10,7 +10,12 @@ import { moduleSelect, withModules } from '../../services/modules.js';
 import { ErrorCodes } from '../../utils/ErrorCodes.js';
 import type { Context } from '../context.js';
 import { gqlError } from '../errors.js';
-import { assertSpaceRole, roleOf, roleSelect } from './space.policy.js';
+import {
+	assertSpaceRole,
+	isOrgAdmin,
+	roleOf,
+	roleSelect,
+} from './space.policy.js';
 
 type PolicyContext = Pick<Context, 'user' | 'prisma'>;
 
@@ -55,6 +60,26 @@ export const readableSpaceIds = async (
 	ctx: PolicyContext,
 	ownerKey: OwnerKey
 ) => (await readableSpaces(ctx, ownerKey)).map((s) => s.id);
+
+/// Whether the caller may see and set prices of the catalog: they manage a space
+/// of it, or are an owner or admin of its organization. The one rule for every
+/// price; whoever may not gets null, and no column in a file.
+export async function canSeePrices(ctx: PolicyContext, ownerKey: OwnerKey) {
+	const userId = ctx.user?.id;
+	if (!userId) return false;
+	const { ownerUserId, organizationId } = ownerWhere(ownerKey);
+	if (ownerUserId === userId) return true;
+	const member =
+		organizationId &&
+		(await ctx.prisma.member.findUnique({
+			where: { organizationId_userId: { organizationId, userId } },
+			select: { role: true },
+		}));
+	return (
+		isOrgAdmin(member ? member.role : undefined) ||
+		(await readableSpaces(ctx, ownerKey)).some((s) => s.role === 'manager')
+	);
+}
 
 /// The products of `ownerKey` the caller may see, live and deleted (the
 /// callers add `deletedAt`): the whole catalog, or else those with stock,

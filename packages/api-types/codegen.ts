@@ -21,6 +21,7 @@ const config: CodegenConfig = {
 					JSON: 'unknown',
 					Decimal: 'string',
 					Date: 'string',
+					Price: 'string',
 				},
 			},
 		},

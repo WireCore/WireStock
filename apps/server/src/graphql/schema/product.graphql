@@ -136,6 +136,8 @@ type MergePreview {
 	keep: ProductUsage!
 	drop: ProductUsage!
 	result: ProductUsage!
+	"Suppliers both products have: the order number, price and lead time of the kept product stay."
+	sharedSuppliers: [String!]!
 }
 
 "Empty and absent fields stay as they are; at least one must be set."
@@ -205,7 +207,7 @@ extend type Mutation {
 		input: UpdateProductsInput!
 	): [Product!]!
 	"""
-	Manager. Moves codes, units, stock, bookings, shopping lines and settings of
+	Manager. Moves codes, units, suppliers, stock, bookings, shopping lines and settings of
 	dropId to keepId in all spaces and deletes dropId; cannot be undone. Both need
 	the same base unit (reason BASE_UNIT) and tracking (TRACKING); a batch of the
 	same number becomes one, a serial number both have is refused (SERIALS_COLLIDE,

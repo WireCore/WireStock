@@ -107,7 +107,17 @@ export async function mergePreview(
 		};
 	};
 	const [a, b] = [await usage(keep), await usage(drop)];
+	const shared = await prisma.supplier.findMany({
+		where: {
+			AND: [keepId, dropId].map((productId) => ({
+				products: { some: { productId } },
+			})),
+		},
+		select: { name: true },
+		orderBy: { name: 'asc' },
+	});
 	return {
+		sharedSuppliers: shared.map((s) => s.name),
 		keep: a,
 		drop: b,
 		result: {
@@ -211,6 +221,7 @@ async function merge(
 	});
 	await tx.shoppingSnooze.deleteMany({ where: ofDrop });
 
+	await moveSuppliers(tx, keepId, dropId);
 	await moveLots(tx, keepId, dropId);
 	await moveStockRows(tx, keepId, dropId);
 	await tx.movement.updateMany({
@@ -246,6 +257,25 @@ async function merge(
 	await recordProduct(tx, { userId, spaceId }, keep, {
 		action: 'merge',
 		after: { merged: drop.name },
+	});
+}
+
+/// Where both products have the same supplier the entry of the kept one wins, and
+/// so does its preferred supplier.
+async function moveSuppliers(tx: Tx, keepId: string, dropId: string) {
+	const ofDrop = { productId: dropId };
+	const kept = await tx.supplierProduct.findMany({
+		where: { productId: keepId },
+	});
+	await tx.supplierProduct.deleteMany({
+		where: { ...ofDrop, supplierId: { in: kept.map((e) => e.supplierId) } },
+	});
+	await tx.supplierProduct.updateMany({
+		where: ofDrop,
+		data: {
+			productId: keepId,
+			...(kept.some((e) => e.preferred) && { preferred: false }),
+		},
 	});
 }
 
@@ -301,12 +331,16 @@ async function moveLots(tx: Tx, keepId: string, dropId: string) {
 	const shared = await sharedLots(tx, keepId, dropId);
 	for (const { fromId, toId } of shared) {
 		const ofFrom = { lotId: fromId };
-		const { expiresOn } = await tx.lot.findUniqueOrThrow({
+		const { expiresOn, supplierId } = await tx.lot.findUniqueOrThrow({
 			where: { id: fromId },
 		});
 		await tx.lot.updateMany({
 			where: { id: toId, expiresOn: null },
 			data: { expiresOn },
+		});
+		await tx.lot.updateMany({
+			where: { id: toId, supplierId: null },
+			data: { supplierId },
 		});
 		await tx.stockItem.updateMany({
 			where: ofFrom,

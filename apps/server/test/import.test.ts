@@ -1107,6 +1107,7 @@ describe('our own exports', () => {
 			kind,
 			locale,
 			productWhere: {},
+			prices: false,
 		});
 		let text = '';
 		for await (const part of stream) text += String(part);

@@ -236,6 +236,12 @@ input BookingInput {
 	lotCode: String
 	"For identify, and for receive with tracking serial instead of lotCode: 1 to 200 serial numbers, as many as quantity. All or none."
 	lotCodes: [String!]
+	"""
+	Only for receive with a lot: who it came from. Needs the module orders
+	(MODULE_OFF). The first receipt that names one sets it, another one is refused
+	(LOT_SUPPLIER). SUPPLIER_GONE: deleted meanwhile.
+	"""
+	supplierId: ID
 	quantity: Decimal
 	unitId: ID
 	unitFactor: Decimal

@@ -21,6 +21,7 @@ const TEXTS = {
 		type: 'Typ',
 		product: 'Artikel',
 		until: 'Mindestens haltbar bis',
+		supplier: 'Lieferant',
 		quantity: 'Menge',
 		unit: 'Einheit',
 		space: 'Bereich',
@@ -54,6 +55,7 @@ const TEXTS = {
 		type: 'Type',
 		product: 'Product',
 		until: 'Best before',
+		supplier: 'Supplier',
 		quantity: 'Quantity',
 		unit: 'Unit',
 		space: 'Space',
@@ -144,6 +146,7 @@ export async function traceCsv(
 			t.to,
 			t.person,
 			t.note,
+			...(lot.supplier ? [t.supplier] : []),
 		],
 		...trace.steps.map(({ movement: m, quantity }) => [
 			f.time(m.occurredAt),
@@ -158,6 +161,7 @@ export async function traceCsv(
 			...way(m),
 			person(m.userId),
 			m.note,
+			...(lot.supplier ? [lot.supplier.name] : []),
 		]),
 		...(trace.elsewhere ? [[t.elsewhere]] : []),
 	].reduce((text, cells) => text + csvLine(cells, locale), BOM);
@@ -207,6 +211,9 @@ export async function tracePdf(
 							}).format(lot.expiresOn),
 						] as [string, string],
 					]
+				: []),
+			...(lot.supplier
+				? [[t.supplier, lot.supplier.name] as [string, string]]
 				: []),
 			[
 				several ? t.spaces : t.space,

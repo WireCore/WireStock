@@ -11,6 +11,7 @@ import { changed, record, spaceScope } from './AuditService.js';
 import { createSpaceInvite, recordInvite } from './InviteService.js';
 import { withinLimit } from './LimitService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
+import { isEmail } from '../utils/email.js';
 import { nextModules, withModules } from './modules.js';
 
 /// The modules a new space starts with.
@@ -445,7 +446,7 @@ export async function shareSpace(
 		return { grant, invite: null };
 	}
 	const email = (input.email ?? '').trim().toLowerCase();
-	if (email.length > 255 || !/^[^\s@]+@[^\s@]+$/.test(email)) {
+	if (!isEmail(email)) {
 		invalid('invalid email');
 	}
 	const user = await prisma.user.findUnique({

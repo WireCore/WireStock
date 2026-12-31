@@ -56,6 +56,7 @@ model User {
   spaces           Space[]
   spaceGrants      SpaceGrant[]
   products         Product[]
+  suppliers        Supplier[]
   setting          UserSetting?
   pushPreference   PushPreference?
   reminderLogs     ReminderLog[]
@@ -188,6 +189,7 @@ model Organization {
   teams       Team[]
   spaces      Space[]
   products    Product[]
+  suppliers   Supplier[]
 
   @@unique([slug])
 }
@@ -418,9 +420,56 @@ model Product {
   countEntries       CountEntry[]
   countLines         CountLine[]
   lots               Lot[]
+  suppliers          SupplierProduct[]
 
   @@index([ownerUserId])
   @@index([organizationId])
+}
+
+/// Where products are bought; of the catalog, like `Product`. The name is unique
+/// among the live ones, ignoring case (`SupplierService`, under the catalog
+/// lock). Deleted ones stay for the batches that came from them.
+model Supplier {
+  id             String            @id @default(uuid())
+  ownerUserId    String?
+  ownerUser      User?             @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  organizationId String?
+  organization   Organization?     @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String            @db.VarChar(255)
+  customerNumber String?           @db.VarChar(255)
+  /// For orders.
+  email          String?           @db.VarChar(255)
+  leadTimeDays   Int?
+  revision       Int               @default(1)
+  deletedAt      DateTime?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  products       SupplierProduct[]
+  lots           Lot[]
+
+  @@index([ownerUserId])
+  @@index([organizationId])
+}
+
+/// A product at a supplier. Goes with either of them.
+model SupplierProduct {
+  id           String   @id @default(uuid())
+  supplierId   String
+  supplier     Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  productId    String
+  product      Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  orderNumber  String?  @db.VarChar(255)
+  /// Net EUR for one base unit. Only for `canSeePrices`.
+  price        Decimal? @db.Decimal(18, 4)
+  /// Null: that of the supplier.
+  leadTimeDays Int?
+  /// At most one of a product, kept under the catalog lock.
+  preferred    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([supplierId, productId])
+  @@index([productId])
 }
 
 enum LotKind {
@@ -442,6 +491,9 @@ model Lot {
   code        String       @db.VarChar(64)
   /// The best-before date of the batch; an opened pack may have an earlier one.
   expiresOn   DateTime?    @db.Date
+  /// Who it came from: the first receipt that says so. Also a deleted one.
+  supplierId  String?
+  supplier    Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   createdAt   DateTime     @default(now())
   updatedAt   DateTime     @updatedAt
   stockItems  StockItem[]

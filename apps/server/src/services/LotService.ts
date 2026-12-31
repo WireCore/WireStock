@@ -17,6 +17,7 @@ const { Decimal } = Prisma;
 
 const withProduct = {
 	product: { include: withCodes },
+	supplier: { select: { name: true } },
 } satisfies Prisma.LotInclude;
 
 /// A lot of the owner's catalog with its product. One that a merge joined into a
@@ -90,11 +91,11 @@ function deviceFor(spaceIds: string[], row: DeviceRow, first?: string) {
 				: ('gone' as const);
 	const assignment =
 		assignments.find((a) => spaceIds.includes(a.spaceId)) ?? null;
-	// Of one that is where they may not look, not its date either.
+	// Of one that is where they may not look, not its date or supplier either.
 	const hidden =
 		status === 'elsewhere' || (status === 'issued' && !assignment);
 	return {
-		lot: hidden ? { ...lot, expiresOn: null } : lot,
+		lot: hidden ? { ...lot, expiresOn: null, supplierId: null } : lot,
 		product,
 		stockItem,
 		assignment,

@@ -65,6 +65,22 @@ export const Decimal = new GraphQLScalarType({
 		toDecimal(ast.kind === Kind.STRING ? ast.value : null),
 });
 
+function toPrice(value: unknown): string {
+	if (typeof value !== 'string' || !/^\d{1,14}(\.\d{1,4})?$/.test(value)) {
+		throw invalid('Price');
+	}
+	return value;
+}
+
+export const Price = new GraphQLScalarType({
+	name: 'Price',
+	description:
+		'Net price in EUR for one base unit as a string: 0 or more, up to 14 integer and 4 fraction digits',
+	serialize: (value) => String(value),
+	parseValue: toPrice,
+	parseLiteral: (ast) => toPrice(ast.kind === Kind.STRING ? ast.value : null),
+});
+
 function literal(ast: ValueNode): unknown {
 	switch (ast.kind) {
 		case Kind.OBJECT:
