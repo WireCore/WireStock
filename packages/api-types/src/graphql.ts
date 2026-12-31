@@ -256,7 +256,7 @@ export type CreateSpaceInput = {
 export type DeviceStatus =
   /** In stock in a space the caller may read, see stockItem. */
   | 'available'
-  /** In stock in another space, which is all the caller learns. */
+  /** In stock in another space, which is all the caller learns: lot.expiresOn is null. */
   | 'elsewhere'
   /** Not in stock any more. */
   | 'gone';

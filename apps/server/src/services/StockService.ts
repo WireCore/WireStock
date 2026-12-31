@@ -1376,7 +1376,7 @@ export async function bookIn(
 			await change(tx, from, q.neg(), changes, product);
 			for (const l of lots) {
 				// A known one keeps its date, a new one takes that of the goods.
-				const date = l.expiresOn ? null : from.expiresOn;
+				const date = l.expiresOn ? null : expiryOf(from);
 				const row = await rowFor(tx, {
 					...from,
 					expiresOn: await lotDate(tx, l, {

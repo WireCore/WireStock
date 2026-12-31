@@ -84,7 +84,13 @@ function deviceFor(spaceIds: string[], row: DeviceRow, first?: string) {
 		: stockItems.length
 			? ('elsewhere' as const)
 			: ('gone' as const);
-	return { lot, product, stockItem, status };
+	// Of one that lies where they may not look, not its date either.
+	return {
+		lot: status === 'elsewhere' ? { ...lot, expiresOn: null } : lot,
+		product,
+		stockItem,
+		status,
+	};
 }
 
 /// Lots with a row in these spaces, also an empty one.

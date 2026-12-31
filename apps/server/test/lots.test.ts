@@ -1390,12 +1390,11 @@ describe('stock counts', () => {
 		['10', { none: '9' }, 12, true],
 		// Both were set, so nothing is left to correct.
 		['12', { none: '6', jan: '4' }, 10, true],
-		// Nothing to do with the difference: that one is still booked.
-		['10', { jan: '1' }, 8, false],
-		['6', { none: '6' }, 7, false],
-		['8', { none: '7' }, 10, false],
-		// Never below zero, and nothing from the row set by hand.
-		['1', { none: '6' }, 6, true],
+		// The total would not be what was counted: nothing is booked.
+		['10', { jan: '1' }, 6, true],
+		['6', { none: '6' }, 9, true],
+		['8', { none: '7' }, 10, true],
+		['1', { none: '6' }, 9, true],
 	])(
 		'a pile of 8 counted as %s, then %o by hand',
 		async (quantity, byHand, left, skipped) => {
@@ -1430,12 +1429,11 @@ describe('stock counts', () => {
 		// A part of the difference, and both rows.
 		['10', { L1: '6' }, ['- 4', 'L1 6'], true],
 		['12', { L1: '6', '-': '4' }, ['- 4', 'L1 6'], true],
-		// Nothing to do with the difference: that one is still booked, but a
-		// surplus never on a batch nobody named.
-		['10', { L1: '4' }, ['- 5', 'L1 4'], false],
-		['6', { '-': '4' }, ['- 4', 'L1 3'], false],
+		// The total would not be what was counted: nothing is booked.
+		['10', { L1: '4' }, ['- 3', 'L1 4'], true],
+		['6', { '-': '4' }, ['- 4', 'L1 5'], true],
 		['10', { '-': '2' }, ['- 2', 'L1 5'], true],
-		['8', { L1: '4' }, ['- 3', 'L1 4'], false],
+		['8', { L1: '4' }, ['- 3', 'L1 4'], true],
 	])(
 		'8 counted as %s by an app without batches, then %o by hand',
 		async (quantity, byHand, left, skipped) => {
@@ -1463,6 +1461,84 @@ describe('stock counts', () => {
 			]);
 		}
 	);
+
+	// 4 and 2 booked, 2 and 4 on the shelf: only one row was put right.
+	it.each(['pile', 'dates'])(
+		'one of two mixed up rows set by hand is reported (%s)',
+		async (how) => {
+			const t = await setup();
+			await t.book('receive', '4', { lotCode: 'A' });
+			await t.book('receive', '2', {
+				lotCode: how === 'pile' ? 'A' : undefined,
+				expiresOn: how === 'pile' ? JAN : null,
+			});
+			const id = await t.start();
+			await t.count(id, {
+				rows: [
+					how === 'pile'
+						? {
+								lotId: await t.lotId('A'),
+								unopenedOfLot: true,
+								quantity: '6',
+							}
+						: { expiresOn: null, quantity: '6' },
+				],
+			});
+			const row = await prisma.stockItem.findFirstOrThrow({
+				where: { quantity: 2 },
+			});
+			await t.book('adjust', '4', { stockItemId: row.id });
+			await t.close(id);
+			const { lines } = await ok<{ lines: Line[] }>(t.owner, SESSION, {
+				id,
+			});
+			expect(lines).toMatchObject([
+				{ counted: '6', correction: '0', skipped: 'COUNTED_LATER' },
+			]);
+			const { _sum } = await prisma.stockItem.aggregate({
+				_sum: { quantity: true },
+			});
+			expect(_sum.quantity?.toNumber()).toBe(8);
+		}
+	);
+
+	it('rows of an untracked product set by hand later say nothing new', async () => {
+		const t = await setup();
+		const productId = await t.product('Salz', { tracking: 'none' });
+		await t.book('receive', '4', { productId });
+		const id = await t.start();
+		await t.count(id, {
+			productId,
+			rows: [{ expiresOn: null, quantity: '4' }],
+		});
+		const row = await prisma.stockItem.findFirstOrThrow();
+		await t.book('adjust', '6', { productId, stockItemId: row.id });
+		const { lines } = await ok<{ lines: Line[] }>(t.owner, SESSION, { id });
+		expect(lines).toMatchObject([{ correction: '0', skipped: null }]);
+	});
+
+	it('a pile set by hand and then short of goods is not booked in part', async () => {
+		const t = await countedPile();
+		// 5 undated, 3 dated: counted 4, one row set as the shelf shows.
+		await t.count('4');
+		const jan = await prisma.stockItem.findFirstOrThrow({
+			where: { expiresOn: new Date(JAN) },
+		});
+		await t.book('adjust', '2', { stockItemId: jan.id });
+		const none = await prisma.stockItem.findFirstOrThrow({
+			where: { expiresOn: null },
+		});
+		await t.book('consume', '4', { stockItemId: none.id });
+		await t.close();
+		// 1 is left of the undated ones, 3 would have to go.
+		expect(await t.left()).toBe(3);
+		const { lines } = await ok<{ lines: Line[] }>(t.owner, SESSION, {
+			id: t.id,
+		});
+		expect(lines).toMatchObject([
+			{ correction: '0', skipped: 'COUNTED_LATER' },
+		]);
+	});
 
 	it('bookings made after the count of a pile still count', async () => {
 		const t = await countedPile();
@@ -2299,6 +2375,30 @@ describe('stock counts', () => {
 		for (const lotId of [L1, L2])
 			await t.book('consume', '1', { lotId, occurredAt: at(-40) });
 		expect(await t.stock()).toEqual(['L1 3', 'L2 3']);
+	});
+
+	it('counted again with every row it lists: what came since and what was only found', async () => {
+		const t = await setup('serial');
+		await t.book('receive', '1', { lotCode: 'A' });
+		await t.book('receive', '1', { lotCode: 'Z', locationId: t.other });
+		const id = await t.start();
+		const counted = async (codes: Record<string, string>) =>
+			t.count(id, {
+				rows: await Promise.all(
+					Object.entries(codes).map(async ([code, quantity]) => ({
+						lotId: await t.lotId(code),
+						expiresOn: null,
+						openedOn: null,
+						quantity,
+					}))
+				),
+			});
+		await counted({ A: '1', Z: '1' });
+		await t.book('receive', '1', { lotCode: 'B' });
+		await counted({ A: '1', Z: '0', B: '0' });
+		await t.close(id);
+		expect(await t.stock()).toEqual(['A 1']);
+		expect(await t.stock(t.other)).toEqual(['Z 1']);
 	});
 
 	it('a device found elsewhere is in stock once, whatever arrives late', async () => {
@@ -3247,6 +3347,23 @@ describe('devices', () => {
 		).toMatchObject({ expiresOn: new Date(JAN) });
 	});
 
+	it('take over the date of their batch, also from a row without it', async () => {
+		const t = await setup();
+		await t.book('receive', '2', { lotCode: 'L' });
+		await t.book('receive', '1', { lotCode: 'L', expiresOn: JAN });
+		await prisma.product.update({
+			where: { id: t.salmon },
+			data: { tracking: 'serial' },
+		});
+		const { id: stockItemId } = await prisma.stockItem.findFirstOrThrow({
+			where: { expiresOn: null },
+		});
+		await t.book('identify', '1', { stockItemId, lotCodes: ['D'] });
+		expect(
+			await prisma.lot.findFirst({ where: { code: 'D' } })
+		).toMatchObject({ expiresOn: new Date(JAN) });
+	});
+
 	it('refuses numbers for more than is there, twice or of no product with some', async () => {
 		const t = await mixed();
 		const stockItemId = t.row;
@@ -3356,7 +3473,14 @@ describe('devices', () => {
 		const van = await t.space('Transporter');
 		const box = await t.place(van, 'Kiste');
 		const inVan = { spaceId: van, locationId: box };
-		await t.book('receive', '2', { ...inVan, lotCodes: ['V1', 'V2'] });
+		await t.book('receive', '2', {
+			...inVan,
+			lotCodes: ['V1', 'V2'],
+			expiresOn: JAN,
+		});
+		expect(
+			(await list(t, t.owner, { codes: ['V1'] })).devices[0]!.lot
+		).toMatchObject({ expiresOn: expect.stringContaining(JAN) as string });
 		await t.book('receive', '5', inVan);
 		const [a] = await ids(t, 'A');
 		await t.book('consume', '1', { lotIds: [a] });
@@ -3387,6 +3511,8 @@ describe('devices', () => {
 			// Who knows a number learns that it is taken.
 			const known = await list(t, guest, { codes: ['v1', 'B', 'X'] });
 			expect(names(known)).toEqual(['B available', 'V1 elsewhere']);
+			// Not its date.
+			expect(known.devices[1]!.lot).toMatchObject({ expiresOn: null });
 			expect(JSON.stringify([part, known])).not.toContain(box);
 			expect(
 				await ok(guest, ONE, { spaceId: t.spaceId, lotId: a })
@@ -3746,7 +3872,8 @@ describe('for any order of bookings', () => {
 							: open < 0
 								? Math.max(rest + open, Math.min(rest, 0))
 								: rest + open;
-						byHand = value + after - sum;
+						// Not what was counted: nothing is booked.
+						byHand = value + after === sum ? 0 : value + rest - sum;
 						if (others.length) setPiles++;
 					}
 					await t.close(id);

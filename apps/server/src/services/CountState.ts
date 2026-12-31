@@ -108,6 +108,8 @@ type Only = { productId: string; locationId: string };
 
 type State = RowKey & {
 	serial: boolean;
+	/// The product is tracked by batch or serial number.
+	tracked: boolean;
 	/// The lot's date, for a row that has none of its own.
 	lotDate?: string | null;
 	now: Decimal;
@@ -129,7 +131,10 @@ async function stockSince(
 	const stock = grouped(
 		await tx.stockItem.findMany({
 			where: { spaceId, locationId: { in: locationIds }, ...only },
-			include: { lot: { select: { kind: true, expiresOn: true } } },
+			include: {
+				lot: { select: { kind: true, expiresOn: true } },
+				product: { select: { tracking: true } },
+			},
 			orderBy: { id: 'asc' },
 		}),
 		placeKey
@@ -182,6 +187,7 @@ async function stockSince(
 				rows.set(rowKey(row), {
 					...row,
 					serial: r.lot?.kind === 'serial',
+					tracked: r.product.tracking !== 'none',
 					lotDate: dayText(r.lot?.expiresOn ?? null),
 					now: r.quantity,
 					expected: r.quantity,
@@ -218,6 +224,7 @@ const newRow = (key: RowKey, serial = false): State => ({
 	openedOn: key.openedOn,
 	lotId: key.lotId ?? null,
 	serial,
+	tracked: false,
 	now: ZERO,
 	expected: ZERO,
 	later: false,
@@ -358,20 +365,95 @@ function spreadPile(states: State[], pile: CountedRow): CountedRow[] {
 	return rows();
 }
 
-/// What a count means for the rows. A row counted by hand after it already has
-/// the right amount and stays; no row becomes negative through a correction.
-function result(states: State[], entry: CountEntry) {
-	const counts = (entry.rows as CountedRow[] | null)?.flatMap((r) =>
-		spread(states, r)
+/// The rows of a tracked product this amount covers, if somebody set one of them
+/// by hand after the count.
+function setSince(states: State[], row: CountedRow): State[] {
+	const covered = states.filter((r) => namesRow([row], r));
+	return covered.some((r) => r.later) &&
+		(row.unopenedOfLot || (row.allLots && covered.some((r) => r.tracked)))
+		? covered
+		: [];
+}
+
+/// Whether booking the rest of the difference would not lead to the counted
+/// amount, as what was set by hand is no part of it.
+function missesCount(states: State[], row: CountedRow) {
+	const held = setSince(states, row).filter(isHeld);
+	const quantity = new Decimal(row.quantity);
+	const { open, rest } = beyondHand(held, quantity);
+	const booked = rest.minus(total(open.map((r) => r.expected)));
+	const done = total(
+		held.flatMap((r) => [r.expected, r.later ? r.laterDelta : ZERO])
 	);
+	return held.length > 0 && !booked.eq(quantity.minus(done));
+}
+
+/// What a count of single rows means. `withheld`: amounts whose difference is
+/// not booked but reported.
+function resultByRow(
+	states: State[],
+	entry: CountEntry,
+	own: CountedRow[],
+	withheld = own.filter((r) => missesCount(states, r))
+): Pick<Line, 'rows' | 'skipped' | 'expected' | 'counted'> {
+	const asCounted = states.map((r) => ({ ...r, later: false }));
+	const counts = own.flatMap((r) =>
+		spread(withheld.includes(r) ? asCounted : states, r)
+	);
+	const rows = withCounts(states, counts);
+	let skipped: CountSkip | null = withheld.length ? 'COUNTED_LATER' : null;
+	const open = rows.filter((r) => r.counted && !namesRow(withheld, r));
+	const lacking: RowKey[] = [];
+	let short = ZERO;
+	for (const row of open) {
+		const wanted = row.counted!.minus(row.expected);
+		if (wanted.isZero()) continue;
+		if (row.later) {
+			skipped = 'COUNTED_LATER';
+			continue;
+		}
+		row.correction = Decimal.max(wanted, Decimal.max(row.now, 0).neg());
+		const lacks = row.correction.minus(wanted);
+		// No other device stands in for one that is gone.
+		if (row.serial) {
+			if (!lacks.isZero()) skipped = 'NEGATIVE';
+		} else if (!lacks.isZero()) {
+			short = short.plus(lacks);
+			lacking.push(row);
+		}
+	}
+	// Bookings took from a row what the shelf no longer had there: it came
+	// from the other ones.
+	const others = open.filter((r) => !r.later && !r.serial);
+	if (!takeFrom(others, short).isZero()) {
+		const missed = own.filter(
+			(r) =>
+				!withheld.includes(r) &&
+				setSince(states, r).length &&
+				lacking.some((l) => namesRow([r], l))
+		);
+		if (missed.length)
+			return resultByRow(states, entry, own, [...withheld, ...missed]);
+		skipped = 'NEGATIVE';
+	}
+	return {
+		rows,
+		skipped,
+		expected: total(rows.flatMap((r) => (r.counted ? r.expected : []))),
+		counted: entry.quantity,
+	};
+}
+
+/// The rows a count has to do with, with what was counted.
+function withCounts(states: State[], counts: CountedRow[]) {
 	const counted = new Map(
-		counts?.map((r) => [rowKey(r), new Decimal(r.quantity)])
+		counts.map((r) => [rowKey(r), new Decimal(r.quantity)])
 	);
 	const all = [...states];
-	for (const row of counts ?? [])
+	for (const row of counts)
 		if (!all.some((r) => rowKey(r) === rowKey(row)))
 			all.push(newRow(row, row.serial));
-	const rows = all
+	return all
 		.filter(
 			(r) =>
 				!r.now.isZero() ||
@@ -385,37 +467,15 @@ function result(states: State[], entry: CountEntry) {
 			counted: counted.get(rowKey(r)) ?? null,
 			correction: ZERO,
 		}));
+}
+
+/// What a count means for the rows. A row counted by hand after it already has
+/// the right amount and stays; no row becomes negative through a correction.
+function result(states: State[], entry: CountEntry) {
+	if (entry.rows)
+		return resultByRow(states, entry, entry.rows as CountedRow[]);
+	const rows = withCounts(states, []);
 	let skipped: CountSkip | null = null;
-
-	if (counts) {
-		let short = ZERO;
-		for (const row of rows) {
-			if (!row.counted) continue;
-			const wanted = row.counted.minus(row.expected);
-			if (wanted.isZero()) continue;
-			if (row.later) {
-				skipped = 'COUNTED_LATER';
-				continue;
-			}
-			row.correction = Decimal.max(wanted, Decimal.max(row.now, 0).neg());
-			const lacks = row.correction.minus(wanted);
-			// No other device stands in for one that is gone.
-			if (!row.serial) short = short.plus(lacks);
-			else if (!lacks.isZero()) skipped = 'NEGATIVE';
-		}
-		// Bookings took from a row what the shelf no longer had there: it came
-		// from the other ones.
-		const others = rows.filter((r) => r.counted && !r.later && !r.serial);
-		if (!takeFrom(others, short).isZero()) skipped = 'NEGATIVE';
-		const named = rows.filter((r) => r.counted);
-		return {
-			rows,
-			skipped,
-			expected: total(named.map((r) => r.expected)),
-			counted: entry.quantity,
-		};
-	}
-
 	const expected = total(rows.map((r) => r.expected));
 	const difference = entry.quantity.minus(expected);
 	let rest = notByHand(rows, difference);
