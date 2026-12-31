@@ -38,9 +38,9 @@ All notable changes to WireStock. The format follows
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.
-- API: batches and serial numbers in the stock. `Product.tracking` says what a receipt asks for; `BookingInput` takes `lotCode`,
-  `lotCodes` and `lotId`, stock rows, bookings, counts and `changes` carry the
-  lot, and `withdrawalPlan` shows what a withdrawal would take from which batch.
+- API: batches and serial numbers in the stock. `Product.tracking` says what a
+  receipt asks for; `BookingInput` takes `lotCode`, `lotCodes` and `lotId`, stock
+  rows, bookings, counts and `changes` carry the lot, and `withdrawalPlan` shows what a withdrawal would take from which batch.
   `lookupCode` finds serial numbers. A receipt without its number (older apps) is
   accepted and marked for review. `apiRevision` is 4.
 - API: `CountRowInput.unopenedOfLot` counts all unopened goods of a batch at a
