@@ -112,6 +112,23 @@ export async function listSpaces(userId: string, organizationId?: string) {
 	);
 }
 
+/// Every space the caller has a role in, private or of an organization.
+export async function allSpaces(userId: string) {
+	const spaces = await prisma.space.findMany({
+		where: {
+			OR: [
+				{ ownerUserId: userId },
+				{ organization: { members: { some: { userId } } } },
+				grantedTo(userId),
+			],
+		},
+		select: spaceSelect(userId),
+	});
+	return (await withModules(prisma, spaces)).flatMap(
+		(s) => toSpace(s, userId) ?? []
+	);
+}
+
 /// The spaces of these ids the caller has a role in, in the order of the ids.
 export async function getSpaces(userId: string, ids: string[]) {
 	const spaces = await prisma.space.findMany({

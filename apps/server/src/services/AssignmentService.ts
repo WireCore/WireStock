@@ -1,9 +1,13 @@
 import prisma from '../database.js';
-import { Prisma } from '../generated/prisma/client.js';
+import {
+	type Lot,
+	Prisma,
+	type StockItem,
+} from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import type { RowChange } from './CountState.js';
 import { dayDate } from './CountState.js';
-import { assertModule } from './modules.js';
+import { assertAssignmentsAt, assertModule } from './modules.js';
 import {
 	lockCatalog,
 	ownerOfSpace,
@@ -11,9 +15,11 @@ import {
 	productSearch,
 	withCodes,
 } from './ProductService.js';
-import { peopleOf } from './SpaceService.js';
+import { allSpaces, peopleOf } from './SpaceService.js';
 import {
 	bookIn,
+	changeOf,
+	correctRows,
 	dayIn,
 	hashOf,
 	liveLocation,
@@ -66,21 +72,102 @@ const cleanNote = (text?: string | null) => {
 	return note && note.length > 1000 ? invalid() : note;
 };
 
-/// The account with access to the space, or the free name.
+/// The account with access to the space, or the free name. For a late issue also
+/// one whose access was taken since `at`.
 async function personOf(
 	tx: Tx,
-	spaceId: string,
-	{ userId, personName }: { userId?: string | null; personName?: string }
+	{
+		spaceId,
+		ownerKey,
+		userId,
+		personName,
+		at,
+	}: {
+		spaceId: string;
+		ownerKey: string;
+		userId?: string | null;
+		personName?: string;
+		at?: Date | null;
+	}
 ) {
 	if (!userId) return { userId: null, personName: personName! };
-	const person = (await peopleOf(tx, spaceId)).find((p) => p.id === userId);
+	const person =
+		(await peopleOf(tx, spaceId)).find((p) => p.id === userId) ??
+		(at && (await leftSince(tx, [`s:${spaceId}`, ownerKey], userId, at)));
 	return person
-		? { userId, personName: person.name }
+		? { userId, personName: person.name.slice(0, 255) }
 		: invalid('NOT_A_MEMBER');
 }
 
+/// The account, if its access, or that of one of its teams, was taken in one of
+/// the scopes since then.
+async function leftSince(tx: Tx, scopes: string[], userId: string, at: Date) {
+	const teams = await tx.teamMember.findMany({ where: { userId } });
+	const taken = await tx.auditEvent.count({
+		where: {
+			scope: { in: scopes },
+			at: { gt: at },
+			area: 'access',
+			action: 'remove',
+			OR: [
+				{ targetUserId: userId },
+				{
+					targetKind: 'team',
+					targetId: { in: teams.map((t) => t.teamId) },
+				},
+			],
+		},
+	});
+	return taken ? tx.user.findUnique({ where: { id: userId } }) : null;
+}
+
+/// Where a late issue takes the device from, and since when it was there. One
+/// that a count closed after `at` took out of stock is taken from its place
+/// there: `missedBy` is that count.
+async function placeOf(
+	tx: Tx,
+	lot: Lot & { stockItems: StockItem[] },
+	row: StockItem | undefined,
+	spaceId: string,
+	at: Date
+) {
+	const ids = await tx.$queryRaw<{ id: string }[]>`
+		SELECT id FROM Movement
+		WHERE productId = ${lot.productId} AND spaceId = ${spaceId}
+			AND rowChanges LIKE ${`%${lot.id}%`}`;
+	const movements = await tx.movement.findMany({
+		where: { id: { in: ids.map((m) => m.id) } },
+		orderBy: { seq: 'asc' },
+	});
+	const last = movements.at(-1);
+	const missedBy =
+		!lot.stockItems.length &&
+		last?.createdAt &&
+		last.createdAt > at &&
+		last.quantity?.isNeg() &&
+		last.countSessionId;
+	const place = missedBy
+		? await tx.stockItem.findFirst({
+				where: { id: last.stockItemId!, location: { deletedAt: null } },
+			})
+		: row;
+	if (!place) return null;
+	const came = movements
+		.filter((m) =>
+			(m.rowChanges as RowChange[]).some(
+				(c) =>
+					c.lotId === lot.id &&
+					c.locationId === place.locationId &&
+					!c.delta.startsWith('-')
+			)
+		)
+		.map((m) => Math.min(+m.occurredAt, +m.createdAt));
+	return { row: place, missedBy, since: Math.max(...came, 0) };
+}
+
 /// Hands a device out of the space: its booking (`issue`) and the assignment,
-/// both or none, once per id.
+/// both or none, once per id. Late (`occurredAt`) it has happened already: what
+/// changed since does not refuse it, unless somebody else has the device.
 export async function issueDevice(
 	actorId: string,
 	input: {
@@ -91,6 +178,8 @@ export async function issueDevice(
 		personName?: string | null;
 		dueOn?: Date | null;
 		note?: string | null;
+		occurredAt?: Date | null;
+		sentAt?: Date | null;
 	}
 ) {
 	const { id, spaceId, lotId, userId } = input;
@@ -99,6 +188,8 @@ export async function issueDevice(
 	const note = cleanNote(input.note);
 	if (!userId === !personName || (personName && personName.length > 100))
 		invalid();
+	const sent = serverTime(input.occurredAt, input.sentAt);
+	const at = sent && new Date(Math.min(+sent, Date.now()));
 	const payloadHash = hashOf(actorId, {
 		type: 'issue',
 		spaceId,
@@ -107,6 +198,8 @@ export async function issueDevice(
 		personName,
 		dueOn: dueOn?.toISOString().slice(0, 10),
 		note,
+		// Left out when unset, so hashes of earlier issues stay the same.
+		occurredAt: input.occurredAt?.toISOString(),
 	});
 	return once(
 		spaceId,
@@ -114,7 +207,9 @@ export async function issueDevice(
 		payloadHash,
 		(tx) => byId(tx, id),
 		async (tx) => {
-			await assertModule(tx, spaceId, 'assignments');
+			await (at
+				? assertAssignmentsAt(tx, spaceId, at)
+				: assertModule(tx, spaceId, 'assignments'));
 			const ownerKey = await ownerOfSpace(spaceId, tx);
 			await lockCatalog(tx, ownerKey);
 			const lot = await tx.lot.findFirst({
@@ -125,12 +220,15 @@ export async function issueDevice(
 				},
 				include: {
 					stockItems: { where: { quantity: { gt: 0 } } },
-					assignments: { where: { returnedAt: null } },
+					assignments: { orderBy: { returnedAt: 'desc' } },
 				},
 			});
 			if (!lot) throw new HttpError(404, ErrorCodes.NOT_FOUND);
-			if (lot.assignments.length) invalid('SERIAL_ISSUED', [lot.code]);
-			const row = lot.stockItems.find((r) => r.spaceId === spaceId);
+			if (lot.assignments.some((a) => !a.returnedAt))
+				invalid('SERIAL_ISSUED', [lot.code]);
+			const known = lot.stockItems.find((r) => r.spaceId === spaceId);
+			const place = at && (await placeOf(tx, lot, known, spaceId, at));
+			const row = place ? place.row : known;
 			if (!row)
 				return invalid(
 					lot.stockItems.length
@@ -142,9 +240,16 @@ export async function issueDevice(
 				where: { id: spaceId },
 				select: { timezone: true },
 			});
-			if (dueOn && dueOn < dayIn(timezone, new Date(), 0))
+			if (dueOn && dueOn < dayIn(timezone, at ?? new Date(), 0))
 				invalid('DUE_PAST');
-			const person = await personOf(tx, spaceId, { userId, personName });
+			const person = await personOf(tx, {
+				spaceId,
+				ownerKey,
+				userId,
+				personName,
+				at,
+			});
+			const back = lot.assignments[0]?.returnedAt ?? 0;
 			await bookIn(
 				tx,
 				actorId,
@@ -154,9 +259,12 @@ export async function issueDevice(
 					type: 'issue',
 					productId: lot.productId,
 					locationId: row.locationId,
+					stockItemId: row.id,
 					lotId,
 					quantity: '1',
 					note,
+					occurredAt:
+						at && new Date(Math.max(+at, +back, place!.since)),
 				},
 				payloadHash,
 				{
@@ -175,6 +283,23 @@ export async function issueDevice(
 								issuedAt,
 							},
 						});
+						const { quantity } =
+							await tx.stockItem.findUniqueOrThrow({
+								where: { id: row.id },
+							});
+						// The count had taken it out already.
+						if (place?.missedBy && quantity.isNeg())
+							await correctRows(tx, {
+								userId: actorId,
+								session: { id: place.missedBy, spaceId },
+								corrections: [
+									{
+										...changeOf(row, quantity.neg()),
+										productId: lot.productId,
+									},
+								],
+								occurredAt: issuedAt,
+							});
 					},
 				}
 			);
@@ -263,6 +388,21 @@ export async function returnDevice(
 	);
 }
 
+/// Whether the person has to do with devices handed out: with one of their
+/// own, or in a space with the module on or something still out.
+export async function concernsDevices(userId: string) {
+	const spaces = await allSpaces(userId);
+	return (
+		spaces.some((s) => s.modules.includes('assignments')) ||
+		(await prisma.assignment.count({
+			where: {
+				returnedAt: null,
+				OR: [{ userId }, { spaceId: { in: spaces.map((s) => s.id) } }],
+			},
+		})) > 0
+	);
+}
+
 function checkTake(take: number) {
 	if (!Number.isInteger(take) || take < 1 || take > 1000) invalid();
 }
@@ -317,8 +457,9 @@ export async function listAssignments(
 	};
 }
 
-/// shortcut: reads all matching assignments to group them, page in the database
-/// once a space has tens of thousands of devices out.
+/// shortcut: reads all matching assignments to group them (5,000 devices out:
+/// 0.5 s for a page of 50 persons, 1 s and 2.1 MB for all 200 persons), page in
+/// the database once a space has tens of thousands of devices out.
 export async function listPersons(
 	spaceId: string,
 	{ search, take }: { search?: string | null; take: number }

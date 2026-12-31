@@ -660,25 +660,28 @@ async function skipDevicesElsewhere(tx: Tx, lines: Line[]) {
 		tx,
 		found.map((f) => f.lotId)
 	);
-	const held = new Map(
-		(
-			await tx.stockItem.groupBy({
-				by: ['lotId'],
-				where: { lotId: { in: found.map((f) => f.lotId) } },
-				_sum: { quantity: true },
-			})
-		).map((s) => [s.lotId!, s._sum.quantity ?? ZERO])
-	);
+	const stock = await tx.stockItem.findMany({
+		where: {
+			lotId: { in: found.map((f) => f.lotId) },
+			quantity: { not: 0 },
+		},
+		select: { lotId: true, locationId: true, quantity: true },
+	});
+	const held = new Map<string, Decimal>();
 	const add = (lotId: string, delta: Decimal) =>
 		held.set(lotId, delta.plus(held.get(lotId) ?? 0));
+	for (const s of stock) add(s.lotId!, s.quantity);
 	for (const { row, lotId } of devices)
 		if (row.correction.isNeg()) add(lotId, row.correction);
 	for (const { line, row, lotId } of found) {
 		if (out.has(lotId) || held.get(lotId)?.gt(0)) {
 			row.correction = ZERO;
-			line.skipped = out.has(lotId)
-				? 'SERIAL_ISSUED'
-				: 'SERIAL_ELSEWHERE';
+			const here = stock.some(
+				(s) => s.lotId === lotId && s.locationId === line.locationId
+			);
+			// It came here since: nothing is wrong with it.
+			if (out.has(lotId)) line.skipped = 'SERIAL_ISSUED';
+			else if (!here) line.skipped = 'SERIAL_ELSEWHERE';
 			line.correction = total(line.rows.map((r) => r.correction));
 		} else add(lotId, row.correction);
 	}

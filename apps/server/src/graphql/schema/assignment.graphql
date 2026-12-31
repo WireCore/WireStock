@@ -58,9 +58,19 @@ input IssueDeviceInput {
 	userId: ID
 	"A free name, 1 to 100 characters. It is never taken for a member with the same name."
 	personName: String
-	"Not before today, in the space's time zone."
+	"Not before the day it is handed out, in the space's time zone."
 	dueOn: Date
 	note: String
+	"""
+	When it was handed out, by the device's clock; default now. A client that queues
+	issues must send it. Never in the future, before the last return or before the
+	device came to where it lies: then that moment counts. A late issue is booked
+	also when the person or the module has gone since, or a count closed since did
+	not find the device.
+	"""
+	occurredAt: DateTime
+	"As in BookingInput."
+	sentAt: DateTime
 }
 
 input ReturnDeviceInput {
@@ -98,7 +108,8 @@ extend type Mutation {
 	Member; with the module assignments (MODULE_OFF). Takes a device out of its
 	location. Refused with codes: SERIAL_ISSUED (somebody has it, see devices),
 	SERIAL_IN_OTHER_SPACE, SERIAL_NOT_IN_STOCK. DUE_PAST: the return date is before
-	today. NOT_A_MEMBER: the account has no access to the space any more.
+	the day it is handed out. NOT_A_MEMBER: the account has no access to the space
+	(any more).
 	"""
 	issueDevice(input: IssueDeviceInput!): Assignment!
 	"""

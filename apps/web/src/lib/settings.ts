@@ -5,6 +5,7 @@ export const mySettingsQuery = graphql(`
 		mySettings {
 			expiryDigest
 			expiryDays
+			overdueDevices
 		}
 	}
 `);

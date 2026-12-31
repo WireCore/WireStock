@@ -250,6 +250,61 @@ type T = Awaited<ReturnType<typeof setup>>;
 const names = (l: Awaited<ReturnType<T['devices']>>) =>
 	l.devices.map((d) => `${d.lot.code} ${d.status}`);
 
+async function counting(t: T) {
+	const id = randomUUID();
+	await ok(t.owner, START, {
+		id,
+		spaceId: t.spaceId,
+		locationIds: [t.shelf],
+	});
+	await prisma.countSession.update({
+		where: { id },
+		data: { startedAt: new Date(at(-60)) },
+	});
+	/// By number, or as a sum: of the product, or (`-`) as an app that knows
+	/// no lots sends it.
+	const count = async (
+		codes: Record<string, string> | string,
+		when = at(-30)
+	) => {
+		const rows =
+			typeof codes === 'string'
+				? undefined
+				: await Promise.all(
+						Object.entries(codes).map(async ([code, quantity]) => ({
+							...(code !== '-' && {
+								lotId: await t.lotId(code),
+							}),
+							expiresOn: null,
+							openedOn: null,
+							quantity,
+						}))
+					);
+		return ok<object>(t.owner, COUNT, {
+			input: {
+				id: uuidv7(),
+				countId: id,
+				productId: t.drill,
+				locationId: t.shelf,
+				countedAt: when,
+				...(rows ? { rows } : { quantity: codes }),
+			},
+		});
+	};
+	const read = () =>
+		ok<{ revision: number; lines: object[] }>(t.owner, SESSION, { id });
+	const close = async () => {
+		for (const name of ['submit', 'close'])
+			await ok(t.owner, step(name), {
+				id,
+				revision: (await read()).revision,
+			});
+	};
+	return { count, close, read };
+}
+
+const all = { A: '1', B: '1', C: '1' };
+
 describe('handing out and returning', () => {
 	it('takes the device out of its place and puts it back into one', async () => {
 		const t = await setup();
@@ -537,47 +592,6 @@ describe('refusals', () => {
 });
 
 describe('stock counts', () => {
-	async function counting(t: T) {
-		const id = randomUUID();
-		await ok(t.owner, START, {
-			id,
-			spaceId: t.spaceId,
-			locationIds: [t.shelf],
-		});
-		await prisma.countSession.update({
-			where: { id },
-			data: { startedAt: new Date(at(-60)) },
-		});
-		const count = async (codes: Record<string, string>, when = at(-30)) =>
-			ok<object>(t.owner, COUNT, {
-				input: {
-					id: uuidv7(),
-					countId: id,
-					productId: t.drill,
-					locationId: t.shelf,
-					countedAt: when,
-					rows: await Promise.all(
-						Object.entries(codes).map(async ([code, quantity]) => ({
-							lotId: await t.lotId(code),
-							expiresOn: null,
-							openedOn: null,
-							quantity,
-						}))
-					),
-				},
-			});
-		const read = () =>
-			ok<{ revision: number; lines: object[] }>(t.owner, SESSION, { id });
-		const close = async () => {
-			for (const name of ['submit', 'close'])
-				await ok(t.owner, step(name), {
-					id,
-					revision: (await read()).revision,
-				});
-		};
-		return { count, close, read };
-	}
-	const all = { A: '1', B: '1', C: '1' };
 	/// Handed out two hours ago.
 	async function longOut(t: T) {
 		const out = await t.issue('A');
@@ -650,6 +664,52 @@ describe('stock counts', () => {
 		expect(names(await t.devices())).toContain('A gone');
 	});
 
+	it('a return booked later into the counted place is no other place', async () => {
+		const t = await setup();
+		const out = await longOut(t);
+		const c = await counting(t);
+		await c.count(all);
+		await t.giveBack(out.id);
+		expect((await c.read()).lines).toEqual([
+			{ expected: '2', counted: '3', correction: '0', skipped: null },
+		]);
+		await c.close();
+		expect(await t.stock()).toEqual(['A 1', 'B 1', 'C 1']);
+	});
+
+	it.each([['2'], [{ '-': '2' }]])(
+		'a late withdrawal of another device leaves one that is out where it is (%j)',
+		async (found) => {
+			const t = await setup();
+			const c = await counting(t);
+			await c.count(found);
+			await c.close();
+			const left = await t.stock();
+			const [gone] = ['A', 'B', 'C'].filter(
+				(code) => !left.includes(`${code} 1`)
+			);
+			const [used, stays] = left.map((r) => r.split(' ')[0]!);
+			await t.book('receive', '1', { lotCodes: [gone] });
+			const out = await t.issue(gone!);
+			await t.book('consume', '1', {
+				lotIds: [await t.lotId(used!)],
+				occurredAt: at(-40),
+			});
+			// One more was counted than is known: somebody has to look.
+			expect(await t.stock()).toEqual(['- 1', `${stays} 1`]);
+			expect(
+				await prisma.stockItem.findMany({
+					where: { needsReview: true },
+				})
+			).toMatchObject([{ lotId: null, locationId: t.shelf }]);
+			expect(names(await t.devices())).toContain(`${gone} issued`);
+			await t.giveBack(out.id);
+			expect(await t.stock()).toEqual(
+				['- 1', `${gone} 1`, `${stays} 1`].sort()
+			);
+		}
+	);
+
 	it('a return is never before the issue', async () => {
 		const t = await setup();
 		const out = await t.issue('A');
@@ -660,6 +720,188 @@ describe('stock counts', () => {
 			occurredAt: at(300),
 		});
 		expect(Date.parse(returnedAt!)).toBeLessThanOrEqual(Date.now());
+	});
+});
+
+describe('handed out offline, booked later', () => {
+	const ago = (iso: string) =>
+		Math.round((Date.now() - Date.parse(iso)) / 60_000);
+
+	it('counts from when it was handed out, by the clock of the server', async () => {
+		const t = await setup();
+		const input = await t.issueInput('A', {
+			occurredAt: at(-60),
+			sentAt: at(0),
+		});
+		const out = await ok<Assignment>(t.owner, ISSUE, { input });
+		expect(ago(out.issuedAt)).toBe(60);
+		const again = { ...input, sentAt: at(5) };
+		expect(await ok(t.owner, ISSUE, { input: again })).toEqual(out);
+		// A clock that is ten minutes ahead.
+		const ahead = { occurredAt: at(-10), sentAt: at(10) };
+		expect(ago((await t.issue('B', ahead)).issuedAt)).toBe(20);
+		const never = await t.issue('C', { occurredAt: at(300) });
+		expect(Date.parse(never.issuedAt)).toBeLessThanOrEqual(Date.now());
+	});
+
+	it('is after the last return, and after the device came to where it lies', async () => {
+		const t = await setup();
+		const first = await t.issue('A', { occurredAt: at(-90) });
+		const back = await t.giveBack(first.id, { occurredAt: at(-50) });
+		const second = await t.issue('A', { occurredAt: at(-70) });
+		expect(second.issuedAt).toBe(back.returnedAt);
+		await t.book('move', '1', {
+			lotIds: [await t.lotId('B')],
+			toLocationId: t.other,
+			occurredAt: at(-30),
+		});
+		const moved = await t.issue('B', { occurredAt: at(-60) });
+		expect(ago(moved.issuedAt)).toBe(30);
+		expect(moved.from).toEqual({ id: t.other });
+		const early = await t.issue('C', { occurredAt: at(-900) });
+		expect(ago(early.issuedAt)).toBe(600);
+	});
+
+	it('is refused while somebody else has it', async () => {
+		const t = await setup();
+		await t.issue('A');
+		const late = await t.tryIssue('A', { occurredAt: at(-30) });
+		expect(late.errors![0]!.extensions).toMatchObject({
+			reason: 'SERIAL_ISSUED',
+			codes: ['A'],
+		});
+		await t.book('consume', '1', { lotIds: [await t.lotId('B')] });
+		expect(reasonOf(await t.tryIssue('B', { occurredAt: at(-30) }))).toBe(
+			'SERIAL_NOT_IN_STOCK'
+		);
+	});
+
+	it('has a return date from the day it was handed out', async () => {
+		const t = await setup();
+		await prisma.movement.updateMany({
+			data: { occurredAt: new Date(at(-9000)) },
+		});
+		const when = at(-3 * 24 * 60);
+		const out = await t.issue('A', { occurredAt: when, dueOn: day(-1) });
+		expect(out.overdueDays).toBe(1);
+		const early = { occurredAt: when, dueOn: day(-4) };
+		expect(reasonOf(await t.tryIssue('B', early))).toBe('DUE_PAST');
+	});
+
+	// Handed out 40 minutes ago, counted 30 minutes ago.
+	const finds: (string | Record<string, string>)[] = [
+		{ ...all },
+		{ A: '0', B: '1', C: '1' },
+		'3',
+		'2',
+		{ '-': '3' },
+		{ '-': '2' },
+	];
+	const orders = [
+		'close issue return',
+		'issue close return',
+		'issue return close',
+	];
+	const cases = finds.flatMap((found) =>
+		orders.flatMap((order) =>
+			[-35, -20].map((back) => ({ found, order, back }))
+		)
+	);
+	it.each(cases)(
+		'leaves the right stock: %j',
+		async ({ found, order, back }) => {
+			const t = await setup();
+			const c = await counting(t);
+			await c.count(found);
+			let id = '';
+			for (const step of order.split(' ')) {
+				if (step === 'close') await c.close();
+				if (step === 'issue')
+					id = (await t.issue('A', { occurredAt: at(-40) })).id;
+				if (step === 'return')
+					await t.giveBack(id, { occurredAt: at(back) });
+				const { devices } = await t.devices();
+				const a = devices.find((d) => d.lot.code === 'A');
+				if (step === 'issue') expect(a?.status).toBe('issued');
+				if (id && !order.slice(order.indexOf(step)).includes('return'))
+					expect(a?.assignment).toBeNull();
+				// Out, or in stock, never both.
+				expect((await t.stock()).includes('A 1')).toBe(
+					a?.status === 'available'
+				);
+			}
+			const counted =
+				typeof found === 'string'
+					? Number(found)
+					: Object.values(found).reduce((n, q) => n + Number(q), 0);
+			const total = (await t.stock())
+				.map((r) => Number(r.split(' ')[1]))
+				.reduce((n, q) => n + q, 0);
+			// Who named the number did not see it: it cannot have been another one.
+			const named = typeof found !== 'string' && found.A === '1';
+			expect(total).toBe(back > -30 && !named ? counted + 1 : counted);
+		}
+	);
+
+	it('takes back what a count closed since had missed, whenever that was', async () => {
+		const t = await setup();
+		const c = await counting(t);
+		// Not found, handed out ten minutes later.
+		await c.count({ A: '0', B: '1', C: '1' });
+		await c.close();
+		const gone = await t.tryIssue('A');
+		expect(reasonOf(gone)).toBe('SERIAL_NOT_IN_STOCK');
+		const out = await t.issue('A', { occurredAt: at(-20) });
+		expect(out.from).toEqual({ id: t.shelf });
+		expect(await t.stock()).toEqual(['B 1', 'C 1']);
+		await t.giveBack(out.id);
+		expect(await t.stock()).toEqual(['A 1', 'B 1', 'C 1']);
+	});
+
+	it('to a person who has left since, by their name', async () => {
+		const t = await setup();
+		const milan = await t.guest('member', 'Milan Ott');
+		const stranger = await t.guest();
+		const grant = await prisma.spaceGrant.findFirstOrThrow();
+		const late = { personName: null, occurredAt: at(-30) };
+		await ok(t.owner, `mutation ($id: ID!) { revokeSpaceGrant(id: $id) }`, {
+			id: grant.id,
+		});
+		const to = { ...late, userId: milan.userId };
+		expect(
+			reasonOf(await t.tryIssue('A', { ...to, occurredAt: null }))
+		).toBe('NOT_A_MEMBER');
+		expect((await t.issue('A', to)).person).toEqual({
+			userId: milan.userId,
+			name: 'Milan Ott',
+		});
+		const never = { ...late, userId: stranger.userId };
+		expect(reasonOf(await t.tryIssue('B', never))).toBe('NOT_A_MEMBER');
+		// Had left before.
+		await prisma.auditEvent.updateMany({
+			data: { at: new Date(at(-45)) },
+		});
+		expect(reasonOf(await t.tryIssue('B', to))).toBe('NOT_A_MEMBER');
+	});
+
+	it('with the module off since, not with it off before', async () => {
+		const t = await setup();
+		const set = (modules: string[]) =>
+			ok(
+				t.owner,
+				`mutation ($id: ID!, $input: UpdateSpaceInput!) {
+					updateSpace(id: $id, input: $input) { id } }`,
+				{ id: t.spaceId, input: { modules } }
+			);
+		const late = { occurredAt: at(-30) };
+		await set(['serials']);
+		await set([]);
+		expect(reasonOf(await t.tryIssue('A'))).toBe('MODULE_OFF');
+		await t.issue('A', late);
+		await prisma.auditEvent.updateMany({
+			data: { at: new Date(at(-45)) },
+		});
+		expect(reasonOf(await t.tryIssue('B', late))).toBe('MODULE_OFF');
 	});
 });
 
@@ -770,6 +1012,17 @@ describe('persons', () => {
 			].sort()
 		);
 		expect(new Set(list.persons.map((p) => p.key)).size).toBe(2);
+	});
+
+	it('an account name of any length', async () => {
+		const t = await setup();
+		await prisma.user.update({
+			where: { id: t.owner.userId },
+			data: { name: 'x'.repeat(300) },
+		});
+		const to = { personName: null, userId: t.owner.userId };
+		const { person } = await t.issue('A', to);
+		expect(person.name).toBe('x'.repeat(255));
 	});
 
 	it('stay with their name when they leave or their account goes', async () => {
@@ -1087,6 +1340,39 @@ describe('module off, or lost with the plan', () => {
 		await ok(t.owner, ASSIGNEES, { spaceId: t.spaceId });
 		await t.giveBack(out.id);
 		expect(await t.stock()).toEqual(['A 1', 'B 1', 'C 1']);
+	});
+
+	it('the settings speak of devices only to people who have to do with them', async () => {
+		const t = await setup();
+		await prisma.space.updateMany({ data: { modules: [] } });
+		const milan = await t.guest('viewer', 'Milan Ott');
+		const stranger = await t.guest();
+		const says = async () => {
+			const answers = [];
+			for (const auth of [t.owner, milan, stranger])
+				answers.push(
+					(
+						await ok<{ overdueDevices: boolean }>(
+							auth,
+							'{ mySettings { overdueDevices } }'
+						)
+					).overdueDevices
+				);
+			return answers;
+		};
+		expect(await says()).toEqual([false, false, false]);
+		const modules = ['serials', 'assignments'];
+		await prisma.space.updateMany({ data: { modules } });
+		expect(await says()).toEqual([true, true, false]);
+		const out = await t.issue('A');
+		await prisma.space.updateMany({ data: { modules: [] } });
+		expect(await says()).toEqual([true, true, false]);
+		// Has a device of a space that is not theirs.
+		await prisma.spaceGrant.deleteMany();
+		await prisma.assignment.updateMany({ data: { userId: milan.userId } });
+		expect(await says()).toEqual([true, true, false]);
+		await t.giveBack(out.id);
+		expect(await says()).toEqual([false, false, false]);
 	});
 
 	it('a product stays with its serial numbers while one is out', async () => {

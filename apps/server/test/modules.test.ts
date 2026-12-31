@@ -20,7 +20,11 @@ import { auth } from '../src/lib/auth.js';
 import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
 import { lowStock } from '../src/services/MinStockService.js';
-import { assertModule, MODULES } from '../src/services/modules.js';
+import {
+	assertAssignmentsAt,
+	assertModule,
+	MODULES,
+} from '../src/services/modules.js';
 import { resetDb } from './helpers/db.js';
 import { uuidv7 } from './helpers/uuid.js';
 
@@ -457,6 +461,29 @@ it('assertModule refuses a module that is off or not in the plan', async () => {
 	await check();
 	await plan(['shopping']);
 	await expect(check()).rejects.toMatchObject(off);
+});
+
+it('a device handed out before the plan lost the module still counts', async () => {
+	const check = (minutes: number) =>
+		assertAssignmentsAt(
+			prisma,
+			spaceId,
+			new Date(Date.now() - minutes * 60_000)
+		);
+	const off = { status: 400, reason: 'MODULE_OFF' };
+	await store(['serials']);
+	await plan(['serials']);
+	await expect(check(10)).rejects.toMatchObject(off);
+	await store(['serials', 'assignments']);
+	await check(10);
+	await expect(check(-1)).rejects.toMatchObject(off);
+	// Switched off later on top of it.
+	await updated({ modules: [], pausedModules: [] });
+	await check(10);
+	await prisma.planLimit.updateMany({
+		data: { updatedAt: new Date(Date.now() - 20 * 60_000) },
+	});
+	await expect(check(10)).rejects.toMatchObject(off);
 });
 
 it('viewer and member read the modules, only the manager switches them', async () => {

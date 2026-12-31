@@ -1,3 +1,4 @@
+import { concernsDevices } from '../../services/AssignmentService.js';
 import type { Context } from '../context.js';
 import { gqlError, requireUser } from '../errors.js';
 import { ErrorCodes } from '../../utils/ErrorCodes.js';
@@ -5,6 +6,10 @@ import { ErrorCodes } from '../../utils/ErrorCodes.js';
 const DEFAULTS = { expiryDigest: true, expiryDays: 3 };
 
 export const settingsResolvers = {
+	UserSettings: {
+		overdueDevices: async (_: unknown, __: unknown, ctx: Context) =>
+			concernsDevices((await requireUser(ctx)).id),
+	},
 	Query: {
 		mySettings: async (_: unknown, __: unknown, ctx: Context) => {
 			const user = await requireUser(ctx);

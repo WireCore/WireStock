@@ -1,6 +1,8 @@
 type UserSettings {
 	expiryDigest: Boolean!
 	expiryDays: Int!
+	"Whether the daily e-mail can also be about overdue devices: a space of the person hands devices out, or the person has one."
+	overdueDevices: Boolean!
 }
 
 input UpdateMySettingsInput {

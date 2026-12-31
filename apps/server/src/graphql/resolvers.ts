@@ -30,6 +30,7 @@ export const resolvers = {
 	...countResolvers,
 	...auditResolvers,
 	...assignmentResolvers,
+	...settingsResolvers,
 	Query: {
 		...meResolvers.Query,
 		...spaceResolvers.Query,

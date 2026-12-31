@@ -29,14 +29,15 @@ export const moduleSelect = {
 
 type Stored = Prisma.SpaceGetPayload<{ select: typeof moduleSelect }>;
 
+const ownerOf = (s: Stored) =>
+	s.organizationId ? `o:${s.organizationId}` : `u:${s.ownerUserId}`;
+
 /// Replaces the stored list by the ACTIVE modules: switched on and allowed by
 /// the owner's plan (`limits.modules`; no plan, no list of names, the flag off and local
 /// mode allow all), `assignments` only with `serials`. `lockedModules` are those
 /// the plan lacks, `pausedModules` those switched on but not active. One plan
 /// query for all spaces.
 export async function withModules<S extends Stored>(db: Db, spaces: S[]) {
-	const ownerOf = (s: Stored) =>
-		s.organizationId ? `o:${s.organizationId}` : `u:${s.ownerUserId}`;
 	const plans =
 		env.AUTH_MODE === 'wirecloud' && env.WIRECLOUD_PLAN_LIMITS
 			? await db.planLimit.findMany({
@@ -83,6 +84,36 @@ export async function activeModules(db: Db, spaceId: string) {
 	});
 	const [view] = await withModules(db, [space]);
 	return view!.modules;
+}
+
+/// Refuses like `assertModule`, unless `assignments` was active at `at`: the
+/// switches are recorded, of the plan only when it changed last.
+export async function assertAssignmentsAt(db: Db, spaceId: string, at: Date) {
+	const space = await db.space.findUniqueOrThrow({
+		where: { id: spaceId },
+		select: moduleSelect,
+	});
+	const changes = await db.auditEvent.findMany({
+		where: { scope: `s:${spaceId}`, targetKind: 'space', at: { gt: at } },
+		orderBy: { id: 'asc' },
+		select: { before: true },
+	});
+	const then = changes
+		.map((c) => c.before as Pick<Stored, 'modules'> | null)
+		.find((b) => b?.modules);
+	const [view] = await withModules(db, [{ ...space, ...then }]);
+	const { modules, lockedModules } = view!;
+	if (modules.includes('assignments')) return;
+	const both = (['serials', 'assignments'] as const).every((m) =>
+		storedModules(then ?? space).includes(m)
+	);
+	const lost =
+		both &&
+		lockedModules.length > 0 &&
+		(await db.planLimit.count({
+			where: { ownerKey: ownerOf(space), updatedAt: { gt: at } },
+		}));
+	if (!lost) await assertModule(db, spaceId, 'assignments');
 }
 
 /// Refuses (`VALIDATION`, reason MODULE_OFF) while the module is not active.

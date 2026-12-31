@@ -47,7 +47,8 @@ All notable changes to WireStock. The format follows
 - API: `assignments`, `assignmentPersons`, `assignees`, `issueDevice` and
   `returnDevice`; bookings of the types `issue` and `return` with
   `Movement.assignment`, `Device.assignment`, the device status `issued`,
-  `LotTrace.handedOut`, and the export `assignments.csv`.
+  `LotTrace.handedOut`, and the export `assignments.csv`. `issueDevice` takes
+  `occurredAt` for a device handed out offline.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

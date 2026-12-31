@@ -32,6 +32,7 @@ import { idOrMerged, toBase, withCodes } from './ProductService.js';
 import {
 	assertDevices,
 	changeOf,
+	assertSerials,
 	correctRows,
 	hashOf,
 	lotOf,
@@ -815,6 +816,10 @@ export const closeCount = (
 				),
 				occurredAt: now,
 			});
+			await assertSerials(
+				tx,
+				lines.flatMap((l) => l.rows.filter((r) => r.correction.gt(0)))
+			);
 			await clearMarks(tx, open, lines);
 			if (doubled.length) {
 				await tx.stockItem.updateMany({

@@ -668,7 +668,10 @@ async function rowOfLot(tx: Tx, source: Source & { lot: Lot }): Promise<Row> {
 /// leaves one in stock twice in the whole catalog, less than not at all, or at
 /// all while a person has it. The caller holds the catalog lock, so bookings in
 /// other spaces wait.
-async function assertSerials(tx: Tx, changes: RowChange[]) {
+export async function assertSerials(
+	tx: Tx,
+	changes: Pick<RowChange, 'lotId'>[]
+) {
 	const ids = [...new Set(changes.flatMap((c) => c.lotId ?? []))];
 	if (!ids.length) return;
 	const devices = await tx.lot.findMany({
@@ -722,6 +725,12 @@ export function assertDevices(
 
 type Late = Awaited<ReturnType<typeof alreadyCounted>>[number];
 
+/// Whether the count found something of a row it named.
+const foundRow = ({ rows }: Late['count'], row: RowKey) =>
+	(rows as CountedRow[] | null)?.some(
+		(r) => !r.allLots && rowKey(r) === rowKey(row) && Number(r.quantity) > 0
+	) ?? false;
+
 /// What takes a late booking back that a count had seen, as if it had arrived
 /// in time. A count that did not name the lot put what it found on the row
 /// without one; now the lot is known, so that one goes. What somebody set after
@@ -729,17 +738,26 @@ type Late = Awaited<ReturnType<typeof alreadyCounted>>[number];
 async function takenBack(
 	tx: Tx,
 	productId: string,
+	type: BookingInput['type'],
 	occurredAt: Date,
 	late: Late
 ): Promise<{ back: RowChange[]; open: boolean }> {
 	const { change: seen, named, count } = late;
+	// A person had the device in between, so these say themselves where it is:
+	// handed out it is in stock nowhere, returned it lies where a count saw it.
+	if (
+		named &&
+		(type === 'issue' || (type === 'return' && foundRow(count, seen)))
+	)
+		return { back: [], open: false };
 	const delta = new Decimal(seen.delta);
 	const back = { ...seen, delta: delta.neg().toString() };
 	if (named || !seen.lotId) return { back: [back], open: false };
 	const setSince = await rowsSet(tx, productId, seen.locationId, occurredAt);
 	// Whoever set the row saw it after the booking was made. A count of all lots
 	// together did not see this one.
-	if (setSince(seen, occurredAt, false)) return { back: [back], open: false };
+	if (setSince(seen, occurredAt, false))
+		return { back: type === 'issue' ? [] : [back], open: false };
 	const corrected = await correctedBy(tx, productId, late);
 	const kept = (row: RowKey) => setSince(row, count.countedAt);
 	if (delta.isNeg()) return givenBack(tx, productId, late, corrected, kept);
@@ -953,6 +971,10 @@ async function givenBack(
 	const taken = [...corrected.values()].sort(
 		(a, b) => Number(!!a.row.lotId) - Number(!!b.row.lotId)
 	);
+	const out = await issuedLots(
+		tx,
+		taken.flatMap((t) => t.row.lotId ?? [])
+	);
 	for (const { row, delta } of taken) {
 		if (
 			count.rows &&
@@ -966,6 +988,7 @@ async function givenBack(
 		if (
 			devices.length &&
 			(row.lotId === seen.lotId ||
+				out.has(row.lotId!) ||
 				devices.some((r) => !r.quantity.isZero()))
 		)
 			continue;
@@ -1474,6 +1497,7 @@ export async function bookIn(
 			rowChanges: changes,
 		},
 	});
+	const corrected: RowChange[] = [];
 	if (input.occurredAt) {
 		// Same moment as the booking, so a count made later sees neither.
 		const seen = await alreadyCounted(
@@ -1487,17 +1511,27 @@ export async function bookIn(
 			const { back, open } = await takenBack(
 				tx,
 				product.id,
+				input.type,
 				input.occurredAt,
 				late
 			);
+			corrected.push(...back);
 			await correctRows(tx, {
 				userId,
 				session: { id: late.count.sessionId, spaceId },
 				corrections: back.map((c) => ({ ...c, productId: product.id })),
 				occurredAt: input.occurredAt,
 			});
-			if (open) {
-				const { locationId, expiresOn, openedOn, lotId } = late.change;
+			// A device more was counted than is known: somebody has to look.
+			const surplus = back.filter(
+				(c) =>
+					product.tracking === 'serial' &&
+					late.change.lotId &&
+					!c.lotId &&
+					new Decimal(c.delta).gt(0)
+			);
+			for (const row of open ? [late.change, ...surplus] : surplus) {
+				const { locationId, expiresOn, openedOn, lotId = null } = row;
 				await tx.stockItem.updateMany({
 					where: {
 						productId: product.id,
@@ -1539,9 +1573,10 @@ export async function bookIn(
 			changes.filter((c) => !seen.some((s) => s.change === c))
 		);
 	}
-	await assertSerials(tx, changes);
 	await outdateChecks(tx, movement, changes);
 	await link?.onBooked(tx, movement);
+	// Once it is known who has the device.
+	await assertSerials(tx, [...changes, ...corrected]);
 	// Handed out or back, it is there for the minimum stock all the time.
 	const owned = input.type === 'issue' || input.type === 'return';
 	if (owned) noteChange(tx, { spaceId, productId: product.id }, delta.neg());
@@ -1742,6 +1777,7 @@ export async function moveStock(
 				return answer(tx);
 			}
 			const to = await liveLocation(tx, spaceId, toLocationId);
+			const moved: RowChange[] = [];
 			for (const { movementId, stockItemId } of items) {
 				const { row, joined } = await rowById(tx, spaceId, stockItemId);
 				const quantity = Decimal.min(
@@ -1755,6 +1791,7 @@ export async function moveStock(
 				});
 				const target = { ...row, locationId: to.id };
 				await shift(tx, row, target, quantity, changes, product);
+				moved.push(...changes);
 				if (joined)
 					await setJoined(tx, stockItemId, joined.minus(quantity));
 				await tx.movement.create({
@@ -1776,6 +1813,7 @@ export async function moveStock(
 					},
 				});
 			}
+			await assertSerials(tx, moved);
 			// The space's total stays, and so its automatic shopping lines.
 			return answer(tx);
 		})
