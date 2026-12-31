@@ -536,7 +536,7 @@ describe('batches', () => {
 			partsText((await t.plan('6')).data!.withdrawalPlan as Part[])
 		).toEqual(['A 5', 'B 1']);
 		// Not kept longer than the batch once it is opened.
-		await prisma.product.updateMany({ data: { openedLifeDays: 3650 } });
+		await prisma.product.updateMany({ data: { openedLifeDays: 36500 } });
 		const { stockItems } = await t.book('open', '1', {
 			stockItemId: undated.stockItems[0]!.id,
 		});
