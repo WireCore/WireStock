@@ -1,8 +1,8 @@
 import { Readable } from 'node:stream';
-import type {
-	OrderStatus,
+import {
+	type OrderStatus,
 	Prisma,
-	ProjectStatus,
+	type ProjectStatus,
 } from '../generated/prisma/client.js';
 import prisma from '../database.js';
 import { personByMovement, shownNames } from './AssignmentService.js';
@@ -648,6 +648,17 @@ export async function exportCsv(args: {
 			const prices = args.values
 				? await averages(prisma, spaceId)
 				: new Map<string, never>();
+			// One line for what looks the same: a batch may have several rows, some
+			// from before it got its date. Empty ones say nothing.
+			type Shown = Prisma.StockItemGetPayload<{ include: { lot: true } }>;
+			const lookOf = (s: Shown) =>
+				[
+					s.productId,
+					s.locationId,
+					s.lotId,
+					s.openedOn?.getTime(),
+					expiryOf(s)?.getTime(),
+				].join();
 			for await (const batch of pages((cursor) =>
 				prisma.stockItem.findMany({
 					// A merged product keeps its joined rows, empty.
@@ -659,14 +670,35 @@ export async function exportCsv(args: {
 				})
 			)) {
 				const lots = await lotsById(batch.map((s) => s.lotId));
+				const same = new Map<string, Shown[]>();
+				for (const s of await prisma.stockItem.findMany({
+					where: {
+						spaceId,
+						lotId: { in: batch.flatMap((s) => s.lotId ?? []) },
+					},
+					include: { lot: true },
+					orderBy: { id: 'asc' },
+				}))
+					same.set(lookOf(s), [...(same.get(lookOf(s)) ?? []), s]);
 				for (const s of batch) {
+					const rows = same.get(lookOf(s)) ?? [s];
+					const quantity = rows.reduce(
+						(sum, r) => sum.plus(r.quantity),
+						new Prisma.Decimal(0)
+					);
+					if (s.lotId && (rows[0]!.id !== s.id || quantity.isZero()))
+						continue;
 					yield line([
 						s.product.name,
 						path(s.locationId),
-						f.num(s.quantity),
+						f.num(quantity),
 						s.product.baseUnit,
 						f.date(expiryOf(s)),
-						s.needsReview ? (locale === 'de' ? 'ja' : 'yes') : '',
+						rows.some((r) => r.needsReview)
+							? locale === 'de'
+								? 'ja'
+								: 'yes'
+							: '',
 						f.date(s.openedOn),
 						...lotCells([s.lotId], lots),
 						...(args.values

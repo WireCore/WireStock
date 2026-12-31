@@ -435,8 +435,13 @@ describe('preview', () => {
 			{ line: 4, ...set, quantity: '3', openedOn: '2026-01-31' },
 			{ line: 5, ...set, quantity: '1', mode: 'add' },
 		];
-		const expected = [null, 'SET_TWICE quantity', null, null, null];
-		expect(reasons(await s.preview(rows))).toEqual(expected);
+		const twice = 'SET_TWICE quantity';
+		const expected = [null, twice, null, null, null];
+		// The overview marks both; a client that sends them anyway doubles nothing.
+		expect(reasons(await s.preview(rows))).toEqual([
+			twice,
+			...expected.slice(1),
+		]);
 		const importId = randomUUID();
 		const first = await s.run(rows, {}, importId);
 		expect(reasons(first)).toEqual(expected);

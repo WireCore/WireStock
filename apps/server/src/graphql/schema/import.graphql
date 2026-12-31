@@ -55,15 +55,18 @@ input ImportRowInput {
 	"""
 	The batch the quantity is of. Needs a product tracked by batch. With mode set it
 	is what is there of this batch now, the others stay; without openedOn the opened
-	packs of it included. Absent and empty differ: with set, a line of a tracked
-	product that has batches or devices there is refused (LOT_NEEDED) when batch or
-	serials is absent, or empty while nothing without a number lies there.
+	packs of it included, with it the packs of that day and of expiresOn (absent: of
+	any date). Absent and empty differ: with set, a line without a number at a place
+	with batches or devices is refused (LOT_NEEDED) when batch or serials is absent,
+	or empty while the import has not named all of them before. A batch or device that
+	is there can be counted when its product is not tracked any more.
 	"""
 	batch: String
 	"""
 	Serial numbers, separated by commas, semicolons or line breaks, at most 200, as
 	many as the quantity in base units. Needs a product tracked by serial number.
-	With set these are there; with set and quantity 0 they are not there any more.
+	With set these are there, opened as they are unless openedOn names a day; with set
+	and quantity 0 they are not there any more.
 	"""
 	serials: String
 	"""
@@ -99,7 +102,7 @@ type ImportPreviewRow {
 	action: ImportAction!
 	"""
 	Of an error: NAME_MISSING, CODE, CODE_NUMBER, CODE_TAKEN, CODES_DIFFER, NAME_AMBIGUOUS,
-	QUANTITY, SET_TWICE (an earlier line sets this stock), QUANTITY_MISSING, NEGATIVE, UNIT, UNITS, LOCATION,
+	QUANTITY, SET_TWICE (another line sets this stock, or a part of it), QUANTITY_MISSING, NEGATIVE, UNIT, UNITS, LOCATION,
 	LOCATION_MISSING, LOCATION_UNKNOWN, LOCATION_AMBIGUOUS, DATE, DAYS, MIN_QUANTITY,
 	TOO_LONG, MANAGER, LIMIT, FIELD_GONE, FIELD_NUMBER, FIELD_CHOICE, FIELD_BOOLEAN,
 	PRICE, NOT_TRACKED (the product has no numbers of this kind), TRACK_NEW (a new
@@ -156,6 +159,27 @@ type ImportPreviewRow {
 	startsPrice: Boolean
 	"Of a line with a price: the average price of the product now, earlier lines roughly counted."
 	averagePrice: Price
+	"With mode null: ImportNeeds.key, what else the import has to name for set."
+	needs: String
+}
+
+"""
+A line that sets stock without a batch or serial number, or a batch without the
+date of its opened packs, means what lies there besides. All that lies there has
+to be named by lines that are imported (add or set), in the file and sent before it;
+else the line is refused with the reason.
+"""
+type ImportNeeds {
+	key: String!
+	reason: String!
+	field: String!
+	"""
+	For each batch, device or pack that lies there the lines that name it; one of
+	them has to be imported. Empty: no line names it.
+	"""
+	named: [[Int!]!]!
+	"stockKey of devices no line names, not in named: they have to be booked out."
+	leftover: String
 }
 
 "Devices at a place the file counts by serial number, but does not name."
@@ -178,6 +202,7 @@ enum ImportNoPrices {
 type ImportPreview {
 	rows: [ImportPreviewRow!]!
 	leftover: [ImportLeftover!]!
+	needs: [ImportNeeds!]!
 	"Null: they are read, or the file has none."
 	pricesIgnored: ImportNoPrices
 	"New products the plan still allows; null: no limit."
@@ -188,7 +213,7 @@ input ImportRowsInput {
 	"Client-generated UUID, one per import."
 	importId: ID!
 	spaceId: ID!
-	"1 to 50, with at most 1,000 serial numbers."
+	"1 to 50, with at most 1,000 serial numbers in serials and removes."
 	rows: [ImportRowInput!]!
 	createLocations: Boolean = false
 	"For lines without a location whose product has no default location."

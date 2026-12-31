@@ -35,6 +35,7 @@ type Seen = {
 type Preview = {
 	rows: Seen[];
 	leftover: { stockKey: string; serials: string[]; total: number }[];
+	needs: { key: string; named: number[][]; leftover: string | null }[];
 	pricesIgnored: string | null;
 };
 type Done = {
@@ -66,8 +67,9 @@ const PREVIEW = `query ($spaceId: ID!, $rows: [ImportRowInput!]!, $trackNew: Boo
 	importPreview(spaceId: $spaceId, rows: $rows, trackNew: $trackNew, createLocations: $createLocations, numberFormat: $numberFormat) {
 		pricesIgnored
 		leftover { stockKey serials total }
+		needs { key reason field named leftover }
 		rows { line action reason field quantity stockNow stockAfter stockKey otherStock kept
-			batch tracking devicesHere addReason setReason price startsPrice }
+			batch tracking devicesHere addReason setReason price startsPrice needs }
 	}
 }`;
 const IMPORT = `mutation ($input: ImportRowsInput!) {
@@ -330,7 +332,7 @@ describe('setting the stock of a product with batches', () => {
 		});
 		const lines = [line(1, 'L1'), line(2, 'L2'), line(3, 'l1')];
 		expect(reasons(await t.preview(lines))).toEqual([
-			null,
+			'SET_TWICE quantity',
 			null,
 			'SET_TWICE quantity',
 		]);
@@ -406,46 +408,93 @@ describe('setting the stock of a product with batches', () => {
 				batch: 'L1',
 				mode: 'set',
 			},
-			{ line: 2, name: 'Kleber', quantity: '2', batch: '', mode: 'set' },
+			{
+				line: 2,
+				name: 'Kleber',
+				quantity: '6',
+				batch: 'L2',
+				mode: 'set',
+			},
+			{ line: 3, name: 'Kleber', quantity: '2', batch: '', mode: 'set' },
 		];
 		expect((await t.preview(lines)).rows).toMatchObject([
 			{ otherStock: '3', stockAfter: '5' },
+			{ otherStock: '3', stockAfter: '6' },
 			{ stockNow: '3', stockAfter: '2', otherStock: '10' },
 		]);
 		await t.run(lines);
 		expect(await t.stock('Kleber')).toEqual(['- 2', 'L1 5', 'L2 6']);
 	});
 
-	it('refuses an empty batch where nothing lies without one, unless the file named the batches', async () => {
+	it('says which lines name the batches an empty cell needs', async () => {
 		const t = await filled();
-		const loose = {
-			line: 9,
+		const line = (line: number, batch: string) => ({
+			line,
 			name: 'Kleber',
 			quantity: '3',
-			batch: '',
-			mode: 'set',
+			batch,
+			mode: null,
+		});
+		const needs = async (...lines: ReturnType<typeof line>[]) => {
+			const seen = await t.preview(lines);
+			expect(seen.rows.at(-1)).toMatchObject({
+				reason: null,
+				needs: seen.needs[0]!.key,
+			});
+			return seen.needs;
 		};
+		const need = {
+			key: expect.any(String) as string,
+			reason: 'LOT_NEEDED',
+			field: 'batch',
+			leftover: null,
+		};
+		expect(await needs(line(9, ''))).toEqual([{ ...need, named: [[]] }]);
 		expect(
-			(await t.preview([{ ...loose, mode: null }])).rows
-		).toMatchObject([
-			{ reason: null, setReason: 'LOT_NEEDED', addReason: null },
+			await needs(
+				line(1, 'L1'),
+				line(2, 'l1'),
+				line(3, 'L2'),
+				line(9, '')
+			)
+		).toEqual([{ ...need, named: [[1, 2], [3]] }]);
+		// Named by a line that is skipped, or that collides: not named.
+		const set = (l: ReturnType<typeof line>, mode = 'set') => ({
+			...l,
+			mode,
+		});
+		const rest = [set(line(3, 'L2')), set(line(9, ''))];
+		const last = async (...lines: ReturnType<typeof set>[]) =>
+			reasons(await t.preview([...lines, ...rest])).at(-1);
+		expect(await last(set(line(1, 'L1')))).toBe(null);
+		expect(await last(set(line(1, 'L1')), set(line(2, 'L1'), 'skip'))).toBe(
+			null
+		);
+		expect(await last(set(line(1, 'L1'), 'skip'))).toBe('LOT_NEEDED batch');
+		expect(await last(set(line(1, 'L1')), set(line(2, 'L1')))).toBe(
+			'LOT_NEEDED batch'
+		);
+	});
+
+	it('takes devices that are booked out as named', async () => {
+		const t = await filled();
+		const lines = [
+			{ line: 1, name: 'Bohrer', quantity: '1', serials: 'A1' },
+			{ line: 2, name: 'Bohrer', quantity: '1', serials: '' },
+		];
+		const seen = await t.preview(lines.map((l) => ({ ...l, mode: null })));
+		expect(seen.needs).toMatchObject([
+			{ named: [[1]], leftover: seen.leftover[0]!.stockKey },
 		]);
-		expect(await t.run([loose])).toMatchObject([{ reason: 'LOT_NEEDED' }]);
-		const importId = randomUUID();
-		const named = {
-			line: 1,
-			name: 'Kleber',
-			quantity: '4',
-			batch: 'L1',
-			mode: 'set',
-		};
-		expect(reasons(await t.preview([named, loose]))).toEqual([null, null]);
-		// Also in a later batch of the same import.
-		await t.run([named], {}, importId);
-		expect(await t.run([loose], {}, importId)).toMatchObject([
-			{ outcome: 'set' },
+		const set = lines.map((l) => ({ ...l, mode: 'set' }));
+		expect(await t.run(set)).toMatchObject([
+			{ booked: '0' },
+			{ reason: 'LOT_NEEDED' },
 		]);
-		expect(await t.stock('Kleber')).toEqual(['- 3', 'L1 4', 'L2 6']);
+		expect(
+			await t.run([{ ...set[0]!, removes: ['A2'] }, set[1]!])
+		).toMatchObject([{ booked: '-1' }, { booked: '1' }]);
+		expect(await t.stock('Bohrer')).toEqual(['- 1', 'A1 1']);
 	});
 });
 
@@ -963,4 +1012,540 @@ it('the file of the stock has prices only for those who see values', async () =>
 		data: { modules: ['batches', 'serials'] },
 	});
 	expect(await head(t.owner)).not.toContain('price');
+});
+
+/// Rows of the stock as a booking, a merge or an older version may leave them.
+async function rows(
+	t: Awaited<ReturnType<typeof setup>>,
+	productId: string,
+	all: {
+		code?: string;
+		kind?: 'batch' | 'serial';
+		lotDate?: string | null;
+		quantity: number;
+		expiresOn?: string | null;
+		openedOn?: string | null;
+		locationId?: string;
+	}[],
+	/// The file is in the order of the ids.
+	id: () => string = randomUUID
+) {
+	const date = (d?: string | null) => (d ? new Date(d) : null);
+	for (const r of all) {
+		const key = { productId, code: r.code ?? '' };
+		const lot = r.code
+			? await prisma.lot.upsert({
+					where: { productId_code: key },
+					create: {
+						...key,
+						kind: r.kind ?? 'batch',
+						expiresOn: date(r.lotDate),
+					},
+					update: {},
+				})
+			: null;
+		await prisma.stockItem.create({
+			data: {
+				id: id(),
+				spaceId: t.spaceId,
+				productId,
+				locationId: r.locationId ?? t.shelf,
+				lotId: lot?.id,
+				quantity: r.quantity,
+				expiresOn: date(r.expiresOn),
+				openedOn: date(r.openedOn),
+			},
+		});
+	}
+}
+/// The stock by what the file tells apart: product, place, number, opening day
+/// and shown date.
+async function groups(spaceId: string) {
+	const sums = new Map<string, number>();
+	const text = (d: Date | null | undefined) =>
+		d?.toISOString().slice(0, 10) ?? '';
+	for (const s of await prisma.stockItem.findMany({
+		where: { spaceId },
+		include: { lot: true, product: true, location: true },
+	})) {
+		const key = [
+			s.product.name,
+			s.location.name,
+			s.lot?.code ?? '-',
+			`opened ${text(s.openedOn)}`,
+			`until ${text(s.expiresOn ?? s.lot?.expiresOn)}`,
+		].join(' ');
+		sums.set(key, (sums.get(key) ?? 0) + s.quantity.toNumber());
+	}
+	return Object.fromEntries([...sums].filter(([, n]) => n).sort());
+}
+/// The lines of the file as the web sends them: what names less comes later.
+async function exported(
+	t: Awaited<ReturnType<typeof setup>>,
+	locale: 'de' | 'en' = 'en'
+) {
+	const res = await app.inject({
+		url: `/api/v1/spaces/${t.spaceId}/export/stock.csv?locale=${locale}`,
+		headers: { authorization: `Bearer ${t.owner.token}` },
+	});
+	const [head = [], ...cells] = res.body
+		.replace(/^\uFEFF/, '')
+		.trim()
+		.split('\r\n')
+		.map((l) => l.split(locale === 'de' ? ';' : ','));
+	const FIELDS: Record<string, string[]> = {
+		name: ['Product', 'Produkt'],
+		location: ['Location', 'Lagerort'],
+		quantity: ['Quantity', 'Menge'],
+		unit: ['Unit', 'Einheit'],
+		expiresOn: ['Best before', 'Mindestens haltbar bis'],
+		openedOn: ['Opened on', 'Geöffnet am'],
+		batch: ['Batch', 'Charge'],
+		serials: ['Serial number', 'Seriennummer'],
+	};
+	const vague = (r: Row) =>
+		!r.batch && !r.serials ? 2 : r.expiresOn ? 0 : 1;
+	return cells
+		.map((c, i): Row => ({
+			line: i + 2,
+			mode: 'set',
+			...Object.fromEntries(
+				Object.entries(FIELDS).flatMap(([field, titles]) => {
+					const at = head.findIndex((h) => titles.includes(h));
+					return at < 0 ? [] : [[field, c.at(at)]];
+				})
+			),
+		}))
+		.sort((a, b) => vague(a) - vague(b));
+}
+/// Imports them in requests as the web does; what was announced is booked.
+async function unchanged(
+	t: Awaited<ReturnType<typeof setup>>,
+	locale: 'de' | 'en' = 'en'
+) {
+	const before = await groups(t.spaceId);
+	const lines = await exported(t, locale);
+	const options = { numberFormat: locale === 'de' ? 'comma' : 'point' };
+	const seen = await t.preview(lines, options);
+	expect(reasons(seen)).toEqual(lines.map(() => null));
+	expect(seen.leftover).toEqual([]);
+	// The web asks without a mode and follows the choices by itself.
+	const asked = await t.preview(
+		lines.map((l) => ({ ...l, mode: null })),
+		options
+	);
+	expect(asked.rows.filter((r) => r.setReason)).toEqual([]);
+	expect(asked.needs.filter((n) => n.named.some((by) => !by.length))).toEqual(
+		[]
+	);
+	const keys = asked.rows.flatMap((r) =>
+		r.stockKey && r.devicesHere == null ? r.stockKey : []
+	);
+	expect(new Set(keys).size).toBe(keys.length);
+	const importId = randomUUID();
+	const done: Done[] = [];
+	for (let i = 0; i < lines.length; i += 50)
+		done.push(...(await t.run(lines.slice(i, i + 50), options, importId)));
+	for (const [i, d] of done.entries()) {
+		const row = seen.rows[i]!;
+		expect([d.reason, row.stockAfter]).toEqual([null, row.stockNow]);
+		expect(Number(d.booked)).toBe(0);
+	}
+	expect(await groups(t.spaceId)).toEqual(before);
+}
+
+describe('our own file changes nothing', () => {
+	const cases: Record<string, Parameters<typeof rows>[2]> = {
+		'a batch that got its date later': [
+			{ code: 'L1', lotDate: '2099-03-01', quantity: 5 },
+			{ code: 'L1', expiresOn: '2099-03-01', quantity: 3 },
+		],
+		'packs opened the same day with different dates': [
+			{
+				code: 'L1',
+				lotDate: '2099-03-01',
+				quantity: 1,
+				openedOn: '2026-01-31',
+				expiresOn: '2026-02-05',
+			},
+			{
+				code: 'L1',
+				quantity: 1,
+				openedOn: '2026-01-31',
+				expiresOn: '2026-02-09',
+			},
+		],
+		'a pack that is used up beside one that is not': [
+			{
+				code: 'L1',
+				quantity: 0,
+				openedOn: '2026-01-31',
+				expiresOn: '2026-02-05',
+			},
+			{
+				code: 'L1',
+				quantity: 1,
+				openedOn: '2026-01-31',
+				expiresOn: '2026-02-09',
+			},
+			{ code: 'L1', quantity: 2, openedOn: '2026-01-31' },
+		],
+		'goods without a batch beside batches': [
+			{ quantity: 3 },
+			{ quantity: 2, expiresOn: '2099-01-01' },
+			{ code: 'L1', quantity: 4 },
+			{ code: 'L2', quantity: 6 },
+		],
+	};
+	for (const [name, all] of Object.entries(cases))
+		it.each(['de', 'en'] as const)(`${name} (%s)`, async (locale) => {
+			const t = await setup();
+			await rows(t, await t.product('Leim', 'batch'), all);
+			await unchanged(t, locale);
+		});
+
+	it('also when the product is not tracked any more', async () => {
+		const t = await filled();
+		await t.book('receive', t.glue, '3');
+		await prisma.product.updateMany({ data: { tracking: 'none' } });
+		await unchanged(t);
+		// 10 without a batch would come on top of the two.
+		const line = { line: 1, name: 'Kleber', quantity: '10', mode: 'set' };
+		for (const more of [{}, { batch: '', serials: '' }])
+			expect(await t.run([{ ...line, ...more }])).toMatchObject([
+				{ reason: 'LOT_NEEDED' },
+			]);
+		// Counted, but no new ones.
+		const batch = (batch: string, mode = 'set') =>
+			t.run([{ ...line, quantity: '1', batch, mode }]);
+		expect(await batch('L1')).toMatchObject([{ booked: '-3' }]);
+		for (const done of [await batch('L9'), await batch('L1', 'add')])
+			expect(done).toMatchObject([{ reason: 'NOT_TRACKED' }]);
+	});
+
+	it('for any stock', async () => {
+		for (let seed = 1; seed <= SEEDS; seed++) {
+			await resetDb();
+			const random = randomOf(seed);
+			const pick = <T>(all: T[]) =>
+				all[Math.floor(random() * all.length)]!;
+			const t = await setup();
+			const places = [t.shelf, await t.place('Keller')];
+			const dates = [null, '2099-01-01', '2099-02-02', '2099-03-03'];
+			const days = [null, null, '2026-01-01', '2026-01-02'];
+			for (const kind of ['batch', 'batch', 'serial', 'none'] as const) {
+				const product = await t.product(
+					`${kind} ${randomUUID()}`,
+					kind
+				);
+				const codes = Array.from({ length: 5 }, (_, i) => `N${i}`);
+				const lotDates = new Map(codes.map((c) => [c, pick(dates)]));
+				const seen = new Set<string>();
+				const all: Parameters<typeof rows>[2] = [];
+				for (let i = 0; i < 25; i++) {
+					const code =
+						kind === 'none' || random() < 0.2
+							? undefined
+							: kind === 'serial'
+								? `S${i}`
+								: pick(codes);
+					const row = {
+						code,
+						kind: kind === 'serial' ? kind : ('batch' as const),
+						lotDate: code && lotDates.get(code),
+						expiresOn: pick(dates),
+						openedOn: pick(days),
+						locationId: pick(places),
+					};
+					const key = JSON.stringify(row);
+					if (seen.has(key)) continue;
+					seen.add(key);
+					all.push({
+						...row,
+						quantity:
+							code && kind === 'serial'
+								? 1
+								: // Devices are whole, also without a number.
+									pick([
+										0,
+										1,
+										kind === 'serial' ? 2 : 2.5,
+										7,
+									]),
+					});
+				}
+				await rows(t, product, all, () => `${random()}`.slice(0, 36));
+				if (random() < 0.3)
+					await prisma.product.update({
+						where: { id: product },
+						data: { tracking: 'none' },
+					});
+			}
+			try {
+				await unchanged(t, pick(['de', 'en']));
+			} catch (e) {
+				throw new Error(`seed ${seed}`, { cause: e });
+			}
+		}
+	}, 600_000);
+});
+/// More of them by hand: IMPORT_SEEDS=200.
+const SEEDS = Number(process.env.IMPORT_SEEDS ?? 5);
+/// mulberry32
+const randomOf = (seed: number) => () => {
+	seed = (seed + 0x6d2b79f5) | 0;
+	let n = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+	n = (n + Math.imul(n ^ (n >>> 7), 61 | n)) ^ n;
+	return ((n ^ (n >>> 14)) >>> 0) / 4294967296;
+};
+
+describe('lines that mean the same amount', () => {
+	const set = { name: 'Kleber', mode: 'set' };
+	it.each([
+		['one batch', { batch: 'L1' }, { batch: 'l1' }],
+		[
+			'all of a batch, and a part of it',
+			{ batch: 'L1' },
+			{ batch: 'L1', openedOn: '' },
+		],
+		[
+			'packs of a day, and those of a date',
+			{ batch: 'L1', openedOn: '2026-01-31' },
+			{ batch: 'L1', openedOn: '2026-01-31', expiresOn: '2026-02-28' },
+		],
+	])('are all marked: %s', async (_, a, b) => {
+		const t = await filled();
+		const lines = [
+			{ ...set, line: 1, quantity: '3', ...a },
+			{ ...set, line: 2, quantity: '1', ...b },
+			{ ...set, line: 3, quantity: '6', batch: 'L2' },
+		];
+		for (const all of [lines, [...lines].reverse()])
+			expect(
+				(await t.preview(all)).rows
+					.filter((r) => r.reason === 'SET_TWICE')
+					.map((r) => r.line)
+					.sort()
+			).toEqual([1, 2]);
+	});
+
+	it('a device in two lines is no count in either', async () => {
+		const t = await filled();
+		for (const quantities of [
+			['1', '0'],
+			['0', '1'],
+		]) {
+			const lines = quantities.map((quantity, line) => ({
+				line,
+				name: 'Bohrer',
+				quantity,
+				serials: 'A1',
+				mode: 'set',
+			}));
+			expect(reasons(await t.preview(lines))).toEqual([
+				'SERIAL_TWICE serials',
+				'SERIAL_TWICE serials',
+			]);
+		}
+	});
+});
+
+describe('goods without a number, set beside batches', () => {
+	const line = (line: number, batch: string, quantity: string) => ({
+		line,
+		name: 'Kleber',
+		quantity,
+		batch,
+		mode: 'set',
+	});
+	it('need every batch there in the file, in any order', async () => {
+		const t = await filled();
+		const [one, two, rest] = [
+			line(1, 'L1', '4'),
+			line(2, 'L2', '6'),
+			line(3, '', '6'),
+		];
+		for (const lines of [
+			[one, rest],
+			[rest, one],
+		]) {
+			const seen = await t.preview(lines);
+			expect(seen.rows.find((r) => r.line === 3)).toMatchObject({
+				action: 'error',
+				reason: 'LOT_NEEDED',
+			});
+			const done = await t.run(lines);
+			expect(done.find((r) => r.line === 3)).toMatchObject({
+				reason: 'LOT_NEEDED',
+			});
+			expect(await t.stock('Kleber')).toEqual(['L1 4', 'L2 6']);
+		}
+		expect(reasons(await t.preview([rest, one, two]))).toEqual([
+			null,
+			null,
+			null,
+		]);
+		// The batches first, over several requests; again gives the same.
+		const importId = randomUUID();
+		for (let i = 0; i < 2; i++)
+			for (const l of [one, two, rest])
+				expect(await t.run([l], {}, importId)).toMatchObject([
+					{ outcome: 'set', booked: l === rest ? '6' : '0' },
+				]);
+		expect(await t.stock('Kleber')).toEqual(['- 6', 'L1 4', 'L2 6']);
+	});
+
+	it('of 0 say only that none is there', async () => {
+		const t = await filled();
+		await t.book('receive', t.glue, '3');
+		expect(await t.run([line(1, '', '5')])).toMatchObject([
+			{ reason: 'LOT_NEEDED' },
+		]);
+		expect(await t.run([line(1, '', '0')])).toMatchObject([
+			{ outcome: 'set', booked: '-3' },
+		]);
+	});
+
+	it('a new pack with another date does not come on top of one of that day', async () => {
+		const t = await setup();
+		await rows(t, await t.product('Kleber', 'batch'), [
+			{
+				code: 'L1',
+				quantity: 1,
+				openedOn: '2026-01-31',
+				expiresOn: '2026-02-05',
+			},
+		]);
+		const pack = (n: number, expiresOn: string) => ({
+			...line(n, 'L1', '1'),
+			openedOn: '2026-01-31',
+			expiresOn,
+		});
+		for (const date of ['2026-02-09', '']) {
+			expect(reasons(await t.preview([pack(1, date)]))).toEqual([
+				'LOT_DATE expiresOn',
+			]);
+			expect(await t.run([pack(1, date)])).toMatchObject([
+				{ reason: 'LOT_DATE' },
+			]);
+		}
+		const both = [pack(1, '2026-02-05'), pack(2, '2026-02-09')];
+		expect(await t.run(both)).toMatchObject([
+			{ booked: '0' },
+			{ booked: '1' },
+		]);
+	});
+});
+
+describe('opened devices', () => {
+	async function opened() {
+		const t = await filled();
+		await prisma.stockItem.updateMany({
+			where: { lot: { code: 'A1' } },
+			data: {
+				openedOn: new Date('2026-01-31'),
+				expiresOn: new Date('2026-02-28'),
+			},
+		});
+		return t;
+	}
+	const set = { name: 'Bohrer', line: 1, mode: 'set' };
+	it.each([
+		['without the column', {}],
+		['with an empty day', { openedOn: '' }],
+		['with another day', { openedOn: '2026-02-01' }],
+	])('are booked out, %s', async (_, more) => {
+		for (const row of [
+			{ quantity: '1', serials: 'A2', removes: ['A1'] },
+			{ quantity: '0', serials: 'A1' },
+		]) {
+			await resetDb();
+			const t = await opened();
+			const line = { ...set, ...row, ...more };
+			expect((await t.preview([line])).rows).toMatchObject([
+				{ stockNow: '2', stockAfter: '1' },
+			]);
+			expect(await t.run([line])).toMatchObject([
+				{ outcome: 'set', booked: '-1' },
+			]);
+			expect((await t.stock('Bohrer')).map((s) => s.slice(0, 4))).toEqual(
+				['A2 1']
+			);
+		}
+	});
+	it('are booked out by a line of another opened one', async () => {
+		const t = await opened();
+		expect(
+			await t.run([
+				{
+					...set,
+					quantity: '1',
+					serials: 'A1',
+					openedOn: '2026-01-31',
+					removes: ['A2'],
+				},
+			])
+		).toMatchObject([{ booked: '-1' }]);
+		expect(await t.stock('Bohrer')).toEqual(['A1 1 opened 2026-01-31']);
+	});
+	it('keep their day unless the file names another', async () => {
+		const t = await opened();
+		const both = { ...set, quantity: '2', serials: 'A1,A2' };
+		for (const more of [
+			{},
+			{ openedOn: '' },
+			{ openedOn: '', expiresOn: '' },
+		]) {
+			expect(await t.run([{ ...both, ...more }])).toMatchObject([
+				{ outcome: 'set', booked: '0' },
+			]);
+			expect(await t.stock('Bohrer')).toEqual([
+				'A1 1 opened 2026-01-31',
+				'A2 1',
+			]);
+		}
+		await t.run([{ ...both, openedOn: '2026-02-01' }]);
+		expect(await t.stock('Bohrer')).toEqual([
+			'A1 1 opened 2026-02-01',
+			'A2 1 opened 2026-02-01',
+		]);
+	});
+});
+
+it('the tracking a product gets is in the change log', async () => {
+	const t = await setup();
+	const id = await t.product('Leim');
+	await t.run([{ line: 1, name: 'Leim', quantity: '2', batch: 'L1' }], {
+		trackNew: true,
+	});
+	expect(
+		await prisma.auditEvent.findMany({
+			where: { targetId: id, action: 'update' },
+		})
+	).toMatchObject([
+		{ before: { tracking: 'none' }, after: { tracking: 'batch' } },
+	]);
+});
+
+it('devices to book out count for the size of a request', async () => {
+	const t = await filled();
+	const removes = Array.from({ length: 200 }, (_, i) => `X${i}`);
+	const input = (n: number) => ({
+		importId: randomUUID(),
+		spaceId: t.spaceId,
+		rows: Array.from({ length: n }, (_, line) => ({
+			line,
+			name: 'Bohrer',
+			quantity: '1',
+			serials: `Y${line}`,
+			removes,
+			mode: 'skip',
+		})),
+	});
+	expect((await gql(t.owner, IMPORT, { input: input(4) })).errors).toBe(
+		undefined
+	);
+	expect(
+		(await gql(t.owner, IMPORT, { input: input(5) })).errors
+	).toHaveLength(1);
 });

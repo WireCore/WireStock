@@ -142,7 +142,8 @@ export type BookingInput = {
 	expiresOn?: Date | null;
 	/// For open, default today. What comes back from a project says the opening
 	/// day it had. The import receives and counts opened rows by it; `book`
-	/// refuses it there. Absent when it counts a batch: opened or not.
+	/// refuses it there. Absent when it counts a lot: opened or not, and an absent
+	/// `expiresOn` is any date.
 	openedOn?: Date | null;
 	note?: string | null;
 	/// Of a consume: what it is for. Of a receive: where it comes back from.
@@ -633,7 +634,8 @@ async function lotsOf(
 	const { spaceId, type, lotId, lotIds, lotCode: one, lotCodes } = input;
 	// It comes back as what it was taken as, also into another space.
 	if (isBack(input)) return lotId ? [await lotOf(tx, product.id, lotId)] : [];
-	if (lotCodes && product.tracking !== 'serial')
+	const counts = type === 'adjust';
+	if (lotCodes && !counts && product.tracking !== 'serial')
 		invalid('The product has no serial numbers', 'NOT_TRACKED');
 	const lots: Lot[] = [];
 	for (const id of lotIds ?? (lotId ? [lotId] : []))
@@ -647,7 +649,10 @@ async function lotsOf(
 		});
 		if (known) lots.push(known);
 		else {
-			if (product.tracking === 'none')
+			if (
+				product.tracking === 'none' ||
+				(lotCodes && product.tracking !== 'serial')
+			)
 				invalid('The product is not tracked', 'NOT_TRACKED');
 			const kind = product.tracking as LotKind;
 			// eslint-disable-next-line security/detect-object-injection -- closed union
@@ -655,9 +660,22 @@ async function lotsOf(
 			lots.push(await tx.lot.create({ data: { ...key, kind } }));
 		}
 	}
+	const others = lots.filter((l) => l.kind !== product.tracking);
 	if (
 		(type === 'receive' || type === 'identify' || (one ?? lotCodes)) &&
-		lots.some((l) => l.kind !== product.tracking)
+		others.length &&
+		// What lies there can be counted, whatever the product asks for now.
+		(!counts ||
+			(
+				await tx.stockItem.groupBy({
+					by: ['lotId'],
+					where: {
+						lotId: { in: others.map((l) => l.id) },
+						locationId: input.locationId!,
+						quantity: { not: 0 },
+					},
+				})
+			).length < others.length)
 	)
 		invalid('The product is not tracked like this lot', 'NOT_TRACKED');
 	return lots;
@@ -712,50 +730,111 @@ async function rowOfLot(tx: Tx, source: Source & { lot: Lot }): Promise<Row> {
 	return row ?? rowFor(tx, { ...source, expiresOn: date, lotId: lot.id });
 }
 
-/// Sets what a place has of a lot, for the import: over all its rows there, or
-/// those of `openedOn`. What is missing goes first where it would have been taken
-/// first; what is more is not opened, unless the count says so.
+/// Sets what a place has of a lot, for the import. Of a batch the rows of
+/// `openedOn` and of the shown date (undefined: whatever they have): what is
+/// missing goes first where it would have been taken first, what is more is not
+/// opened, unless the count says so. A device is found whatever day it was opened
+/// and stays as it is, unless the count names another day.
 async function countLot(
 	tx: Tx,
-	source: Source & { lot: Lot },
+	{
+		expiresOn: named,
+		openedOn,
+		...source
+	}: Source & {
+		lot: Lot;
+		openedOn?: Date | null;
+	},
 	quantity: Decimal,
-	openedOn: Date | null | undefined,
 	set: (row: Row, delta: Decimal) => Promise<unknown>
 ) {
 	const { productId, locationId, lot } = source;
-	const expiresOn = quantity.isZero()
-		? lot.expiresOn
-		: await lotDate(tx, lot, {
-				type: 'receive',
-				expiresOn: source.expiresOn,
-				openedOn,
-			});
-	const rows = fefo(
+	const device = lot.kind === 'serial';
+	const all = fefo(
 		await tx.stockItem.findMany({
-			where: { productId, locationId, lotId: lot.id, openedOn },
+			where: {
+				productId,
+				locationId,
+				lotId: lot.id,
+				...(!device && { openedOn }),
+			},
 			include: withLot,
 		})
 	);
-	const isTarget = (r: Row) =>
-		r.openedOn?.getTime() === openedOn?.getTime() &&
-		expiryOf(r)?.getTime() === expiresOn?.getTime();
-	if (!rows.some(isTarget))
-		rows.push(
-			await rowFor(tx, { ...source, expiresOn, openedOn, lotId: lot.id })
-		);
-	const target = rows.find(isTarget)!;
+	const shows = (r: Row, date: Date | null) =>
+		expiryOf(r)?.getTime() === date?.getTime();
+	let shown = named ?? lot.expiresOn;
+	// The first date a batch gets is that of all of it, unless some of it has
+	// this date already and the rest has none.
+	const apart =
+		!!named &&
+		!openedOn &&
+		!lot.expiresOn &&
+		!!(await tx.stockItem.findFirst({
+			where: {
+				lotId: lot.id,
+				expiresOn: named,
+				quantity: { not: 0 },
+			},
+		}));
+	if (named && !openedOn && !lot.expiresOn && !apart) {
+		if (quantity.isZero()) shown = null;
+		else {
+			await lotDate(tx, lot, { type: 'receive', expiresOn: named });
+			for (const r of [...all, { lot }]) r.lot!.expiresOn = named;
+		}
+	}
+	const same = (r: Row) => shows(r, shown);
+	const rows = all.filter(
+		(r) =>
+			device || openedOn === undefined || named === undefined || same(r)
+	);
 	const held = (r: Row) => Decimal.max(r.quantity, 0);
-	let over = rows
-		.reduce((sum, r) => sum.plus(held(r)), new Decimal(0))
-		.minus(quantity);
+	const sum = rows.reduce((n, r) => n.plus(held(r)), new Decimal(0));
+	const isTarget = (r: Row) =>
+		device && !openedOn && held(r).gt(0)
+			? true
+			: r.openedOn?.getTime() === openedOn?.getTime() &&
+				((device && !named) || same(r));
+	let target = rows.find(isTarget);
+	if (
+		!target &&
+		(!rows.length || quantity.gt(device && !quantity.isZero() ? 0 : sum))
+	) {
+		const expiresOn =
+			quantity.isZero() || apart
+				? shown
+				: await lotDate(tx, lot, {
+						type: 'receive',
+						expiresOn: named,
+						openedOn,
+					});
+		target = await rowFor(tx, {
+			...source,
+			expiresOn,
+			openedOn,
+			lotId: lot.id,
+		});
+		rows.push(target);
+	}
+	let over = sum.minus(quantity);
 	for (const row of rows) {
-		const less = Decimal.max(Decimal.min(over, held(row)), 0);
+		const less = device
+			? row === target && !quantity.isZero()
+				? new Decimal(0)
+				: held(row)
+			: Decimal.max(Decimal.min(over, held(row)), 0);
 		over = over.minus(less);
-		const more = row === target ? Decimal.max(over.neg(), 0) : 0;
+		const more =
+			row !== target
+				? 0
+				: device
+					? quantity.minus(held(row).minus(less))
+					: Decimal.max(over.neg(), 0);
 		const delta = held(row).minus(less).plus(more).minus(row.quantity);
 		if (row === target || !row.quantity.isZero()) await set(row, delta);
 	}
-	return target;
+	return target ?? rows[0]!;
 }
 
 /// A device is one thing: refuses (with the serial numbers) when a booking
@@ -1544,9 +1623,8 @@ export async function bookIn(
 						input.lotCodes && !q.isZero() ? new Decimal(1) : q;
 					first = await countLot(
 						tx,
-						{ ...source, lot: l },
+						{ ...source, lot: l, openedOn: input.openedOn },
 						there,
-						input.openedOn,
 						(row, by) => {
 							delta = delta.plus(by);
 							return change(tx, row, by, changes, product, true);

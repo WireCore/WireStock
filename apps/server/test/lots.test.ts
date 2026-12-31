@@ -3194,12 +3194,14 @@ describe('reading', () => {
 		expect((await csv('stock'))[0]).toMatch(/,Opened on$/);
 		expect((await csv('movements'))[0]).toMatch(/,Entry quantity$/);
 		await t.book('receive', '1', { lotCode: 'L1', expiresOn: JAN });
-		await t.book('receive', '1', { lotCode: 'L2', expiresOn: FEB });
+		await t.book('receive', '2', { lotCode: 'L2', expiresOn: FEB });
 		await t.book('consume', '2');
 		await prisma.space.updateMany({ data: { modules: [] } });
 		const stock = await csv('stock');
 		expect(stock[0]).toMatch(/,Opened on,Batch,Serial number$/);
-		expect(stock.filter((r) => r.endsWith(',L1,'))).toHaveLength(1);
+		expect(stock.filter((r) => r.endsWith(',L2,'))).toHaveLength(1);
+		// Used up.
+		expect(stock.filter((r) => r.endsWith(',L1,'))).toHaveLength(0);
 		const movements = await csv('movements');
 		expect(movements[0]).toMatch(/,Batch,Serial number$/);
 		expect(movements.some((r) => r.endsWith(',"L1, L2",'))).toBe(true);
