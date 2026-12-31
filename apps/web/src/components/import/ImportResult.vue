@@ -19,6 +19,8 @@
 		draft: ImportDraft;
 		/// One per line of the draft, in its order.
 		results: ImportResult[];
+		/// The names of custom fields by `custom:<id>`.
+		names: ReadonlyMap<string, string>;
 	}>();
 	const emit = defineEmits<{ again: []; errors: [] }>();
 	const { t, locale } = useI18n();
@@ -147,7 +149,7 @@
 			</template>
 			<template #cell-outcome="{ row }">
 				<span v-if="row.reason" class="text-danger wrap-anywhere">{{
-					problemText(row, row.sent.row)
+					problemText(row, row.sent.row, names)
 				}}</span>
 				<Badge v-else variant="outline">{{
 					t(`import.outcomes.${row.outcome}`)

@@ -1,10 +1,19 @@
+import type { VariablesOf } from '@graphql-typed-document-node/core';
 import { graphql } from '@wirestock/api-types';
 import type { Unit } from '@wirestock/client';
 import type { Tracking } from './lots';
 
 export const catalogQuery = graphql(`
-	query Catalog($spaceId: ID!, $search: String) {
-		products(spaceId: $spaceId, search: $search) {
+	query Catalog(
+		$spaceId: ID!
+		$search: String
+		$customField: CustomFieldFilter
+	) {
+		products(
+			spaceId: $spaceId
+			search: $search
+			customField: $customField
+		) {
 			id
 			name
 			category
@@ -14,6 +23,10 @@ export const catalogQuery = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			openedLifeDays
+			customFields {
+				fieldId
+				value
+			}
 			codes
 			units {
 				id
@@ -28,6 +41,11 @@ export const catalogQuery = graphql(`
 	}
 `);
 
+/// What the list asks of one custom field.
+export type FieldFilter = NonNullable<
+	VariablesOf<typeof catalogQuery>['customField']
+>;
+
 /// One product as the list has it, e.g. for the link of its label.
 export const catalogProductQuery = graphql(`
 	query CatalogProduct($spaceId: ID!, $id: ID!) {
@@ -41,6 +59,10 @@ export const catalogProductQuery = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			openedLifeDays
+			customFields {
+				fieldId
+				value
+			}
 			codes
 			units {
 				id
@@ -148,6 +170,10 @@ export const updateProductMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			openedLifeDays
+			customFields {
+				fieldId
+				value
+			}
 			codes
 			units {
 				id
@@ -183,6 +209,10 @@ export const addProductCodeMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			openedLifeDays
+			customFields {
+				fieldId
+				value
+			}
 			codes
 			units {
 				id
@@ -208,6 +238,10 @@ export const removeProductCodeMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			openedLifeDays
+			customFields {
+				fieldId
+				value
+			}
 			codes
 			units {
 				id
@@ -241,6 +275,10 @@ export const addProductUnitMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			openedLifeDays
+			customFields {
+				fieldId
+				value
+			}
 			codes
 			units {
 				id
@@ -270,6 +308,10 @@ export const removeProductUnitMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			openedLifeDays
+			customFields {
+				fieldId
+				value
+			}
 			codes
 			units {
 				id
@@ -330,6 +372,10 @@ export const setProductImageMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			openedLifeDays
+			customFields {
+				fieldId
+				value
+			}
 			codes
 			units {
 				id
@@ -355,6 +401,10 @@ export const linkProductMutation = graphql(`
 			manufacturerNumber
 			shelfLifeDays
 			openedLifeDays
+			customFields {
+				fieldId
+				value
+			}
 			codes
 			units {
 				id
@@ -408,6 +458,15 @@ export const mergePreviewQuery = graphql(`
 			}
 			sharedDrafts
 			sharedOrders
+			customFieldsFilled {
+				fieldId
+				value
+			}
+			customFieldsKept {
+				fieldId
+				keep
+				drop
+			}
 		}
 	}
 `);
@@ -448,6 +507,7 @@ export type ProductRow = {
 	manufacturerNumber?: string | null;
 	shelfLifeDays?: number | null;
 	openedLifeDays?: number | null;
+	customFields?: { fieldId: string; value: string }[];
 	codes: string[];
 	/// Smallest first.
 	units?: ProductUnitRow[];

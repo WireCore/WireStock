@@ -231,6 +231,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 						],
 					},
 					{
+						// Of the catalog, so without the tabs of the space.
+						path: 'spaces/:id/fields',
+						name: 'space-fields',
+						component: () => import('./views/FieldsView.vue'),
+					},
+					{
 						path: 'settings',
 						name: 'settings',
 						component: () => import('./views/SettingsView.vue'),

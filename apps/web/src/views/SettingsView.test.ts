@@ -19,6 +19,7 @@ vi.mock('../lib/graphql', () => ({
 		calls.push({ name, variables });
 		return Promise.resolve({
 			me: { id: 'u1', locale },
+			spaces: [],
 			mySettings: { expiryDigest: true, expiryDays: 3, overdueDevices },
 			updateMySettings: { expiryDigest: false, expiryDays: 3 },
 		});

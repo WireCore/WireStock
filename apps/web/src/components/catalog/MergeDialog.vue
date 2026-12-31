@@ -21,6 +21,7 @@
 		mergePreviewQuery,
 		mergeProductsMutation,
 	} from '../../lib/catalog';
+	import { customFieldsQuery, valueText } from '../../lib/customFields';
 	import { useDebounced } from '../../lib/debounced';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
@@ -78,6 +79,63 @@
 		enabled: () => !!otherId.value,
 		retry: false,
 		gcTime: 0,
+	});
+	// What custom fields take over depends on the one that stays.
+	const swapped = computed(() => keepId.value !== props.product.id);
+	const { data: other, error: otherError } = useQuery({
+		queryKey: computed(() => [
+			'mergePreview',
+			props.spaceId,
+			otherId.value,
+			props.product.id,
+		]),
+		queryFn: () =>
+			gql(mergePreviewQuery, {
+				spaceId: props.spaceId,
+				keepId: otherId.value!,
+				dropId: props.product.id,
+			}),
+		enabled: () => !!otherId.value && swapped.value,
+		retry: false,
+		gcTime: 0,
+	});
+	const chosen = computed(() =>
+		swapped.value ? other.value : preview.value
+	);
+	const { data: defined, error: definedError } = useQuery({
+		queryKey: ['customFields', props.spaceId],
+		queryFn: () => gql(customFieldsQuery, { spaceId: props.spaceId }),
+	});
+	const customFields = computed(() => {
+		const { customFieldsFilled = [], customFieldsKept = [] } =
+			chosen.value?.mergePreview ?? {};
+		const all = defined.value?.customFields ?? [];
+		const text = (
+			fieldId: string,
+			say: (field: (typeof all)[number]) => string
+		) => {
+			const field = all.find((f) => f.id === fieldId);
+			return field ? [{ id: fieldId, text: say(field) }] : [];
+		};
+		return [
+			...customFieldsFilled.flatMap(({ fieldId, value }) =>
+				text(fieldId, (f) =>
+					t('customFields.mergeFilled', {
+						name: f.name,
+						value: valueText(f, value),
+					})
+				)
+			),
+			...customFieldsKept.flatMap(({ fieldId, keep, drop }) =>
+				text(fieldId, (f) =>
+					t('customFields.mergeKept', {
+						name: f.name,
+						kept: valueText(f, keep),
+						lost: valueText(f, drop),
+					})
+				)
+			),
+		];
 	});
 	const both = computed(() =>
 		preview.value
@@ -155,7 +213,12 @@
 		},
 	});
 	const error = computed(
-		() => merge.error.value ?? previewError.value ?? searchError.value
+		() =>
+			merge.error.value ??
+			previewError.value ??
+			(swapped.value ? otherError.value : null) ??
+			definedError.value ??
+			searchError.value
 	);
 </script>
 
@@ -289,6 +352,17 @@
 							</li>
 						</ul></Alert
 					>
+					<Alert
+						v-if="customFields.length"
+						status="info"
+						:title="t('customFields.title')"
+						data-testid="merge-fields"
+						><ul class="wrap-anywhere">
+							<li v-for="f in customFields" :key="f.id">
+								{{ f.text }}
+							</li>
+						</ul></Alert
+					>
 					<Button
 						type="button"
 						variant="text"
@@ -311,7 +385,9 @@
 				<Button
 					type="submit"
 					:form="formId"
-					:disabled="!otherId || !preview || merge.isPending.value"
+					:disabled="
+						!otherId || !preview || !chosen || merge.isPending.value
+					"
 					data-testid="merge-confirm"
 					>{{ t('merge.action') }}</Button
 				>

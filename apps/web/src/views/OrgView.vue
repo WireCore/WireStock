@@ -18,12 +18,14 @@
 		confirm,
 	} from '@wirecore/wirelayer-vue';
 	import CopyLink from '../components/CopyLink.vue';
+	import FieldsEntry from '../components/fields/FieldsEntry.vue';
 	import TeamsPanel from '../components/org/TeamsPanel.vue';
 	import type { OrgMember } from '../components/org/types';
 	import { authClient } from '../lib/authClient';
 	import { errorText, ok } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
 	import { meDocument } from '../lib/me';
+	import { spacesQuery } from '../lib/spaces';
 	import WireCloudManage from '../components/org/WireCloudManage.vue';
 	import { useSessionStore } from '../stores/session';
 
@@ -46,6 +48,15 @@
 		() =>
 			!session.wirecloud &&
 			['owner', 'admin'].includes(membership.value?.role ?? '')
+	);
+
+	const { data: spaces } = useQuery({
+		queryKey: ['spaces', id],
+		queryFn: () => gql(spacesQuery, { organizationId: id }),
+	});
+	/// The custom fields of the catalog are reached through a space.
+	const managed = computed(() =>
+		spaces.value?.spaces.find((s) => s.myRole === 'manager')
 	);
 
 	const { data: members } = useQuery({
@@ -381,6 +392,7 @@
 							/>
 						</div>
 					</section>
+					<FieldsEntry v-if="managed" :space-id="managed.id" />
 				</div>
 
 				<TeamsPanel

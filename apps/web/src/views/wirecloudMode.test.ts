@@ -113,6 +113,11 @@ async function mountView(view: Component, path: string, wirecloud = true) {
 			{ path: '/orgs', name: 'orgs', component: view },
 			{ path: '/orgs/:id', name: 'org', component: view },
 			{
+				path: '/spaces/:id/fields',
+				name: 'space-fields',
+				component: stub,
+			},
+			{
 				path: '/spaces/:id',
 				component: view,
 				children: [

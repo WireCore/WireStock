@@ -76,6 +76,11 @@ async function mountView() {
 		history: createMemoryHistory(),
 		routes: [
 			{ path: '/spaces/:id/settings', component: SpaceSettingsView },
+			{
+				path: '/spaces/:id/fields',
+				name: 'space-fields',
+				component: { template: '<i />' },
+			},
 			{ path: '/', name: 'home', component: { template: '<i />' } },
 		],
 	});
@@ -86,6 +91,11 @@ async function mountView() {
 	await flushPromises();
 	return wrapper;
 }
+
+it('leads to the custom fields of the catalog', async () => {
+	const link = (await mountView()).get('[data-testid="custom-fields"]');
+	expect(link.attributes('href')).toBe('/spaces/s1/fields');
+});
 
 it('delete button only for the owner', async () => {
 	ownerId = 'u1';

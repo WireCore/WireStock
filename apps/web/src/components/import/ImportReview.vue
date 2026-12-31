@@ -31,6 +31,8 @@
 		/// The stock is another one than when the overview was made.
 		outdated: boolean;
 		busy: boolean;
+		/// The names of custom fields by `custom:<id>`.
+		names: ReadonlyMap<string, string>;
 	}>();
 	const emit = defineEmits<{
 		back: [];
@@ -288,7 +290,11 @@
 						>{{
 							t('import.kept', {
 								fields: row.kept
-									.map((f) => t(`import.fields.${f}`))
+									.map(
+										(f) =>
+											names.get(f) ??
+											t(`import.fields.${f}`)
+									)
 									.join(', '),
 							})
 						}}</span
@@ -351,7 +357,7 @@
 			</template>
 			<template #cell-action="{ row }">
 				<span v-if="row.action === 'error'" class="text-danger">{{
-					problemText(row, row.row)
+					problemText(row, row.row, names)
 				}}</span>
 				<Badge v-else :variant="VARIANTS[state(row)] ?? 'outline'">{{
 					t(`import.actions.${state(row)}`)

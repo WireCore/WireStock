@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
 	members: [] as unknown[],
 	confirmed: true,
 	failRole: false,
+	spaces: [] as unknown[],
 }));
 vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
 	...(await importOriginal<typeof import('@wirecore/wirelayer-vue')>()),
@@ -57,6 +58,7 @@ vi.mock('../lib/authClient', () => ({ authClient: { organization: org } }));
 vi.mock('../lib/graphql', () => ({
 	gql: vi.fn(() =>
 		Promise.resolve({
+			spaces: state.spaces,
 			me: {
 				id: 'u1',
 				name: 'Ada',
@@ -77,7 +79,14 @@ vi.mock('../lib/graphql', () => ({
 async function mountView() {
 	const router = createRouter({
 		history: createMemoryHistory(),
-		routes: [{ path: '/orgs/:id', component: OrgView }],
+		routes: [
+			{ path: '/orgs/:id', component: OrgView },
+			{
+				path: '/spaces/:id/fields',
+				name: 'space-fields',
+				component: { template: '<i />' },
+			},
+		],
 	});
 	await router.push('/orgs/o1');
 	const wrapper = mount(OrgView, {
@@ -93,6 +102,7 @@ beforeEach(() => {
 	state.members = [bob];
 	state.confirmed = true;
 	state.failRole = false;
+	state.spaces = [];
 	vi.clearAllMocks();
 });
 afterEach(() => {
@@ -111,6 +121,19 @@ it('the header shows my role and the invite action', async () => {
 		'Owner'
 	);
 	expect(wrapper.get('[data-testid="org-invite"]').text()).toBe('Invite');
+});
+
+it('leads managers of a space to the custom fields', async () => {
+	state.spaces = [
+		{ id: 's1', myRole: 'member' },
+		{ id: 's2', myRole: 'manager' },
+	];
+	const link = '[data-testid="custom-fields"]';
+	expect((await mountView()).get(link).attributes('href')).toBe(
+		'/spaces/s2/fields'
+	);
+	state.spaces = [{ id: 's1', myRole: 'member' }];
+	expect((await mountView()).find(link).exists()).toBe(false);
 });
 
 it('members show avatar, a named role select and remove', async () => {

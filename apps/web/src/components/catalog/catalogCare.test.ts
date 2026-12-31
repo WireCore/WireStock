@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils';
+import { flushPromises, mount, RouterLinkStub } from '@vue/test-utils';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -23,6 +23,18 @@ const milk = {
 	units: [],
 	revision: 1,
 };
+const field = (id: string, name: string, type: string) => ({
+	id,
+	name,
+	type,
+	choices: [
+		{ id: 'a', name: 'Top', removed: false },
+		{ id: 'b', name: 'Door', removed: true },
+	],
+	categories: [],
+	required: false,
+	revision: 1,
+});
 const usage = (id: string, name: string, stock: string, codes: number) => ({
 	product: { id, name, baseUnit: 'l' },
 	stock,
@@ -51,7 +63,21 @@ vi.mock('../../lib/graphql', () => ({
 				result: usage('p1', 'Milk', '7', 2),
 				sharedSuppliers: ['Dairy Ltd', 'Nord'],
 				batchSuppliers: [{ code: 'Z1', keep: 'Nord', drop: 'South' }],
+				// The other way round nothing is filled.
+				customFieldsFilled:
+					vars.keepId === 'p1'
+						? [{ fieldId: 'f1', value: '1234.5' }]
+						: [],
+				customFieldsKept: [
+					vars.keepId === 'p1'
+						? { fieldId: 'f2', keep: 'a', drop: 'b' }
+						: { fieldId: 'f2', keep: 'b', drop: 'a' },
+				],
 			},
+			customFields: [
+				field('f1', 'Fat', 'number'),
+				field('f2', 'Shelf', 'choice'),
+			],
 			updateProduct: {
 				...milk,
 				...(vars.input as object),
@@ -104,6 +130,7 @@ async function open(canEdit = true) {
 				[VueQueryPlugin, { queryClient: new QueryClient() }],
 				i18n,
 			],
+			stubs: { RouterLink: RouterLinkStub },
 		},
 	});
 	await flushPromises();
@@ -156,6 +183,22 @@ it('merges into the chosen item after showing what comes together', async () => 
 		dropId: 'p1',
 	});
 	expect(w.emitted('done')).toHaveLength(1);
+});
+
+it('says which custom fields are filled and which stay, for the one kept', async () => {
+	await open();
+	await press('merge');
+	await press('pick-option');
+	const said = () =>
+		[...at('merge-fields')!.querySelectorAll('li')].map((e) =>
+			e.textContent.trim()
+		);
+	expect(said()).toEqual([
+		'Taken over: Fat “1,234.5”',
+		'Shelf: “Top” stays, “Door” is dropped',
+	]);
+	await press('merge-keep-p2');
+	expect(said()).toEqual(['Shelf: “Door” stays, “Top” is dropped']);
 });
 
 it('says why two items cannot be merged', async () => {

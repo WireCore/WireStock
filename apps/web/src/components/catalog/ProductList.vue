@@ -1,11 +1,18 @@
 <script setup lang="ts">
-	import { computed, ref } from 'vue';
+	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { useQuery } from '@tanstack/vue-query';
+	import { useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { Package, PackagePlus, Search } from '@lucide/vue';
 	import { Alert, Button, EmptyState, Input } from '@wirecore/wirelayer-vue';
-	import { catalogQuery, type ProductRow } from '../../lib/catalog';
-	import { gql } from '../../lib/graphql';
+	import FieldFilterBar from './FieldFilter.vue';
+	import {
+		catalogQuery,
+		type FieldFilter,
+		type ProductRow,
+	} from '../../lib/catalog';
+	import { customFieldsQuery } from '../../lib/customFields';
+	import { errorText } from '../../lib/errorText';
+	import { gql, type GqlError } from '../../lib/graphql';
 
 	const props = defineProps<{
 		spaceId: string;
@@ -16,21 +23,41 @@
 	defineEmits<{ select: [product: ProductRow]; receive: [] }>();
 	const { t } = useI18n();
 
+	const queryClient = useQueryClient();
+
+	const { data: defined } = useQuery({
+		queryKey: computed(() => ['customFields', props.spaceId]),
+		queryFn: () => gql(customFieldsQuery, { spaceId: props.spaceId }),
+	});
+	const fields = computed(() => defined.value?.customFields ?? []);
+	const filter = ref<FieldFilter>();
+
 	const search = ref('');
 	const { data, error } = useQuery({
-		queryKey: computed(() => ['catalog', props.spaceId, search.value]),
+		queryKey: computed(() => [
+			'catalog',
+			props.spaceId,
+			search.value,
+			...(filter.value ? [filter.value] : []),
+		]),
 		queryFn: () =>
 			gql(catalogQuery, {
 				spaceId: props.spaceId,
 				search: search.value || null,
+				...(filter.value && { customField: filter.value }),
 			}),
+	});
+	// The field was deleted meanwhile: without it the filter is off.
+	watch(error, (e) => {
+		if ((e as GqlError | null)?.reason === 'FIELD_GONE')
+			void queryClient.invalidateQueries({ queryKey: ['customFields'] });
 	});
 	const products = computed(() => data.value?.products ?? []);
 </script>
 
 <template>
 	<EmptyState
-		v-if="data && !products.length && !search"
+		v-if="data && !products.length && !search && !filter"
 		variant="dashed"
 		:icon="Package"
 		:heading-level="2"
@@ -56,7 +83,12 @@
 			:aria-label="t('catalog.search')"
 			data-testid="catalog-search"
 		/>
-		<Alert v-if="error" status="danger">{{ t('errors.generic') }}</Alert>
+		<FieldFilterBar
+			v-if="fields.length"
+			v-model="filter"
+			:fields="fields"
+		/>
+		<Alert v-if="error" status="danger">{{ errorText(error) }}</Alert>
 		<p v-else-if="data && !products.length" class="text-muted">
 			{{ t('stock.noMatch') }}
 		</p>

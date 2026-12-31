@@ -18,6 +18,8 @@ vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode, vars: Record<string, unknown>) => {
 		const name = operationName(document);
+		if (name === 'CustomFields')
+			return Promise.resolve({ customFields: [] });
 		calls.ops.push({ name, vars });
 		if (name === 'UpdateProduct' && calls.ops.length === 1)
 			return Promise.reject(

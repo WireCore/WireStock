@@ -34,7 +34,9 @@ export class GqlError extends Error {
 		readonly receipt?: {
 			deliveryNote: string | null;
 			receivedOn: string;
-		}
+		},
+		/// `extensions.fieldId`: the custom field FIELD_VALUE and FIELD_GONE are about.
+		readonly fieldId?: string
 	) {
 		super(message);
 	}
@@ -93,7 +95,8 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 			first?.extensions?.codes as GqlError['codes'],
 			first?.extensions?.order as GqlError['order'],
 			first?.extensions?.lineId as GqlError['lineId'],
-			first?.extensions?.receipt as GqlError['receipt']
+			first?.extensions?.receipt as GqlError['receipt'],
+			first?.extensions?.fieldId as GqlError['fieldId']
 		);
 	}
 }

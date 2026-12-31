@@ -13,6 +13,7 @@
 		Switch,
 		confirm,
 	} from '@wirecore/wirelayer-vue';
+	import FieldsEntry from '../components/fields/FieldsEntry.vue';
 	import { errorText } from '../lib/errorText';
 	import { gql } from '../lib/graphql';
 	import { meDocument } from '../lib/me';
@@ -227,6 +228,7 @@
 							>
 						</div>
 					</fieldset>
+					<FieldsEntry :space-id="id" />
 					<section class="flex flex-col items-start gap-3">
 						<h2 class="text-base font-semibold">
 							{{ t('spaces.delete') }}

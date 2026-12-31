@@ -1,7 +1,7 @@
 import type { ResultOf, VariablesOf } from '@graphql-typed-document-node/core';
 import { graphql } from '@wirestock/api-types';
 import { i18n } from '../i18n';
-import { CsvError, type ImportField } from './csvImport';
+import { CsvError, customKey, type ImportField } from './csvImport';
 
 export const importPreviewQuery = graphql(`
 	query ImportPreview(
@@ -149,11 +149,20 @@ export function changed(
 /// "Menge ist keine Zahl: ca. 12"
 export function problemText(
 	{ reason, field }: { reason?: string | null; field?: string | null },
-	row: ImportRow
+	row: ImportRow,
+	/// The names of custom fields by `custom:<id>`.
+	names: ReadonlyMap<string, string>
 ): string {
 	const text = i18n.global.t(`import.reasons.${reason}`);
 	// Without a name the code tells which line it is.
 	const at = reason === 'NAME_MISSING' ? 'code' : field;
+	if (at?.startsWith('custom:')) {
+		const cell = row.customFields?.find(
+			(c) => customKey(String(c.fieldId)) === at
+		);
+		// "Schutzart: Diesen Auswahlwert gibt es nicht: IP99"
+		return [names.get(at), text, cell?.value].filter(Boolean).join(': ');
+	}
 	const value = at && row[at as ImportField];
 	return value ? `${text}: ${value}` : text;
 }

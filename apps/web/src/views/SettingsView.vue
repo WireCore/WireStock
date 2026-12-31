@@ -1,5 +1,5 @@
 <script setup lang="ts">
-	import { ref, watch } from 'vue';
+	import { computed, ref, watch } from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
@@ -11,6 +11,7 @@
 		PageHeader,
 		Switch,
 	} from '@wirecore/wirelayer-vue';
+	import FieldsEntry from '../components/fields/FieldsEntry.vue';
 	import ChatClients from '../components/settings/ChatClients.vue';
 	import Sessions from '../components/settings/Sessions.vue';
 	import { authClient } from '../lib/authClient';
@@ -18,6 +19,7 @@
 	import { gql } from '../lib/graphql';
 	import { meDocument } from '../lib/me';
 	import { mySettingsQuery, updateMySettingsMutation } from '../lib/settings';
+	import { spacesQuery } from '../lib/spaces';
 	import { useSessionStore } from '../stores/session';
 
 	const { t, locale } = useI18n();
@@ -33,6 +35,17 @@
 		queryKey: ['me'],
 		queryFn: () => gql(meDocument),
 	});
+
+	const { data: spaces } = useQuery({
+		queryKey: ['spaces', null],
+		queryFn: () => gql(spacesQuery, { organizationId: undefined }),
+	});
+	/// The custom fields of the private catalog are reached through a space of it.
+	const own = computed(() =>
+		spaces.value?.spaces.find(
+			(s) => s.owner.kind === 'user' && s.owner.id === me.value?.me.id
+		)
+	);
 
 	const language = ref<string>(locale.value);
 	const expiryDigest = ref(true);
@@ -156,6 +169,7 @@
 				</section>
 			</form>
 			<Sessions />
+			<FieldsEntry v-if="own" :space-id="own.id" />
 			<ChatClients
 				v-if="session.instance?.mcpUrl"
 				:url="session.instance.mcpUrl"

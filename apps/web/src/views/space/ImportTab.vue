@@ -10,7 +10,7 @@
 		watch,
 	} from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { useQueryClient } from '@tanstack/vue-query';
+	import { useQuery, useQueryClient } from '@tanstack/vue-query';
 	import { formatQuantity, newMovementId } from '@wirestock/client';
 	import {
 		Alert,
@@ -25,6 +25,7 @@
 	import ImportReview from '../../components/import/ImportReview.vue';
 	import {
 		CsvError,
+		customKey,
 		FIELDS,
 		hasNumbers,
 		MAX_BYTES,
@@ -36,7 +37,9 @@
 		type CsvFile,
 		type ImportField,
 		type NumberFormat,
+		type Target,
 	} from '../../lib/csvImport';
+	import { customFieldsQuery } from '../../lib/customFields';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import {
@@ -103,10 +106,21 @@
 		if (!modules.includes('units')) off.add('units');
 		return FIELDS.filter((f) => !off.has(f));
 	});
-	const mapping = ref<(ImportField | '')[]>([]);
+	const customQuery = {
+		queryKey: ['customFields', space.id],
+		queryFn: () => gql(customFieldsQuery, { spaceId: space.id }),
+	};
+	const { data: defined } = useQuery(customQuery);
+	const custom = computed(() => defined.value?.customFields ?? []);
+	const names = computed(
+		() => new Map(custom.value.map((f) => [customKey(f.id), f.name]))
+	);
+	const mapping = ref<(Target | '')[]>([]);
 	const createLocations = ref(true);
 	const locationId = ref('');
-	const detected = computed(() => numberFormat(file.value!, mapping.value));
+	const detected = computed(() =>
+		numberFormat(file.value!, mapping.value, custom.value)
+	);
 	const chosenFormat = ref<NumberFormat | ''>('');
 	const format = computed(() => chosenFormat.value || detected.value.format);
 
@@ -114,14 +128,23 @@
 		if (!chosen) return;
 		error.value = undefined;
 		try {
-			file.value = await readCsv(chosen);
-			mapping.value = suggest(file.value.header, fields.value);
+			const next = await readCsv(chosen);
+			// A column left unmapped because they were not there yet would go
+			// unnoticed.
+			await queryClient.fetchQuery(customQuery);
+			await nextTick();
+			file.value = next;
+			mapping.value = suggest(next.header, fields.value, custom.value);
 			modes.value = new Map();
 			chosenFormat.value = '';
 			step.value = 'map';
 		} catch (e) {
 			error.value = {
-				title: t('import.fileFailed'),
+				title: t(
+					e instanceof CsvError
+						? 'import.fileFailed'
+						: 'import.checkFailed'
+				),
 				text: textOf(e),
 			};
 		}
@@ -144,7 +167,8 @@
 	const options = () => ({
 		createLocations: manager.value && createLocations.value,
 		locationId: locationId.value || null,
-		numberFormat: (hasNumbers(mapping.value) && format.value) || null,
+		numberFormat:
+			(hasNumbers(mapping.value, custom.value) && format.value) || null,
 	});
 	async function preview() {
 		const { importPreview } = await gql(importPreviewQuery, {
@@ -204,7 +228,7 @@
 				.filter((r) => r.action === 'error')
 				.map((r) => ({
 					cells: cells.get(r.line)!,
-					problem: problemText(r, r.row),
+					problem: problemText(r, r.row, names.value),
 				}))
 		);
 	}
@@ -343,7 +367,11 @@
 					? [
 							{
 								cells: all.at(i)!.cells,
-								problem: problemText(r, all.at(i)!.row),
+								problem: problemText(
+									r,
+									all.at(i)!.row,
+									names.value
+								),
 							},
 						]
 					: []
@@ -454,6 +482,7 @@
 			:detected="detected"
 			:file="file"
 			:fields="fields"
+			:custom="custom"
 			:locations="space.locations.value"
 			:manager="manager"
 			:busy="busy"
@@ -463,6 +492,7 @@
 		<ImportReview
 			v-else-if="step === 'check'"
 			:rows="rows"
+			:names="names"
 			:products-left="productsLeft"
 			:outdated="outdated"
 			:busy="busy"
@@ -475,6 +505,7 @@
 			v-else-if="draft && done"
 			:space-id="space.id"
 			:draft="draft"
+			:names="names"
 			:results="results"
 			@again="again"
 			@errors="saveFailures"

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	decode,
 	FIELDS,
+	hasNumbers,
 	MAX_LINES,
 	numberFormat,
 	parseCsv,
@@ -221,6 +222,55 @@ describe('numbers', () => {
 	it('are found in the units column', () => {
 		const file = toFile('a', 'Name\tUnits\nx\tBox=12;Can=2,5');
 		expect(numberFormat(file, ['name', 'units']).format).toBe('comma');
+	});
+});
+
+describe('custom fields', () => {
+	const custom = [
+		{ id: 'q', name: 'Menge', type: 'number' as const },
+		{ id: 'b', name: 'Marke', type: 'text' as const },
+		{ id: 'v', name: 'Volt', type: 'number' as const },
+	];
+	it('take their own columns, ours stay ours', () => {
+		// As exported: a name of ours has a mark, wherever the column is.
+		for (const mark of ['(eigenes Feld)', '(custom field)'])
+			expect(
+				suggest(
+					['Name', 'Menge', `Menge ${mark}`, 'Marke', 'VOLT'],
+					FIELDS,
+					custom
+				)
+			).toEqual(['name', 'quantity', 'custom:q', 'custom:b', 'custom:v']);
+		// Each once, and none without a definition.
+		expect(suggest(['Volt', 'Volt', 'Watt'], FIELDS, custom)).toEqual([
+			'custom:v',
+			'',
+			'',
+		]);
+		expect(suggest(['Marke'], FIELDS)).toEqual(['manufacturer']);
+	});
+	it('are sent by id, empty cells are left out', () => {
+		const file = toFile('a.csv', 'Name;Volt;Marke\nx;230;\ny;;');
+		expect(toRows(file, suggest(file.header, FIELDS, custom))).toEqual([
+			{
+				line: 2,
+				name: 'x',
+				customFields: [{ fieldId: 'v', value: '230' }],
+			},
+			{ line: 3, name: 'y' },
+		]);
+	});
+	it('decide how numbers are written, also below zero', () => {
+		const file = toFile('a.csv', 'Name;Volt\nx;-2.5');
+		const mapping = suggest(file.header, FIELDS, custom);
+		expect(numberFormat(file, mapping, custom).format).toBe('point');
+		const open = toFile('a.csv', 'Name\tVolt\nx\t-1.234');
+		expect(numberFormat(open, mapping, custom)).toEqual({
+			format: '',
+			example: '1.234',
+		});
+		expect(hasNumbers(mapping, custom)).toBe(true);
+		expect(hasNumbers(['custom:b'], custom)).toBe(false);
 	});
 });
 

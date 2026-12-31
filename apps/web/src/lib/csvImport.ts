@@ -1,4 +1,5 @@
 import { toCsv } from './csv';
+import type { CustomField } from './customFields';
 import type { ImportRow } from './imports';
 
 export const MAX_BYTES = 10 * 1024 * 1024;
@@ -151,9 +152,15 @@ export function readNumber(text: string, format: NumberFormat): number | null {
 	return plain === null ? null : Number(plain);
 }
 
-const NUMBERS = new Set<ImportField | ''>(['quantity', 'minQuantity', 'units']);
-export const hasNumbers = (mapping: readonly (ImportField | '')[]) =>
-	mapping.some((f) => NUMBERS.has(f));
+const NUMBERS = new Set<Target | ''>(['quantity', 'minQuantity', 'units']);
+/// Whether a column holds numbers; custom fields know it themselves.
+const isNumber = (target: Target | '', custom: readonly CustomColumn[]) =>
+	NUMBERS.has(target) ||
+	custom.some((c) => c.type === 'number' && customKey(c.id) === target);
+export const hasNumbers = (
+	mapping: readonly (Target | '')[],
+	custom: readonly CustomColumn[] = []
+) => mapping.some((f) => isNumber(f, custom));
 
 /// How the file writes numbers. Those that fit one format only decide, then
 /// the separator (`;` comes with decimal commas, `,` with points; so do our
@@ -162,15 +169,20 @@ export const hasNumbers = (mapping: readonly (ImportField | '')[]) =>
 /// the format changes.
 export function numberFormat(
 	file: CsvFile,
-	mapping: readonly (ImportField | '')[]
+	mapping: readonly (Target | '')[],
+	custom: readonly CustomColumn[] = []
 ): { format: NumberFormat | ''; example?: string } {
 	let comma: string | undefined;
 	let point: string | undefined;
 	let either: string | undefined;
 	for (const { cells } of file.lines) {
 		for (const [i, field] of mapping.entries()) {
-			if (!NUMBERS.has(field)) continue;
-			const cell = cells.at(i)?.trim() ?? '';
+			if (!isNumber(field, custom)) continue;
+			// Only custom fields take numbers below zero.
+			const raw = cells.at(i)?.trim() ?? '';
+			const cell = field.startsWith('custom:')
+				? raw.replace(/^[-\u2212]/, '')
+				: raw;
 			const texts =
 				field === 'units'
 					? [...cell.matchAll(/=([\d.,]+)/g)].map((m) => m[1]!)
@@ -196,7 +208,14 @@ export function numberFormat(
 	};
 }
 
-export type ImportField = Exclude<keyof ImportRow, 'line' | 'mode'>;
+export type ImportField = Exclude<
+	keyof ImportRow,
+	'line' | 'mode' | 'customFields'
+>;
+/// What a column goes to: a field of ours or a custom one.
+export type Target = ImportField | `custom:${string}`;
+export type CustomColumn = Pick<CustomField, 'id' | 'name' | 'type'>;
+export const customKey = (id: string) => `custom:${id}` as const;
 
 /// Header names, letters only and in lower case.
 const NAMES: Record<ImportField, string> = {
@@ -222,14 +241,44 @@ const NAMES: Record<ImportField, string> = {
 };
 export const FIELDS = Object.keys(NAMES) as ImportField[];
 
-/// A field per column, '' for none; the first column of a kind wins.
+/// The titles of our exports, as `NAMES`: a custom field of such a name gets
+/// `OWN_FIELD` behind it there (`fieldTitle` in ExportService.ts).
+const EXPORTED = new Set(
+	(
+		'name kategorie tags codes basiseinheit hersteller herstellernummer haltbarkeitintagen einheiten mindestbestand standardort haltbarkeitnachdemöffnenintagen produkt lagerort menge einheit mindestenshaltbarbis geöffnetam ' +
+		'category baseunit manufacturer manufacturernumber shelflifedays units minimumstock defaultlocation daysafteropening product location quantity unit bestbefore openedon'
+	).split(' ')
+);
+const OWN_FIELD = [' (eigenes feld)', ' (custom field)'];
+
+/// A field per column, '' for none; the first column of a kind wins. A title that
+/// is the name of a custom field means that one, unless our exports use it.
 export function suggest(
 	header: string[],
-	fields: readonly ImportField[]
-): (ImportField | '')[] {
+	fields: readonly ImportField[],
+	custom: readonly CustomColumn[] = []
+): (Target | '')[] {
 	const free = new Set(fields);
-	return header.map((title) => {
-		const name = title.toLowerCase().replace(/[^\p{L}]/gu, '');
+	const freeCustom = new Map(
+		custom.map((c) => [c.name.toLowerCase(), customKey(c.id)])
+	);
+	const take = (name: string) => {
+		const key = freeCustom.get(name);
+		freeCustom.delete(name);
+		return key;
+	};
+	const titles = header.map((title) => title.toLowerCase());
+	// First the columns that can mean nothing else.
+	const marked = titles.map((title) => {
+		const end = OWN_FIELD.find((e) => title.endsWith(e));
+		return end && take(title.slice(0, -end.length));
+	});
+	return titles.map((title, i) => {
+		const found = marked.at(i);
+		if (found) return found;
+		const name = title.replace(/[^\p{L}]/gu, '');
+		const own = !EXPORTED.has(name) && take(title);
+		if (own) return own;
 		for (const field of free) {
 			// eslint-disable-next-line security/detect-object-injection -- closed union
 			if (!name || !NAMES[field].split(' ').includes(name)) continue;
@@ -243,16 +292,26 @@ export function suggest(
 /// The lines as the server takes them; empty cells are left out.
 export const toRows = (
 	file: CsvFile,
-	mapping: readonly (ImportField | '')[]
+	mapping: readonly (Target | '')[]
 ): ImportRow[] =>
-	file.lines.map(({ line, cells }) => ({
-		line,
-		...Object.fromEntries(
-			mapping
-				.map((field, i) => [field, cells.at(i)?.trim()] as const)
-				.filter(([field, value]) => field && value)
-		),
-	}));
+	file.lines.map(({ line, cells }) => {
+		const given = mapping
+			.map((field, i) => [field, cells.at(i)?.trim()] as const)
+			.filter(([field, value]) => field && value);
+		const customFields = given
+			.filter(([field]) => field.startsWith('custom:'))
+			.map(([field, value]) => ({
+				fieldId: field.slice('custom:'.length),
+				value,
+			}));
+		return {
+			line,
+			...Object.fromEntries(
+				given.filter(([field]) => !field.startsWith('custom:'))
+			),
+			...(customFields.length && { customFields }),
+		};
+	});
 
 /// Lines of the file with what is wrong with them, to correct and import again.
 export const problemCsv = (

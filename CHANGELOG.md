@@ -91,6 +91,14 @@ All notable changes to WireStock. The format follows
   the value of their material at the prices of the withdrawal, less what came back.
   Averages go on being kept with the module off. Stock of earlier versions starts
   without a price.
+- Custom fields: managers add their own fields to the articles of a catalog, of the
+  type choice, text, number, date or yes/no, for all categories or some, required or
+  not. The way there is in the settings of a space, of an organization and of the
+  account. The article in the catalog shows them and the catalog can be filtered by
+  one of them. A required field is asked for when an article is edited in the web,
+  never when goods are received, scanned or imported. The export of products has a
+  column for each field, the import fills empty ones. Merging fills what the kept
+  article lacks, the preview says so. The history names changes of fields and values.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get
@@ -130,6 +138,12 @@ All notable changes to WireStock. The format follows
   `value` and `valueIncomplete`; `GET /api/v1/spaces/:id/value.csv` and `value.pdf`.
   `projects.csv` and the material list of a project get average price and value for
   those who see prices while the module is on.
+- API: `customFields`, `customFieldUsage`, `productCategories`, `createCustomField`,
+  `updateCustomField`, `deleteCustomField` and `moveCustomField`;
+  `Product.customFields`, `UpdateProductInput.customFields` (only the fields it names
+  change), the filter `customField` of `products`, `ImportRowInput.customFields`,
+  `MergePreview.customFieldsFilled` and `customFieldsKept`, `Changes.customFields`
+  and `deletedCustomFieldIds`. Chat clients see the fields that are set.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

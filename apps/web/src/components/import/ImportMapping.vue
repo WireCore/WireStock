@@ -17,7 +17,10 @@
 		hasNumbers,
 		readNumber,
 		type CsvFile,
+		customKey,
+		type CustomColumn,
 		type ImportField,
+		type Target,
 		type NumberFormat,
 	} from '../../lib/csvImport';
 	import { locationLabel, type LocationRow } from '../../lib/stock';
@@ -27,6 +30,8 @@
 		file: CsvFile;
 		/// What the modules of the space offer.
 		fields: readonly ImportField[];
+		/// The custom fields of the catalog.
+		custom: readonly CustomColumn[];
 		locations: LocationRow[];
 		/// Only managers create locations.
 		manager: boolean;
@@ -36,7 +41,7 @@
 	}>();
 	const emit = defineEmits<{ back: []; next: [] }>();
 	/// A field per column, '' for none.
-	const mapping = defineModel<(ImportField | '')[]>('mapping', {
+	const mapping = defineModel<(Target | '')[]>('mapping', {
 		required: true,
 	});
 	const createLocations = defineModel<boolean>('createLocations', {
@@ -82,13 +87,20 @@
 	/// Each field once: those of other columns are not offered.
 	const items = (i: number) => [
 		{ value: '', label: t('import.ignore') },
-		...props.fields
-			.filter((f) => f === mapping.value.at(i) || !has(f))
-			.map((f) => ({ value: f, label: t(`import.fields.${f}`) })),
+		...[
+			...props.fields.map((f) => ({
+				value: f,
+				label: t(`import.fields.${f}`),
+			})),
+			...props.custom.map((c) => ({
+				value: customKey(c.id),
+				label: t('customFields.importTitle', { name: c.name }),
+			})),
+		].filter(({ value }) => value === mapping.value.at(i) || !has(value)),
 	];
-	const has = (field: ImportField) => mapping.value.includes(field);
+	const has = (field: Target) => mapping.value.includes(field);
 	const named = computed(() => has('name') || has('code'));
-	const numbers = computed(() => hasNumbers(mapping.value));
+	const numbers = computed(() => hasNumbers(mapping.value, props.custom));
 	const shownFormat = computed(() => format.value || props.detected.format);
 	const ready = computed(
 		() => named.value && (!numbers.value || !!shownFormat.value)
@@ -117,7 +129,7 @@
 	});
 	function choose(i: number, field: string) {
 		mapping.value = mapping.value.map((f, at) =>
-			at === i ? (field as ImportField | '') : f
+			at === i ? (field as Target | '') : f
 		);
 	}
 </script>

@@ -35,6 +35,8 @@ const product = {
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn((document: TypedDocumentNode, vars: Vars) => {
 		const name = operationName(document);
+		if (name === 'CustomFields')
+			return Promise.resolve({ customFields: [] });
 		state.ops.push({ name, vars });
 		const failure = state.fail.get(name);
 		if (state.fail.delete(name))

@@ -25,6 +25,7 @@
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
 	import LinkDialog from './LinkDialog.vue';
 	import MergeDialog from './MergeDialog.vue';
+	import ProductFields from './ProductFields.vue';
 	import ProductPrices from './ProductPrices.vue';
 	import ProductPurchase from './ProductPurchase.vue';
 	import ProductSetting from './ProductSetting.vue';
@@ -39,8 +40,9 @@
 		uploadImage,
 		type ProductRow,
 	} from '../../lib/catalog';
+	import type { CustomValue } from '../../lib/customFields';
 	import { errorText } from '../../lib/errorText';
-	import { gql } from '../../lib/graphql';
+	import { gql, type GqlError } from '../../lib/graphql';
 	import { useLeaveGuard } from '../../lib/leaveGuard';
 	import type { Tracking } from '../../lib/lots';
 	import type { LocationRow } from '../../lib/stock';
@@ -82,6 +84,13 @@
 	const setting = ref<Section & { save: () => Promise<void> }>();
 	const unitForm = ref<Section & { submit: () => Promise<boolean> }>();
 	const purchase = ref<{ dirty: () => boolean }>();
+	const custom = ref<{
+		dirty: () => boolean;
+		input: () => { fieldId: string; value: string | null }[];
+		reset: (saved: CustomValue[]) => void;
+		complete: () => boolean;
+		refuse: (e: GqlError) => Promise<boolean>;
+	}>();
 	const imageUrl = ref(props.product.imageUrl ?? null);
 	// The revision this form saves against; a CONFLICT or a code/image change
 	// replaces it.
@@ -138,6 +147,7 @@
 		shelfLifeDays.value = p.shelfLifeDays ?? null;
 		openedLifeDays.value = p.openedLifeDays ?? null;
 		tracking.value = p.tracking ?? 'none';
+		custom.value?.reset(p.customFields ?? []);
 	}
 	const dirty = () => {
 		const p = saved.value;
@@ -150,6 +160,7 @@
 			openedLifeDays.value !== (p.openedLifeDays ?? null) ||
 			tracking.value !== (p.tracking ?? 'none') ||
 			!!newCode.value ||
+			!!custom.value?.dirty() ||
 			!!unitForm.value?.dirty() ||
 			!!setting.value?.dirty()
 		);
@@ -178,8 +189,13 @@
 			return;
 		}
 		if ((e as { code?: string }).code !== 'CONFLICT' || !current) {
-			error.value = errorText(e);
 			conflict.value = '';
+			if (await custom.value?.refuse(e as GqlError)) error.value = '';
+			else
+				error.value =
+					(e as GqlError).reason === 'FIELD_GONE'
+						? t('customFields.gone')
+						: errorText(e);
 			return;
 		}
 		// Show what is saved now; the next save goes against its revision.
@@ -199,6 +215,7 @@
 	/// Called with whether the form is done after it.
 	const save = useMutation<void, Error, boolean>({
 		mutationFn: async () => {
+			const customFields = custom.value?.input() ?? [];
 			const { updateProduct } = await gql(updateProductMutation, {
 				spaceId: props.spaceId,
 				id: props.product.id,
@@ -214,6 +231,7 @@
 					...(tracking.value !== (saved.value.tracking ?? 'none') && {
 						tracking: tracking.value,
 					}),
+					...(customFields.length && { customFields }),
 					revision: revision.value,
 				},
 			});
@@ -231,6 +249,9 @@
 		onSettled: () =>
 			queryClient.invalidateQueries({ queryKey: ['catalog'] }),
 	});
+	function submit() {
+		if (custom.value?.complete() ?? true) save.mutate(true);
+	}
 	const remove = useMutation({
 		mutationFn: () =>
 			gql(deleteProductMutation, {
@@ -335,6 +356,7 @@
 			return true;
 		}
 		if (!root.value?.reportValidity()) return false;
+		if (custom.value && !custom.value.complete()) return false;
 		try {
 			await save.mutateAsync(false);
 			if (newCode.value) await addCode.mutateAsync(newCode.value);
@@ -379,7 +401,7 @@
 		ref="root"
 		class="ws-touch flex min-w-0 flex-col gap-6"
 		:aria-label="t('catalog.edit', { name: savedName })"
-		@submit.prevent="save.mutate(true)"
+		@submit.prevent="submit"
 	>
 		<div class="flex flex-wrap items-center justify-between gap-3">
 			<h2 class="text-base font-semibold wrap-anywhere">
@@ -599,6 +621,13 @@
 			<BarcodeScanner v-if="canEdit && scanning" @detected="scanned" />
 		</div>
 
+		<ProductFields
+			ref="custom"
+			:space-id="spaceId"
+			:category="category"
+			:saved="saved.customFields ?? []"
+			:can-edit="canEdit"
+		/>
 		<ProductUnits
 			v-if="unitsOn"
 			ref="unitForm"
