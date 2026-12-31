@@ -1,6 +1,5 @@
 import { Readable } from 'node:stream';
 import type {
-	MovementType,
 	OrderStatus,
 	Prisma,
 	ProjectStatus,
@@ -13,6 +12,12 @@ import {
 	liveFields,
 	shownValues,
 } from './customFieldValues.js';
+import {
+	type HistoryFilter,
+	historyPages,
+	kindOf,
+	type MovementKind,
+} from './HistoryService.js';
 import { pageOfOrders } from './OrderService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { activeModules } from './modules.js';
@@ -40,7 +45,7 @@ export const EXPORT_KINDS: readonly string[] = [
 	'projects',
 ];
 
-export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
+export const TYPES: Record<ExportLocale, Record<MovementKind, string>> = {
 	en: {
 		receive: 'Receipt',
 		consume: 'Consumption',
@@ -52,6 +57,8 @@ export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
 		open: 'Opened',
 		issue: 'Issue',
 		return: 'Return',
+		count: 'Stock count',
+		identify: 'Number given',
 	},
 	de: {
 		receive: 'Zugang',
@@ -64,6 +71,8 @@ export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
 		open: 'Geöffnet',
 		issue: 'Ausgabe',
 		return: 'Rückgabe',
+		count: 'Inventur',
+		identify: 'Nummer vergeben',
 	},
 };
 
@@ -484,6 +493,8 @@ export async function exportCsv(args: {
 	prices: boolean;
 	/// `showsValues`: the same for averages and values.
 	values: boolean;
+	/// Of `movements`: only these.
+	history?: HistoryFilter;
 }): Promise<Readable> {
 	const { spaceId, kind, locale, productWhere, spaceIds, prices } = args;
 	const space = await prisma.space.findUniqueOrThrow({
@@ -816,19 +827,20 @@ export async function exportCsv(args: {
 			}
 		} else {
 			const names = new Map<string, string>();
-			for await (const batch of pages((cursor) =>
-				prisma.movement.findMany({
-					where: { spaceId },
+			for await (const ids of historyPages(
+				spaceId,
+				args.history ?? {},
+				BATCH
+			)) {
+				const batch = await prisma.movement.findMany({
+					where: { id: { in: ids } },
 					include: {
 						product: true,
 						receipt: { include: { order: true } },
 						project: projectName,
 					},
-					orderBy: { id: 'asc' },
-					take: BATCH,
-					...(cursor && { cursor, skip: 1 }),
-				})
-			)) {
+					orderBy: { seq: 'asc' },
+				});
 				const missing = batch
 					.map((m) => m.userId)
 					.filter((id) => !names.has(id));
@@ -845,7 +857,7 @@ export async function exportCsv(args: {
 				for (const m of batch) {
 					yield line([
 						f.time(m.occurredAt),
-						TYPES[locale][m.type],
+						TYPES[locale][kindOf(m)],
 						m.product?.name,
 						f.num(m.quantity),
 						m.type === 'return'

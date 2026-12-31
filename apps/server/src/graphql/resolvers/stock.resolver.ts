@@ -1,4 +1,5 @@
 import * as ChangeService from '../../services/ChangeService.js';
+import * as HistoryService from '../../services/HistoryService.js';
 import {
 	completeFromWcpd,
 	ownerOfSpace,
@@ -100,13 +101,13 @@ export const stockResolvers = {
 		},
 		movements: async (
 			_: unknown,
-			args: InSpace & Parameters<typeof StockService.listMovements>[1],
+			args: InSpace & Parameters<typeof HistoryService.listMovements>[1],
 			ctx: Context
 		) => {
 			await requireUser(ctx);
 			await assertSpaceRole(ctx, args.spaceId, 'viewer');
 			return withHttpErrors(
-				StockService.listMovements(args.spaceId, args)
+				HistoryService.listMovements(args.spaceId, args)
 			);
 		},
 		movementUsers: async (
@@ -116,7 +117,35 @@ export const stockResolvers = {
 		) => {
 			await requireUser(ctx);
 			await assertSpaceRole(ctx, spaceId, 'viewer');
-			return StockService.movementUsers(spaceId);
+			return HistoryService.movementUsers(spaceId);
+		},
+		movementProducts: async (
+			_: unknown,
+			{
+				spaceId,
+				...args
+			}: InSpace & Parameters<typeof HistoryService.movementProducts>[1],
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, spaceId, 'viewer');
+			return withHttpErrors(
+				HistoryService.movementProducts(spaceId, args)
+			);
+		},
+		movementProjects: async (
+			_: unknown,
+			{
+				spaceId,
+				...args
+			}: InSpace & Parameters<typeof HistoryService.movementProjects>[1],
+			ctx: Context
+		) => {
+			await requireUser(ctx);
+			await assertSpaceRole(ctx, spaceId, 'viewer');
+			return withHttpErrors(
+				HistoryService.movementProjects(spaceId, args)
+			);
 		},
 		changes: async (
 			_: unknown,

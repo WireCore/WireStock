@@ -24,6 +24,29 @@ enum MovementType {
 	return
 }
 
+"""
+What the history calls a booking: as MovementType, but the corrections of a stock
+count and giving serial numbers to goods in stock, both stored as adjust, are kinds
+of their own.
+"""
+enum MovementKind {
+	receive
+	consume
+	move
+	"Counted by hand, or set by an import."
+	adjust
+	empty
+	container_move
+	migration
+	open
+	issue
+	return
+	"Booked by a stock count."
+	count
+	"Goods in stock got their serial numbers."
+	identify
+}
+
 enum StockSort {
 	"Product name, then best-before date."
 	NAME
@@ -129,6 +152,17 @@ type MovementReceipt {
 	orderNumber: String!
 	"The supplier as it was named when the order was placed."
 	supplierName: String!
+}
+
+type MovementChoice {
+	id: ID!
+	"Of a project with its number."
+	name: String!
+}
+
+type MovementChoices {
+	items: [MovementChoice!]!
+	hasMore: Boolean!
 }
 
 type StockTotal {
@@ -347,17 +381,51 @@ extend type Query {
 	): [StockPart!]!
 	"By product name; empty while the module minStock is off."
 	lowStock(spaceId: ID!): [LowStock!]!
-	"Newest first; before is a movement id."
+	"Newest first; before is a movement id. All conditions given must hold."
 	movements(
 		spaceId: ID!
 		productId: ID
+		"This location only, not what is below it."
 		locationId: ID
+		"Who booked."
 		userId: ID
+		"One of these; none or empty: all."
+		kinds: [MovementKind!]
+		"What was taken for the project, came back from it, or was handed out for it."
+		projectId: ID
+		"""
+		A part of the reference, case ignored: order number, delivery note, supplier of
+		the order, name or number of the project, batch or serial number, or who had the
+		device.
+		"""
+		reference: String
+		"The first day by occurredAt, in the time zone of the space."
+		from: Date
+		"The last day, included."
+		to: Date
 		take: Int = 50
 		before: ID
 	): [Movement!]!
 	"The users who booked in the space, for the history filter."
 	movementUsers(spaceId: ID!): [MovementUser!]!
+	"The products booked in the space by name, also deleted ones, for the same."
+	movementProducts(
+		spaceId: ID!
+		search: String
+		"Only these: the names of what is chosen."
+		ids: [ID!]
+		take: Int! = 50
+		skip: Int! = 0
+	): MovementChoices!
+	"The projects booked on in the space, also closed ones and with the module off."
+	movementProjects(
+		spaceId: ID!
+		"Name or number."
+		search: String
+		ids: [ID!]
+		take: Int! = 50
+		skip: Int! = 0
+	): MovementChoices!
 	"""
 	What changed in the space since the cursor (null: everything). With
 	movements: false they are left out and the cursor skips them: everything

@@ -11,6 +11,7 @@ import {
 	TYPES,
 } from './ExportService.js';
 import { personByMovement } from './AssignmentService.js';
+import { kindOf } from './HistoryService.js';
 import type { LotTrace } from './LotService.js';
 import { projectText } from './projectName.js';
 
@@ -164,7 +165,7 @@ export async function traceCsv(
 		...trace.steps.map(({ movement: m, quantity }) => [
 			f.time(m.occurredAt),
 			// eslint-disable-next-line security/detect-object-injection -- closed union
-			TYPES[locale][m.type],
+			TYPES[locale][kindOf(m)],
 			product.name,
 			lot.code,
 			f.date(lot.expiresOn),
@@ -279,7 +280,7 @@ export async function tracePdf(
 			[
 				time.format(m.occurredAt),
 				// eslint-disable-next-line security/detect-object-injection -- closed union
-				TYPES[locale][m.type],
+				TYPES[locale][kindOf(m)],
 				// Also a pack emptied from below zero: a correction.
 				amount(
 					quantity,
