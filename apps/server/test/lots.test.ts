@@ -118,8 +118,8 @@ const IMPORT_PREVIEW = `query ($spaceId: ID!, $rows: [ImportRowInput!]!) {
 const at = (minutes: number) =>
 	new Date(Date.now() + minutes * 60_000).toISOString();
 
-const JAN = '2027-01-01';
-const FEB = '2027-02-01';
+const JAN = '2099-01-01';
+const FEB = '2099-02-01';
 
 async function setup(
 	tracking = 'batch',
@@ -1074,7 +1074,7 @@ describe('stock counts', () => {
 		table: Record<string, string>;
 	}>([
 		{
-			name: 'of 2027-01-01',
+			name: 'of 2099-01-01',
 			date: JAN,
 			table: {
 				'': `
@@ -3108,7 +3108,7 @@ describe('reading', () => {
 			url: `/api/v1/spaces/${t.spaceId}/export/stock.csv?locale=en`,
 			headers: auth,
 		});
-		expect(csv.body.match(/2027-01-01/g)).toHaveLength(2);
+		expect(csv.body.match(/2099-01-01/g)).toHaveLength(2);
 		const id = await t.start();
 		await t.count(id, {
 			rows: [
@@ -3132,7 +3132,7 @@ describe('reading', () => {
 			.loadPage(0)
 			.toStructuredText('')
 			.asText();
-		expect(text).toContain('01.01.2027');
+		expect(text).toContain('01.01.2099');
 		expect(text).not.toContain('ohne MHD');
 	});
 
@@ -3176,7 +3176,7 @@ describe('reading', () => {
 				.asText();
 			expect(text.match(/Charge A/g)).toHaveLength(1);
 			expect(text).toMatch(
-				/Charge A, MHD 01\.01\.2027\s+8\s+7\s+\u22121/
+				/Charge A, MHD 01\.01\.2099\s+8\s+7\s+\u22121/
 			);
 		}
 	);
@@ -3635,11 +3635,11 @@ describe('tracing', () => {
 		);
 		expect(lines).toHaveLength(6);
 		expect(lines[2]).toContain(
-			';Umlagerung;Lachs;L1;01.01.2027;2;Stück;Lager;Regal 1;Regal 2;'
+			';Umlagerung;Lachs;L1;01.01.2099;2;Stück;Lager;Regal 1;Regal 2;'
 		);
 		expect(lines[3]).toMatch(/;Verbrauch;.*;-1,5;.*;'=1\+1$/);
 		const en = await file(t, t.owner, 'csv', lotId, 'en');
-		expect(en.body).toContain(',Consumption,Lachs,L1,2027-01-01,-1.5,');
+		expect(en.body).toContain(',Consumption,Lachs,L1,2099-01-01,-1.5,');
 
 		const pdf = await file(t, t.owner, 'pdf', lotId);
 		expect(pdf.headers['content-type']).toBe('application/pdf');
