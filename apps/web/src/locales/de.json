@@ -162,8 +162,7 @@
 			"DEVICES_OUT": "Davon sind noch Geräte ausgegeben. Buche zuerst ihre Rückgabe.",
 			"SUPPLIER_TAKEN": "Einen Lieferanten mit diesem Namen gibt es schon.",
 			"EMAIL": "Bitte eine gültige E-Mail-Adresse eingeben.",
-			"SUPPLIER_GONE": "Den Lieferanten gibt es nicht mehr. Er wurde inzwischen gelöscht.",
-			"LOT_SUPPLIER": "Diese Charge kommt schon von einem anderen Lieferanten. Eine Charge hat nur einen."
+			"SUPPLIER_GONE": "Den Lieferanten gibt es nicht mehr. Er wurde inzwischen gelöscht."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -592,6 +591,7 @@
 		"openedLifeHint": "Daraus ergibt sich das neue Datum, wenn du etwas als geöffnet markierst.",
 		"unsavedTitle": "Ungespeicherte Änderungen",
 		"unsavedText": "Speichere deine Änderungen an diesem Artikel oder verwirf sie, bevor es weitergeht.",
+		"leaveText": "Deine Änderungen an diesem Artikel sind noch nicht gespeichert.",
 		"discard": "Verwerfen",
 		"tracking": "Verfolgung",
 		"trackingHint": "Bestimmt, was beim Buchen gefragt wird.",
@@ -795,7 +795,9 @@
 		"resultText": "{stock} Bestand, {codes}, {movements}, über alle Bereiche dieses Katalogs. Das lässt sich nicht rückgängig machen.",
 		"other": "Anderen Artikel wählen",
 		"done": "Zusammengeführt zu {name}.",
-		"suppliers": "Beide Artikel haben {suppliers} als Lieferanten. Es gelten Bestellnummer, Preis und Lieferzeit von {name}, die des anderen Artikels gehen verloren."
+		"suppliers": "Beide Artikel haben {suppliers} als Lieferanten. Es gelten Bestellnummer, Preis und Lieferzeit von {name}, die des anderen Artikels gehen verloren.",
+		"batchSuppliers": "Diese Chargen haben beide Artikel, aber von verschiedenen Lieferanten",
+		"batchSupplier": "Charge {code}: {kept} bleibt, {lost} entfällt."
 	},
 	"link": {
 		"action": "Verknüpfen",
@@ -1392,7 +1394,7 @@
 		"leadTimeUsual": "Leer gilt die übliche Lieferzeit: {days}.",
 		"days": "0 Tage | {n} Tag | {n} Tage",
 		"saved": "{name} gespeichert",
-		"deleteText": "Dem Lieferanten ist kein Artikel zugeordnet. Das lässt sich nicht rückgängig machen. | {n} Artikel verliert die Zuordnung mit Bestellnummer, Preis und Lieferzeit. Das lässt sich nicht rückgängig machen. | {n} Artikel verlieren die Zuordnung mit Bestellnummer, Preis und Lieferzeit. Das lässt sich nicht rückgängig machen.",
+		"deleteText": "Dem Lieferanten ist kein Artikel zugeordnet. Das lässt sich nicht rückgängig machen. | {n} Artikel verliert die Zuordnung mit Bestellnummer, Preis und Lieferzeit. War es sein bevorzugter Lieferant, hat er danach keinen mehr. Das lässt sich nicht rückgängig machen. | {n} Artikel verlieren die Zuordnung mit Bestellnummer, Preis und Lieferzeit. Wo es der bevorzugte Lieferant war, gibt es danach keinen mehr. Das lässt sich nicht rückgängig machen.",
 		"conflictTitle": "Jemand anderes hat diesen Lieferanten geändert",
 		"leaveText": "Deine Änderungen an diesem Lieferanten sind noch nicht gespeichert.",
 		"stay": "Weiter bearbeiten",
@@ -1403,6 +1405,17 @@
 		"preferOf": "{name} bevorzugen",
 		"ofBatch": "Steht bei dieser Charge schon fest.",
 		"unassignTitle": "{product} bei {supplier} entfernen?",
-		"unassignText": "Bestellnummer, Preis und Lieferzeit dieser Zuordnung gehen verloren."
+		"unassignText": "Bestellnummer, Preis und Lieferzeit dieser Zuordnung gehen verloren.",
+		"none": "Ohne Lieferant",
+		"keptTitle": "Der Lieferant der Charge bleibt",
+		"keptText": "Die Ware ist eingelagert. Sie gehört zu einer Charge, die schon von {name} kommt, deshalb wurde der gewählte Lieferant nicht übernommen. Verwalter können ihn auf der Seite der Charge ändern.",
+		"ofLot": "Lieferant von {code}",
+		"ofLotEdit": "Lieferant ändern",
+		"ofLotText": "Die Änderung steht danach im Änderungsprotokoll.",
+		"entryConflictTitle": "Jemand anderes hat diese Zuordnung geändert",
+		"entryConflict": "Gespeichert ist jetzt: {values}. Deine Eingabe steht noch im Formular und ersetzt das, wenn du noch einmal speicherst.",
+		"entryGone": "Der Artikel ist diesem Lieferanten nicht mehr zugeordnet. Deine Eingabe steht noch im Formular. Speichern ordnet ihn neu zu.",
+		"entryLeaveText": "Deine Eingaben zu dieser Zuordnung sind noch nicht gespeichert.",
+		"unassignPreferred": "{product} hat danach keinen bevorzugten Lieferanten mehr."
 	}
 }

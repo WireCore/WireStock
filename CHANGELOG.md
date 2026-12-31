@@ -47,7 +47,9 @@ All notable changes to WireStock. The format follows
   articles of each supplier. The product in the catalog gets the section "Einkauf":
   its suppliers with order number, net price per base unit and lead time, and the
   preferred one. Merging products moves their suppliers. A batch can name its
-  supplier when it is received; its page, CSV and PDF show it.
+  supplier when it is received; the list of batches, its page, CSV and PDF show it.
+  A batch keeps the supplier it has when a later receipt names another one, and the
+  receipt says so; managers correct it on the page of the batch.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get
@@ -60,8 +62,9 @@ All notable changes to WireStock. The format follows
 - API: `suppliers`, `supplier`, `supplierProducts` and the mutations to create, change
   and delete a supplier, to assign, remove and prefer it for a product;
   `Space.canSeePrices`, `Space.hasSuppliers`, `Lot.supplier`, `BookingInput.supplierId`,
-  `MergePreview.sharedSuppliers`, and the export `suppliers.csv`, also with the module
-  off.
+  `BookingResult.keptSuppliers`, `ShoppingItem.keptSuppliers`, `setLotSupplier`,
+  `MergePreview.sharedSuppliers` and `batchSuppliers`, and the export
+  `suppliers.csv`, also with the module off.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

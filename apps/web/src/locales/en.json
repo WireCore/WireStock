@@ -162,8 +162,7 @@
 			"DEVICES_OUT": "Some of its devices are still handed out. Book their return first.",
 			"SUPPLIER_TAKEN": "There already is a supplier with this name.",
 			"EMAIL": "Please enter a valid e-mail address.",
-			"SUPPLIER_GONE": "This supplier is gone. It was deleted in the meantime.",
-			"LOT_SUPPLIER": "This batch already came from another supplier. A batch has only one."
+			"SUPPLIER_GONE": "This supplier is gone. It was deleted in the meantime."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -592,6 +591,7 @@
 		"openedLifeHint": "Sets the new date when you mark something as opened.",
 		"unsavedTitle": "Unsaved changes",
 		"unsavedText": "Save your changes to this item or discard them before you go on.",
+		"leaveText": "Your changes to this item are not saved yet.",
 		"discard": "Discard",
 		"tracking": "Tracking",
 		"trackingHint": "Decides what is asked for when booking.",
@@ -795,7 +795,9 @@
 		"resultText": "{stock} in stock, {codes}, {movements}, across all spaces of this catalog. This cannot be undone.",
 		"other": "Choose another item",
 		"done": "Merged into {name}.",
-		"suppliers": "Both items have {suppliers} as supplier. The order number, price and lead time of {name} stay, those of the other item are lost."
+		"suppliers": "Both items have {suppliers} as supplier. The order number, price and lead time of {name} stay, those of the other item are lost.",
+		"batchSuppliers": "Both items have these batches, but from different suppliers",
+		"batchSupplier": "Batch {code}: {kept} stays, {lost} is dropped."
 	},
 	"link": {
 		"action": "Link",
@@ -1392,7 +1394,7 @@
 		"leadTimeUsual": "If empty, the usual lead time applies: {days}.",
 		"days": "0 days | {n} day | {n} days",
 		"saved": "{name} saved",
-		"deleteText": "No item is assigned to this supplier. This cannot be undone. | {n} item loses its assignment with order number, price and lead time. This cannot be undone. | {n} items lose their assignment with order number, price and lead time. This cannot be undone.",
+		"deleteText": "No item is assigned to this supplier. This cannot be undone. | {n} item loses its assignment with order number, price and lead time. If this was its preferred supplier, it then has none. This cannot be undone. | {n} items lose their assignment with order number, price and lead time. Where this was the preferred supplier, there is none afterwards. This cannot be undone.",
 		"conflictTitle": "Someone else changed this supplier",
 		"leaveText": "Your changes to this supplier are not saved yet.",
 		"stay": "Keep editing",
@@ -1403,6 +1405,17 @@
 		"preferOf": "Prefer {name}",
 		"ofBatch": "Already set for this batch.",
 		"unassignTitle": "Remove {product} from {supplier}?",
-		"unassignText": "The order number, price and lead time of this assignment are lost."
+		"unassignText": "The order number, price and lead time of this assignment are lost.",
+		"none": "No supplier",
+		"keptTitle": "The batch keeps its supplier",
+		"keptText": "The goods are booked in. They belong to a batch that already came from {name}, so the supplier you chose was not taken. Managers can change it on the page of the batch.",
+		"ofLot": "Supplier of {code}",
+		"ofLotEdit": "Change supplier",
+		"ofLotText": "The change is kept in the change log.",
+		"entryConflictTitle": "Someone else changed this assignment",
+		"entryConflict": "Saved now: {values}. What you typed is still in the form and replaces it when you save again.",
+		"entryGone": "The item is not assigned to this supplier any more. What you typed is still in the form. Saving assigns it again.",
+		"entryLeaveText": "What you typed for this assignment is not saved yet.",
+		"unassignPreferred": "{product} then has no preferred supplier."
 	}
 }

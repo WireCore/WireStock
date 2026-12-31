@@ -1,5 +1,6 @@
 import type { ResultOf } from '@graphql-typed-document-node/core';
 import { graphql } from '@wirestock/api-types';
+import { toast } from '@wirecore/wirelayer-vue';
 import { i18n } from '../i18n';
 
 export const suppliersQuery = graphql(`
@@ -145,6 +146,31 @@ export const setPreferredSupplierMutation = graphql(`
 		}
 	}
 `);
+
+export const setLotSupplierMutation = graphql(`
+	mutation SetLotSupplier($spaceId: ID!, $lotId: ID!, $supplierId: ID) {
+		setLotSupplier(
+			spaceId: $spaceId
+			lotId: $lotId
+			supplierId: $supplierId
+		) {
+			id
+		}
+	}
+`);
+
+/// After a receipt that named another supplier than the batch has.
+export function tellKept(kept?: { name: string }[] | null) {
+	const { t } = i18n.global;
+	if (kept?.length)
+		toast({
+			type: 'warn',
+			title: t('suppliers.keptTitle'),
+			description: t('suppliers.keptText', {
+				name: kept.map((s) => s.name).join(', '),
+			}),
+		});
+}
 
 /// The query keys that show suppliers and what they sell.
 export const SUPPLIER_KEYS = ['suppliers', 'supplierProducts'];

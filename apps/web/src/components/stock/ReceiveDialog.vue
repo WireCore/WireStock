@@ -49,6 +49,7 @@
 		stockTotalsQuery,
 		type LocationRow,
 	} from '../../lib/stock';
+	import { tellKept } from '../../lib/suppliers';
 	import { defaultLocation, useEntryUnit } from '../../lib/units';
 
 	const props = defineProps<{
@@ -626,6 +627,7 @@
 						name: picked.value?.name,
 					}),
 				});
+			tellKept(book.keptSuppliers);
 			await queryClient.invalidateQueries({ queryKey: ['lots'] });
 			await queryClient.invalidateQueries({ queryKey: ['stock'] });
 			await queryClient.invalidateQueries({ queryKey: ['movements'] });

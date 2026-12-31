@@ -5,7 +5,13 @@ import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import type { Component } from 'vue';
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { Autocomplete, confirm, NumberInput } from '@wirecore/wirelayer-vue';
+import {
+	Autocomplete,
+	confirm,
+	NumberInput,
+	toast,
+} from '@wirecore/wirelayer-vue';
+import ProductEditor from '../../components/catalog/ProductEditor.vue';
 import ProductPurchase from '../../components/catalog/ProductPurchase.vue';
 import ReceiveDialog from '../../components/stock/ReceiveDialog.vue';
 import PriceField from '../../components/suppliers/PriceField.vue';
@@ -376,9 +382,9 @@ describe('the page', () => {
 		await open();
 		await click('supplier-row', 1);
 		await click('supplier-delete');
-		expect(vi.mocked(confirm).mock.calls[0]![0].description).toContain(
-			'4 items lose'
-		);
+		const { description } = vi.mocked(confirm).mock.calls[0]![0];
+		expect(description).toContain('4 items lose');
+		expect(description).toContain('preferred supplier');
 		expect(sent('DeleteSupplier')).toEqual([]);
 		vi.mocked(confirm).mockResolvedValue(true);
 		await click('supplier-delete');
@@ -452,7 +458,6 @@ describe('a product at a supplier', () => {
 				supplierId: 'a',
 				productId: 'p2',
 				orderNumber: 'N-7',
-				leadTimeDays: null,
 				price: '0.7425',
 			},
 		]);
@@ -468,11 +473,98 @@ describe('a product at a supplier', () => {
 		expect(value('price')).toBe('2.40');
 		await click('entry-remove');
 		expect(sent('RemoveSupplierProduct')).toEqual([]);
+		// It is the preferred one.
+		expect(vi.mocked(confirm).mock.calls[0]![0].description).toContain(
+			'Screws then has no preferred supplier'
+		);
 		vi.mocked(confirm).mockResolvedValue(true);
 		await click('entry-remove');
 		expect(sent('RemoveSupplierProduct')).toEqual([
 			{ spaceId: 's1', supplierId: 'a', productId: 'p1' },
 		]);
+	});
+
+	it('sends only what was typed, and what the form showed', async () => {
+		entries = [entry({ preferred: false })];
+		await open();
+		await click('supplier-row', 1);
+		await click('entry-edit');
+		await get('order-number').setValue('EN-2');
+		await submit('entry-form');
+		expect(input('SetSupplierProduct')).toEqual([
+			{
+				supplierId: 'a',
+				productId: 'p1',
+				orderNumber: 'EN-2',
+				seen: { orderNumber: 'EN-1', price: '2.4', leadTimeDays: null },
+			},
+		]);
+		await click('entry-edit');
+		await click('entry-remove');
+		expect(vi.mocked(confirm).mock.calls[0]![0].description).toBe(
+			t('suppliers.unassignText')
+		);
+	});
+
+	it('changed by somebody else keeps what was typed and says so', async () => {
+		await open();
+		await click('supplier-row', 1);
+		await click('entry-edit');
+		await get('price').setValue('2,50');
+		state.error = {
+			code: 'CONFLICT',
+			current: { orderNumber: 'EN-9', price: '3.1', leadTimeDays: 4 },
+		};
+		await submit('entry-form');
+		expect(value('price')).toBe('2,50');
+		expect(value('order-number')).toBe('EN-9');
+		expect(text('entry-conflict')).toContain('Price €3.10 / pcs.');
+		expect(has('entry-error')).toBe(false);
+		// Read: now it goes over it.
+		await submit('entry-form');
+		expect(input('SetSupplierProduct').at(-1)).toEqual({
+			supplierId: 'a',
+			productId: 'p1',
+			price: '2.50',
+			seen: { orderNumber: 'EN-9', price: '3.1', leadTimeDays: 4 },
+		});
+		expect(has('entry-form')).toBe(false);
+	});
+
+	it('removed by somebody else is assigned again with what is there', async () => {
+		await open();
+		await click('supplier-row', 1);
+		await click('entry-edit');
+		await get('price').setValue('2,50');
+		state.error = { code: 'CONFLICT', current: null };
+		await submit('entry-form');
+		expect(text('entry-conflict')).toContain(t('suppliers.entryGone'));
+		await submit('entry-form');
+		expect(input('SetSupplierProduct').at(-1)).toEqual({
+			supplierId: 'a',
+			productId: 'p1',
+			orderNumber: 'EN-1',
+			price: '2.50',
+		});
+	});
+
+	it('asks before what was typed is dropped', async () => {
+		await open();
+		await click('supplier-row', 1);
+		await click('entry-edit');
+		await click('entry-cancel');
+		expect(confirm).not.toHaveBeenCalled();
+		expect(has('entry-form')).toBe(false);
+		await click('entry-edit');
+		await get('order-number').setValue('77');
+		await click('entry-cancel');
+		await get('order-number').trigger('keydown', { key: 'Escape' });
+		await flushPromises();
+		expect(confirm).toHaveBeenCalledTimes(2);
+		expect(value('order-number')).toBe('77');
+		vi.mocked(confirm).mockResolvedValue(true);
+		await click('entry-cancel');
+		expect(has('entry-form')).toBe(false);
 	});
 
 	it('sends no price without the right to see it', async () => {
@@ -538,9 +630,6 @@ describe('the section of a product', () => {
 			{
 				supplierId: 'b',
 				productId: 'p1',
-				orderNumber: null,
-				leadTimeDays: null,
-				price: null,
 			},
 		]);
 	});
@@ -553,6 +642,46 @@ describe('the section of a product', () => {
 		for (const id of ['prefer', 'entry-edit', 'assign-supplier'])
 			expect(has(id)).toBe(false);
 	});
+});
+
+it('going back from a product asks before typed input is lost', async () => {
+	const stub = { template: '<i />' };
+	const page = {
+		components: { ProductEditor },
+		data: () => ({
+			product: { ...screws, codes: [], revision: 1 },
+		}),
+		template: `<ProductEditor space-id="s1" :product="product" can-edit prices :modules="['orders']" />`,
+	};
+	const router = createRouter({
+		history: createMemoryHistory(),
+		routes: [
+			{ path: '/', component: stub },
+			{ path: '/product', component: page },
+		],
+	});
+	await router.push('/');
+	await router.push('/product');
+	mount(RouterView, {
+		attachTo: document.body,
+		global: { plugins: [...plugins(), router] },
+	});
+	await flushPromises();
+	const back = async () => {
+		router.back();
+		await new Promise((done) => setTimeout(done));
+		await flushPromises();
+		return router.currentRoute.value.path;
+	};
+	await click('entry-edit');
+	await get('order-number').setValue('77');
+	expect(await back()).toBe('/product');
+	expect(confirm).toHaveBeenCalledTimes(1);
+	expect(value('order-number')).toBe('77');
+	// Nothing typed: no question.
+	await get('order-number').setValue('EN-1');
+	expect(await back()).toBe('/');
+	expect(confirm).toHaveBeenCalledTimes(1);
 });
 
 describe('the supplier of a batch', () => {
@@ -594,6 +723,7 @@ describe('the supplier of a batch', () => {
 		const code = await receive(true);
 		await code('L3');
 		expect(value('lot-supplier')).toBe('');
+		expect(get('lot-supplier').get('option').text()).toBe('No supplier');
 		await get('lot-supplier').setValue('a');
 		await code('L1');
 		expect(value('lot-supplier')).toBe('b');
@@ -611,6 +741,26 @@ describe('the supplier of a batch', () => {
 		});
 	});
 
+	it('says when the batch kept another one', async () => {
+		const code = await receive(true);
+		state.answers.Book = () => ({
+			book: {
+				movement: { id: 'm', parts: [] },
+				lotMissing: false,
+				keptSuppliers: [{ name: 'Cable & Co' }],
+			},
+		});
+		await code('L3');
+		await get('lot-supplier').setValue('a');
+		await click('book-submit');
+		const [told] = vi.mocked(toast).mock.calls.at(-1)!;
+		expect(told).toMatchObject({
+			type: 'warn',
+			title: t('suppliers.keptTitle'),
+		});
+		expect(told.description).toContain('Cable & Co');
+	});
+
 	it('is not asked for with the module off', async () => {
 		const code = await receive(false);
 		await code('L3');
@@ -620,8 +770,7 @@ describe('the supplier of a batch', () => {
 		expect(sent('Suppliers')).toEqual([]);
 	});
 
-	it('is on its page, also with the module off', async () => {
-		modules = ['batches'];
+	const traced = (supplier: object | null) => {
 		state.answers.LotTrace = () => ({
 			lotTrace: {
 				lot: {
@@ -629,7 +778,7 @@ describe('the supplier of a batch', () => {
 					code: 'L1',
 					kind: 'batch',
 					expiresOn: null,
-					supplier: { id: 'b', name: 'Cable & Co' },
+					supplier,
 				},
 				product: screws,
 				spaces: [{ id: 's1', name: 'Store' }],
@@ -643,8 +792,51 @@ describe('the supplier of a batch', () => {
 				uses: [],
 			},
 		});
+	};
+
+	it('is on its page, also with the module off', async () => {
+		modules = ['batches'];
+		traced({ id: 'b', name: 'Cable & Co' });
 		await open('/s/s1/batches/x');
 		expect(text('figures')).toContain('SupplierCable & Co');
+		expect(has('lot-supplier-edit')).toBe(false);
+	});
+
+	it('is corrected there by a manager', async () => {
+		// Deleted meanwhile, it can stay.
+		traced({ id: 'gone', name: 'Old Ltd' });
+		await open('/s/s1/batches/x');
+		await click('lot-supplier-edit');
+		expect(value('lot-supplier')).toBe('gone');
+		expect(
+			get('lot-supplier')
+				.findAll('option')
+				.map((o) => o.text())
+		).toEqual(['No supplier', 'Old Ltd', 'Cable & Co', 'Nord']);
+		await get('lot-supplier').setValue('a');
+		state.error = { code: 'VALIDATION', reason: 'SUPPLIER_GONE' };
+		await submit('lot-supplier-form');
+		expect(text('lot-supplier-form')).toContain(
+			t('errors.reasons.SUPPLIER_GONE')
+		);
+		state.answers.SetLotSupplier = () => ({ setLotSupplier: { id: 'x' } });
+		traced(null);
+		await get('lot-supplier').setValue('');
+		await submit('lot-supplier-form');
+		expect(sent('SetLotSupplier').map((v) => v.supplierId)).toEqual([
+			'a',
+			null,
+		]);
+		expect(has('lot-supplier-form')).toBe(false);
+		expect(text('figures')).toContain('SupplierNo supplier');
+	});
+
+	it('is only read by the others', async () => {
+		role = 'member';
+		traced(null);
+		await open('/s/s1/batches/x');
+		expect(text('figures')).not.toContain('Supplier');
+		expect(has('lot-supplier-edit')).toBe(false);
 	});
 });
 

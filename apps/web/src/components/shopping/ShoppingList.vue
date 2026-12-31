@@ -52,6 +52,7 @@
 		productsQuery,
 		type LocationRow,
 	} from '../../lib/stock';
+	import { tellKept } from '../../lib/suppliers';
 	import { defaultLocation, useEntryUnit } from '../../lib/units';
 
 	const props = defineProps<{
@@ -247,7 +248,8 @@
 	const check = useMutation({
 		mutationFn: (input: Record<string, unknown>) =>
 			gql(checkShoppingItemMutation, { input: input as never }),
-		onSuccess: async () => {
+		onSuccess: async ({ checkShoppingItem }) => {
+			tellKept(checkShoppingItem.keptSuppliers);
 			checking.value = null;
 			error.value = '';
 			await refresh();

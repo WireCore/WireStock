@@ -11,6 +11,7 @@ export type LotRow = {
 	code: string;
 	kind: 'batch' | 'serial';
 	expiresOn?: string | null;
+	supplier?: { id: string; name: string } | null;
 };
 
 /// The known lots of a product, the newest first.

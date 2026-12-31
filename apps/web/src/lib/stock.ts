@@ -94,6 +94,10 @@ export const stockQuery = graphql(`
 				code
 				kind
 				expiresOn
+				supplier {
+					id
+					name
+				}
 			}
 			product {
 				id
@@ -174,6 +178,9 @@ export const bookMutation = graphql(`
 				}
 			}
 			lotMissing
+			keptSuppliers {
+				name
+			}
 		}
 	}
 `);

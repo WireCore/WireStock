@@ -59,6 +59,7 @@ const row = (
 });
 
 const book = vi.fn();
+let modules: string[];
 async function open(component: typeof BatchesTab, role = 'member') {
 	const stub = { template: '<i />' };
 	const router = createRouter({
@@ -97,6 +98,7 @@ async function open(component: typeof BatchesTab, role = 'member') {
 				[spaceKey as symbol]: {
 					id: 's1',
 					role: computed(() => role),
+					modules: computed(() => modules),
 					locations: computed(() => [
 						{
 							id: 'l1',
@@ -119,6 +121,7 @@ beforeEach(() => {
 	vi.setSystemTime(new Date('2026-12-22T10:00:00Z'));
 	api.stock = [];
 	api.asked = [];
+	modules = ['batches'];
 	book.mockClear();
 });
 afterEach(() => {
@@ -172,6 +175,25 @@ it('lists each batch at each place once, the first to expire on top', async () =
 	expect(wrapper.get('tbody a').attributes('href')).toBe(
 		'/s/s1/batches/lot-C1'
 	);
+});
+
+it('names the supplier with the module or where a batch has one', async () => {
+	const heads = (w: Awaited<ReturnType<typeof open>>) =>
+		w.findAll('th').map((h) => h.text());
+	api.stock = rows;
+	expect(heads(await open(BatchesTab))).not.toContain('Supplier');
+	modules = ['batches', 'orders'];
+	expect(heads(await open(BatchesTab))).toContain('Supplier');
+	modules = ['batches'];
+	const of = { ...L1, supplier: { id: 'a', name: 'Nord' } };
+	api.stock = [row('r1', 'Salmon', of), row('r9', 'Trout', lot('T1', null))];
+	const wrapper = await open(BatchesTab);
+	expect(heads(wrapper)).toContain('Supplier');
+	const [salmon, trout] = wrapper
+		.findAll('tbody tr')
+		.map((r) => tidy(r.text()));
+	expect(salmon).toContain('Supplier Nord');
+	expect(trout).not.toContain('Nord');
 });
 
 it('takes the batch at the place, viewers only read', async () => {

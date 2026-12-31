@@ -40,6 +40,7 @@
 	} from '../../lib/catalog';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { useLeaveGuard } from '../../lib/leaveGuard';
 	import type { Tracking } from '../../lib/lots';
 	import type { LocationRow } from '../../lib/stock';
 
@@ -77,6 +78,7 @@
 	type Section = { dirty: () => boolean; reset: () => void };
 	const setting = ref<Section & { save: () => Promise<void> }>();
 	const unitForm = ref<Section & { submit: () => Promise<boolean> }>();
+	const purchase = ref<{ dirty: () => boolean }>();
 	const imageUrl = ref(props.product.imageUrl ?? null);
 	// The revision this form saves against; a CONFLICT or a code/image change
 	// replaces it.
@@ -149,6 +151,18 @@
 			!!setting.value?.dirty()
 		);
 	};
+
+	// The browser's back button leaves without the buttons of the form.
+	useLeaveGuard(
+		() => props.canEdit && (dirty() || !!purchase.value?.dirty()),
+		() => ({
+			title: t('catalog.unsavedTitle'),
+			description: t('catalog.leaveText'),
+			status: 'warn',
+			confirmLabel: t('catalog.discard'),
+			cancelLabel: t('suppliers.stay'),
+		})
+	);
 
 	async function onError(e: unknown) {
 		const current = (e as { code?: string; current?: Partial<ProductRow> })
@@ -606,6 +620,7 @@
 		/>
 		<ProductPurchase
 			v-if="modules?.includes('orders')"
+			ref="purchase"
 			:space-id="spaceId"
 			:product="{
 				id: product.id,

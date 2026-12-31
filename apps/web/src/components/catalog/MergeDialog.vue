@@ -87,6 +87,16 @@
 	const kept = computed(() =>
 		both.value.find((u) => u.product.id === keepId.value)
 	);
+	/// Which supplier stays on a batch both have depends on the product kept.
+	const batches = computed(() => {
+		const { keep, batchSuppliers = [] } = preview.value?.mergePreview ?? {};
+		const stays = keep?.product.id === keepId.value;
+		return batchSuppliers.map((b) => ({
+			code: b.code,
+			kept: stays ? b.keep : b.drop,
+			lost: stays ? b.drop : b.keep,
+		}));
+	});
 	const amounts = (u: {
 		product: { baseUnit: string };
 		stock: string;
@@ -242,6 +252,17 @@
 								name: kept.product.name,
 							})
 						}}</Alert
+					>
+					<Alert
+						v-if="batches.length"
+						status="warn"
+						:title="t('merge.batchSuppliers')"
+						data-testid="merge-batches"
+						><ul>
+							<li v-for="b in batches" :key="b.code">
+								{{ t('merge.batchSupplier', b) }}
+							</li>
+						</ul></Alert
 					>
 					<Button
 						type="button"

@@ -50,6 +50,7 @@ vi.mock('../../lib/graphql', () => ({
 				drop: usage('p2', 'Whole milk', '1', 0),
 				result: usage('p1', 'Milk', '7', 2),
 				sharedSuppliers: ['Dairy Ltd', 'Nord'],
+				batchSuppliers: [{ code: 'Z1', keep: 'Nord', drop: 'South' }],
 			},
 			updateProduct: {
 				...milk,
@@ -140,7 +141,10 @@ it('merges into the chosen item after showing what comes together', async () => 
 	expect(text).toContain('1 l, no code, 3 bookings');
 	expect(at('merge-result')!.textContent).toContain('Result: Milk');
 	expect(at('merge-result')!.textContent).toContain('7 l in stock');
+	const batches = () => at('merge-batches')!.textContent;
+	expect(batches()).toContain('Batch Z1: Nord stays, South is dropped.');
 	await press('merge-keep-p2');
+	expect(batches()).toContain('Batch Z1: South stays, Nord is dropped.');
 	expect(at('merge-result')!.textContent).toContain('Result: Whole milk');
 	expect(at('merge-suppliers')!.textContent).toMatch(
 		/Dairy Ltd, Nord as supplier.*of Whole milk stay/

@@ -119,7 +119,7 @@ export function useLotEntry(options: {
 			value: of?.id ?? supplierId.value,
 			items: of
 				? [{ value: of.id, label: of.name }]
-				: [{ value: '', label: '–' }, ...items],
+				: [{ value: '', label: t('suppliers.none') }, ...items],
 		};
 	});
 

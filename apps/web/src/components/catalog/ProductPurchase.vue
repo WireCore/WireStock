@@ -51,6 +51,8 @@
 			queryClient.invalidateQueries({ queryKey: ['supplierProducts'] }),
 	});
 	const open = ref<{ entry?: SupplierEntry }>();
+	const dialog = ref<{ dirty: () => boolean }>();
+	defineExpose({ dirty: () => !!dialog.value?.dirty() });
 	const problem = computed(() => prefer.error.value ?? error.value);
 </script>
 
@@ -90,6 +92,7 @@
 	</section>
 	<EntryDialog
 		v-if="open"
+		ref="dialog"
 		:space-id="spaceId"
 		:product="product"
 		:supplier="open.entry?.supplier"

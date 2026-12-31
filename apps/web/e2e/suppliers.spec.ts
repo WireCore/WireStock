@@ -92,4 +92,22 @@ test('create a supplier, assign two articles, see them at the product', async ({
 		await expect(purchase).toContainText(price!);
 		await expect(purchase).toContainText('2 Tage');
 	}
+
+	// Neither the back button nor Escape drops what was typed.
+	await purchase.getByTestId('entry-edit').click();
+	await dialog.getByTestId('order-number').fill('EN-7');
+	const stay = page.getByRole('button', { name: 'Weiter bearbeiten' });
+	for (const leave of [
+		() => page.goBack(),
+		() => page.keyboard.press('Escape'),
+	]) {
+		await leave();
+		await stay.click();
+		await expect(stay).toHaveCount(0);
+		await expect(dialog.getByTestId('order-number')).toHaveValue('EN-7');
+	}
+	await dialog.getByTestId('entry-save').click();
+	await expect(dialog).toHaveCount(0);
+	await expect(purchase).toContainText('EN-7');
+	await expect(purchase).toContainText('0,7425 € / m');
 });

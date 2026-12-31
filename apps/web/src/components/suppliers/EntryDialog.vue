@@ -22,8 +22,8 @@
 	import { catalogQuery } from '../../lib/catalog';
 	import { useDebounced } from '../../lib/debounced';
 	import { errorText } from '../../lib/errorText';
-	import { gql } from '../../lib/graphql';
-	import { parsePrice, typedPrice } from '../../lib/prices';
+	import { gql, type GqlError } from '../../lib/graphql';
+	import { parsePrice, priceText, typedPrice } from '../../lib/prices';
 	import {
 		removeSupplierProductMutation,
 		setSupplierProductMutation,
@@ -141,6 +141,42 @@
 		}
 	}
 
+	const conflict = ref('');
+	/// Keeps what was typed and takes the rest; the next save goes over what is
+	/// there now, which the person has read. `null`: not assigned any more.
+	function changedElsewhere(now?: SupplierEntry | null) {
+		const kept = typed.value;
+		if (!now) {
+			entry.value = undefined;
+			conflict.value = t('suppliers.entryGone');
+			return;
+		}
+		const { orderNumber: number, price: cost, leadTimeDays: days } = now;
+		entry.value = {
+			...entry.value!,
+			orderNumber: number,
+			price: cost,
+			leadTimeDays: days,
+		};
+		if (!kept.orderNumber) orderNumber.value = number ?? '';
+		if (!kept.price) price.value = typedPrice(cost);
+		if (!kept.leadTimeDays) leadTimeDays.value = days ?? null;
+		const values = [
+			kept.orderNumber && [t('suppliers.orderNumber'), number ?? '–'],
+			kept.price && [
+				t('suppliers.price'),
+				cost == null ? '–' : priceText(cost, product.value!.baseUnit),
+			],
+			kept.leadTimeDays && [
+				t('suppliers.leadTime'),
+				days == null ? '–' : t('suppliers.days', days),
+			],
+		].flatMap((v) => (v ? v.join(' ') : []));
+		conflict.value = t('suppliers.entryConflict', {
+			values: values.join(', '),
+		});
+	}
+
 	async function finish() {
 		for (const key of SUPPLIER_KEYS)
 			await queryClient.invalidateQueries({ queryKey: [key] });
@@ -150,17 +186,48 @@
 		supplierId: supplier.value!.id,
 		productId: product.value!.id,
 	});
+	/// What was typed; the rest may have changed elsewhere meanwhile.
+	const typed = computed(() => {
+		const e = entry.value;
+		return {
+			orderNumber: orderNumber.value !== (e?.orderNumber ?? ''),
+			price: props.prices && price.value !== typedPrice(e?.price),
+			leadTimeDays: leadTimeDays.value !== (e?.leadTimeDays ?? null),
+		};
+	});
+	const dirty = () => Object.values(typed.value).some(Boolean);
 	const save = useMutation({
-		mutationFn: () =>
-			gql(setSupplierProductMutation, {
+		mutationFn: () => {
+			const e = entry.value;
+			return gql(setSupplierProductMutation, {
 				spaceId: props.spaceId,
 				input: {
 					...pair(),
-					orderNumber: orderNumber.value.trim() || null,
-					leadTimeDays: leadTimeDays.value,
-					...(props.prices && { price: parsePrice(price.value) }),
+					...(typed.value.orderNumber && {
+						orderNumber: orderNumber.value.trim() || null,
+					}),
+					...(typed.value.price && {
+						price: parsePrice(price.value),
+					}),
+					...(typed.value.leadTimeDays && {
+						leadTimeDays: leadTimeDays.value,
+					}),
+					...(e && {
+						seen: {
+							orderNumber: e.orderNumber,
+							price: e.price,
+							leadTimeDays: e.leadTimeDays,
+						},
+					}),
 				},
-			}),
+			});
+		},
+		onMutate: () => (conflict.value = ''),
+		onError: (e: Error) => {
+			const { code, current } = e as GqlError;
+			if (code === 'CONFLICT')
+				changedElsewhere(current as typeof entry.value | null);
+		},
 		onSuccess: async () => {
 			toast({
 				type: 'success',
@@ -186,7 +253,16 @@
 				product: product.value!.name,
 				supplier: supplier.value!.name,
 			}),
-			description: t('suppliers.unassignText'),
+			description: [
+				t('suppliers.unassignText'),
+				...(entry.value?.preferred
+					? [
+							t('suppliers.unassignPreferred', {
+								product: product.value!.name,
+							}),
+						]
+					: []),
+			].join(' '),
 			status: 'danger',
 			confirmLabel: t('suppliers.unassign'),
 			cancelLabel: t('common.cancel'),
@@ -204,22 +280,31 @@
 	}
 	const error = computed(() => {
 		const e =
-			save.error.value ??
+			(conflict.value ? null : save.error.value) ??
 			remove.error.value ??
 			productsError.value ??
 			suppliersError.value;
 		return pickError.value || (e ? errorText(e) : '');
 	});
-	defineExpose({
-		dirty: () =>
-			orderNumber.value !== (entry.value?.orderNumber ?? '') ||
-			price.value !== typedPrice(entry.value?.price) ||
-			leadTimeDays.value !== (entry.value?.leadTimeDays ?? null),
-	});
+	/// Asks before what was typed is lost.
+	async function close() {
+		if (
+			!dirty() ||
+			(await confirm({
+				title: t('catalog.unsavedTitle'),
+				description: t('suppliers.entryLeaveText'),
+				status: 'warn',
+				confirmLabel: t('catalog.discard'),
+				cancelLabel: t('suppliers.stay'),
+			}))
+		)
+			emit('cancel');
+	}
+	defineExpose({ dirty });
 </script>
 
 <template>
-	<Dialog :open="true" @update:open="(open) => !open && emit('cancel')">
+	<Dialog :open="true" @update:open="(open) => !open && close()">
 		<DialogContent
 			:title="
 				entry
@@ -245,6 +330,13 @@
 				<Alert v-if="error" status="danger" data-testid="entry-error">{{
 					error
 				}}</Alert>
+				<Alert
+					v-if="conflict"
+					status="warn"
+					:title="t('suppliers.entryConflictTitle')"
+					data-testid="entry-conflict"
+					>{{ conflict }}</Alert
+				>
 				<template v-if="!both">
 					<Input
 						v-model="search"
@@ -347,9 +439,12 @@
 					@click="confirmRemove"
 					>{{ t('suppliers.unassign') }}</Button
 				>
-				<Button variant="outline" @click="emit('cancel')">{{
-					t('common.cancel')
-				}}</Button>
+				<Button
+					variant="outline"
+					data-testid="entry-cancel"
+					@click="close"
+					>{{ t('common.cancel') }}</Button
+				>
 				<Button
 					type="submit"
 					:form="formId"

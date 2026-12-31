@@ -15,13 +15,20 @@
 		PackageOpen,
 		PackagePlus,
 		PackageX,
+		Pencil,
 	} from '@lucide/vue';
 	import { formatQuantity } from '@wirestock/client';
-	import { Alert, Button, Timeline } from '@wirecore/wirelayer-vue';
+	import {
+		Alert,
+		Button,
+		IconButton,
+		Timeline,
+	} from '@wirecore/wirelayer-vue';
 	import {
 		DataTable,
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
+	import LotSupplierDialog from '../../components/suppliers/LotSupplierDialog.vue';
 	import TabularNum from '../../components/TabularNum.vue';
 	import { signed } from '../../lib/counts';
 	import { errorText } from '../../lib/errorText';
@@ -52,6 +59,13 @@
 			locale.value
 		);
 
+	const canCorrect = computed(
+		() =>
+			space.role.value === 'manager' &&
+			space.modules.value.includes('orders')
+	);
+	const correcting = ref(false);
+
 	const figures = computed(() => {
 		const r = trace.value!;
 		return [
@@ -70,8 +84,14 @@
 				label: t('stock.bestBefore'),
 				text: r.lot.expiresOn ? dayText(r.lot.expiresOn) : '–',
 			},
-			...(r.lot.supplier
-				? [{ label: t('suppliers.one'), text: r.lot.supplier.name }]
+			...(r.lot.supplier || canCorrect.value
+				? [
+						{
+							label: t('suppliers.one'),
+							text: r.lot.supplier?.name ?? t('suppliers.none'),
+							edit: canCorrect.value,
+						},
+					]
 				: []),
 		];
 	});
@@ -233,10 +253,28 @@
 				class="grid grid-cols-2 gap-x-6 gap-y-4 border-y border-line py-4 sm:flex sm:flex-wrap sm:gap-x-10"
 				data-testid="figures"
 			>
-				<div v-for="f in figures" :key="f.label" class="flex flex-col">
+				<!-- A supplier's name is longer than the figures. -->
+				<div
+					v-for="f in figures"
+					:key="f.label"
+					class="flex flex-col"
+					:class="{ 'max-sm:col-span-2': 'edit' in f }"
+				>
 					<dt class="text-sm text-muted">{{ f.label }}</dt>
-					<dd class="text-xl font-semibold tracking-tight">
+					<dd
+						class="flex items-center gap-1 text-xl font-semibold tracking-tight wrap-anywhere"
+					>
 						<TabularNum :text="f.text" />
+						<IconButton
+							v-if="'edit' in f && f.edit"
+							variant="text"
+							size="sm"
+							class="-my-2"
+							:icon="Pencil"
+							:label="t('suppliers.ofLotEdit')"
+							data-testid="lot-supplier-edit"
+							@click="correcting = true"
+						/>
 					</dd>
 				</div>
 			</dl>
@@ -297,6 +335,12 @@
 					</section>
 				</div>
 			</div>
+			<LotSupplierDialog
+				v-if="correcting"
+				:space-id="space.id"
+				:lot="trace.lot"
+				@done="correcting = false"
+			/>
 		</template>
 	</div>
 </template>

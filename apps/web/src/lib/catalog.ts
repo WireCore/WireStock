@@ -401,6 +401,11 @@ export const mergePreviewQuery = graphql(`
 				movements
 			}
 			sharedSuppliers
+			batchSuppliers {
+				code
+				keep
+				drop
+			}
 		}
 	}
 `);

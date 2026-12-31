@@ -76,6 +76,9 @@ export const checkShoppingItemMutation = graphql(`
 	mutation CheckShoppingItem($input: CheckShoppingItemInput!) {
 		checkShoppingItem(input: $input) {
 			id
+			keptSuppliers {
+				name
+			}
 		}
 	}
 `);

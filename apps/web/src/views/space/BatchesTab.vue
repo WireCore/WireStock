@@ -109,6 +109,13 @@
 		);
 	});
 
+	/// Also with the module off where a batch has one.
+	const suppliers = computed(
+		() =>
+			space.modules.value.includes('orders') ||
+			lines.value.some((l) => l.row.lot!.supplier)
+	);
+
 	const lineId = (line: Line) => line.id;
 	const columns = computed<DataTableColumn<Line>[]>(() => [
 		{
@@ -134,6 +141,18 @@
 			header: t('stock.bestBefore'),
 			cellClass: 'max-sm:row-start-4',
 		},
+		...(suppliers.value
+			? [
+					{
+						id: 'supplier',
+						header: t('suppliers.one'),
+						cellClass: (l: Line) =>
+							l.row.lot!.supplier
+								? 'max-sm:row-start-5 max-sm:col-span-2 wrap-anywhere'
+								: 'max-sm:hidden',
+					},
+				]
+			: []),
 		{
 			id: 'quantity',
 			header: t('stock.quantity'),
@@ -248,6 +267,11 @@
 						t('lots.hasOpened')
 					}}</Badge>
 				</div>
+			</template>
+			<template #cell-supplier="{ row }">
+				<span class="text-muted sm:hidden" aria-hidden="true"
+					>{{ t('suppliers.one') }}{{ ' ' }}</span
+				>{{ row.row.lot!.supplier?.name ?? '–' }}
 			</template>
 			<template #cell-quantity="{ row }">
 				<TabularNum

@@ -4,6 +4,7 @@ import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { defineComponent, h } from 'vue';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { formatQuantity } from '@wirestock/client';
+import { toast } from '@wirecore/wirelayer-vue';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
 import { SHOPPING_UNITS } from '../../lib/shopping';
@@ -14,6 +15,11 @@ const state = vi.hoisted(() => ({
 	adds: [] as Record<string, unknown>[],
 	rows: [] as Record<string, unknown>[],
 	products: [] as Record<string, unknown>[],
+	kept: [] as { name: string }[],
+}));
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	toast: vi.fn(),
 }));
 vi.mock('../../lib/graphql', () => ({
 	gql: vi.fn(
@@ -21,7 +27,9 @@ vi.mock('../../lib/graphql', () => ({
 			const name = operationName(document);
 			if (name === 'CheckShoppingItem') {
 				state.checks.push(vars!.input as Record<string, unknown>);
-				return Promise.resolve({ checkShoppingItem: { id: 'i1' } });
+				return Promise.resolve({
+					checkShoppingItem: { id: 'i1', keptSuppliers: state.kept },
+				});
 			}
 			if (name === 'AddShoppingItem') {
 				state.adds.push(vars!.input as Record<string, unknown>);
@@ -68,6 +76,8 @@ beforeEach(() => {
 	state.adds.length = 0;
 	state.rows = [milk];
 	state.products = [];
+	state.kept = [];
+	vi.mocked(toast).mockClear();
 });
 
 it('checking off with a quantity sends receive', async () => {
@@ -83,9 +93,23 @@ it('checking off with a quantity sends receive', async () => {
 		id: 'i1',
 		receive: { locationId: 'l1', quantity: '1.5' },
 	});
+	expect(toast).not.toHaveBeenCalled();
 	expect(
 		String((state.checks[0]!.receive as { movementId: string }).movementId)
 	).toMatch(/^[0-9a-f-]{36}$/);
+});
+
+it('says when the batch kept another supplier', async () => {
+	state.kept = [{ name: 'Nord' }];
+	const wrapper = mountList('member');
+	await flushPromises();
+	await wrapper.find('[data-testid="check-off"]').trigger('click');
+	await wrapper.find('[data-testid="check-location"]').setValue('l1');
+	await wrapper.find('[data-testid="check-form"]').trigger('submit');
+	await flushPromises();
+	expect(vi.mocked(toast).mock.calls.at(-1)![0].description).toContain(
+		'Nord'
+	);
 });
 
 it('the check-off card names the item and shows its unit', async () => {
