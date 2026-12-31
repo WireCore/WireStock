@@ -22,7 +22,7 @@ import { buildServer } from '../src/server.js';
 import { issueDevice } from '../src/services/AssignmentService.js';
 import { lowStock } from '../src/services/MinStockService.js';
 import {
-	assertAssignmentsAt,
+	assertModuleAt,
 	assertModule,
 	MODULES,
 } from '../src/services/modules.js';
@@ -467,9 +467,10 @@ it('assertModule refuses a module that is off or not in the plan', async () => {
 
 it('a device handed out before the plan lost the module still counts', async () => {
 	const check = (minutes: number) =>
-		assertAssignmentsAt(
+		assertModuleAt(
 			prisma,
 			spaceId,
+			'assignments',
 			new Date(Date.now() - minutes * 60_000)
 		);
 	const off = { status: 400, reason: 'MODULE_OFF' };

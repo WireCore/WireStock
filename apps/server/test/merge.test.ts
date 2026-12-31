@@ -1108,6 +1108,7 @@ it('exports do not name a merged product', async () => {
 			kind,
 			locale: 'en',
 			productWhere: { ownerUserId: t.owner.userId },
+			spaceIds: [t.s.id],
 			prices: false,
 		});
 		const text = (await csv.toArray()).join('');

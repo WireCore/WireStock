@@ -1,0 +1,158 @@
+enum ProjectStatus {
+	"Nothing was withdrawn on it yet."
+	planned
+	running
+	"Takes no withdrawals made after it was closed; material still comes back."
+	closed
+}
+
+"What material is withdrawn for. It belongs to the catalog, as products do."
+type Project {
+	id: ID!
+	name: String!
+	"Unique in the catalog, case does not matter."
+	number: String
+	customer: String
+	note: String
+	status: ProjectStatus!
+	closedAt: DateTime
+	revision: Int!
+	createdAt: DateTime!
+	"In the spaces the caller may read."
+	lastWithdrawalAt: DateTime
+}
+
+"What a booking says of its project."
+type ProjectName {
+	id: ID!
+	name: String!
+	number: String
+}
+
+type ProjectList {
+	"The newest first."
+	projects: [Project!]!
+	hasMore: Boolean!
+	"What the caller booked on last in the space, unless it is closed. To be offered, never set silently."
+	lastUsed: Project
+}
+
+type ProjectWithdrawal {
+	at: DateTime!
+	user: MovementUser!
+}
+
+"Withdrawals less what came back, over the spaces the caller may read."
+type ProjectMaterial {
+	product: Product!
+	"The product was deleted: it can only come back as another one."
+	gone: Boolean!
+	quantity: Decimal!
+	lastWithdrawal: ProjectWithdrawal!
+}
+
+type ProjectMaterialList {
+	"By product name. A product of which everything came back is left out."
+	material: [ProjectMaterial!]!
+	hasMore: Boolean!
+	"There is more, taken from spaces the caller may not read."
+	elsewhere: Boolean!
+}
+
+"What is out of a product, as it was taken: what a return names."
+type ProjectPart {
+	"Where it was taken from."
+	space: LotSpace!
+	"Null: of no known lot."
+	lot: Lot
+	"Of the row; null also while only the lot has a date: show lot.expiresOn then."
+	expiresOn: Date
+	openedOn: Date
+	quantity: Decimal!
+}
+
+type ProjectDeviceList {
+	"The last one handed out first."
+	assignments: [Assignment!]!
+	hasMore: Boolean!
+	"There are more, from spaces the caller may not read."
+	elsewhere: Boolean!
+}
+
+input CreateProjectInput {
+	"Client-generated UUID (v7); a retry with the same id and content creates one, other content is refused with PROJECT_STORED."
+	id: ID!
+	"1 to 255 characters."
+	name: String!
+	"At most 64 characters."
+	number: String
+	"At most 255 characters."
+	customer: String
+	"At most 1000 characters."
+	note: String
+}
+
+"Fields left out stay, null clears (not the name)."
+input UpdateProjectInput {
+	revision: Int!
+	name: String
+	number: String
+	customer: String
+	note: String
+}
+
+extend type Space {
+	"Something was booked here on a project, also with the module off."
+	hasProjects: Boolean!
+}
+
+extend type Query {
+	"""
+	Viewer, with the module projects (MODULE_OFF). search looks into name, number and
+	customer. take: 1 to 200.
+	"""
+	projects(
+		spaceId: ID!
+		search: String
+		status: [ProjectStatus!]
+		take: Int = 50
+		skip: Int = 0
+	): ProjectList!
+	"""
+	Viewer, as the three below. With the module off only projects the space booked
+	on, else MODULE_OFF. Files: GET
+	/api/v1/spaces/:id/projects/:projectId/material.csv and material.pdf.
+	"""
+	project(spaceId: ID!, id: ID!): Project!
+	"take: 1 to 200."
+	projectMaterial(
+		spaceId: ID!
+		id: ID!
+		take: Int = 50
+		skip: Int = 0
+	): ProjectMaterialList!
+	"What of a product may come back, at most 1000 parts."
+	projectParts(spaceId: ID!, id: ID!, productId: ID!): [ProjectPart!]!
+	"The devices handed out for it that are not back; they are no material. take: 1 to 200."
+	projectDevices(spaceId: ID!, id: ID!, take: Int = 50): ProjectDeviceList!
+}
+
+extend type Mutation {
+	"""
+	Member, as the two below. All four need the module projects (MODULE_OFF).
+	PROJECT_NUMBER_TAKEN: another project of the catalog has the number. A revision
+	that is not the saved one gives CONFLICT with the project as it is now, unless
+	it is already as asked for.
+	"""
+	createProject(spaceId: ID!, input: CreateProjectInput!): Project!
+	updateProject(spaceId: ID!, id: ID!, input: UpdateProjectInput!): Project!
+	"Closes it, or opens it again."
+	setProjectClosed(
+		spaceId: ID!
+		id: ID!
+		closed: Boolean!
+		revision: Int!
+	): Project!
+	"Manager. PROJECT_USED: something was booked on it, so it can only be closed."
+	deleteProject(spaceId: ID!, id: ID!, revision: Int!): Boolean!
+}

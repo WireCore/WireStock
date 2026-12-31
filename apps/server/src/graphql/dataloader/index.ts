@@ -8,8 +8,10 @@ import {
 } from '../../services/MinStockService.js';
 import { activeModules } from '../../services/modules.js';
 import { closingsOf, receiptsOf } from '../../services/ReceiptService.js';
+import { lastWithdrawals } from '../../services/ProjectService.js';
 import { entryInclude } from '../../services/SupplierService.js';
 import {
+	keyOf,
 	ownerOfSpace,
 	type ProductWithCodes,
 	unitsQuery,
@@ -18,6 +20,7 @@ import {
 import type { User } from '../context.js';
 import {
 	canSeePrices,
+	readableSpaceIds,
 	visibleProductFilter,
 } from '../policies/product.policy.js';
 
@@ -211,6 +214,27 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 				return ids.map((id) =>
 					closings.filter((c) => c.orderId === id)
 				);
+			},
+			{ cache: false }
+		),
+		/// When something the caller may read was last taken on a project. Batches
+		/// only, like `stockLevel`.
+		lastWithdrawal: new DataLoader(
+			async (
+				projects: readonly (Parameters<typeof keyOf>[0] & {
+					id: string;
+				})[]
+			) => {
+				// Those of one request belong to one catalog.
+				const owners = [...new Set(projects.map(keyOf))];
+				const spaceIds = await Promise.all(
+					owners.map((key) => readableSpaceIds({ prisma, user }, key))
+				);
+				const last = await lastWithdrawals(
+					projects.map((p) => p.id),
+					spaceIds.flat()
+				);
+				return projects.map((p) => last.get(p.id) ?? null);
 			},
 			{ cache: false }
 		),

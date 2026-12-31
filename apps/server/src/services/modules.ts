@@ -86,9 +86,14 @@ export async function activeModules(db: Db, spaceId: string) {
 	return view!.modules;
 }
 
-/// Refuses like `assertModule`, unless `assignments` was active at `at`: the
+/// Refuses like `assertModule`, unless the module was active at `at`: the
 /// switches are recorded, of the plan only when it changed last.
-export async function assertAssignmentsAt(db: Db, spaceId: string, at: Date) {
+export async function assertModuleAt(
+	db: Db,
+	spaceId: string,
+	module: Module,
+	at: Date
+) {
 	const space = await db.space.findUniqueOrThrow({
 		where: { id: spaceId },
 		select: moduleSelect,
@@ -103,17 +108,17 @@ export async function assertAssignmentsAt(db: Db, spaceId: string, at: Date) {
 		.find((b) => b?.modules);
 	const [view] = await withModules(db, [{ ...space, ...then }]);
 	const { modules, lockedModules } = view!;
-	if (modules.includes('assignments')) return;
-	const both = (['serials', 'assignments'] as const).every((m) =>
-		storedModules(then ?? space).includes(m)
-	);
+	if (modules.includes(module)) return;
+	const needed =
+		module === 'assignments' ? ['serials', 'assignments'] : [module];
+	const on = needed.every((m) => storedModules(then ?? space).includes(m));
 	const lost =
-		both &&
+		on &&
 		lockedModules.length > 0 &&
 		(await db.planLimit.count({
 			where: { ownerKey: ownerOf(space), updatedAt: { gt: at } },
 		}));
-	if (!lost) await assertModule(db, spaceId, 'assignments');
+	if (!lost) await assertModule(db, spaceId, module);
 }
 
 /// Refuses (`VALIDATION`, reason MODULE_OFF) while the module is not active.

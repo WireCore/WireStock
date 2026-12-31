@@ -12,7 +12,7 @@ type LotTrace {
 	received: Decimal!
 	"Stock counts and corrections by hand; may be negative."
 	corrected: Decimal!
-	"Consumed or emptied."
+	"Consumed or emptied, less what came back from projects."
 	used: Decimal!
 	inStock: Decimal!
 	"1 for a device that a person has."
@@ -42,7 +42,9 @@ type LotPlace {
 }
 
 type LotUse {
-	"The note of the withdrawals; null: they had none."
+	"What it was withdrawn for, less what came back; null: no project, see note."
+	project: ProjectName
+	"The note of the withdrawals without a project; null: they had none."
 	note: String
 	quantity: Decimal!
 }

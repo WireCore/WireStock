@@ -7,7 +7,7 @@ import {
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import type { RowChange } from './CountState.js';
 import { dayDate } from './CountState.js';
-import { assertAssignmentsAt, assertModule } from './modules.js';
+import { assertModule, assertModuleAt } from './modules.js';
 import {
 	lockCatalog,
 	ownerOfSpace,
@@ -15,6 +15,8 @@ import {
 	productSearch,
 	withCodes,
 } from './ProductService.js';
+import { projectName } from './projectName.js';
+import { assertOpen } from './ProjectService.js';
 import { allSpaces, peopleOf } from './SpaceService.js';
 import {
 	bookIn,
@@ -37,6 +39,7 @@ export const assignmentInclude = {
 	lot: { include: { product: { include: withCodes } } },
 	space: { select: { timezone: true } },
 	issued: { include: { fromLocation: true } },
+	project: projectName,
 } satisfies Prisma.AssignmentInclude;
 export type AssignmentRow = Prisma.AssignmentGetPayload<{
 	include: typeof assignmentInclude;
@@ -178,11 +181,13 @@ export async function issueDevice(
 		personName?: string | null;
 		dueOn?: Date | null;
 		note?: string | null;
+		projectId?: string | null;
 		occurredAt?: Date | null;
 		sentAt?: Date | null;
 	}
 ) {
 	const { id, spaceId, lotId, userId } = input;
+	const projectId = input.projectId ?? undefined;
 	const personName = input.personName?.trim() || undefined;
 	const dueOn = input.dueOn ?? null;
 	const note = cleanNote(input.note);
@@ -200,6 +205,7 @@ export async function issueDevice(
 		note,
 		// Left out when unset, so hashes of earlier issues stay the same.
 		occurredAt: input.occurredAt?.toISOString(),
+		projectId,
 	});
 	return once(
 		spaceId,
@@ -208,10 +214,11 @@ export async function issueDevice(
 		(tx) => byId(tx, id),
 		async (tx) => {
 			await (at
-				? assertAssignmentsAt(tx, spaceId, at)
+				? assertModuleAt(tx, spaceId, 'assignments', at)
 				: assertModule(tx, spaceId, 'assignments'));
 			const ownerKey = await ownerOfSpace(spaceId, tx);
 			await lockCatalog(tx, ownerKey);
+			if (projectId) await assertOpen(tx, spaceId, projectId, at);
 			const lot = await tx.lot.findFirst({
 				where: {
 					id: lotId,
@@ -263,6 +270,7 @@ export async function issueDevice(
 					lotId,
 					quantity: '1',
 					note,
+					projectId,
 					occurredAt:
 						at && new Date(Math.max(+at, +back, place!.since)),
 				},
@@ -280,6 +288,7 @@ export async function issueDevice(
 								...person,
 								dueOn,
 								note,
+								projectId,
 								issuedAt,
 							},
 						});
@@ -372,6 +381,7 @@ export async function returnDevice(
 					expiresOn: dayDate(row!.expiresOn),
 					openedOn: dayDate(row!.openedOn),
 					note,
+					projectId: found.projectId,
 					occurredAt,
 				},
 				payloadHash

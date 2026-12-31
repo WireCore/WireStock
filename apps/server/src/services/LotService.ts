@@ -11,6 +11,7 @@ import {
 	ownerWhere,
 	withCodes,
 } from './ProductService.js';
+import type { ProjectName } from './projectName.js';
 import { lotCode, movementInclude, stockInclude } from './StockService.js';
 import { assertLive } from './SupplierService.js';
 
@@ -344,13 +345,25 @@ async function traceIn(
 	let corrected = new Decimal(0);
 	let used = new Decimal(0);
 	let handedOut = new Decimal(0);
-	const uses = new Map<string | null, Prisma.Decimal>();
+	const uses = new Map<
+		string,
+		{
+			project: ProjectName | null;
+			note: string | null;
+			quantity: Prisma.Decimal;
+		}
+	>();
 	const steps = movements.map((movement) => {
 		const deltas = (movement.rowChanges as RowChange[])
 			.filter((c) => c.lotId === lot.id)
 			.map((c) => new Decimal(c.delta));
 		const sum = deltas.reduce((a, b) => a.plus(b), new Decimal(0));
-		const { type, note } = movement;
+		const { type, project, note } = movement;
+		// Back from a project it was taken for in one of these spaces.
+		const back =
+			type === 'receive' &&
+			project &&
+			spaceIds.includes(movement.takenFromId ?? '');
 		if (type === 'move' || type === 'open') {
 			const moved = deltas.filter((d) => d.gt(0));
 			return {
@@ -358,15 +371,23 @@ async function traceIn(
 				quantity: moved.reduce((a, b) => a.plus(b), new Decimal(0)),
 			};
 		}
-		if (type === 'receive' || type === 'migration')
+		if ((type === 'receive' && !back) || type === 'migration')
 			received = received.plus(sum);
 		else if (type === 'issue' || type === 'return')
 			handedOut = handedOut.minus(sum);
 		// Emptying a row below zero is a correction, nothing was used.
-		else if ((type === 'consume' || type === 'empty') && !sum.gt(0)) {
+		else if (
+			back ||
+			((type === 'consume' || type === 'empty') && !sum.gt(0))
+		) {
 			used = used.minus(sum);
-			if (!sum.isZero())
-				uses.set(note, (uses.get(note) ?? new Decimal(0)).minus(sum));
+			const key = project ? `p${project.id}` : `n${note ?? ''}`;
+			const use = uses.get(key) ?? {
+				project,
+				note: project ? null : note,
+				quantity: new Decimal(0),
+			};
+			uses.set(key, { ...use, quantity: use.quantity.minus(sum) });
 		} else corrected = corrected.plus(sum);
 		return { movement, quantity: sum };
 	});
@@ -403,11 +424,12 @@ async function traceIn(
 		inStock: rows.reduce((a, r) => a.plus(r.quantity), new Decimal(0)),
 		steps,
 		places: [...places.values()],
-		uses: [...uses]
-			.map(([note, quantity]) => ({ note, quantity }))
+		uses: [...uses.values()]
+			.filter((u) => !u.quantity.isZero())
 			.sort(
 				(a, b) =>
-					Number(!a.note) - Number(!b.note) ||
+					Number(!a.project && !a.note) -
+						Number(!b.project && !b.note) ||
 					b.quantity.comparedTo(a.quantity)
 			),
 	};

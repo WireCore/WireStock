@@ -50,6 +50,8 @@ import {
 	toBase,
 	withCodes,
 } from './ProductService.js';
+import { projectName } from './projectName.js';
+import { assertOnProject, assertOpen, started } from './ProjectService.js';
 import { lockSpace } from './SpaceService.js';
 import { nameSupplier } from './SupplierService.js';
 
@@ -83,6 +85,7 @@ export const movementInclude = {
 			order: { select: { id: true, number: true, supplierName: true } },
 		},
 	},
+	project: projectName,
 } satisfies Prisma.MovementInclude;
 export type BookedMovement = Prisma.MovementGetPayload<{
 	include: typeof movementInclude;
@@ -132,10 +135,15 @@ export type BookingInput = {
 	unitFactor?: string | null;
 	/// For open null keeps the row's date, absent computes it.
 	expiresOn?: Date | null;
-	/// For open, default today. The import receives and counts opened rows by
-	/// it; `book` refuses it there.
+	/// For open, default today. What comes back from a project says the opening
+	/// day it had. The import receives and counts opened rows by it; `book`
+	/// refuses it there.
 	openedOn?: Date | null;
 	note?: string | null;
+	/// Of a consume: what it is for. Of a receive: where it comes back from.
+	projectId?: string | null;
+	/// Of a receive with `projectId`: the space it was taken from, else this one.
+	takenFromSpaceId?: string | null;
 	occurredAt?: Date | null;
 	/// The clock of the device when it sent the booking.
 	sentAt?: Date | null;
@@ -564,6 +572,10 @@ export async function correctRows(
 const setJoined = (tx: Tx, id: string, joinedQuantity: Decimal) =>
 	tx.stockItem.updateMany({ where: { id }, data: { joinedQuantity } });
 
+/// What was taken on a project comes back.
+const isBack = ({ type, projectId }: BookingInput) =>
+	type === 'receive' && !!projectId;
+
 const MODULE_OF = { batch: 'batches', serial: 'serials' } as const;
 
 /// The code of a lot as it is stored.
@@ -610,8 +622,11 @@ async function lotInSpace(
 async function lotsOf(
 	tx: Tx,
 	product: { id: string; tracking: string },
-	{ spaceId, type, lotId, lotIds, lotCode: one, lotCodes }: BookingInput
+	input: BookingInput
 ): Promise<Lot[]> {
+	const { spaceId, type, lotId, lotIds, lotCode: one, lotCodes } = input;
+	// It comes back as what it was taken as, also into another space.
+	if (isBack(input)) return lotId ? [await lotOf(tx, product.id, lotId)] : [];
 	if (lotCodes && product.tracking !== 'serial')
 		invalid('The product has no serial numbers', 'NOT_TRACKED');
 	const lots: Lot[] = [];
@@ -1214,6 +1229,19 @@ function checked(input: BookingInput) {
 				new Set(lotIds).size === lotIds.length),
 		'lotIds'
 	);
+	const back = isBack(input);
+	need(
+		input.projectId == null ||
+			['consume', 'issue', 'return'].includes(input.type) ||
+			(back &&
+				input.productId &&
+				!input.code &&
+				!input.productName &&
+				!input.supplierId &&
+				(code ?? lotCodes) == null),
+		'projectId'
+	);
+	need(back || input.takenFromSpaceId == null, 'takenFromSpaceId');
 	// Only a move has a target; elsewhere it would create stock.
 	need(
 		input.type === 'move'
@@ -1345,6 +1373,19 @@ export async function bookIn(
 	)
 		invalid('Invalid lotId');
 	if (input.type !== 'empty') assertDevices(product, q);
+	const { projectId } = input;
+	const takenFromId = input.takenFromSpaceId ?? spaceId;
+	if (projectId && input.type === 'consume')
+		await assertOpen(tx, spaceId, projectId, input.occurredAt);
+	if (projectId && isBack(input))
+		await assertOnProject(tx, spaceId, projectId, {
+			takenFromId,
+			productId: product.id,
+			lotId: lot?.id ?? null,
+			expiresOn: input.expiresOn,
+			openedOn: input.openedOn,
+			quantity: q,
+		});
 	if ((input.lotIds || identify) && !q.eq(lots.length))
 		invalid('One serial number for each device', 'SERIAL_COUNT');
 	const source = {
@@ -1382,7 +1423,7 @@ export async function bookIn(
 					...source,
 					// A device goes back into the row it came from.
 					expiresOn:
-						l && input.type === 'receive'
+						l && input.type === 'receive' && !isBack(input)
 							? await lotDate(tx, l, input)
 							: expiresOn,
 					openedOn: input.openedOn,
@@ -1562,8 +1603,10 @@ export async function bookIn(
 			payloadHash,
 			rowChanges: changes,
 			...input.receipt,
+			...(projectId && { projectId, takenFromId }),
 		},
 	});
+	if (projectId && input.type === 'consume') await started(tx, projectId);
 	const corrected: RowChange[] = [];
 	if (input.occurredAt) {
 		// Same moment as the booking, so a count made later sees neither.
@@ -1695,7 +1738,8 @@ export async function bookIn(
 export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 	const userId = ctx.user?.id ?? invalid('No user');
 	const { q: entered, note } = checked(input);
-	if (input.type !== 'open' && input.openedOn) invalid('Invalid openedOn');
+	if (input.type !== 'open' && !isBack(input) && input.openedOn)
+		invalid('Invalid openedOn');
 	const { unitId, unitFactor } = input;
 	const hashFor = (productId: string | null) =>
 		hashOf(userId, {
@@ -1727,6 +1771,8 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 				undefined,
 			openedOn: input.openedOn?.toISOString().slice(0, 10),
 			note,
+			projectId: input.projectId ?? undefined,
+			takenFromSpaceId: input.takenFromSpaceId ?? undefined,
 			occurredAt: input.occurredAt?.toISOString() ?? null,
 		});
 	const payloadHash = hashFor(input.productId ?? null);

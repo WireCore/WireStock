@@ -3,16 +3,31 @@ import type {
 	MovementType,
 	OrderStatus,
 	Prisma,
+	ProjectStatus,
 } from '../generated/prisma/client.js';
 import prisma from '../database.js';
 import { personByMovement, shownNames } from './AssignmentService.js';
 import { pageOfOrders } from './OrderService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
+import { activeModules } from './modules.js';
+import { type ProjectName, projectName, projectText } from './projectName.js';
+import {
+	isUsedIn,
+	materialPages,
+	moreElsewhere,
+	usedIn,
+} from './ProjectService.js';
 import { hasReceipts } from './ReceiptService.js';
 import { expiryOf, partsOf } from './StockService.js';
 
 export type ExportKind =
-	'products' | 'stock' | 'movements' | 'assignments' | 'suppliers' | 'orders';
+	| 'products'
+	| 'stock'
+	| 'movements'
+	| 'assignments'
+	| 'suppliers'
+	| 'orders'
+	| 'projects';
 export type ExportLocale = 'de' | 'en';
 export const EXPORT_KINDS: readonly string[] = [
 	'products',
@@ -21,6 +36,7 @@ export const EXPORT_KINDS: readonly string[] = [
 	'assignments',
 	'suppliers',
 	'orders',
+	'projects',
 ];
 
 export const TYPES: Record<ExportLocale, Record<MovementType, string>> = {
@@ -65,6 +81,20 @@ const STATUS: Record<ExportLocale, Record<OrderStatus, string>> = {
 		delivered: 'Geliefert',
 		cancelled: 'Storniert',
 	},
+};
+
+export const PROJECT_STATUS: Record<
+	ExportLocale,
+	Record<ProjectStatus, string>
+> = {
+	en: { planned: 'Planned', running: 'Running', closed: 'Closed' },
+	de: { planned: 'Geplant', running: 'Läuft', closed: 'Abgeschlossen' },
+};
+
+/// Of material that was taken from spaces the reader does not see.
+export const ELSEWHERE: Record<ExportLocale, string> = {
+	en: 'More material from other spaces',
+	de: 'Weiteres Material aus anderen Bereichen',
 };
 
 const BATCH = 500;
@@ -145,6 +175,17 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Quantity as ordered',
 			'Received',
 		],
+		projects: [
+			'Project',
+			'Number',
+			'Customer',
+			'Status',
+			'Product',
+			'Quantity',
+			'Unit',
+			'Last withdrawal',
+			'Person',
+		],
 	},
 	de: {
 		products: [
@@ -219,6 +260,17 @@ const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
 			'Einheit',
 			'Menge wie bestellt',
 			'Eingegangen',
+		],
+		projects: [
+			'Projekt',
+			'Nummer',
+			'Kunde',
+			'Status',
+			'Artikel',
+			'Menge',
+			'Einheit',
+			'Letzte Entnahme',
+			'Person',
 		],
 	},
 };
@@ -356,15 +408,35 @@ export async function locationPaths(spaceIds: string[]) {
 	};
 }
 
+/// The material of a project, a line for each product.
+export async function* materialRows(
+	id: string,
+	spaceIds: string[],
+	f: ReturnType<typeof formats>
+) {
+	for await (const page of materialPages(id, spaceIds)) {
+		for (const { product, quantity, lastWithdrawal: last } of page)
+			yield [
+				product.name,
+				f.num(quantity),
+				product.baseUnit,
+				f.time(last.at),
+				last.name,
+			];
+	}
+}
+
 export async function exportCsv(args: {
 	spaceId: string;
 	kind: ExportKind;
 	locale: ExportLocale;
 	productWhere: Prisma.ProductWhereInput;
+	/// Those of the catalog the caller may read.
+	spaceIds: string[];
 	/// `canSeePrices`: without it no column says a price.
 	prices: boolean;
 }): Promise<Readable> {
-	const { spaceId, kind, locale, productWhere, prices } = args;
+	const { spaceId, kind, locale, productWhere, spaceIds, prices } = args;
 	const space = await prisma.space.findUniqueOrThrow({
 		where: { id: spaceId },
 		select: { timezone: true },
@@ -381,6 +453,11 @@ export async function exportCsv(args: {
 			take: 1,
 		})) > 0;
 	const withReceipts = kind === 'movements' && (await hasReceipts(spaceId));
+	const withProjects =
+		(kind === 'movements' || kind === 'assignments') &&
+		(await isUsedIn(spaceId));
+	const projectCell = (project: ProjectName | null) =>
+		withProjects ? [project && projectText(project)] : [];
 	const lotsById = async (ids: (string | null | undefined)[]) =>
 		new Map(
 			(withLots
@@ -415,6 +492,9 @@ export async function exportCsv(args: {
 				...(withLots ? lotHeaders(locale) : []),
 				// eslint-disable-next-line security/detect-object-injection -- closed union
 				...(withReceipts ? RECEIPT_HEADERS[locale] : []),
+				...(withProjects
+					? [locale === 'de' ? 'Projekt' : 'Project']
+					: []),
 				// eslint-disable-next-line security/detect-object-injection -- closed unions
 				...((priceColumns && PRICE_HEADERS[locale][kind]) || []),
 			])
@@ -491,6 +571,7 @@ export async function exportCsv(args: {
 						lot: { include: { product: true } },
 						issued: true,
 						returned: true,
+						project: projectName,
 					},
 					orderBy: { id: 'asc' },
 					take: BATCH,
@@ -512,6 +593,7 @@ export async function exportCsv(args: {
 						path(a.issued.fromLocationId),
 						path(a.returned?.toLocationId ?? null),
 						a.note,
+						...projectCell(a.project),
 					]);
 				}
 			}
@@ -597,6 +679,46 @@ export async function exportCsv(args: {
 					}
 				}
 			}
+		} else if (kind === 'projects') {
+			const where = {
+				...ownerWhere(await ownerOfSpace(spaceId)),
+				// What the module shows, and without it what the space has.
+				...(!(await activeModules(prisma, spaceId)).includes(
+					'projects'
+				) && usedIn(spaceId)),
+			};
+			for await (const batch of pages((cursor) =>
+				prisma.project.findMany({
+					where,
+					orderBy: { id: 'asc' },
+					take: BATCH,
+					...(cursor && { cursor, skip: 1 }),
+				})
+			)) {
+				for (const p of batch) {
+					const own = [
+						p.name,
+						p.number,
+						p.customer,
+						// eslint-disable-next-line security/detect-object-injection -- closed unions
+						PROJECT_STATUS[locale][p.status],
+					];
+					let empty = true;
+					for await (const row of materialRows(p.id, spaceIds, f)) {
+						empty = false;
+						yield line([...own, ...row]);
+					}
+					if (await moreElsewhere(p.id, spaceIds))
+						yield line([
+							...own,
+							// eslint-disable-next-line security/detect-object-injection -- closed union
+							ELSEWHERE[locale],
+							...Array<null>(4).fill(null),
+						]);
+					else if (empty)
+						yield line([...own, ...Array<null>(5).fill(null)]);
+				}
+			}
 		} else {
 			const names = new Map<string, string>();
 			for await (const batch of pages((cursor) =>
@@ -605,6 +727,7 @@ export async function exportCsv(args: {
 					include: {
 						product: true,
 						receipt: { include: { order: true } },
+						project: projectName,
 					},
 					orderBy: { id: 'asc' },
 					take: BATCH,
@@ -649,6 +772,7 @@ export async function exportCsv(args: {
 									m.receipt?.deliveryNote,
 								]
 							: []),
+						...projectCell(m.project),
 						...(withReceipts && prices ? [f.num(m.unitPrice)] : []),
 					]);
 				}

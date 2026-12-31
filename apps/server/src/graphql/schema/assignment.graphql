@@ -18,6 +18,8 @@ type Assignment {
 	"Days since dueOn in the space's time zone, 0 while it is not overdue or once it is back."
 	overdueDays: Int!
 	note: String
+	"What it was handed out for."
+	project: ProjectName
 	issuedAt: DateTime!
 	returnedAt: DateTime
 	"Where it lay before; null when the location is deleted."
@@ -61,6 +63,8 @@ input IssueDeviceInput {
 	"Not before the day it is handed out, in the space's time zone."
 	dueOn: Date
 	note: String
+	"Needs the module projects (MODULE_OFF). PROJECT_CLOSED and PROJECT_GONE as in BookingInput."
+	projectId: ID
 	"""
 	When it was handed out, by the device's clock; default now. A client that queues
 	issues must send it. Never in the future, before the last return or before the

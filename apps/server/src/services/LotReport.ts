@@ -12,6 +12,7 @@ import {
 } from './ExportService.js';
 import { personByMovement } from './AssignmentService.js';
 import type { LotTrace } from './LotService.js';
+import { projectText } from './projectName.js';
 
 const TEXTS = {
 	de: {
@@ -32,6 +33,7 @@ const TEXTS = {
 		from: 'Von',
 		to: 'Nach',
 		person: 'Person',
+		project: 'Projekt',
 		note: 'Notiz',
 		received: 'Eingegangen',
 		corrected: 'Korrekturen',
@@ -69,6 +71,7 @@ const TEXTS = {
 		from: 'From',
 		to: 'To',
 		person: 'Person',
+		project: 'Project',
 		note: 'Note',
 		received: 'Received',
 		corrected: 'Corrections',
@@ -139,6 +142,7 @@ export async function traceCsv(
 	const f = formats(locale, timezone);
 	const { way, person, space } = await facts(trace);
 	const ordered = trace.steps.some((s) => s.movement.receipt);
+	const projects = trace.steps.some((s) => s.movement.project);
 	return [
 		[
 			t.time,
@@ -155,6 +159,7 @@ export async function traceCsv(
 			t.note,
 			...(lot.supplier ? [t.supplier] : []),
 			...(ordered ? [t.order, t.deliveredBy, t.deliveryNote] : []),
+			...(projects ? [t.project] : []),
 		],
 		...trace.steps.map(({ movement: m, quantity }) => [
 			f.time(m.occurredAt),
@@ -177,6 +182,7 @@ export async function traceCsv(
 						m.receipt?.deliveryNote,
 					]
 				: []),
+			...(projects ? [m.project && projectText(m.project)] : []),
 		]),
 		...(trace.elsewhere ? [[t.elsewhere]] : []),
 	].reduce((text, cells) => text + csvLine(cells, locale), BOM);
@@ -290,6 +296,7 @@ export async function tracePdf(
 									`${t.deliveryNote} ${m.receipt.deliveryNote}`,
 							]
 						: []),
+					m.project && `${t.project} ${projectText(m.project)}`,
 					m.note,
 				]
 					.filter(Boolean)
@@ -314,10 +321,15 @@ export async function tracePdf(
 	if (trace.uses.length) {
 		report.gap(6);
 		const use = report.table([t.use, t.quantity], two, t.uses);
-		for (const { note, quantity } of trace.uses)
+		for (const { project, note, quantity } of trace.uses)
 			await use([
 				[
-					{ text: note ?? t.noNote, lines: LINES },
+					{
+						text: project
+							? `${t.project} ${projectText(project)}`
+							: (note ?? t.noNote),
+						lines: LINES,
+					},
 					{ text: amount(quantity) },
 				],
 			]);

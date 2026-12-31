@@ -57,6 +57,7 @@ model User {
   spaceGrants      SpaceGrant[]
   products         Product[]
   suppliers        Supplier[]
+  projects         Project[]
   setting          UserSetting?
   pushPreference   PushPreference?
   reminderLogs     ReminderLog[]
@@ -190,6 +191,7 @@ model Organization {
   spaces      Space[]
   products    Product[]
   suppliers   Supplier[]
+  projects    Project[]
 
   @@unique([slug])
 }
@@ -283,6 +285,8 @@ model Space {
   locations       Location[]
   stockItems      StockItem[]
   movements       Movement[]
+  /// Bookings of projects for material of this space.
+  taken           Movement[]            @relation("TakenFrom")
   shoppingItems   ShoppingItem[]
   productSettings ProductSpaceSetting[]
   shoppingSnoozes ShoppingSnooze[]
@@ -590,6 +594,45 @@ model OrderCounter {
   @@id([ownerKey, year])
 }
 
+enum ProjectStatus {
+  planned
+  /// Material was withdrawn on it.
+  running
+  /// Takes no withdrawals made after `closedAt`.
+  closed
+}
+
+/// What material is withdrawn for; of the catalog, like `Product`, so material
+/// comes from every space of it. The number is unique in the catalog, ignoring
+/// case (`ProjectService`, under the catalog lock). One with bookings is never
+/// deleted.
+model Project {
+  /// From the client, so a retry creates one.
+  id             String        @id @db.VarChar(36)
+  ownerUserId    String?
+  ownerUser      User?         @relation(fields: [ownerUserId], references: [id], onDelete: Restrict)
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  name           String        @db.VarChar(255)
+  number         String?       @db.VarChar(64)
+  customer       String?       @db.VarChar(255)
+  note           String?       @db.VarChar(1000)
+  status         ProjectStatus @default(planned)
+  closedAt       DateTime?
+  /// Not raised by the withdrawal that starts it.
+  revision       Int           @default(1)
+  /// Of the request that created it: tells a retry after a lost answer from
+  /// other content.
+  createHash     String        @db.Char(64)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  movements      Movement[]
+  assignments    Assignment[]
+
+  @@index([ownerUserId])
+  @@index([organizationId])
+}
+
 enum LotKind {
   batch
   serial
@@ -791,6 +834,14 @@ model Movement {
   orderLine       PurchaseOrderLine? @relation(fields: [orderLineId], references: [id], onDelete: SetNull)
   /// Net EUR for one base unit. Only for `canSeePrices`.
   unitPrice       Decimal?           @db.Decimal(18, 4)
+  /// What a consume took the material for; on a receive: that it came back from
+  /// there. On an issue and its return like `Assignment.projectId`.
+  projectId       String?            @db.VarChar(36)
+  project         Project?           @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  /// With `projectId`: the space the material was taken from. A return may go
+  /// into another one.
+  takenFromId     String?
+  takenFrom       Space?             @relation("TakenFrom", fields: [takenFromId], references: [id], onDelete: SetNull)
   handedOut       Assignment?        @relation("Issued")
   cameBack        Assignment?        @relation("Returned")
 
@@ -798,6 +849,7 @@ model Movement {
   @@index([spaceId, createdAt])
   @@index([spaceId, mergedAt])
   @@index([spaceId, userId])
+  @@index([projectId, productId])
 }
 
 /// A device handed out to a person: out of its location by the movement
@@ -822,6 +874,9 @@ model Assignment {
   personName       String    @db.VarChar(255)
   dueOn            DateTime? @db.Date
   note             String?   @db.VarChar(1000)
+  /// What it was handed out for: lent, so it is no material.
+  projectId        String?   @db.VarChar(36)
+  project          Project?  @relation(fields: [projectId], references: [id], onDelete: Restrict)
   issuedAt         DateTime
   returnedAt       DateTime?
   updatedAt        DateTime  @updatedAt

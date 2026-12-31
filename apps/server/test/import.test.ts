@@ -1107,6 +1107,7 @@ describe('our own exports', () => {
 			kind,
 			locale,
 			productWhere: {},
+			spaceIds: [s.spaceId],
 			prices: false,
 		});
 		let text = '';

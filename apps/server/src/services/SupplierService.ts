@@ -144,7 +144,10 @@ function columns(input: SupplierInput) {
 
 /// Runs `work` under the catalog lock: names stay unique, a product has one
 /// preferred supplier, and nothing is assigned to what is just being deleted.
-const inCatalog = <T>(ownerKey: OwnerKey, work: (tx: Tx) => Promise<T>) =>
+export const inCatalog = <T>(
+	ownerKey: OwnerKey,
+	work: (tx: Tx) => Promise<T>
+) =>
 	prisma.$transaction(
 		async (tx) => {
 			await lockCatalog(tx, ownerKey);

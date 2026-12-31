@@ -117,6 +117,8 @@ type Movement {
 	receipt: MovementReceipt
 	"Net EUR for one base unit, as the order said. Null also for a caller without Space.canSeePrices."
 	unitPrice: Price
+	"What a consume took the goods for, or an issue the device; of a receive, where they came back from."
+	project: ProjectName
 }
 
 type MovementReceipt {
@@ -233,6 +235,12 @@ arrives, occurredAt is not used: it says nothing about where goods were.
 adjust with lotId and without stockItemId sets the one row that has stock of the
 lot here; with several it is refused (LOT_ROWS). Rows booked before their lot had
 a date stay without expiresOn; they are taken and reported by the lot's date.
+Projects: a consume with projectId takes the goods for it. Needs the module
+projects (MODULE_OFF). PROJECT_CLOSED: closed by the time of the booking
+(occurredAt); PROJECT_GONE: deleted. What is left over comes back by a receive
+with projectId, also with the module off and on a closed project: productId,
+quantity, locationId and, exactly as projectParts gives them, takenFromSpaceId,
+lotId, expiresOn and openedOn. More than is out of that part: NOT_ON_PROJECT.
 Known limit: empty and adjust change the named row only, so what was opened from
 it in the meantime stays in stock until it is counted too.
 """
@@ -266,9 +274,13 @@ input BookingInput {
 	unitId: ID
 	unitFactor: Decimal
 	expiresOn: Date
-	"Only for open: not in the future, default today (both in the space's time zone). A client that queues bookings must send it."
+	"For open: not in the future, default today (both in the space's time zone). A client that queues bookings must send it. For a receive with projectId the day of the part."
 	openedOn: Date
 	note: String
+	"Only for consume and receive, see above."
+	projectId: ID
+	"Only for a receive with projectId: the space the goods were taken from, which the caller must be able to read. Default: spaceId."
+	takenFromSpaceId: ID
 	"When the person confirmed it, by the device's clock; default now."
 	occurredAt: DateTime
 	"The device's clock when it sends the request, new with every retry. With it the server corrects occurredAt where that clock is wrong."
