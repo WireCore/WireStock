@@ -1548,7 +1548,7 @@
 		"reopenOf": "Expect {name} again",
 		"closed": "Rest no longer expected",
 		"find": "Find the line of a code",
-		"findHint": "Scan or type a product, a pack or a serial number",
+		"findHint": "Scan or type a code",
 		"found": "{name}: enter the amount.",
 		"notHere": "The code {code} belongs to no item of this order.",
 		"showDone": "Show complete items too ({n})",

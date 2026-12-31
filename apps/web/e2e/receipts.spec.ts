@@ -27,8 +27,8 @@ test('an order arrives in part with a batch, then the rest', async ({
 		{ id: spaceId, input: { modules: ['orders', 'batches'] } }
 	);
 	const hall = await api(
-		'mutation ($spaceId: ID!, $input: CreateLocationInput!) { createLocation(spaceId: $spaceId, input: $input) { id } }',
-		{ spaceId, input: { name: 'Kühlhaus', type: 'room' } }
+		'mutation ($input: CreateLocationInput!) { createLocation(input: $input) { id } }',
+		{ input: { spaceId, name: 'Kühlhaus', type: 'room' } }
 	);
 	const supplierId = await api(
 		'mutation ($spaceId: ID!, $input: CreateSupplierInput!) { createSupplier(spaceId: $spaceId, input: $input) { id } }',

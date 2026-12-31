@@ -1548,7 +1548,7 @@
 		"reopenOf": "{name} wieder erwarten",
 		"closed": "Rest nicht mehr erwartet",
 		"find": "Zeile zu einem Code finden",
-		"findHint": "Artikel, Gebinde oder Seriennummer scannen oder eintippen",
+		"findHint": "Code scannen oder tippen",
 		"found": "{name}: Trag die Menge ein.",
 		"notHere": "Der Code {code} gehört zu keiner Position dieser Bestellung.",
 		"showDone": "Auch vollständige Positionen zeigen ({n})",

@@ -108,7 +108,7 @@
 		data-testid="receive-line"
 	>
 		<div
-			class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)_minmax(0,16rem)] sm:items-start"
+			class="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,16rem)_minmax(0,16rem)] sm:items-start"
 		>
 			<div class="flex min-w-0 flex-col items-start">
 				<span class="font-semibold wrap-anywhere">{{ line.name }}</span>

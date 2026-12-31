@@ -558,7 +558,7 @@ it('the order shows what came and what is not expected any more', async () => {
 	expect(tidy(body.text())).toContain('20 of 30 pcs');
 	const receipt = text('order-receipt');
 	for (const part of [
-		'received on 12/22/2026',
+		'Received on 12/22/2026',
 		'Delivery note 55201',
 		'Sophie Lange',
 		'Cable: 1 Ring (50 m), Hall, L1, 2 m more than ordered',

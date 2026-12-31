@@ -514,7 +514,7 @@
 								"
 								variant="text"
 								size="sm"
-								class="block"
+								class="-ms-2.5 block"
 								:disabled="close.isPending.value"
 								:aria-label="
 									t(
@@ -601,11 +601,7 @@
 								>
 									<p class="font-semibold">
 										<TabularNum
-											:text="
-												t('receipts.arrivedOn', {
-													date: dayText(r.receivedOn),
-												})
-											"
+											:text="`${t('receipts.receivedOn')} ${dayText(r.receivedOn)}`"
 										/>,
 										{{
 											r.deliveryNote
