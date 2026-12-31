@@ -43,6 +43,7 @@ test('create a supplier, assign two articles, see them at the product', async ({
 	const dialog = page.getByRole('dialog');
 
 	await tabs.getByRole('link', { name: 'Bestellungen' }).click();
+	await page.getByRole('link', { name: 'Lieferanten' }).click();
 	const supplier = `Großhandel ${stamp}`;
 	await page.getByTestId('supplier-new').click();
 	await page.getByTestId('supplier-name').fill(supplier);

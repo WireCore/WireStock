@@ -49,8 +49,16 @@ All notable changes to WireStock. The format follows
   preferred one. Merging products moves their suppliers. A batch can name its
   supplier when it is received; the list of batches, its page, CSV and PDF show it.
   A batch keeps the supplier it has when a later receipt names another one, and the
-  receipt says so; managers correct it on the page of the batch or
-  the device.
+  receipt says so; managers correct it on the page of the batch or the device.
+- Orders (same module): "Neue Bestellung" proposes what is below its minimum, one
+  order for each preferred supplier; amounts can be changed, articles left out or
+  added. A draft can be changed freely. Ordering gives the number (`B-2026-001`,
+  counted per organization or account without gaps) and keeps supplier, order
+  numbers and prices as they are then; managers can cancel while nothing has
+  arrived. WireStock sends nothing to the supplier, it offers the order as a PDF.
+- What is on order counts for the proposal and the shopping list: both show the
+  amount, and an automatic entry stays away while an order covers what is missing.
+  An article on an open order cannot be deleted.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get
@@ -66,6 +74,11 @@ All notable changes to WireStock. The format follows
   `BookingResult.keptSuppliers`, `ShoppingItem.keptSuppliers`, `setLotSupplier`,
   `MergePreview.sharedSuppliers` and `batchSuppliers`, and the export
   `suppliers.csv`, also with the module off.
+- API: `orders`, `order`, `createOrder`, `updateOrder`, `deleteOrder` and
+  `cancelOrder`; `Space.hasOrders`, `LowStock.onOrder` and `preferredSupplier`,
+  `ShoppingItem.onOrder`; `GET /api/v1/spaces/:id/orders/:orderId/order.pdf` and the
+  export `orders.csv` with one line per article, both also with the module off.
+  `LowStock.suggestedQuantity` leaves out what is on order.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.
