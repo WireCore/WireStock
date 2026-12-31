@@ -25,11 +25,13 @@
 		Dialog,
 		DialogContent,
 		Field,
+		IconButton,
 		Input,
 		Menu,
 		Timeline,
 	} from '@wirecore/wirelayer-vue';
 	import ProductTile from '../../components/stock/ProductTile.vue';
+	import LotSupplierDialog from '../../components/suppliers/LotSupplierDialog.vue';
 	import { dueText } from '../../lib/assignments';
 	import {
 		deviceQuery,
@@ -89,6 +91,13 @@
 		gone: 'outline',
 	} as const;
 
+	const canCorrect = computed(
+		() =>
+			space.role.value === 'manager' &&
+			space.modules.value.includes('orders')
+	);
+	const correcting = ref(false);
+
 	const facts = computed(() => {
 		const first = trace.value?.steps[0]?.movement;
 		const a = assignment.value;
@@ -146,6 +155,18 @@
 							label: t('stock.bestBefore'),
 							text: dayText(device.value!.lot.expiresOn),
 							testId: 'device-until',
+						},
+					]
+				: []),
+			...(trace.value && (trace.value.lot.supplier || canCorrect.value)
+				? [
+						{
+							label: t('suppliers.one'),
+							text:
+								trace.value.lot.supplier?.name ??
+								t('suppliers.none'),
+							testId: 'device-supplier',
+							edit: canCorrect.value,
 						},
 					]
 				: []),
@@ -426,7 +447,21 @@
 					:data-testid="f.testId"
 				>
 					<dt class="text-sm text-muted">{{ f.label }}</dt>
-					<dd class="font-semibold wrap-anywhere">{{ f.text }}</dd>
+					<dd
+						class="flex items-center gap-1 font-semibold wrap-anywhere"
+					>
+						{{ f.text }}
+						<IconButton
+							v-if="'edit' in f && f.edit"
+							variant="text"
+							size="sm"
+							class="-my-2"
+							:icon="Pencil"
+							:label="t('suppliers.ofLotEdit')"
+							data-testid="lot-supplier-edit"
+							@click="correcting = true"
+						/>
+					</dd>
 				</div>
 			</dl>
 			<section class="flex min-w-0 flex-col gap-3" data-testid="way">
@@ -447,6 +482,12 @@
 				/>
 			</section>
 		</template>
+		<LotSupplierDialog
+			v-if="correcting && trace"
+			:space-id="space.id"
+			:lot="trace.lot"
+			@done="correcting = false"
+		/>
 		<Dialog
 			v-if="renaming"
 			:open="true"

@@ -511,6 +511,7 @@ describe('a product at a supplier', () => {
 		await click('supplier-row', 1);
 		await click('entry-edit');
 		await get('price').setValue('2,50');
+		entries = [entry({ orderNumber: 'EN-9', price: '3.1' })];
 		state.error = {
 			code: 'CONFLICT',
 			current: { orderNumber: 'EN-9', price: '3.1', leadTimeDays: 4 },
@@ -520,6 +521,8 @@ describe('a product at a supplier', () => {
 		expect(value('order-number')).toBe('EN-9');
 		expect(text('entry-conflict')).toContain('Price €3.10 / pcs.');
 		expect(has('entry-error')).toBe(false);
+		// The table behind shows what is saved now.
+		expect(text('supplier-products')).toContain('€3.10 / pcs');
 		// Read: now it goes over it.
 		await submit('entry-form');
 		expect(input('SetSupplierProduct').at(-1)).toEqual({
@@ -829,6 +832,15 @@ describe('the supplier of a batch', () => {
 		]);
 		expect(has('lot-supplier-form')).toBe(false);
 		expect(text('figures')).toContain('SupplierNo supplier');
+	});
+
+	it('saved without a change sends nothing', async () => {
+		traced({ id: 'a', name: 'Nord' });
+		await open('/s/s1/batches/x');
+		await click('lot-supplier-edit');
+		await submit('lot-supplier-form');
+		expect(sent('SetLotSupplier')).toEqual([]);
+		expect(has('lot-supplier-form')).toBe(false);
 	});
 
 	it('is only read by the others', async () => {

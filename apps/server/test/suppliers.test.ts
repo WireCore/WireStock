@@ -706,6 +706,10 @@ describe('the supplier of a batch', () => {
 			});
 			expect(await supplierOf('L1')).toBe(name);
 		}
+		// Three changes: the same again does not touch the product either.
+		expect(
+			await prisma.product.findUniqueOrThrow({ where: { id: flour } })
+		).toMatchObject({ revision: 4 });
 		await prisma.user.updateMany({ data: { locale: 'de' } });
 		const { entries } = await ok<{
 			entries: { changed: string; what: string[] }[];

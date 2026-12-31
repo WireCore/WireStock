@@ -1241,13 +1241,18 @@ describe('the page of a device', () => {
 			...more,
 		},
 	});
-	const show = (where: Where, role = 'manager', steps: object[] = []) => {
+	const show = (
+		where: Where,
+		role = 'manager',
+		steps: object[] = [],
+		supplier: object | null = null
+	) => {
 		state.answers.Device = () => ({
 			device: { ...device('A', where), product: drill },
 		});
 		state.answers.LotTrace = () => ({
 			lotTrace: {
-				lot: lotOf('A'),
+				lot: { ...lotOf('A'), supplier },
 				product: drill,
 				spaces: [{ id: 's1', name: 'Store' }],
 				elsewhere: false,
@@ -1364,6 +1369,23 @@ describe('the page of a device', () => {
 		expect(has('device-consume')).toBe(false);
 		expect(has('device-rename')).toBe(false);
 	});
+
+	it.each([
+		['manager', ['orders'], null, 'No supplier', true],
+		['manager', ['orders'], 'Nord', 'Nord', true],
+		['manager', [], 'Nord', 'Nord', false],
+		['member', ['orders'], 'Nord', 'Nord', false],
+		['member', ['orders'], null, null, false],
+	] as const)(
+		'%s, modules %j, supplier %s: shows %s, to correct: %s',
+		async (role, on, name, shown, edit) => {
+			modules = [...on];
+			await show(row('A'), role, [], name && { id: 'n', name });
+			expect(has('device-supplier')).toBe(!!shown);
+			if (shown) expect(text('device-supplier')).toContain(shown);
+			expect(has('lot-supplier-edit')).toBe(edit);
+		}
+	);
 
 	it('one the person may not see tells nothing', async () => {
 		state.answers.Device = () =>

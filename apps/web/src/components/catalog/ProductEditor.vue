@@ -153,7 +153,7 @@
 	};
 
 	// The browser's back button leaves without the buttons of the form.
-	useLeaveGuard(
+	const leave = useLeaveGuard(
 		() => props.canEdit && (dirty() || !!purchase.value?.dirty()),
 		() => ({
 			title: t('catalog.unsavedTitle'),
@@ -163,6 +163,7 @@
 			cancelLabel: t('suppliers.stay'),
 		})
 	);
+	defineExpose({ leave });
 
 	async function onError(e: unknown) {
 		const current = (e as { code?: string; current?: Partial<ProductRow> })

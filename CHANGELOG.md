@@ -49,7 +49,8 @@ All notable changes to WireStock. The format follows
   preferred one. Merging products moves their suppliers. A batch can name its
   supplier when it is received; the list of batches, its page, CSV and PDF show it.
   A batch keeps the supplier it has when a later receipt names another one, and the
-  receipt says so; managers correct it on the page of the batch.
+  receipt says so; managers correct it on the page of the batch or
+  the device.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get

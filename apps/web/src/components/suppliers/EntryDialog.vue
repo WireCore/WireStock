@@ -177,9 +177,12 @@
 		});
 	}
 
-	async function finish() {
+	const refresh = async () => {
 		for (const key of SUPPLIER_KEYS)
 			await queryClient.invalidateQueries({ queryKey: [key] });
+	};
+	async function finish() {
+		await refresh();
 		emit('done');
 	}
 	const pair = () => ({
@@ -223,10 +226,11 @@
 			});
 		},
 		onMutate: () => (conflict.value = ''),
-		onError: (e: Error) => {
+		onError: async (e: Error) => {
 			const { code, current } = e as GqlError;
-			if (code === 'CONFLICT')
-				changedElsewhere(current as typeof entry.value | null);
+			if (code !== 'CONFLICT') return;
+			changedElsewhere(current as typeof entry.value | null);
+			await refresh();
 		},
 		onSuccess: async () => {
 			toast({

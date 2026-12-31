@@ -287,6 +287,8 @@ export async function changeLotSupplier(
 	lot: NonNullable<Awaited<ReturnType<typeof findLot>>>,
 	supplierId: string | null
 ) {
+	// `changeProduct` raises the revision before it knows of a change.
+	if (lot.supplierId === supplierId) return;
 	await changeProduct(by, lot.product, async (tx) => {
 		const now = await tx.lot.findUniqueOrThrow({
 			where: { id: lot.id },

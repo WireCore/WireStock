@@ -27,6 +27,15 @@
 	const space = inject(spaceKey)!;
 	const { t } = useI18n();
 	const selected = ref<ProductRow | null>(null);
+	const editor = ref<{ leave: () => boolean | Promise<boolean> }>();
+	async function select(product: ProductRow) {
+		if (
+			product.id === selected.value?.id ||
+			!editor.value ||
+			(await editor.value.leave())
+		)
+			selected.value = product;
+	}
 	onMounted(async () => {
 		if (!props.productId) return;
 		// Gone meanwhile: the list without it.
@@ -103,7 +112,7 @@
 			:space-id="space.id"
 			:selected="selected?.id ?? null"
 			:can-receive="canBook(space.role.value)"
-			@select="selected = $event"
+			@select="select"
 			@receive="space.book('receive')"
 		/>
 		<div v-if="selected" class="flex min-w-0 flex-col gap-5">
@@ -140,6 +149,7 @@
 				data-testid="product-data"
 			>
 				<ProductEditor
+					ref="editor"
 					:key="selected.id"
 					:space-id="space.id"
 					:product="selected"

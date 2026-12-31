@@ -3,11 +3,16 @@ import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
 import { computed } from 'vue';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { confirm } from '@wirecore/wirelayer-vue';
 import { i18n } from '../i18n';
 import { operationName } from '../lib/testGql';
 import { spaceKey } from './space/context';
 import CatalogView from './CatalogView.vue';
 
+vi.mock('@wirecore/wirelayer-vue', async (importOriginal) => ({
+	...(await importOriginal<object>()),
+	confirm: vi.fn(),
+}));
 const state = vi.hoisted(() => ({
 	products: [] as unknown[],
 	spaces: [] as unknown[],
@@ -75,6 +80,32 @@ it('a manager edits products', async () => {
 	await wrapper.get('li button').trigger('click');
 	expect(wrapper.find('input[type="file"]').exists()).toBe(true);
 	expect(wrapper.find('form input').attributes('disabled')).toBeUndefined();
+});
+
+it('choosing another product asks before typed input is lost', async () => {
+	state.products = [milk, { ...milk, id: 'p2', name: 'Butter' }];
+	const wrapper = await mountView('manager');
+	const choose = async (i: number) => {
+		await wrapper.findAll('li button').at(i)!.trigger('click');
+		await flushPromises();
+		return wrapper.get('h2').text();
+	};
+	expect(await choose(0)).toBe('Milk');
+	// Nothing typed: no question.
+	expect(await choose(1)).toBe('Butter');
+	expect(await choose(0)).toBe('Milk');
+	expect(confirm).not.toHaveBeenCalled();
+	const name = () =>
+		wrapper.get<HTMLInputElement>('form input:not([type="file"])');
+	await name().setValue('Mlik');
+	vi.mocked(confirm).mockResolvedValueOnce(false);
+	expect(await choose(1)).toBe('Milk');
+	expect(name().element.value).toBe('Mlik');
+	// The same one again loses nothing.
+	await choose(0);
+	expect(confirm).toHaveBeenCalledTimes(1);
+	vi.mocked(confirm).mockResolvedValueOnce(true);
+	expect(await choose(1)).toBe('Butter');
 });
 
 it('a viewer (or a read-only space) sees the catalog read-only', async () => {

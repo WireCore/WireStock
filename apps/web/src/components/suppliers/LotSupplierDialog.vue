@@ -69,6 +69,10 @@
 		onError: () =>
 			queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
 	});
+	function submit() {
+		if (chosen.value === (props.lot.supplier?.id ?? '')) emit('done');
+		else save.mutate();
+	}
 	const error = computed(() => save.error.value ?? loadError.value);
 </script>
 
@@ -84,7 +88,7 @@
 				:id="formId"
 				class="flex flex-col gap-4"
 				data-testid="lot-supplier-form"
-				@submit.prevent="save.mutate()"
+				@submit.prevent="submit"
 			>
 				<Alert v-if="error" status="danger">{{
 					errorText(error)
