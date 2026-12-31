@@ -176,8 +176,11 @@ export async function receiveOrder(
 			const { rowChanges } = await ofLine(line, async () => {
 				if (line.product.deletedAt)
 					invalid('Product is gone', 'PRODUCT_GONE');
-				await liveLocation(tx, spaceId, part.locationId).catch(() =>
-					invalid('Location is gone', 'LOCATION_GONE')
+				await liveLocation(tx, spaceId, part.locationId).catch(
+					(error: unknown) => {
+						if (!(error instanceof HttpError)) throw error;
+						invalid('Location is gone', 'LOCATION_GONE');
+					}
 				);
 				return bookIn(
 					tx,
@@ -221,11 +224,16 @@ export async function receiveOrder(
 		});
 		const over = [];
 		for (const [line, base] of received) {
+			const has = line.received.plus(base);
 			await tx.purchaseOrderLine.update({
 				where: { id: line.id },
-				data: { received: line.received.plus(base) },
+				data: {
+					received: has,
+					// Nothing is left that could be expected again.
+					closed: line.closed && has.lt(line.quantity),
+				},
 			});
-			const more = base.minus(openOf(line));
+			const more = beyond(line.quantity, line.received, has);
 			if (more.gt(0))
 				over.push({
 					name: line.productName ?? line.product.name,
@@ -327,7 +335,8 @@ async function setClosed(
 }
 
 /// The rest of these lines (null: of all) is not expected any more, or is again.
-/// Also with the module off, like cancelling.
+/// Also with the module off, like cancelling. Not all of an order of which
+/// nothing arrived: that would be cancelling, which only managers do.
 export const closeOrderLines = (
 	by: Receiver,
 	orderId: string,
@@ -345,6 +354,15 @@ export const closeOrderLines = (
 				(closed ? openOf(l).gt(0) : l.closed)
 		);
 		if (!lines.length) return told(tx, now, by);
+		if (
+			closed &&
+			now.lines.every(
+				(l) =>
+					l.received.isZero() &&
+					(openOf(l).isZero() || lines.includes(l))
+			)
+		)
+			invalid('Nothing arrived', 'ORDER_NOTHING_CAME', named(now));
 		if (!closed && lines.some((l) => l.product.deletedAt))
 			invalid('Product is gone', 'PRODUCT_GONE');
 		await setClosed(tx, by, now, lines, closed);
@@ -357,6 +375,13 @@ export const closeOrderLines = (
 		);
 		return told(tx, row, by);
 	});
+
+/// How much of what arrived is more than was ordered.
+const beyond = (
+	ordered: Prisma.Decimal,
+	had: Prisma.Decimal,
+	has: Prisma.Decimal
+) => Decimal.max(has.minus(Decimal.max(had, ordered)), 0);
 
 /// The receipts of orders, the oldest first. `over`: how much of a position is
 /// beyond what was ordered; it follows from the bookings, in their order.
@@ -385,13 +410,34 @@ export async function receiptsOf(db: Tx, orderIds: readonly string[]) {
 				// Orders of before the names were kept say what is in stock.
 				name: orderLine!.productName ?? movement.product!.name,
 				baseUnit: orderLine!.baseUnit ?? movement.product!.baseUnit,
-				over: Decimal.max(has.minus(Decimal.max(had, ordered)), 0),
+				over: beyond(ordered, had, has),
 				movement,
 			};
 		}),
 	}));
 }
 export type Receipt = Awaited<ReturnType<typeof receiptsOf>>[number];
+
+/// When lines of orders were closed and reopened, the oldest first: only the
+/// change log keeps it.
+export async function closingsOf(db: Tx, orderIds: readonly string[]) {
+	const events = await db.auditEvent.findMany({
+		where: {
+			targetId: { in: [...orderIds] },
+			targetKind: 'order',
+			action: { in: ['close', 'reopen'] },
+		},
+		orderBy: { id: 'asc' },
+	});
+	return events.map((e) => ({
+		orderId: e.targetId,
+		at: e.at,
+		userId: e.personId,
+		closed: e.action === 'close',
+		lines: (e.after as { lines: string[] }).lines,
+	}));
+}
+export type Closing = Awaited<ReturnType<typeof closingsOf>>[number];
 
 /// Whether the space has receipts of orders: files get their columns then.
 export const hasReceipts = async (spaceId: string) =>

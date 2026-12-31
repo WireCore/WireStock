@@ -1660,6 +1660,25 @@ describe('stock counts', () => {
 		}
 	);
 
+	it('a late count by hand of a row it names marks nothing', async () => {
+		const t = await setup();
+		for (const [n, lotCode] of [['5'], ['3', 'A']] as const)
+			await t.book('receive', n, { lotCode, expiresOn: JAN });
+		const id = await t.start();
+		await t.count(id, {
+			rows: [{ expiresOn: JAN, quantity: '6' }],
+			countedAt: at(-20),
+		});
+		const row = await prisma.stockItem.findFirstOrThrow({
+			where: { lotId: null },
+		});
+		await t.book('adjust', '4', { stockItemId: row.id });
+		await t.close(id);
+		await prisma.stockItem.updateMany({ data: { needsReview: false } });
+		await t.book('adjust', '2', { expiresOn: JAN, occurredAt: at(-40) });
+		expect(await toCheck()).toBe(0);
+	});
+
 	it('a line that is only reported counts as a difference in the report too', async () => {
 		const t = await countedPile();
 		await t.count('8', { countedAt: at(-20) });

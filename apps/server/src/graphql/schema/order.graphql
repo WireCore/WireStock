@@ -85,6 +85,8 @@ type PurchaseOrder {
 	unpricedLines: Int
 	"What arrived, oldest first."
 	receipts: [GoodsReceipt!]!
+	"When the rest of lines was no longer expected or expected again, oldest first."
+	closings: [OrderClosing!]!
 	revision: Int!
 }
 
@@ -97,6 +99,15 @@ type GoodsReceipt {
 	receivedOn: Date!
 	deliveryNote: String
 	positions: [ReceiptPosition!]!
+}
+
+type OrderClosing {
+	at: DateTime!
+	user: MovementUser!
+	"False: expected again."
+	closed: Boolean!
+	"Their names."
+	lines: [String!]!
 }
 
 type ReceiptPosition {
@@ -265,7 +276,8 @@ extend type Mutation {
 	"""
 	Member, also with the module off. The rest of these lines (null: of all) is not
 	expected any more, or with closed false is again. Not of a draft or a cancelled
-	order (ORDER_NOT_PLACED).
+	order (ORDER_NOT_PLACED), and not when nothing arrived and nothing would stay
+	open (ORDER_NOTHING_CAME, with extensions.order): cancelOrder does that.
 	"""
 	closeOrderLines(
 		spaceId: ID!

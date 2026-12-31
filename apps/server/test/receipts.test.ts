@@ -3,11 +3,19 @@ import * as mupdf from 'mupdf';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/database.js';
 import { buildServer } from '../src/server.js';
+import { liveLocation } from '../src/services/StockService.js';
 import { resetDb } from './helpers/db.js';
 import { signUpAndSignIn } from './helpers/session.js';
 import { uuidv7 } from './helpers/uuid.js';
 
 vi.setConfig({ testTimeout: 30_000 });
+vi.mock('../src/services/StockService.js', async (importOriginal) => {
+	const all =
+		await importOriginal<
+			typeof import('../src/services/StockService.js')
+		>();
+	return { ...all, liveLocation: vi.fn(all.liveLocation) };
+});
 
 const app = buildServer();
 beforeEach(resetDb);
@@ -61,6 +69,7 @@ type Order = {
 			};
 		}[];
 	}[];
+	closings: { closed: boolean; user: { name: string }; lines: string[] }[];
 };
 
 const send = (auth: Auth, query: string, variables: object = {}) =>
@@ -87,7 +96,8 @@ const MOVEMENT = `{ id type quantity unitName unitQuantity unitPrice lot { code 
 const ORDER = `{ id number status revision
 	lines { id name received open closed tracking baseUnit stockUnit }
 	receipts { id user { name } receivedOn deliveryNote
-		positions { lineId name baseUnit over movement ${MOVEMENT} } } }`;
+		positions { lineId name baseUnit over movement ${MOVEMENT} } }
+	closings { closed user { name } lines } }`;
 const CREATE = `mutation ($spaceId: ID!, $input: CreateOrderInput!, $place: Boolean! = true) {
 	createOrder(spaceId: $spaceId, input: $input, place: $place) ${ORDER} }`;
 const ONE = `query ($spaceId: ID!, $id: ID!) { order(spaceId: $spaceId, id: $id) ${ORDER} }`;
@@ -432,7 +442,7 @@ describe('a delivery', () => {
 			{ spaceId: t.spaceId }
 		);
 		expect(entries.map((e) => e.what[0])).toContain(
-			'Wareneingang gebucht, mehr als offen war: „Kabel“ 2 m'
+			'Wareneingang gebucht, mehr als bestellt: „Kabel“ 2 m'
 		);
 	});
 
@@ -608,9 +618,86 @@ describe('all or none', () => {
 		});
 		expect(await prisma.goodsReceipt.count()).toBe(0);
 	});
+
+	it('another error at the location is not taken for a deleted one', async () => {
+		const t = await setup();
+		const placed = await t.order({ [await t.product('Kabel')]: '10' });
+		vi.mocked(liveLocation).mockRejectedValueOnce(new Error('database'));
+		const res = await t.receive(placed.id, t.arriving(placed));
+		expect(res.errors).toHaveLength(1);
+		expect(reasonOf(res)).not.toBe('LOCATION_GONE');
+		expect(await prisma.goodsReceipt.count()).toBe(0);
+	});
 });
 
 describe('the rest', () => {
+	it('of an order of which nothing came is cancelled, not closed', async () => {
+		const t = await setup();
+		const [breaker, cable] = [
+			await t.product('Schalter'),
+			await t.product('Kabel'),
+		];
+		const placed = await t.order({ [breaker]: '3', [cable]: '10' });
+		const refused = await t.close(placed);
+		expect(reasonOf(refused)).toBe('ORDER_NOTHING_CAME');
+		expect(refused.errors![0]!.extensions.order).toMatchObject({
+			status: 'ordered',
+		});
+		// One of them, then the last one.
+		const lineIds = placed.lines.map((l) => l.id);
+		const one = (await t.close(placed, { lineIds: [lineIds[0]] })).data!
+			.closeOrderLines as Order;
+		expect(states(one)).toEqual(['ordered', '0 0 closed', '0 10']);
+		expect(reasonOf(await t.close(one, { lineIds: [lineIds[1]] }))).toBe(
+			'ORDER_NOTHING_CAME'
+		);
+		const cancelled = await gql(t.owner, CANCEL, {
+			spaceId: t.spaceId,
+			id: one.id,
+			revision: one.revision,
+		});
+		expect(cancelled.errors).toBeUndefined();
+	});
+
+	it('that comes after all makes the line full, no more than was ordered', async () => {
+		const t = await setup();
+		const placed = await t.order({ [await t.product('Kabel')]: '30' });
+		const [{ id }] = placed.lines as [Order['lines'][number]];
+		const closed = await t.received(placed.id, {
+			...t.arriving(placed, ['20']),
+			closeLineIds: [id],
+		});
+		const part = await t.received(
+			placed.id,
+			t.arriving(closed.order, ['4'], { over: true })
+		);
+		expect(states(part.order)).toEqual(['delivered', '24 0 closed']);
+		const { order } = await t.received(
+			placed.id,
+			t.arriving(part.order, ['8'], { over: true })
+		);
+		expect(states(order)).toEqual(['delivered', '32 0']);
+		expect(order.receipts.map((r) => r.positions[0]!.over)).toEqual([
+			'0',
+			'0',
+			'2',
+		]);
+		const { entries } = await ok<{ entries: { what: string[] }[] }>(
+			t.owner,
+			LOG,
+			{ spaceId: t.spaceId }
+		);
+		expect(
+			entries
+				.map((e) => e.what[0]!)
+				.filter((w) => w.startsWith('Wareneingang'))
+		).toEqual([
+			'Wareneingang gebucht, mehr als bestellt: „Kabel“ 2 Stück',
+			'Wareneingang gebucht',
+			'Wareneingang gebucht',
+		]);
+	});
+
 	it('is not expected any more, and is again', async () => {
 		const t = await setup();
 		const [breaker, cable] = [
@@ -650,6 +737,15 @@ describe('the rest', () => {
 		expect(await list()).toEqual([]);
 		const all = (await t.close(reopened)).data!.closeOrderLines as Order;
 		expect(states(all)).toEqual(['delivered', '30 0', '50 0 closed']);
+		expect(
+			all.closings.map((c) => [c.closed, c.user.name, ...c.lines])
+		).toEqual(
+			[true, false, true].map((closed) => [
+				closed,
+				expect.any(String) as string,
+				'Kabel',
+			])
+		);
 		const { entries } = await ok<{ entries: { what: string[] }[] }>(
 			t.owner,
 			LOG,

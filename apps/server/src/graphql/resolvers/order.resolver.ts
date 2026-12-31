@@ -42,6 +42,12 @@ export const orderResolvers = {
 			})),
 		receipts: (o: OrderService.OrderView, _: unknown, ctx: Context) =>
 			ctx.loaders.receiptsByOrder.load(o.id),
+		closings: (o: OrderService.OrderView, _: unknown, ctx: Context) =>
+			ctx.loaders.closingsByOrder.load(o.id),
+	},
+	OrderClosing: {
+		user: (c: ReceiptService.Closing, _: unknown, ctx: Context) =>
+			nameOf(c.userId, ctx),
 	},
 	GoodsReceipt: {
 		user: (r: ReceiptService.Receipt, _: unknown, ctx: Context) =>

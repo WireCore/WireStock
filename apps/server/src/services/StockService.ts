@@ -1603,7 +1603,12 @@ export async function bookIn(
 			unclear.push(...(open ? [late.change, ...surplus] : surplus));
 			// The withdrawal named no row, so it may have been another one than
 			// the one set by hand it took from.
-			if (late.byHand && !picked && !input.lotIds) {
+			if (
+				late.byHand &&
+				input.type !== 'adjust' &&
+				!picked &&
+				!input.lotIds
+			) {
 				const could = await tx.stockItem.findMany({
 					where: {
 						productId: product.id,

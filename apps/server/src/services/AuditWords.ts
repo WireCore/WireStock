@@ -158,7 +158,7 @@ const TEXTS: Record<
 		sublocations: ['mit 1 Unterort', 'mit {n} Unterorten'],
 		invitedBy: 'eingeladen von {x}',
 		deliveryNote: 'Lieferschein {x}',
-		over: 'mehr als offen war: {x}',
+		over: 'mehr als bestellt: {x}',
 		counts: {
 			created: ['1 Artikel angelegt', '{n} Artikel angelegt'],
 			completed: ['1 Artikel ergänzt', '{n} Artikel ergänzt'],
@@ -315,7 +315,7 @@ const TEXTS: Record<
 		sublocations: ['with 1 sub-location', 'with {n} sub-locations'],
 		invitedBy: 'invited by {x}',
 		deliveryNote: 'delivery note {x}',
-		over: 'more than was open: {x}',
+		over: 'more than ordered: {x}',
 		counts: {
 			created: ['1 product created', '{n} products created'],
 			completed: ['1 product completed', '{n} products completed'],

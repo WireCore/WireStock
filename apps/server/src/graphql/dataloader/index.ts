@@ -7,7 +7,7 @@ import {
 	onOrder,
 } from '../../services/MinStockService.js';
 import { activeModules } from '../../services/modules.js';
-import { receiptsOf } from '../../services/ReceiptService.js';
+import { closingsOf, receiptsOf } from '../../services/ReceiptService.js';
 import { entryInclude } from '../../services/SupplierService.js';
 import {
 	ownerOfSpace,
@@ -201,6 +201,15 @@ export function createLoaders(prisma: PrismaClient, user: User | null) {
 				const receipts = await receiptsOf(prisma, ids);
 				return ids.map((id) =>
 					receipts.filter((r) => r.orderId === id)
+				);
+			},
+			{ cache: false }
+		),
+		closingsByOrder: new DataLoader(
+			async (ids: readonly string[]) => {
+				const closings = await closingsOf(prisma, ids);
+				return ids.map((id) =>
+					closings.filter((c) => c.orderId === id)
 				);
 			},
 			{ cache: false }
