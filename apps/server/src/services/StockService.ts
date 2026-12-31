@@ -1232,7 +1232,8 @@ function checked(input: BookingInput) {
 	const back = isBack(input);
 	need(
 		input.projectId == null ||
-			['consume', 'issue', 'return'].includes(input.type) ||
+			(input.projectId &&
+				['consume', 'issue', 'return'].includes(input.type)) ||
 			(back &&
 				input.productId &&
 				!input.code &&

@@ -11,12 +11,7 @@ import { pageOfOrders } from './OrderService.js';
 import { ownerOfSpace, ownerWhere } from './ProductService.js';
 import { activeModules } from './modules.js';
 import { type ProjectName, projectName, projectText } from './projectName.js';
-import {
-	isUsedIn,
-	materialPages,
-	moreElsewhere,
-	usedIn,
-} from './ProjectService.js';
+import { isUsedIn, materialOf, usedIn } from './ProjectService.js';
 import { hasReceipts } from './ReceiptService.js';
 import { expiryOf, partsOf } from './StockService.js';
 
@@ -98,6 +93,8 @@ export const ELSEWHERE: Record<ExportLocale, string> = {
 };
 
 const BATCH = 500;
+/// Their material is read at once.
+const PROJECTS = 100;
 export const BOM = '﻿';
 
 const HEADERS: Record<ExportLocale, Record<ExportKind, string[]>> = {
@@ -380,13 +377,15 @@ export function formats(locale: ExportLocale, timezone: string) {
 
 /// Pages through `find` with a cursor so a large space is never held whole.
 async function* pages<T extends { id: string }>(
-	find: (cursor: { id: string } | undefined) => Promise<T[]>
+	find: (cursor: { id: string } | undefined) => Promise<T[]>,
+	/// What `find` takes.
+	size = BATCH
 ) {
 	let cursor: { id: string } | undefined;
 	for (;;) {
 		const rows = await find(cursor);
 		yield rows;
-		if (rows.length < BATCH) return;
+		if (rows.length < size) return;
 		cursor = { id: rows[rows.length - 1]?.id ?? '' };
 	}
 }
@@ -408,23 +407,12 @@ export async function locationPaths(spaceIds: string[]) {
 	};
 }
 
-/// The material of a project, a line for each product.
-export async function* materialRows(
-	id: string,
-	spaceIds: string[],
+type Used = Awaited<ReturnType<typeof materialOf>>[number]['material'][number];
+/// The cells of a product on the material list of a project.
+export const materialRow = (
+	{ name, baseUnit, quantity, lastWithdrawal: last }: Used,
 	f: ReturnType<typeof formats>
-) {
-	for await (const page of materialPages(id, spaceIds)) {
-		for (const { product, quantity, lastWithdrawal: last } of page)
-			yield [
-				product.name,
-				f.num(quantity),
-				product.baseUnit,
-				f.time(last.at),
-				last.name,
-			];
-	}
-}
+) => [name, f.num(quantity), baseUnit, f.time(last.at), last.name];
 
 export async function exportCsv(args: {
 	spaceId: string;
@@ -687,15 +675,21 @@ export async function exportCsv(args: {
 					'projects'
 				) && usedIn(spaceId)),
 			};
-			for await (const batch of pages((cursor) =>
-				prisma.project.findMany({
-					where,
-					orderBy: { id: 'asc' },
-					take: BATCH,
-					...(cursor && { cursor, skip: 1 }),
-				})
+			for await (const batch of pages(
+				(cursor) =>
+					prisma.project.findMany({
+						where,
+						orderBy: { id: 'asc' },
+						take: PROJECTS,
+						...(cursor && { cursor, skip: 1 }),
+					}),
+				PROJECTS
 			)) {
-				for (const p of batch) {
+				const lists = await materialOf(
+					batch.map((p) => p.id),
+					spaceIds
+				);
+				for (const [i, p] of batch.entries()) {
 					const own = [
 						p.name,
 						p.number,
@@ -703,19 +697,17 @@ export async function exportCsv(args: {
 						// eslint-disable-next-line security/detect-object-injection -- closed unions
 						PROJECT_STATUS[locale][p.status],
 					];
-					let empty = true;
-					for await (const row of materialRows(p.id, spaceIds, f)) {
-						empty = false;
-						yield line([...own, ...row]);
-					}
-					if (await moreElsewhere(p.id, spaceIds))
+					const { material, elsewhere } = lists.at(i)!;
+					for (const m of material)
+						yield line([...own, ...materialRow(m, f)]);
+					if (elsewhere)
 						yield line([
 							...own,
 							// eslint-disable-next-line security/detect-object-injection -- closed union
 							ELSEWHERE[locale],
 							...Array<null>(4).fill(null),
 						]);
-					else if (empty)
+					else if (!material.length)
 						yield line([...own, ...Array<null>(5).fill(null)]);
 				}
 			}

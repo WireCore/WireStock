@@ -401,6 +401,19 @@ describe('withdrawing on a project', () => {
 		).toBe('PROJECT_CLOSED');
 	});
 
+	it.each(['consume', 'receive'])(
+		'%s refuses an empty project',
+		async (type) => {
+			const t = await setup();
+			const cable = await t.product('Kabel');
+			await t.book('receive', cable, '5');
+			expect(await t.refused(type, cable, '1', { projectId: '' })).toBe(
+				'VALIDATION'
+			);
+			expect(await t.stock(cable)).toMatchObject([{ quantity: '5' }]);
+		}
+	);
+
 	it('needs a project of the catalog and one of the types', async () => {
 		const t = await setup();
 		const cable = await t.product('Kabel');
@@ -552,6 +565,26 @@ describe('bringing back what is left over', () => {
 			{ lot: first!.lot!.code, quantity: '1' },
 		]);
 		expect(await t.partsOf(id, drill)).toHaveLength(1);
+	});
+
+	it('of a device received without the project meanwhile needs it out of stock', async () => {
+		const t = await setup();
+		const drill = await t.product('Bohrer', { tracking: 'serial' });
+		await t.book('receive', drill, '1', { lotCodes: ['SN-1'] });
+		const { id } = await t.project('Neubau');
+		const [device] = await prisma.lot.findMany();
+		const one = { lotIds: [device!.id] };
+		await t.book('consume', drill, '1', { ...one, projectId: id });
+		const [part] = await t.partsOf(id, drill);
+		await t.book('receive', drill, '1', { lotCodes: ['SN-1'] });
+		const back = () => t.booking('receive', drill, '1', t.back(id, part!));
+		expect(reasonOf(await gql(t.owner, BOOK, { input: back() }))).toBe(
+			'SERIAL_IN_STOCK'
+		);
+		await t.book('consume', drill, '1', one);
+		await ok(t.owner, BOOK, { input: back() });
+		expect((await t.materialOf(id)).material).toEqual([]);
+		expect(await t.stock(drill)).toMatchObject([{ quantity: '1' }]);
 	});
 
 	it('goes into another space, also one that never had the batch', async () => {
@@ -727,6 +760,111 @@ describe('the material list', () => {
 		await t.book('receive', drop, '3', t.back(id, old!));
 		expect((await t.materialOf(id)).material).toEqual([]);
 	});
+
+	const removeSpace = (auth: Auth, id: string) =>
+		ok(auth, `mutation ($id: ID!) { deleteSpace(id: $id) }`, { id });
+	/// 5 taken from the store, 2 of them brought back into the van.
+	async function broughtElsewhere(org = false) {
+		const t = await setup({ org });
+		const van = await t.space('Transporter');
+		const glue = await t.product('Kleber', { tracking: 'batch' });
+		await t.book('receive', glue, '10', {
+			lotCode: 'L1',
+			expiresOn: '2027-03-01',
+		});
+		const { id } = await t.project('Neubau');
+		await t.book('consume', glue, '5', { projectId: id });
+		const [part] = await t.partsOf(id, glue);
+		const back = (quantity: string, input: object = {}) =>
+			t.booking('receive', glue, quantity, {
+				...t.back(id, part!),
+				...input,
+			});
+		const there = { spaceId: van.id, locationId: van.shelf };
+		await ok(t.owner, BOOK, { input: back('2', there) });
+		return { ...t, van, glue, id, back, there };
+	}
+
+	it('does not grow when the space goes that something came back to', async () => {
+		const t = await broughtElsewhere();
+		const inStore = () =>
+			prisma.movement.findMany({
+				where: { spaceId: t.spaceId },
+				orderBy: { seq: 'asc' },
+			});
+		const before = await inStore();
+		await removeSpace(t.owner, t.van.id);
+		expect((await t.materialOf(t.id)).material).toEqual([['Kleber', '3']]);
+		expect(await t.partsOf(t.id, t.glue)).toMatchObject([
+			{ quantity: '3', expiresOn: '2027-03-01', lot: { code: 'L1' } },
+		]);
+		// The store never had it: no booking of its own, no stock.
+		expect(await inStore()).toEqual(before);
+		expect(await t.stock(t.glue)).toMatchObject([{ quantity: '5' }]);
+		expect(reasonOf(await gql(t.owner, BOOK, { input: t.back('4') }))).toBe(
+			'NOT_ON_PROJECT'
+		);
+		await ok(t.owner, BOOK, { input: t.back('3') });
+		expect(await t.materialOf(t.id)).toEqual({
+			material: [],
+			hasMore: false,
+			elsewhere: false,
+		});
+		expect(await t.stock(t.glue)).toMatchObject([{ quantity: '8' }]);
+	});
+
+	it('says nothing of other spaces when all of it came back to one that went', async () => {
+		const t = await broughtElsewhere();
+		await ok(t.owner, BOOK, { input: t.back('3', t.there) });
+		await removeSpace(t.owner, t.van.id);
+		const other = await t.space('Büro');
+		const guest = await t.guest('viewer', { to: other.id });
+		expect(await t.materialOf(t.id, guest, other.id)).toMatchObject({
+			material: [],
+			elsewhere: false,
+		});
+	});
+
+	it('keeps what came back to a space that went when products are merged', async () => {
+		const t = await broughtElsewhere();
+		const keep = await t.product('Montagekleber', { tracking: 'batch' });
+		await t.book('receive', keep, '1', { lotCode: 'L1' });
+		await removeSpace(t.owner, t.van.id);
+		await ok(t.owner, MERGE, {
+			spaceId: t.spaceId,
+			keepId: keep,
+			dropId: t.glue,
+		});
+		expect((await t.materialOf(t.id)).material).toEqual([
+			['Montagekleber', '3'],
+		]);
+		expect(await t.partsOf(t.id, keep)).toMatchObject([{ quantity: '3' }]);
+	});
+
+	it.each(['origin first', 'target first'])(
+		'is empty when both spaces go, %s, and the organization can go, too',
+		async (order) => {
+			const t = await broughtElsewhere(true);
+			const other = await t.space('Büro');
+			const ids = [t.spaceId, t.van.id];
+			if (order === 'target first') ids.reverse();
+			for (const id of ids) await removeSpace(t.owner, id);
+			expect(await t.materialOf(t.id, t.owner, other.id)).toEqual({
+				material: [],
+				hasMore: false,
+				elsewhere: false,
+			});
+			await removeSpace(t.owner, other.id);
+			const res = await app.inject({
+				method: 'POST',
+				url: '/api/auth/organization/delete',
+				headers: { authorization: `Bearer ${t.owner.token}` },
+				payload: { organizationId: t.organizationId },
+			});
+			expect(res.statusCode).toBe(200);
+			expect(await prisma.project.count()).toBe(0);
+		}
+	);
 
 	it('of a deleted product stays', async () => {
 		const t = await setup();
@@ -1279,6 +1417,57 @@ describe('files and tracing', () => {
 			'Weiteres Material aus anderen Bereichen',
 		])
 			expect(pdf).toContain(text);
+	});
+
+	it('of all projects need no query for each of them', async () => {
+		const t = await setup();
+		const van = await t.space('Transporter');
+		const viewer = await t.guest('viewer');
+		const cable = await t.product('Kabel');
+		const clamp = await t.product('Klemme');
+		const there = { spaceId: van.id, locationId: van.shelf };
+		for (const product of [cable, clamp])
+			for (const where of [{}, there])
+				await t.book('receive', product, '100', where);
+		const raw = vi.spyOn(prisma, '$queryRaw');
+		const queries = async () => {
+			raw.mockClear();
+			const rows = await t.lines('export/projects.csv?locale=de', viewer);
+			return { rows: rows.slice(1), count: raw.mock.calls.length };
+		};
+		const add = async (name: string) => {
+			const { id: projectId } = await t.project(name);
+			await t.book('consume', clamp, '2', { projectId });
+			await t.book('consume', cable, '1', { projectId });
+			await t.book('consume', cable, '9', { ...there, projectId });
+		};
+		await add('A');
+		const one = await queries();
+		await add('B');
+		await add('C');
+		const three = await queries();
+		raw.mockRestore();
+		expect(three.count).toBe(one.count);
+		const of = (name: string) => [
+			expect.stringMatching(`^${name};;;Läuft;Kabel;1;Stück;.*;`),
+			expect.stringMatching(`^${name};;;Läuft;Klemme;2;Stück;.*;`),
+			`${name};;;Läuft;Weiteres Material aus anderen Bereichen;;;;`,
+		];
+		expect(three.rows).toEqual(['A', 'B', 'C'].flatMap(of));
+	});
+
+	it('of all projects go on after the first page of them', async () => {
+		const t = await setup();
+		await prisma.project.createMany({
+			data: Array.from({ length: 205 }, (_, i) => ({
+				id: uuidv7(),
+				ownerUserId: t.owner.userId,
+				name: `N${i}`,
+				createHash: 'x',
+			})),
+		});
+		const rows = await t.lines('export/projects.csv?locale=de');
+		expect(new Set(rows.slice(1)).size).toBe(205);
 	});
 
 	it('movements name the project once there is one', async () => {

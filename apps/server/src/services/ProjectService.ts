@@ -337,13 +337,19 @@ export const started = (tx: Tx, id: string) =>
 	});
 
 /// Material: what was withdrawn less what came back. A device handed out for the
-/// project is lent, no material.
-const isMaterial = sql`m.type IN ('consume', 'receive')`;
-
-/// The bookings of a project for material that was taken from these spaces,
-/// wherever it came back to.
-const ofSpaces = (id: string, spaceIds: string[]) =>
-	sql`m.projectId = ${id} AND ${isMaterial} AND m.takenFromId IN (${Prisma.join(spaceIds)})`;
+/// project is lent, no material. With the returns whose space was deleted.
+const ofProjects = (ids: string[], productId?: string) => {
+	const of = sql`projectId IN (${Prisma.join(ids)}) ${
+		productId ? sql`AND productId = ${productId}` : Prisma.empty
+	}`;
+	return sql`(
+		SELECT projectId, productId, takenFromId, quantity, rowChanges
+		FROM Movement WHERE ${of} AND type IN ('consume', 'receive')
+		UNION ALL
+		SELECT projectId, productId, takenFromId, quantity, rowChanges
+		FROM KeptReturn WHERE ${of}
+	)`;
+};
 
 /// What is out on the project of a product, by the space, lot and dates it was
 /// taken with. shortcut: at most 1,000 of them, page them once a project has
@@ -367,13 +373,13 @@ export async function partsOut(
 	>`
 		SELECT m.takenFromId AS spaceId, c.lotId, c.expiresOn, c.openedOn,
 			-SUM(c.delta) AS quantity
-		FROM Movement m, JSON_TABLE(m.rowChanges, '$[*]' COLUMNS (
+		FROM ${ofProjects([id], productId)} m, JSON_TABLE(m.rowChanges, '$[*]' COLUMNS (
 			lotId VARCHAR(191) PATH '$.lotId',
 			expiresOn VARCHAR(10) PATH '$.expiresOn',
 			openedOn VARCHAR(10) PATH '$.openedOn',
 			delta DECIMAL(18, 3) PATH '$.delta'
 		)) c
-		WHERE ${ofSpaces(id, spaceIds)} AND m.productId = ${productId}
+		WHERE m.takenFromId IN (${Prisma.join(spaceIds)})
 			${lotId === undefined ? Prisma.empty : sql`AND c.lotId <=> ${lotId}`}
 		GROUP BY m.takenFromId, c.lotId, c.expiresOn, c.openedOn
 		HAVING SUM(c.delta) < 0
@@ -413,68 +419,104 @@ export async function assertOnProject(
 		invalid('Not that much is on the project', 'NOT_ON_PROJECT');
 }
 
+/// What is out on the projects over these spaces, by project and product name,
+/// with the last withdrawal.
+async function sums(ids: string[], spaceIds: string[], limit = Prisma.empty) {
+	const found = await prisma.$queryRaw<
+		{
+			projectId: string;
+			productId: string;
+			name: string;
+			baseUnit: string;
+			quantity: Prisma.Decimal;
+		}[]
+	>`
+		SELECT m.projectId, p.id AS productId, p.name, p.baseUnit,
+			-SUM(m.quantity) AS quantity
+		FROM ${ofProjects(ids)} m JOIN Product p ON p.id = m.productId
+		WHERE m.takenFromId IN (${Prisma.join(spaceIds)})
+		GROUP BY m.projectId, p.id, p.name, p.baseUnit HAVING SUM(m.quantity) <> 0
+		ORDER BY m.projectId, p.name, p.id ${limit}`;
+	if (!found.length) return [];
+	const products = [...new Set(found.map((s) => s.productId))];
+	const last = await prisma.$queryRaw<
+		{
+			projectId: string;
+			productId: string;
+			at: Date;
+			userId: string;
+			name: string;
+		}[]
+	>`
+		SELECT w.projectId, w.productId, w.occurredAt AS at, w.userId, COALESCE(u.name, '') AS name FROM (
+			SELECT m.projectId, m.productId, m.userId, m.occurredAt, ROW_NUMBER() OVER (
+				PARTITION BY m.projectId, m.productId ORDER BY m.occurredAt DESC, m.seq DESC
+			) AS n
+			FROM Movement m
+			WHERE m.projectId IN (${Prisma.join(ids)}) AND m.type = 'consume'
+				AND m.takenFromId IN (${Prisma.join(spaceIds)})
+				AND m.productId IN (${Prisma.join(products)})
+		) w LEFT JOIN User u ON u.id = w.userId WHERE w.n = 1`;
+	const key = (r: { projectId: string; productId: string }) =>
+		`${r.projectId} ${r.productId}`;
+	const byKey = new Map(last.map((l) => [key(l), l]));
+	return found.map((s) => ({
+		...s,
+		quantity: new Decimal(s.quantity),
+		lastWithdrawal: byKey.get(key(s))!,
+	}));
+}
+
 /// The material list over these spaces, by product name.
 export async function material(id: string, spaceIds: string[], page: Page) {
 	const { take, skip } = pageOf(page);
-	const from = ofSpaces(id, spaceIds);
-	const sums = await prisma.$queryRaw<
-		{ productId: string; quantity: Prisma.Decimal }[]
-	>`
-		SELECT p.id AS productId, -SUM(m.quantity) AS quantity
-		FROM Movement m JOIN Product p ON p.id = m.productId
-		WHERE ${from}
-		GROUP BY p.id, p.name HAVING SUM(m.quantity) <> 0
-		ORDER BY p.name, p.id LIMIT ${take} OFFSET ${skip}`;
-	const shown = sums.slice(0, page.take);
-	const ids = shown.map((s) => s.productId);
-	const last = ids.length
-		? await prisma.$queryRaw<
-				{ productId: string; at: Date; userId: string; name: string }[]
-			>`
-		SELECT w.productId, w.occurredAt AS at, w.userId, COALESCE(u.name, '') AS name FROM (
-			SELECT m.productId, m.userId, m.occurredAt, ROW_NUMBER() OVER (
-				PARTITION BY m.productId ORDER BY m.occurredAt DESC, m.seq DESC
-			) AS n
-			FROM Movement m
-			WHERE ${from} AND m.type = 'consume' AND m.productId IN (${Prisma.join(ids)})
-		) w LEFT JOIN User u ON u.id = w.userId WHERE w.n = 1`
-		: [];
+	const found = await sums([id], spaceIds, sql`LIMIT ${take} OFFSET ${skip}`);
+	const shown = found.slice(0, page.take);
 	const products = await prisma.product.findMany({
-		where: { id: { in: ids } },
+		where: { id: { in: shown.map((s) => s.productId) } },
 		include: withCodes,
 	});
 	return {
-		material: shown.map(({ productId, quantity }) => {
+		material: shown.map(({ productId, quantity, lastWithdrawal }) => {
 			const product = products.find((p) => p.id === productId)!;
 			return {
 				product,
 				gone: product.deletedAt !== null,
-				quantity: new Decimal(quantity),
-				lastWithdrawal: last.find((l) => l.productId === productId)!,
+				quantity,
+				lastWithdrawal,
 			};
 		}),
-		hasMore: sums.length > page.take,
+		hasMore: found.length > page.take,
 	};
 }
 
-/// Something is out on it that was taken from other spaces than these, which is
-/// all their readers learn of it.
-export async function moreElsewhere(id: string, spaceIds: string[]) {
-	const [other] = await prisma.$queryRaw<unknown[]>`
-		SELECT 1 FROM Movement m
-		WHERE m.projectId = ${id} AND ${isMaterial}
-			AND m.takenFromId NOT IN (${Prisma.join(spaceIds)})
-		GROUP BY m.productId HAVING SUM(m.quantity) <> 0 LIMIT 1`;
-	return !!other;
+/// The projects on which something is out that was taken from other spaces than
+/// these, which is all their readers learn of it.
+async function withMore(ids: string[], spaceIds: string[]) {
+	const rows = await prisma.$queryRaw<{ projectId: string }[]>`
+		SELECT DISTINCT o.projectId FROM (
+			SELECT m.projectId FROM ${ofProjects(ids)} m
+			WHERE m.takenFromId NOT IN (${Prisma.join(spaceIds)})
+			GROUP BY m.projectId, m.productId HAVING SUM(m.quantity) <> 0
+		) o`;
+	return new Set(rows.map((r) => r.projectId));
 }
+export const moreElsewhere = async (id: string, spaceIds: string[]) =>
+	(await withMore([id], spaceIds)).has(id);
 
-/// The whole list in steps, for the files.
-export async function* materialPages(id: string, spaceIds: string[]) {
-	for (let skip = 0; ; skip += 200) {
-		const page = await material(id, spaceIds, { take: 200, skip });
-		yield page.material;
-		if (!page.hasMore) return;
-	}
+/// The whole lists of several projects at once, for the files.
+export async function materialOf(ids: string[], spaceIds: string[]) {
+	if (!ids.length) return [];
+	const [found, more] = await Promise.all([
+		sums(ids, spaceIds),
+		withMore(ids, spaceIds),
+	]);
+	const byProject = new Map<string, typeof found>(ids.map((id) => [id, []]));
+	for (const s of found) byProject.get(s.projectId)!.push(s);
+	return ids.map((id) => ({
+		material: byProject.get(id)!,
+		elsewhere: more.has(id),
+	}));
 }
 
 /// The devices that are out for the project, handed out from these spaces.

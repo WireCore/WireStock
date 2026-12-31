@@ -250,6 +250,7 @@ async function merge(
 		where: ofDrop,
 		data: { ...toKeep, mergedAt: new Date() },
 	});
+	await tx.keptReturn.updateMany({ where: ofDrop, data: toKeep });
 	// Lines that carry the old product's name get the new one. Those that went
 	// by themselves (`removedAt`) move too, for late check-offs.
 	await tx.shoppingItem.updateMany({
@@ -379,6 +380,8 @@ async function moveLots(tx: Tx, keepId: string, dropId: string) {
 		// The keys of stored rows: late bookings are compared with old counts.
 		await tx.$executeRaw`UPDATE Movement SET rowChanges = REPLACE(rowChanges, ${fromId}, ${toId})
 			WHERE productId = ${dropId} AND rowChanges LIKE ${`%${fromId}%`}`;
+		await tx.$executeRaw`UPDATE KeptReturn SET rowChanges = REPLACE(rowChanges, ${fromId}, ${toId})
+			WHERE productId = ${dropId}`;
 		await tx.$executeRaw`UPDATE CountEntry SET \`rows\` = REPLACE(\`rows\`, ${fromId}, ${toId})
 			WHERE productId = ${dropId} AND \`rows\` LIKE ${`%${fromId}%`}`;
 		await tx.$executeRaw`UPDATE CountLine SET \`rows\` = REPLACE(\`rows\`, ${fromId}, ${toId})

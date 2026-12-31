@@ -287,6 +287,7 @@ model Space {
   movements       Movement[]
   /// Bookings of projects for material of this space.
   taken           Movement[]            @relation("TakenFrom")
+  keptReturns     KeptReturn[]
   shoppingItems   ShoppingItem[]
   productSettings ProductSpaceSetting[]
   shoppingSnoozes ShoppingSnooze[]
@@ -420,6 +421,7 @@ model Product {
   units              ProductUnit[]
   stockItems         StockItem[]
   movements          Movement[]
+  keptReturns        KeptReturn[]
   shoppingItems      ShoppingItem[]
   settings           ProductSpaceSetting[]
   snoozes            ShoppingSnooze[]
@@ -628,9 +630,28 @@ model Project {
   updatedAt      DateTime      @updatedAt
   movements      Movement[]
   assignments    Assignment[]
+  keptReturns    KeptReturn[]
 
   @@index([ownerUserId])
   @@index([organizationId])
+}
+
+/// What came back from a project into a space that was deleted with its
+/// bookings: off the project all the same. No booking of the space it was taken
+/// from, which never had it back.
+model KeptReturn {
+  /// Of the deleted movement, as the columns below.
+  id          String  @id @db.VarChar(36)
+  projectId   String  @db.VarChar(36)
+  project     Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  productId   String
+  product     Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  takenFromId String
+  takenFrom   Space   @relation(fields: [takenFromId], references: [id], onDelete: Cascade)
+  quantity    Decimal @db.Decimal(18, 3)
+  rowChanges  Json
+
+  @@index([projectId, productId])
 }
 
 enum LotKind {

@@ -11,6 +11,7 @@ import { changed, record, spaceScope } from './AuditService.js';
 import { createSpaceInvite, recordInvite } from './InviteService.js';
 import { withinLimit } from './LimitService.js';
 import { syncMinStock, underBookingLocks } from './MinStockService.js';
+import { lockCatalog, ownerOfSpace } from './ProductService.js';
 import { isEmail } from '../utils/email.js';
 import { nextModules, withModules } from './modules.js';
 
@@ -322,6 +323,26 @@ export async function updateSpace(
 	return (await getSpace(userId, id)) as SpaceView;
 }
 
+/// Before a space goes with its bookings: what came back into it from another
+/// one stays off the project. The caller holds the space lock.
+async function keepReturns(tx: Prisma.TransactionClient, spaceId: string) {
+	const where = {
+		spaceId,
+		type: 'receive' as const,
+		projectId: { not: null },
+		takenFromId: { not: spaceId },
+	};
+	// No wait for the catalog, nor holding it up, for nothing.
+	if (!(await tx.movement.count({ where, take: 1 }))) return;
+	await lockCatalog(tx, await ownerOfSpace(spaceId, tx));
+	await tx.$executeRaw`
+		INSERT INTO KeptReturn (id, projectId, productId, takenFromId, quantity, rowChanges)
+		SELECT id, projectId, productId, takenFromId, quantity, rowChanges
+		FROM Movement
+		WHERE spaceId = ${spaceId} AND type = 'receive'
+			AND projectId IS NOT NULL AND takenFromId <> ${spaceId}`;
+}
+
 /// Grants, invitations, locations, stock and movements go with it (cascade),
 /// and its recorded changes.
 /// Under the space lock first, like bookings, so the two cannot deadlock.
@@ -334,13 +355,14 @@ export async function deleteSpace(id: string) {
 				where: { spaceId: id },
 				data: { parentId: null },
 			});
+			await keepReturns(tx, id);
 			await tx.space.delete({ where: { id } });
 			await tx.auditEvent.deleteMany({
 				where: { scope: spaceScope(id) },
 			});
 		},
 		// The cascade over a long history can outlast the 5 s default.
-		{ timeout: 60_000 }
+		{ timeout: 60_000, isolationLevel: 'ReadCommitted' }
 	);
 	return true;
 }

@@ -7,10 +7,10 @@ import {
 	ELSEWHERE,
 	type ExportLocale,
 	formats,
-	materialRows,
+	materialRow,
 	PROJECT_STATUS,
 } from './ExportService.js';
-import { devicesOut, materialPages, moreElsewhere } from './ProjectService.js';
+import { devicesOut, materialOf } from './ProjectService.js';
 
 const TEXTS = {
 	de: {
@@ -72,13 +72,10 @@ export async function materialCsv(
 	const t = TEXTS[locale];
 	let text =
 		BOM + csvLine([t.material, t.quantity, t.unit, t.last, t.by], locale);
-	for await (const row of materialRows(
-		id,
-		spaceIds,
-		formats(locale, timezone)
-	))
-		text += csvLine(row, locale);
-	return (await moreElsewhere(id, spaceIds))
+	const f = formats(locale, timezone);
+	const [list] = await materialOf([id], spaceIds);
+	for (const m of list!.material) text += csvLine(materialRow(m, f), locale);
+	return list!.elsewhere
 		? // eslint-disable-next-line security/detect-object-injection -- closed union
 			text + csvLine([ELSEWHERE[locale]], locale)
 		: text;
@@ -131,23 +128,19 @@ export async function materialPdf(
 	];
 	report.gap(6);
 	const row = report.table([t.material, t.quantity, t.last, t.by], columns);
-	let empty = true;
-	for await (const page of materialPages(project.id, spaceIds)) {
-		for (const { product, quantity, lastWithdrawal: last } of page) {
-			empty = false;
-			await row(
-				cells(
-					product.name,
-					`${number.format(quantity.toNumber())} ${product.baseUnit}`,
-					time.format(last.at),
-					last.name
-				)
-			);
-		}
-	}
-	const elsewhere = await moreElsewhere(project.id, spaceIds);
-	if (empty) report.text(t.none, { size: 9 });
-	if (elsewhere) {
+	const [list] = await materialOf([project.id], spaceIds);
+	for (const { name, baseUnit, quantity, lastWithdrawal: last } of list!
+		.material)
+		await row(
+			cells(
+				name,
+				`${number.format(quantity.toNumber())} ${baseUnit}`,
+				time.format(last.at),
+				last.name
+			)
+		);
+	if (!list!.material.length) report.text(t.none, { size: 9 });
+	if (list!.elsewhere) {
 		report.gap(2);
 		// eslint-disable-next-line security/detect-object-injection -- closed union
 		report.text(ELSEWHERE[locale], { size: 9, bold: true });
