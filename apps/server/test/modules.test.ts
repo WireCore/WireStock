@@ -19,12 +19,14 @@ import type { SpaceRole } from '../src/generated/prisma/client.js';
 import { auth } from '../src/lib/auth.js';
 import { env } from '../src/lib/env.js';
 import { buildServer } from '../src/server.js';
+import { issueDevice } from '../src/services/AssignmentService.js';
 import { lowStock } from '../src/services/MinStockService.js';
 import {
 	assertAssignmentsAt,
 	assertModule,
 	MODULES,
 } from '../src/services/modules.js';
+import { applyContract, NO_ACCESS } from '../src/wirecloud/contract.js';
 import { resetDb } from './helpers/db.js';
 import { uuidv7 } from './helpers/uuid.js';
 
@@ -484,6 +486,62 @@ it('a device handed out before the plan lost the module still counts', async () 
 		data: { updatedAt: new Date(Date.now() - 20 * 60_000) },
 	});
 	await expect(check(10)).rejects.toMatchObject(off);
+});
+
+it('signing in with the same plan does not make a late issue pass', async () => {
+	await store(['serials', 'assignments']);
+	const place = await prisma.location.create({
+		data: { spaceId, name: 'Shelf', type: 'shelf' },
+	});
+	const product = await prisma.product.create({
+		data: {
+			ownerUserId: olga.id,
+			name: 'Drill',
+			searchText: 'drill',
+			tracking: 'serial',
+		},
+	});
+	const lot = await prisma.lot.create({
+		data: { productId: product.id, code: 'A', kind: 'serial' },
+	});
+	await prisma.stockItem.create({
+		data: {
+			spaceId,
+			productId: product.id,
+			locationId: place.id,
+			lotId: lot.id,
+			quantity: 1,
+		},
+	});
+	const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+	const signIn = (limits: Record<string, string[] | number>) =>
+		applyContract(
+			{ id: olga.id, sub: 'olga-1' },
+			{
+				...NO_ACCESS,
+				privateAccess: true,
+				privatePlan: { key: 'p', limits },
+			}
+		);
+	const issue = () =>
+		issueDevice(olga.id, {
+			id: uuidv7(),
+			spaceId,
+			lotId: lot.id,
+			personName: 'Jo',
+			occurredAt: ago(10),
+		});
+	const without = { modules: ['serials'], spaces: 5 };
+	await signIn(without);
+	await prisma.planLimit.updateMany({ data: { updatedAt: ago(90_000) } });
+	await signIn(without);
+	// The same in another order of its keys.
+	await signIn({ spaces: 5, modules: ['serials'] });
+	await expect(issue()).rejects.toMatchObject({ reason: 'MODULE_OFF' });
+	await signIn({ modules: ['serials', 'assignments'], spaces: 5 });
+	await prisma.planLimit.updateMany({ data: { updatedAt: ago(90_000) } });
+	await signIn(without);
+	expect((await issue()).personName).toBe('Jo');
 });
 
 it('viewer and member read the modules, only the manager switches them', async () => {

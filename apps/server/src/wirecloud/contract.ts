@@ -1,4 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { env } from '../lib/env.js';
@@ -302,6 +303,13 @@ export async function setPlan(
 		return;
 	}
 	const data = { planKey: plan.key, limits: plan.limits };
+	const known = await tx.planLimit.findUnique({ where: { ownerKey } });
+	// Every sign-in brings it: `updatedAt` says when the plan changed.
+	if (
+		known?.planKey === plan.key &&
+		isDeepStrictEqual(known.limits, plan.limits)
+	)
+		return;
 	await tx.planLimit.upsert({
 		where: { ownerKey },
 		create: { ownerKey, ...data },
