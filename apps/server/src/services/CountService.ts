@@ -853,6 +853,7 @@ export const closeCount = (
 								expected: r.expected.toString(),
 								counted: r.counted?.toString() ?? null,
 								correction: r.correction.toString(),
+								...(r.withheld && { withheld: true }),
 							}))
 						: [],
 				})),

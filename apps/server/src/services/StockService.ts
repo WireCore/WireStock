@@ -25,6 +25,8 @@ import {
 	type RowChange,
 	rowKey,
 	type RowKey,
+	rowsSince,
+	unsettled,
 } from './CountState.js';
 import { assertWithinLimit } from './LimitService.js';
 import * as LocationService from './LocationService.js';
@@ -740,6 +742,7 @@ const foundRow = ({ rows }: Late['count'], row: RowKey) =>
 /// the count stays: `open` says that a share was left out for that.
 async function takenBack(
 	tx: Tx,
+	spaceId: string,
 	productId: string,
 	type: BookingInput['type'],
 	occurredAt: Date,
@@ -765,9 +768,18 @@ async function takenBack(
 	const kept = (row: RowKey) => setSince(row, count.countedAt);
 	if (delta.isNeg()) return givenBack(tx, productId, late, corrected, kept);
 	const unnamed = { ...seen, lotId: null };
+	// Where a row was set by hand since, the count does not say any more that a
+	// returned device is not there.
+	const place = { productId, locationId: seen.locationId };
+	const stays = async () =>
+		type === 'return' &&
+		(await rowsSince(tx, spaceId, place, count.countedAt)).some(
+			(r) => r.later
+		);
 	if (kept(unnamed)) {
 		const found = corrected.get(rowKey(unnamed))?.delta ?? new Decimal(0);
 		const share = Decimal.min(Decimal.max(found, 0), delta);
+		if (share.lt(delta) && (await stays())) return { back: [], open: true };
 		return {
 			back: share.eq(delta)
 				? []
@@ -785,6 +797,7 @@ async function takenBack(
 			quantity: { gte: seen.delta },
 		},
 	});
+	if (!loose && (await stays())) return { back: [], open: true };
 	return { back: [loose ? { ...back, lotId: null } : back], open: false };
 }
 
@@ -1535,14 +1548,17 @@ export async function bookIn(
 		// Same moment as the booking, so a count made later sees neither.
 		const seen = await alreadyCounted(
 			tx,
+			spaceId,
 			input.productId ?? product.id,
 			product.id,
 			input.occurredAt,
 			changes
 		);
+		const unclear: (RowKey & { locationId: string })[] = [];
 		for (const late of seen) {
 			const { back, open } = await takenBack(
 				tx,
+				spaceId,
 				product.id,
 				input.type,
 				input.occurredAt,
@@ -1563,21 +1579,30 @@ export async function bookIn(
 					!c.lotId &&
 					new Decimal(c.delta).gt(0)
 			);
-			for (const row of open ? [late.change, ...surplus] : surplus) {
-				const { locationId, expiresOn, openedOn, lotId = null } = row;
-				await tx.stockItem.updateMany({
-					where: {
-						productId: product.id,
-						locationId,
-						expiresOn: dayDate(expiresOn),
-						openedOn: dayDate(openedOn),
-						lotId,
-						quantity: { not: 0 },
-					},
-					data: { needsReview: true },
-				});
-			}
+			unclear.push(...(open ? [late.change, ...surplus] : surplus));
 		}
+		unclear.push(
+			...(await unsettled(
+				tx,
+				spaceId,
+				input.productId ?? product.id,
+				product.id,
+				input.occurredAt,
+				changes
+			))
+		);
+		for (const { locationId, expiresOn, openedOn, lotId = null } of unclear)
+			await tx.stockItem.updateMany({
+				where: {
+					productId: product.id,
+					locationId,
+					expiresOn: dayDate(expiresOn),
+					openedOn: dayDate(openedOn),
+					lotId,
+					quantity: { not: 0 },
+				},
+				data: { needsReview: true },
+			});
 		// Taking it back says nothing about those; a count by hand does, of the
 		// row it counted.
 		if (seen.length) {

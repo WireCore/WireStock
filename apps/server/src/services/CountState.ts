@@ -64,6 +64,8 @@ export type LineRow = RowKey & {
 	correction: Decimal;
 	/// Of an open line: the lot is a device, so the row holds 0 or 1.
 	serial?: boolean;
+	/// Its amount was not booked but reported, see `missesCount`.
+	withheld?: boolean;
 };
 export type Line = {
 	productId: string;
@@ -385,7 +387,11 @@ function missesCount(states: State[], row: CountedRow) {
 	const done = total(
 		held.flatMap((r) => [r.expected, r.later ? r.laterDelta : ZERO])
 	);
-	return held.length > 0 && !booked.eq(quantity.minus(done));
+	// Of a count by dates the row without a lot gets the surplus.
+	const noRow =
+		held.some((r) => r.later && !r.lotId) &&
+		rest.gt(total(open.map((r) => Decimal.max(r.expected, 0))));
+	return held.length > 0 && (noRow || !booked.eq(quantity.minus(done)));
 }
 
 /// What a count of single rows means. `withheld`: amounts whose difference is
@@ -400,9 +406,12 @@ function resultByRow(
 	const counts = own.flatMap((r) =>
 		spread(withheld.includes(r) ? asCounted : states, r)
 	);
-	const rows = withCounts(states, counts);
+	const rows = withCounts(states, counts).map((r) => ({
+		...r,
+		withheld: namesRow(withheld, r),
+	}));
 	let skipped: CountSkip | null = withheld.length ? 'COUNTED_LATER' : null;
-	const open = rows.filter((r) => r.counted && !namesRow(withheld, r));
+	const open = rows.filter((r) => r.counted && !r.withheld);
 	const lacking: RowKey[] = [];
 	let short = ZERO;
 	for (const row of open) {
@@ -693,6 +702,8 @@ export type StoredRow = RowKey & {
 	expected: string | null;
 	counted: string | null;
 	correction: string;
+	/// Missing in counts closed before this was stored.
+	withheld?: true;
 };
 
 export async function closedLines(
@@ -771,6 +782,7 @@ export async function countsSince(
 /// that happens.
 export async function alreadyCounted(
 	tx: Tx,
+	spaceId: string,
 	namedId: string,
 	productId: string,
 	at: Date,
@@ -779,14 +791,22 @@ export async function alreadyCounted(
 	const counts = await countsSince(tx, namedId, productId, at, changes, [
 		'closed',
 	]);
-	const found = changes.flatMap((change) => {
-		const count = counts.find(
-			(c) =>
-				c.locationId === change.locationId &&
-				(!c.rows || namesRow(c.rows as CountedRow[], change))
-		);
-		return count ? [{ change, count }] : [];
-	});
+	const found: { change: RowChange; count: CountEntry }[] = [];
+	for (const change of changes) {
+		for (const count of counts.filter((c) => covers(c, change))) {
+			// It booked nothing there, but an earlier one may have. Who set the
+			// row by hand since saw the booking too.
+			if (await wasWithheld(tx, count, change)) {
+				const { locationId } = change;
+				const place = { productId, locationId };
+				const rows = await rowsSince(tx, spaceId, place, at);
+				const row = rows.find((r) => rowKey(r) === rowKey(change));
+				if (!row?.later) continue;
+			}
+			found.push({ change, count });
+			break;
+		}
+	}
 	// Counted as a sum: opening a pack changed nothing about it.
 	const net = (countId: string) =>
 		total(
@@ -814,12 +834,25 @@ export async function alreadyCounted(
 		}));
 }
 
-/// Whether the change is the one closing could not book, as the device was
-/// still in stock elsewhere or handed out: now that it arrived, nothing is to be taken back.
-async function leftOut(tx: Tx, count: CountEntry, change: RowChange) {
-	if (!change.lotId) return false;
-	const { sessionId, productId, locationId } = count;
-	const line = await tx.countLine.findUnique({
+/// Whether the count says something about the row.
+const covers = (count: CountEntry, change: RowChange) =>
+	count.locationId === change.locationId &&
+	(!count.rows || namesRow(count.rows as CountedRow[], change));
+
+/// The rows of the product at the place as they were at `at`.
+export const rowsSince = async (
+	tx: Tx,
+	spaceId: string,
+	place: Only,
+	at: Date
+) =>
+	(await stockSince(tx, spaceId, [place.locationId], at, place)).rowsAt(
+		place,
+		at
+	);
+
+const storedLine = (tx: Tx, { sessionId, productId, locationId }: CountEntry) =>
+	tx.countLine.findUnique({
 		where: {
 			sessionId_productId_locationId: {
 				sessionId,
@@ -828,6 +861,71 @@ async function leftOut(tx: Tx, count: CountEntry, change: RowChange) {
 			},
 		},
 	});
+
+/// The counted amounts that cover the row.
+const covering = (count: CountEntry, row: RowKey) =>
+	((count.rows ?? []) as CountedRow[]).filter((r) => namesRow([r], row));
+
+/// Whether closing only reported the amount that covers the row.
+async function wasWithheld(tx: Tx, count: CountEntry, change: RowChange) {
+	const own = covering(count, change);
+	if (!own.some((r) => r.allLots || r.unopenedOfLot)) return false;
+	const line = await storedLine(tx, count);
+	return !!(line?.rows as StoredRow[] | undefined)?.some(
+		(r) => r.withheld && namesRow(own, r)
+	);
+}
+
+/// The rows closing would have corrected had it known these late bookings,
+/// where it only reported the amount: nobody can tell what lies there.
+export async function unsettled(
+	tx: Tx,
+	spaceId: string,
+	namedId: string,
+	productId: string,
+	at: Date,
+	changes: RowChange[]
+): Promise<(RowKey & { locationId: string })[]> {
+	const counts = await countsSince(tx, namedId, productId, at, changes, [
+		'closed',
+	]);
+	const rows = [];
+	for (const change of changes) {
+		const { locationId } = change;
+		// Only the last one says what lies there.
+		const count = counts.find((c) => covers(c, change));
+		if (!count || !(await wasWithheld(tx, count, change))) continue;
+		const place = { productId, locationId };
+		const states = await rowsSince(tx, spaceId, place, count.countedAt);
+		// What was taken back from a row set by hand since is no correction by
+		// hand any more.
+		for (const { rowChanges } of await tx.movement.findMany({
+			where: {
+				productId,
+				toLocationId: locationId,
+				countSessionId: count.sessionId,
+				occurredAt: { lte: count.countedAt },
+			},
+		}))
+			for (const back of rowChanges as RowChange[]) {
+				const row = states.find((r) => rowKey(r) === rowKey(back));
+				if (!row?.later) continue;
+				row.expected = row.expected.minus(back.delta);
+				row.laterDelta = row.laterDelta.plus(back.delta);
+			}
+		const own = covering(count, change);
+		for (const row of result(states, count).rows)
+			if (!row.correction.isZero() && namesRow(own, row))
+				rows.push({ ...row, locationId });
+	}
+	return rows;
+}
+
+/// Whether the change is the one closing could not book, as the device was
+/// still in stock elsewhere or handed out: now that it arrived, nothing is to be taken back.
+async function leftOut(tx: Tx, count: CountEntry, change: RowChange) {
+	if (!change.lotId) return false;
+	const line = await storedLine(tx, count);
 	const row =
 		(line?.skipped === 'SERIAL_ELSEWHERE' ||
 			line?.skipped === 'SERIAL_ISSUED') &&

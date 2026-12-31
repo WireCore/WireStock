@@ -1502,6 +1502,277 @@ describe('stock counts', () => {
 		}
 	);
 
+	// 5 and 3 booked. The second row is set by hand against the difference, so
+	// closing books nothing, and then a phone sends what it did before.
+	type Withheld = {
+		counted: string;
+		byHand: string;
+		late: ['receive' | 'consume', string, 'first' | 'second', number];
+		left: number;
+		/// Left when the count was closed first, if that is another amount.
+		afterClosing?: number;
+		/// The row is to be checked then.
+		unsure?: true;
+	};
+	const withheld: Record<string, Withheld> = {
+		'a withdrawal': {
+			counted: '6',
+			byHand: '4',
+			late: ['consume', '2', 'first', -40],
+			left: 7,
+		},
+		'a receipt': {
+			counted: '10',
+			byHand: '2',
+			late: ['receive', '2', 'first', -40],
+			left: 9,
+		},
+		// Set to what it was: a surplus by dates has no other row to go to.
+		'a receipt, the other row only confirmed,': {
+			counted: '10',
+			byHand: '3',
+			late: ['receive', '2', 'first', -40],
+			left: 10,
+		},
+		'a withdrawal after the count': {
+			counted: '6',
+			byHand: '4',
+			late: ['consume', '2', 'first', -20],
+			left: 7,
+		},
+		// Before closing it is booked like any that comes after a count by hand.
+		'a withdrawal from the row that was set': {
+			counted: '6',
+			byHand: '4',
+			late: ['consume', '1', 'second', -40],
+			left: 8,
+			afterClosing: 9,
+		},
+		'a receipt that explains more than the count found': {
+			counted: '9',
+			byHand: '1',
+			late: ['receive', '4', 'first', -40],
+			left: 9,
+			afterClosing: 10,
+			unsure: true,
+		},
+	};
+	it.each(
+		Object.keys(withheld).flatMap((what) =>
+			['pile', 'dates'].flatMap((how) =>
+				[true, false].map((first) => [what, how, first] as const)
+			)
+		)
+	)(
+		'%s arrives late and the count had booked nothing (%s, closed first: %s)',
+		async (what, how, first) => {
+			const { counted, byHand, late, left, afterClosing, unsure } =
+				withheld[what]!;
+			const t = await setup();
+			const inPile = how === 'pile';
+			const rows = {
+				first: { lotCode: 'A', expiresOn: inPile ? JAN : null },
+				second: inPile ? { lotCode: 'A' } : {},
+			};
+			const booked = { occurredAt: at(-59) };
+			// The one without a date first: later ones get that of the batch.
+			await t.book('receive', '3', { ...rows.second, ...booked });
+			await t.book('receive', '5', { ...rows.first, ...booked });
+			const idOf = async (quantity: number) =>
+				(
+					await prisma.stockItem.findFirstOrThrow({
+						where: { quantity },
+					})
+				).id;
+			const ids = { first: await idOf(5), second: await idOf(3) };
+			const id = await t.start();
+			await t.count(id, {
+				rows: [
+					inPile
+						? { lotId: await t.lotId('A'), ...pile(counted) }
+						: { expiresOn: null, quantity: counted },
+				],
+				countedAt: at(-30),
+			});
+			await t.book('adjust', byHand, { stockItemId: ids.second });
+			if (first) await t.close(id);
+			const [type, quantity, row, minutes] = late;
+			await t.book(type, quantity, {
+				...(type === 'receive' ? rows[row] : { stockItemId: ids[row] }),
+				occurredAt: at(minutes),
+			});
+			if (!first) await t.close(id);
+			const { _sum } = await prisma.stockItem.aggregate({
+				_sum: { quantity: true },
+			});
+			expect(_sum.quantity?.toNumber()).toBe(
+				first ? (afterClosing ?? left) : left
+			);
+			expect(await toCheck()).toBe(first && unsure ? 1 : 0);
+		}
+	);
+
+	it.each([false, true])(
+		'a late withdrawal sent twice, the count closed by an earlier version: %s',
+		async (old) => {
+			const t = await countedPile();
+			await t.count('6', { countedAt: at(-20) });
+			const { id } = await prisma.stockItem.findFirstOrThrow({
+				where: { expiresOn: new Date(JAN) },
+			});
+			await t.book('adjust', '4', { stockItemId: id });
+			await t.close();
+			const line = await prisma.countLine.findFirstOrThrow();
+			const rows = line.rows as { withheld?: true }[];
+			expect(rows.map((r) => r.withheld)).toEqual([true, true]);
+			// It stored the rows without this.
+			if (old)
+				await prisma.countLine.updateMany({
+					data: {
+						rows: rows.map(({ withheld: _, ...r }) => r),
+					},
+				});
+			const none = await prisma.stockItem.findFirstOrThrow({
+				where: { expiresOn: null },
+			});
+			const input = t.booking('consume', '2', {
+				stockItemId: none.id,
+				occurredAt: at(-40),
+			});
+			for (let i = 0; i < 2; i++) await ok(t.owner, BOOK, { input });
+			expect(await t.left()).toBe(old ? 9 : 7);
+		}
+	);
+
+	// A came back before the count, but its return arrives after closing. The
+	// count did not know it, and somebody set B to 0 by hand after it.
+	it.each<[string, object, string | null, string[], number]>([
+		// A, B and C lay there: found one more than expected.
+		[
+			'by dates',
+			{ rows: [{ expiresOn: null, quantity: '3' }] },
+			'COUNTED_LATER',
+			['A 1', 'C 1'],
+			0,
+		],
+		['a sum', { quantity: '3' }, null, ['A 1', 'C 1'], 0],
+		// A and C, B was gone: the count found nothing wrong.
+		['a sum', { quantity: '2' }, null, ['A 1', 'C 1'], 1],
+		// Only A: B and C were gone, and only B was set.
+		['a sum', { quantity: '1' }, 'COUNTED_LATER', ['A 1', 'C 1'], 1],
+		[
+			'by dates',
+			{ rows: [{ expiresOn: null, quantity: '1' }] },
+			'COUNTED_LATER',
+			['A 1', 'C 1'],
+			1,
+		],
+	])(
+		'a late return is never nowhere without a mark (%s, %j)',
+		async (_, counted, skipped, stock, marked) => {
+			const t = await setup('serial');
+			await prisma.space.updateMany({
+				data: { modules: ['inventory', 'serials', 'assignments'] },
+			});
+			await t.book('receive', '3', {
+				lotCodes: ['A', 'B', 'C'],
+				occurredAt: at(-59),
+			});
+			const { spaceId, shelf: locationId } = t;
+			const assignmentId = uuidv7();
+			await ok(
+				t.owner,
+				'mutation ($input: IssueDeviceInput!) { issueDevice(input: $input) { id } }',
+				{
+					input: {
+						id: assignmentId,
+						spaceId,
+						lotId: await t.lotId('A'),
+						personName: 'Sophie Lange',
+						occurredAt: at(-50),
+					},
+				}
+			);
+			const id = await t.start();
+			await t.count(id, { ...counted, countedAt: at(-30) });
+			const b = await prisma.stockItem.findFirstOrThrow({
+				where: { lot: { code: 'B' } },
+			});
+			await t.book('empty', undefined, { stockItemId: b.id });
+			await t.close(id);
+			const { lines } = await ok<{ lines: Line[] }>(t.owner, SESSION, {
+				id,
+			});
+			expect(lines).toMatchObject([{ skipped }]);
+			const input = {
+				movementId: uuidv7(),
+				spaceId,
+				assignmentId,
+				locationId,
+				occurredAt: at(-40),
+			};
+			for (let i = 0; i < 2; i++)
+				await ok(
+					t.owner,
+					'mutation ($input: ReturnDeviceInput!) { returnDevice(input: $input) { returnedAt } }',
+					{ input }
+				);
+			expect(await t.stock()).toEqual(stock);
+			expect(await toCheck()).toBe(marked);
+		}
+	);
+
+	it('late bookings that explain a row set by hand mark the other one', async () => {
+		// On the shelf: 2 of the 3 undated and 8 dated, 3 of these came
+		// in offline.
+		const t = await setup();
+		const booked = { occurredAt: at(-59), lotCode: 'A' };
+		await t.book('receive', '3', booked);
+		await t.book('receive', '5', { ...booked, expiresOn: JAN });
+		const id = await t.start();
+		await t.count(id, {
+			rows: [{ lotId: await t.lotId('A'), ...pile('10') }],
+			countedAt: at(-30),
+		});
+		const { id: stockItemId } = await prisma.stockItem.findFirstOrThrow({
+			where: { expiresOn: new Date(JAN) },
+		});
+		await t.book('adjust', '8', { stockItemId });
+		await t.close(id);
+		const late = { lotCode: 'A', expiresOn: JAN, occurredAt: at(-40) };
+		await t.book('receive', '2', late);
+		await t.book('receive', '1', late);
+		// In time the count would have found one of the undated missing.
+		expect(await t.stock()).toEqual(['A 3', 'A 8']);
+		expect(
+			await prisma.stockItem.findMany({
+				where: { needsReview: true },
+				select: { expiresOn: true },
+			})
+		).toEqual([{ expiresOn: null }]);
+	});
+
+	it('a withdrawal an earlier count had booked is still taken back', async () => {
+		const t = await twoRows();
+		const rows = [{ lotId: t.lotId, ...pile('6') }];
+		const earlier = await t.start();
+		await t.count(earlier, { rows, countedAt: at(-30) });
+		await t.close(earlier);
+		const idOf = async (expiresOn: Date | null) =>
+			(await prisma.stockItem.findFirstOrThrow({ where: { expiresOn } }))
+				.id;
+		const id = await t.start();
+		await t.count(id, { rows });
+		await t.book('adjust', '4', { stockItemId: await idOf(new Date(JAN)) });
+		await t.close(id);
+		expect(await t.stock()).toEqual(['A 3', 'A 4']);
+		await t.book('consume', '2', {
+			stockItemId: await idOf(null),
+			occurredAt: at(-40),
+		});
+		expect(await t.stock()).toEqual(['A 3', 'A 4']);
+	});
+
 	it('rows of an untracked product set by hand later say nothing new', async () => {
 		const t = await setup();
 		const productId = await t.product('Salz', { tracking: 'none' });

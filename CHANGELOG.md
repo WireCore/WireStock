@@ -100,6 +100,13 @@ All notable changes to WireStock. The format follows
   names and `assignments` without `serials`.
 - The stock list on a phone gives the location the whole width.
 
+### Fixed
+
+- A booking that arrives after a stock count was closed is no longer taken back
+  where the count only reported its difference and booked nothing. What lies there
+  is marked for review where nobody can tell. A device returned before such a count
+  stays in stock.
+
 ## [0.3.0] - 2026-12-30
 
 ### Before you update
