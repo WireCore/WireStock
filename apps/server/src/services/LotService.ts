@@ -12,6 +12,7 @@ import {
 	withCodes,
 } from './ProductService.js';
 import { lotCode, movementInclude, stockInclude } from './StockService.js';
+import { assertLive } from './SupplierService.js';
 
 const { Decimal } = Prisma;
 
@@ -277,6 +278,31 @@ export async function renameDevice(
 		if (now.code === code) return null;
 		await tx.lot.update({ where: { id: lot.id }, data: { code } });
 		return { before: { serial: now.code }, after: { serial: code } };
+	});
+}
+
+/// Corrects who the lot came from, `null` clears it; under the same lock.
+export async function changeLotSupplier(
+	by: By,
+	lot: NonNullable<Awaited<ReturnType<typeof findLot>>>,
+	supplierId: string | null
+) {
+	await changeProduct(by, lot.product, async (tx) => {
+		const now = await tx.lot.findUniqueOrThrow({
+			where: { id: lot.id },
+			include: withProduct,
+		});
+		if (now.supplierId === supplierId) return null;
+		if (supplierId) await assertLive(tx, by.spaceId, supplierId);
+		const { supplier } = await tx.lot.update({
+			where: { id: lot.id },
+			data: { supplierId },
+			include: withProduct,
+		});
+		const told = (s: typeof supplier) => ({
+			lotSupplier: { code: now.code, supplier: s?.name ?? null },
+		});
+		return { before: told(now.supplier), after: told(supplier) };
 	});
 }
 

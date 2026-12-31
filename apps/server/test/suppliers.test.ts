@@ -80,11 +80,14 @@ const PREFER = `mutation ($spaceId: ID!, $supplierId: ID!, $productId: ID!) {
 	setPreferredSupplier(spaceId: $spaceId, supplierId: $supplierId, productId: $productId) ${ENTRY} }`;
 const SPACE = `query ($id: ID!) { space(id: $id) { canSeePrices hasSuppliers } }`;
 const LOG = `query ($spaceId: ID!) { auditLog(spaceId: $spaceId) { entries { changed what } } }`;
-const BOOK = `mutation ($input: BookingInput!) { book(input: $input) { movement { lot { id supplier { id name } } } } }`;
+const BOOK = `mutation ($input: BookingInput!) { book(input: $input) {
+	movement { lot { id supplier { id name } } } keptSuppliers { name } } }`;
+const LOT_SUPPLIER = `mutation ($spaceId: ID!, $lotId: ID!, $supplierId: ID) {
+	setLotSupplier(spaceId: $spaceId, lotId: $lotId, supplierId: $supplierId) { id supplier { name } } }`;
 const TRACE = `query ($spaceId: ID!, $lotId: ID!) { lotTrace(spaceId: $spaceId, lotId: $lotId) {
 	lot { supplier { id name } } } }`;
 const PREVIEW = `query ($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
-	mergePreview(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) { sharedSuppliers } }`;
+	mergePreview(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) { sharedSuppliers batchSuppliers { code keep drop } } }`;
 const MERGE = `mutation ($spaceId: ID!, $keepId: ID!, $dropId: ID!) {
 	mergeProducts(spaceId: $spaceId, keepId: $keepId, dropId: $dropId) { id } }`;
 
@@ -298,6 +301,26 @@ describe('suppliers', () => {
 		await t.supplier('Müller');
 	});
 
+	it('have one name however its accents are written', async () => {
+		const t = await setup();
+		const apart = ' Mu\u0308ller ';
+		expect(await t.supplier(apart)).toMatchObject({ name: 'M\u00fcller' });
+		for (const name of ['M\u00fcller', 'MU\u0308LLER'])
+			expect(
+				reasonOf(
+					await gql(t.owner, CREATE, {
+						spaceId: t.spaceId,
+						input: { name },
+					})
+				)
+			).toBe('SUPPLIER_TAKEN');
+		const found = await ok<{ suppliers: Supplier[] }>(t.owner, LIST, {
+			spaceId: t.spaceId,
+			search: apart,
+		});
+		expect(found.suppliers).toHaveLength(1);
+	});
+
 	it('are created once by two at the same time', async () => {
 		const t = await setup();
 		const all = await Promise.all(
@@ -440,6 +463,11 @@ describe('articles of a supplier', () => {
 		expect(
 			reasonOf(await gql(t.owner, PREFER, { ...of, supplierId: b.id }))
 		).toBe('NOT_FOUND');
+		// Changing the one there is chooses nobody, the next one assigned is.
+		await t.assign(a.id, cable, { orderNumber: 'X' });
+		expect(await preferred()).toEqual([]);
+		await t.assign(b.id, cable);
+		expect(await preferred()).toEqual(['B']);
 	});
 
 	it('keep one preferred when several are assigned at once', async () => {
@@ -463,6 +491,46 @@ describe('articles of a supplier', () => {
 			)
 		);
 		expect(await preferred()).toBe(1);
+	});
+
+	it('are not changed over what somebody else changed meanwhile', async () => {
+		const t = await setup();
+		const nord = await t.supplier('Nord');
+		const cable = await t.product('Kabel');
+		await t.assign(nord.id, cable, { orderNumber: 'A', price: '2.4' });
+		const seen = { orderNumber: 'A', price: '2.40', leadTimeDays: null };
+		const set = (input: object) =>
+			gql(t.owner, SET, {
+				spaceId: t.spaceId,
+				input: {
+					supplierId: nord.id,
+					productId: cable,
+					seen,
+					...input,
+				},
+			});
+		await t.assign(nord.id, cable, { price: '3.1' });
+		// Another field: both changes stay.
+		expect((await set({ orderNumber: 'B' })).errors).toBeUndefined();
+		const now = { orderNumber: 'B', price: '3.1', leadTimeDays: null };
+		expect(await t.entriesOf({ productId: cable })).toMatchObject([now]);
+		// The same field: refused, with what it is now.
+		const refused = await set({ price: '2.5' });
+		expect(reasonOf(refused)).toBe('CONFLICT');
+		expect(refused.errors![0]!.extensions.current).toEqual(now);
+		expect(await t.entriesOf({ productId: cable })).toMatchObject([now]);
+		// Both meant the same.
+		expect((await set({ price: '3.10' })).errors).toBeUndefined();
+		// Not assigned any more: it does not come back by an edit.
+		await ok(t.owner, REMOVE, {
+			spaceId: t.spaceId,
+			supplierId: nord.id,
+			productId: cable,
+		});
+		const gone = await set({ leadTimeDays: 2 });
+		expect(reasonOf(gone)).toBe('CONFLICT');
+		expect(gone.errors![0]!.extensions.current).toBeNull();
+		expect(await prisma.supplierProduct.count()).toBe(0);
 	});
 
 	it('leave the product as it is for the app', async () => {
@@ -568,12 +636,109 @@ describe('the supplier of a batch', () => {
 		expect(
 			(await t.receive(flour, { lotCode: 'L1' })).errors
 		).toBeUndefined();
+		expect((await t.receive(flour, input)).data!.book).toMatchObject({
+			keptSuppliers: [],
+		});
+		// With another one it is booked, the batch keeps its own and says so,
+		// also to a repeated request.
+		const other = {
+			movementId: uuidv7(),
+			lotCode: 'L1',
+			supplierId: sued.id,
+		};
+		for (let i = 0; i < 2; i++)
+			expect((await t.receive(flour, other)).data!.book).toMatchObject({
+				movement: { lot: { supplier: { name: 'Nord' } } },
+				keptSuppliers: [{ name: 'Nord' }],
+			});
+		expect(await supplierOf('L1')).toBe('Nord');
+		const { quantity } = await prisma.stockItem.findFirstOrThrow();
+		expect(quantity.toString()).toBe('6');
+	});
+
+	it('of several devices is set where there is none', async () => {
+		const t = await setup({ modules: ['orders', 'serials'] });
+		const drill = await t.product('Bohrer', { tracking: 'serial' });
+		const [nord, sued] = [
+			await t.supplier('Nord'),
+			await t.supplier('Süd'),
+		];
+		await t.receive(drill, { lotCode: 'S1', supplierId: nord.id });
+		await prisma.stockItem.updateMany({ data: { quantity: 0 } });
+		const res = await t.receive(drill, {
+			quantity: '2',
+			lotCodes: ['S2', 'S1'],
+			supplierId: sued.id,
+		});
+		expect(res.data!.book).toMatchObject({
+			keptSuppliers: [{ name: 'Nord' }],
+		});
+		expect(await supplierOf('S1')).toBe('Nord');
+		expect(await supplierOf('S2')).toBe('Süd');
+	});
+
+	it('is set, changed and cleared by a manager, and the change log tells', async () => {
+		const t = await setup();
+		const flour = await t.product('Mehl', { tracking: 'batch' });
+		const [nord, sued] = [
+			await t.supplier('Nord'),
+			await t.supplier('Süd'),
+		];
+		await t.receive(flour, { lotCode: 'L1' });
+		const { id: lotId } = await prisma.lot.findFirstOrThrow();
+		const set = (supplierId: string | null) =>
+			gql(t.owner, LOT_SUPPLIER, {
+				spaceId: t.spaceId,
+				lotId,
+				supplierId,
+			});
+		const steps = [
+			[nord.id, 'Nord'],
+			// The same again is no change.
+			[nord.id, 'Nord'],
+			[sued.id, 'Süd'],
+			[null, null],
+		] as const;
+		for (const [id, name] of steps) {
+			expect((await set(id)).data!.setLotSupplier).toEqual({
+				id: lotId,
+				supplier: name && { name },
+			});
+			expect(await supplierOf('L1')).toBe(name);
+		}
+		await prisma.user.updateMany({ data: { locale: 'de' } });
+		const { entries } = await ok<{
+			entries: { changed: string; what: string[] }[];
+		}>(t.owner, LOG, { spaceId: t.spaceId });
+		expect(entries.filter((e) => e.changed === 'Mehl').reverse()).toEqual(
+			['– → „Nord“', '„Nord“ → „Süd“', '„Süd“ → –'].map((x) => ({
+				changed: 'Mehl',
+				what: [`Lieferant von L1: ${x}`],
+			}))
+		);
+		// Neither one that is gone nor a foreign one.
+		await ok(t.owner, DELETE, {
+			spaceId: t.spaceId,
+			id: sued.id,
+			revision: 1,
+		});
+		const stranger = await signUpAndSignIn(app, { email: 's@example.com' });
+		const foreign = await prisma.supplier.create({
+			data: { ownerUserId: stranger.userId, name: 'Fremd' },
+		});
+		for (const id of [sued.id, foreign.id])
+			expect(reasonOf(await set(id))).toBe('SUPPLIER_GONE');
+		expect(await supplierOf('L1')).toBeNull();
+		// Nor of a batch the caller cannot find.
 		expect(
 			reasonOf(
-				await t.receive(flour, { lotCode: 'L1', supplierId: sued.id })
+				await gql(t.owner, LOT_SUPPLIER, {
+					spaceId: t.spaceId,
+					lotId: randomUUID(),
+					supplierId: nord.id,
+				})
 			)
-		).toBe('LOT_SUPPLIER');
-		expect(await supplierOf('L1')).toBe('Nord');
+		).toBe('NOT_FOUND');
 	});
 
 	it('is refused without a batch, with the module off and when it is gone or foreign', async () => {
@@ -600,29 +765,38 @@ describe('the supplier of a batch', () => {
 		const t = await setup({ modules: ['orders', 'batches', 'shopping'] });
 		const flour = await t.product('Mehl', { tracking: 'batch' });
 		const nord = await t.supplier('Nord');
-		const id = uuidv7();
-		await ok(
-			t.owner,
-			`mutation ($input: AddShoppingItemInput!) { addShoppingItem(input: $input) { id } }`,
-			{ input: { id, spaceId: t.spaceId, productId: flour } }
-		);
-		await ok(
-			t.owner,
-			`mutation ($input: CheckShoppingItemInput!) { checkShoppingItem(input: $input) { id } }`,
-			{
-				input: {
-					id,
-					receive: {
-						movementId: uuidv7(),
-						locationId: t.shelf,
-						quantity: '1',
-						lotCode: 'L1',
-						supplierId: nord.id,
+		await t.receive(flour, {
+			lotCode: 'L0',
+			supplierId: (await t.supplier('Süd')).id,
+		});
+		const check = async (lotCode: string) => {
+			const id = uuidv7();
+			await ok(
+				t.owner,
+				`mutation ($input: AddShoppingItemInput!) { addShoppingItem(input: $input) { id } }`,
+				{ input: { id, spaceId: t.spaceId, productId: flour } }
+			);
+			return ok(
+				t.owner,
+				`mutation ($input: CheckShoppingItemInput!) { checkShoppingItem(input: $input) { keptSuppliers { name } } }`,
+				{
+					input: {
+						id,
+						receive: {
+							movementId: uuidv7(),
+							locationId: t.shelf,
+							quantity: '1',
+							lotCode,
+							supplierId: nord.id,
+						},
 					},
-				},
-			}
-		);
+				}
+			);
+		};
+		expect(await check('L1')).toEqual({ keptSuppliers: [] });
 		expect(await supplierOf('L1')).toBe('Nord');
+		expect(await check('L0')).toEqual({ keptSuppliers: [{ name: 'Süd' }] });
+		expect(await supplierOf('L0')).toBe('Süd');
 	});
 
 	it('stands in the files of the tracing, only where there is one', async () => {
@@ -697,6 +871,9 @@ describe('access', () => {
 		await prisma.productSpaceSetting.createMany({
 			data: [cable, lamp].map((productId) => ({ spaceId, productId })),
 		});
+		const flour = await t.product('Mehl', { tracking: 'batch' });
+		await t.receive(flour, { lotCode: 'L1' });
+		const { id: lotId } = await prisma.lot.findFirstOrThrow();
 		const pair = { spaceId, supplierId: nord.id, productId: cable };
 		const read: [string, string, object][] = [
 			['suppliers', LIST, { spaceId }],
@@ -717,6 +894,7 @@ describe('access', () => {
 				{ spaceId, input: { supplierId: nord.id, productId: lamp } },
 			],
 			['prefer', PREFER, pair],
+			['batch', LOT_SUPPLIER, { spaceId, lotId, supplierId: nord.id }],
 			['remove', REMOVE, pair],
 			['delete', DELETE, { spaceId, id: gone.id, revision: 1 }],
 		];
@@ -1041,6 +1219,49 @@ describe('export', () => {
 	});
 });
 
+describe('a large export', () => {
+	it('keeps the lines of a supplier together and misses none', async () => {
+		const t = await setup();
+		const of = { ownerUserId: t.owner.userId };
+		const id = (n: number) =>
+			`00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+		const many = (count: number) => [...Array(count).keys()];
+		// More suppliers and more lines than are read at once.
+		await prisma.supplier.createMany({
+			data: many(501).map((n) => ({ ...of, id: id(n), name: `S${n}` })),
+		});
+		await prisma.product.createMany({
+			data: many(600).map((n) => ({
+				...of,
+				id: id(n),
+				name: `P${n}`,
+				searchText: 'p',
+			})),
+		});
+		const lines = [...many(600).map((n) => [3, n]), [7, 0], [500, 1]] as [
+			number,
+			number,
+		][];
+		await prisma.supplierProduct.createMany({
+			data: lines.map(([s, p]) => ({
+				supplierId: id(s),
+				productId: id(p),
+			})),
+		});
+		const rows = (await t.lines('export/suppliers.csv?locale=de'))
+			.slice(1)
+			.map((l) => l.split(';'));
+		const names = rows.map((r) => r[0]!);
+		// Each supplier in one block.
+		expect(names.filter((n, i) => n !== names[i - 1])).toHaveLength(501);
+		const pairs = rows.filter((r) => r[4]).map((r) => `${r[0]} ${r[4]}`);
+		expect(pairs.sort()).toEqual(
+			lines.map(([s, p]) => `S${s} P${p}`).sort()
+		);
+		expect(rows).toHaveLength(602 + 498);
+	});
+});
+
 describe('the change log', () => {
 	it('tells of suppliers and their articles in words', async () => {
 		const t = await setup();
@@ -1113,6 +1334,7 @@ describe('merging products', () => {
 		const pair = { spaceId: t.spaceId, keepId: keep, dropId: drop };
 		expect(await ok(t.owner, PREVIEW, pair)).toEqual({
 			sharedSuppliers: ['Beide'],
+			batchSuppliers: [],
 		});
 		await ok(t.owner, MERGE, pair);
 		expect(await t.entriesOf({ productId: keep })).toMatchObject([
@@ -1141,6 +1363,7 @@ describe('merging products', () => {
 		const pair = { spaceId: t.spaceId, keepId: keep, dropId: drop };
 		expect(await ok(t.owner, PREVIEW, pair)).toEqual({
 			sharedSuppliers: [],
+			batchSuppliers: [],
 		});
 		await ok(t.owner, MERGE, pair);
 		expect(await t.entriesOf({ productId: keep })).toMatchObject([
@@ -1167,5 +1390,49 @@ describe('merging products', () => {
 		expect(
 			await prisma.lot.findFirst({ where: { productId: keep } })
 		).toMatchObject({ supplierId: nord.id });
+	});
+
+	it('says before which batches lose their supplier', async () => {
+		const t = await setup();
+		const tracking = { tracking: 'batch' };
+		const [keep, drop] = [
+			await t.product('A', tracking),
+			await t.product('B', tracking),
+		];
+		const [nord, sued] = [
+			await t.supplier('Nord'),
+			await t.supplier('Süd'),
+		];
+		for (const [product, lotCode, supplierId] of [
+			[keep, 'L1', nord.id],
+			[drop, 'L1', sued.id],
+			// Nothing gets lost with the same one, or where only one is known.
+			[keep, 'L2', nord.id],
+			[drop, 'L2', nord.id],
+			[keep, 'L3', null],
+			[drop, 'L3', sued.id],
+			[drop, 'L4', sued.id],
+		] as const)
+			await t.receive(product, {
+				lotCode,
+				...(supplierId && { supplierId }),
+			});
+		const pair = { spaceId: t.spaceId, keepId: keep, dropId: drop };
+		expect(await ok(t.owner, PREVIEW, pair)).toEqual({
+			sharedSuppliers: [],
+			batchSuppliers: [{ code: 'L1', keep: 'Nord', drop: 'Süd' }],
+		});
+		await ok(t.owner, MERGE, pair);
+		const lots = await prisma.lot.findMany({
+			where: { productId: keep },
+			include: { supplier: true },
+			orderBy: { code: 'asc' },
+		});
+		expect(lots.map((l) => `${l.code} ${l.supplier?.name}`)).toEqual([
+			'L1 Nord',
+			'L2 Nord',
+			'L3 Süd',
+			'L4 Süd',
+		]);
 	});
 });

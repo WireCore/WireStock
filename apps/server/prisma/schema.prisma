@@ -491,7 +491,8 @@ model Lot {
   code        String       @db.VarChar(64)
   /// The best-before date of the batch; an opened pack may have an earlier one.
   expiresOn   DateTime?    @db.Date
-  /// Who it came from: the first receipt that says so. Also a deleted one.
+  /// Who it came from: the first receipt that says so, or what a manager set.
+  /// Also a deleted one.
   supplierId  String?
   supplier    Supplier?    @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   createdAt   DateTime     @default(now())

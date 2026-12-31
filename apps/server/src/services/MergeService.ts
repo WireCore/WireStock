@@ -68,11 +68,22 @@ async function pairOf(
 /// with the same serial number cannot become one: refused with the numbers.
 async function sharedLots(db: Tx, keepId: string, dropId: string) {
 	const pairs = await db.$queryRaw<
-		{ fromId: string; toId: string; code: string; serial: unknown }[]
+		{
+			fromId: string;
+			toId: string;
+			code: string;
+			serial: unknown;
+			/// The names, only where both have one and they differ.
+			keep: string | null;
+			drop: string | null;
+		}[]
 	>`
 		SELECT d.id AS fromId, k.id AS toId, k.code AS code,
-			(d.kind = 'serial' OR k.kind = 'serial') AS serial
+			(d.kind = 'serial' OR k.kind = 'serial') AS serial,
+			ks.name AS \`keep\`, ds.name AS \`drop\`
 		FROM Lot d JOIN Lot k ON k.productId = ${keepId} AND k.code = d.code
+		LEFT JOIN Supplier ds ON ds.id = d.supplierId AND k.supplierId <> ds.id
+		LEFT JOIN Supplier ks ON ks.id = k.supplierId AND d.supplierId <> ks.id
 		WHERE d.productId = ${dropId} ORDER BY k.code`;
 	const codes = pairs.filter((p) => Number(p.serial)).map((p) => p.code);
 	if (codes.length) {
@@ -91,7 +102,7 @@ export async function mergePreview(
 	dropId: string
 ) {
 	const { keep, drop } = await pairOf(prisma, ownerKey, keepId, dropId);
-	await sharedLots(prisma, keepId, dropId);
+	const lots = await sharedLots(prisma, keepId, dropId);
 	await assertNotInCount(prisma, [keepId, dropId], mayRead, locale);
 	const usage = async (product: typeof keep) => {
 		const where = { productId: product.id };
@@ -118,6 +129,9 @@ export async function mergePreview(
 	});
 	return {
 		sharedSuppliers: shared.map((s) => s.name),
+		batchSuppliers: lots.flatMap(({ code, keep, drop }) =>
+			keep && drop ? { code, keep, drop } : []
+		),
 		keep: a,
 		drop: b,
 		result: {

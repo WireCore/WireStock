@@ -30,6 +30,8 @@ type ShoppingItem {
 	checkedById: ID
 	"Only in the answer of checkShoppingItem with receive: the rows of the product at the location, as BookingResult.stockItems."
 	bookedStockItems: [StockItem!]
+	"As bookedStockItems: BookingResult.keptSuppliers."
+	keptSuppliers: [LotSupplier!]
 	revision: Int!
 }
 

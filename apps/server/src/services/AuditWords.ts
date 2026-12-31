@@ -42,6 +42,7 @@ const TEXTS: Record<
 		image: [added: string, replaced: string, removed: string];
 		linked: [added: string, replaced: string, removed: string];
 		codeUnit: string;
+		lotSupplier: string;
 		sublocations: [string, string];
 		invitedBy: string;
 		counts: Record<string, [string, string]>;
@@ -143,6 +144,7 @@ const TEXTS: Record<
 			'Verknüpfung mit der Produktdatenbank entfernt',
 		],
 		codeUnit: 'Einheit des Codes {x}',
+		lotSupplier: 'Lieferant von {x}',
 		sublocations: ['mit 1 Unterort', 'mit {n} Unterorten'],
 		invitedBy: 'eingeladen von {x}',
 		counts: {
@@ -289,6 +291,7 @@ const TEXTS: Record<
 			'Link to the product database removed',
 		],
 		codeUnit: 'Unit of the code {x}',
+		lotSupplier: 'Supplier of {x}',
 		sublocations: ['with 1 sub-location', 'with {n} sub-locations'],
 		invitedBy: 'invited by {x}',
 		counts: {
@@ -444,6 +447,13 @@ export function auditWords(entry: Entry, locale: ExportLocale) {
 			const code = String(((now ?? old) as Fields).code);
 			return [
 				`${w.codeUnit.replace('{x}', () => code)}: ${unit(old)} → ${unit(now)}`,
+			];
+		}
+		if (field === 'lotSupplier') {
+			const supplier = (v: unknown) => value('', (v as Fields).supplier);
+			const code = String((now as Fields).code);
+			return [
+				`${w.lotSupplier.replace('{x}', () => code)}: ${supplier(old)} → ${supplier(now)}`,
 			];
 		}
 		const whole = old === undefined ? w.added : w.removed;

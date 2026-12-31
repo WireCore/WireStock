@@ -140,6 +140,11 @@ type BookingResult {
 	stockItems: [StockItem!]!
 	"A receipt of a tracked product without lotCode, lotCodes or lotId: it lies in the row without a lot, marked needsReview."
 	lotMissing: Boolean!
+	"""
+	Where lots of the receipt already have another supplier than supplierId names:
+	those they have and keep. Empty: the named one is on all of them.
+	"""
+	keptSuppliers: [LotSupplier!]!
 }
 
 type Changes {
@@ -238,8 +243,9 @@ input BookingInput {
 	lotCodes: [String!]
 	"""
 	Only for receive with a lot: who it came from. Needs the module orders
-	(MODULE_OFF). The first receipt that names one sets it, another one is refused
-	(LOT_SUPPLIER). SUPPLIER_GONE: deleted meanwhile.
+	(MODULE_OFF). A lot that has a supplier keeps it, see
+	BookingResult.keptSuppliers and setLotSupplier. SUPPLIER_GONE: deleted
+	meanwhile.
 	"""
 	supplierId: ID
 	quantity: Decimal

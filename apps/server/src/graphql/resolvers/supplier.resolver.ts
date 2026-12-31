@@ -1,9 +1,11 @@
 import type { Prisma } from '../../generated/prisma/client.js';
+import { changeLotSupplier } from '../../services/LotService.js';
 import { keyOf } from '../../services/ProductService.js';
 import * as SupplierService from '../../services/SupplierService.js';
 import { ErrorCodes } from '../../utils/ErrorCodes.js';
 import type { Context } from '../context.js';
 import { gqlError, requireUser, withHttpErrors } from '../errors.js';
+import { assertLotReadable } from '../policies/lot.policy.js';
 import { assertProductRole } from '../policies/product.policy.js';
 import {
 	assertSupplier,
@@ -131,6 +133,23 @@ export const supplierResolvers = {
 		},
 	},
 	Mutation: {
+		setLotSupplier: async (
+			_: unknown,
+			{
+				spaceId,
+				lotId,
+				supplierId,
+			}: InSpace & { lotId: string; supplierId?: string | null },
+			ctx: Context
+		) => {
+			const { id: userId } = await requireUser(ctx);
+			await assertSuppliers(ctx, spaceId, 'manager');
+			const { lot } = await assertLotReadable(ctx, spaceId, lotId);
+			await withHttpErrors(
+				changeLotSupplier({ userId, spaceId }, lot, supplierId ?? null)
+			);
+			return (await assertLotReadable(ctx, spaceId, lotId)).lot;
+		},
 		createSupplier: async (
 			_: unknown,
 			{

@@ -316,7 +316,7 @@ export async function check(
 			? { ...current, checkedAt: current.removedAt, checkedById: userId }
 			: current;
 	}
-	const { stockItems } = await book(
+	const { stockItems, keptSuppliers } = await book(
 		ctx,
 		{
 			movementId: receive.movementId,
@@ -357,5 +357,6 @@ export async function check(
 	return {
 		...((await find(item.id)) ?? gone()),
 		bookedStockItems: stockItems,
+		keptSuppliers,
 	};
 }

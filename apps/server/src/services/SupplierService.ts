@@ -56,7 +56,7 @@ export async function listSuppliers(
 	visible: Prisma.ProductWhereInput,
 	{ search, ...page }: Page & { search?: string | null }
 ) {
-	const s = search?.trim();
+	const s = search?.normalize('NFC').trim();
 	const rows = await prisma.supplier.findMany({
 		where: { ...live(ownerKey), ...(s && { name: { contains: s } }) },
 		include: withCount(visible),
@@ -128,7 +128,10 @@ function columns(input: SupplierInput) {
 	const address = optionalText(email, 'email', 255);
 	if (address && !isEmail(address)) invalid('Invalid email', 'EMAIL');
 	return {
-		...(name != null && { name: text(name, 'name', 255) }),
+		// One name, however its accents are written.
+		...(name != null && {
+			name: text(name.normalize('NFC'), 'name', 255),
+		}),
 		...(customerNumber !== undefined && {
 			customerNumber: optionalText(customerNumber, 'customerNumber', 255),
 		}),
@@ -273,6 +276,17 @@ const noEntry = {
 	leadTimeDays: null,
 };
 
+type Seen = {
+	orderNumber: string | null;
+	price: Prisma.Decimal | string | null;
+	leadTimeDays: number | null;
+};
+const asSeen = (e: Partial<Seen>) => ({
+	orderNumber: e.orderNumber ?? null,
+	price: e.price == null ? null : new Prisma.Decimal(e.price).toString(),
+	leadTimeDays: e.leadTimeDays ?? null,
+});
+
 /// Assigns the product, or changes the fields present in `input`. The caller may
 /// see prices: only managers get here.
 export async function setEntry(
@@ -284,6 +298,8 @@ export async function setEntry(
 		/// A `Price` scalar string.
 		price?: string | null;
 		leadTimeDays?: number | null;
+		/// The entry as the caller saw it: what changed since is not overwritten.
+		seen?: Partial<Seen> | null;
 	}
 ) {
 	const { supplierId, productId, orderNumber, price, leadTimeDays } = input;
@@ -311,9 +327,18 @@ export async function setEntry(
 		if (!product) invalid('Product is gone', 'PRODUCT_GONE');
 		const pair = { supplierId_productId: { supplierId, productId } };
 		const before = await tx.supplierProduct.findUnique({ where: pair });
+		if (input.seen) {
+			const now = asSeen(before ?? noEntry);
+			const theirs = changed(asSeen(input.seen), now)?.after ?? {};
+			const ours = changed(now, asSeen({ ...now, ...data }))?.after ?? {};
+			if (!before || Object.keys(ours).some((field) => field in theirs))
+				throw conflictError(before && now);
+		}
 		const first =
 			!before &&
-			!(await tx.supplierProduct.count({ where: { productId } }));
+			!(await tx.supplierProduct.count({
+				where: { productId, preferred: true },
+			}));
 		const entry = await tx.supplierProduct.upsert({
 			where: pair,
 			create: { supplierId, productId, ...data, preferred: first },
@@ -394,26 +419,27 @@ export function prefer(
 	});
 }
 
+/// The supplier is a live one of the space's catalog, else SUPPLIER_GONE.
+export async function assertLive(tx: Tx, spaceId: string, id: string) {
+	const found = await tx.supplier.count({
+		where: { id, ...live(await ownerOfSpace(spaceId, tx)) },
+	});
+	if (!found) invalid('Supplier is gone', 'SUPPLIER_GONE');
+}
+
 /// Says who the received lots came from, in the booking that holds the catalog
-/// lock. The first one counts: with another one the number belongs to other
-/// goods, or somebody chose the wrong one.
-export async function setLotSupplier(
+/// lock. A lot that has a supplier keeps it: `keptSuppliers` tells.
+export async function nameSupplier(
 	tx: Tx,
 	spaceId: string,
 	lots: { id: string; supplierId: string | null }[],
 	supplierId: string
 ) {
-	const open = lots.filter((l) => l.supplierId !== supplierId);
-	if (!open.length) return;
+	if (lots.every((l) => l.supplierId === supplierId)) return;
 	await assertModule(tx, spaceId, 'orders');
-	const supplier = await tx.supplier.count({
-		where: { id: supplierId, ...live(await ownerOfSpace(spaceId, tx)) },
-	});
-	if (!supplier) invalid('Supplier is gone', 'SUPPLIER_GONE');
-	if (open.some((l) => l.supplierId))
-		invalid('The lot has another supplier', 'LOT_SUPPLIER');
+	await assertLive(tx, spaceId, supplierId);
 	await tx.lot.updateMany({
-		where: { id: { in: open.map((l) => l.id) } },
+		where: { id: { in: lots.map((l) => l.id) }, supplierId: null },
 		data: { supplierId },
 	});
 }

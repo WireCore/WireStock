@@ -138,6 +138,16 @@ type MergePreview {
 	result: ProductUsage!
 	"Suppliers both products have: the order number, price and lead time of the kept product stay."
 	sharedSuppliers: [String!]!
+	"Batches both products have, from different suppliers: that of the kept product stays."
+	batchSuppliers: [MergedBatch!]!
+}
+
+type MergedBatch {
+	code: String!
+	"Its supplier at the product keepId."
+	keep: String!
+	"Its supplier at the product dropId."
+	drop: String!
 }
 
 "Empty and absent fields stay as they are; at least one must be set."

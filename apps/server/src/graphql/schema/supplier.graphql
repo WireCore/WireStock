@@ -80,6 +80,19 @@ input SupplierProductInput {
 	price: Price
 	"0 to 365."
 	leadTimeDays: Int
+	"""
+	The entry as the client showed it. CONFLICT when a field of this input was
+	changed since, with these fields as current, or when the product is not assigned
+	any more, with current null.
+	"""
+	seen: SeenSupplierProduct
+}
+
+"Absent is null."
+input SeenSupplierProduct {
+	orderNumber: String
+	price: Price
+	leadTimeDays: Int
 }
 
 extend type Space {
@@ -132,8 +145,8 @@ extend type Mutation {
 	"Its products lose it; batches keep its name."
 	deleteSupplier(spaceId: ID!, id: ID!, revision: Int!): Boolean!
 	"""
-	Assigns the product to the supplier, or changes the entry there is. The first
-	supplier of a product becomes the preferred one.
+	Assigns the product to the supplier, or changes the entry there is. A supplier
+	assigned to a product without a preferred one becomes it.
 	"""
 	setSupplierProduct(
 		spaceId: ID!
@@ -151,4 +164,9 @@ extend type Mutation {
 		supplierId: ID!
 		productId: ID!
 	): SupplierProduct!
+	"""
+	Sets, changes or clears (null) who a lot came from; the change log keeps the old
+	one. NOT_FOUND as for lotTrace. SUPPLIER_GONE: not or no longer in the catalog.
+	"""
+	setLotSupplier(spaceId: ID!, lotId: ID!, supplierId: ID): Lot!
 }

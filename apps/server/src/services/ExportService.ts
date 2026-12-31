@@ -451,47 +451,44 @@ export async function exportCsv(args: {
 					...(cursor && { cursor, skip: 1 }),
 				})
 			)) {
-				for (const s of batch) {
-					const own = [
-						s.name,
-						s.customerNumber,
-						s.email,
-						s.leadTimeDays,
-					];
-					let empty = true;
-					for await (const entries of pages((cursor) =>
-						prisma.supplierProduct.findMany({
-							where: { supplierId: s.id, product: productWhere },
-							include: { product: true },
-							orderBy: { id: 'asc' },
-							take: BATCH,
-							...(cursor && { cursor, skip: 1 }),
-						})
-					)) {
-						for (const e of entries) {
-							empty = false;
-							yield line([
-								...own,
-								e.product.name,
-								e.orderNumber,
-								e.leadTimeDays,
-								e.preferred
-									? locale === 'de'
-										? 'ja'
-										: 'yes'
-									: '',
-								...(prices
-									? [f.num(e.price), e.product.baseUnit]
-									: []),
-							]);
-						}
-					}
-					if (empty)
+				const own = new Map(
+					batch.map((s) => [
+						s.id,
+						[s.name, s.customerNumber, s.email, s.leadTimeDays],
+					])
+				);
+				const without = new Set(own.keys());
+				for await (const entries of pages((cursor) =>
+					prisma.supplierProduct.findMany({
+						where: {
+							supplierId: { in: [...own.keys()] },
+							product: productWhere,
+						},
+						include: { product: true },
+						orderBy: [{ supplierId: 'asc' }, { id: 'asc' }],
+						take: BATCH,
+						...(cursor && { cursor, skip: 1 }),
+					})
+				)) {
+					for (const e of entries) {
+						without.delete(e.supplierId);
 						yield line([
-							...own,
-							...Array<null>(prices ? 6 : 4).fill(null),
+							...own.get(e.supplierId)!,
+							e.product.name,
+							e.orderNumber,
+							e.leadTimeDays,
+							e.preferred ? (locale === 'de' ? 'ja' : 'yes') : '',
+							...(prices
+								? [f.num(e.price), e.product.baseUnit]
+								: []),
 						]);
+					}
 				}
+				for (const id of without)
+					yield line([
+						...own.get(id)!,
+						...Array<null>(prices ? 6 : 4).fill(null),
+					]);
 			}
 		} else {
 			const names = new Map<string, string>();

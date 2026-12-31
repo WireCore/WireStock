@@ -49,7 +49,7 @@ import {
 	withCodes,
 } from './ProductService.js';
 import { lockSpace } from './SpaceService.js';
-import { setLotSupplier } from './SupplierService.js';
+import { nameSupplier } from './SupplierService.js';
 
 type Tx = Prisma.TransactionClient;
 type Decimal = Prisma.Decimal;
@@ -1083,8 +1083,13 @@ async function productOf(tx: Tx, userId: string, input: BookingInput) {
 	);
 }
 
-/// The booking's result: the movement and the product's rows at its locations.
-async function resultOf(tx: Tx, movement: Movement) {
+/// The booking's result: the movement, the product's rows at its locations and
+/// the suppliers its lots have instead of the one the receipt named.
+async function resultOf(
+	tx: Tx,
+	movement: Movement,
+	supplierId?: string | null
+) {
 	const locations = [movement.fromLocationId, movement.toLocationId].filter(
 		(id): id is string => id !== null
 	);
@@ -1099,6 +1104,24 @@ async function resultOf(tx: Tx, movement: Movement) {
 			(await tx.product.count({
 				where: { id: movement.productId!, tracking: { not: 'none' } },
 			})) > 0,
+		keptSuppliers: supplierId
+			? await tx.supplier.findMany({
+					where: {
+						id: { not: supplierId },
+						lots: {
+							some: {
+								id: {
+									in: (
+										movement.rowChanges as RowChange[]
+									).flatMap((c) => c.lotId ?? []),
+								},
+							},
+						},
+					},
+					select: { id: true, name: true },
+					orderBy: { name: 'asc' },
+				})
+			: [],
 		stockItems: movement.productId
 			? await tx.stockItem.findMany({
 					where: {
@@ -1279,7 +1302,7 @@ export async function bookIn(
 	const lots = await lotsOf(tx, product, input);
 	const [lot = null] = lots;
 	if (input.supplierId)
-		await setLotSupplier(tx, spaceId, lots, input.supplierId);
+		await nameSupplier(tx, spaceId, lots, input.supplierId);
 	const identify = input.type === 'identify';
 	if (
 		picked &&
@@ -1641,6 +1664,8 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 			occurredAt: input.occurredAt?.toISOString() ?? null,
 		});
 	const payloadHash = hashFor(input.productId ?? null);
+	const result = (tx: Tx, movement: Movement) =>
+		resultOf(tx, movement, input.supplierId);
 	const booking = {
 		...input,
 		// A count made before a number arrived found the goods without one, so
@@ -1654,9 +1679,9 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 		input.spaceId,
 		input.movementId,
 		payloadHash,
-		resultOf,
+		result,
 		async (tx) =>
-			resultOf(tx, await bookIn(tx, userId, booking, payloadHash, link)),
+			result(tx, await bookIn(tx, userId, booking, payloadHash, link)),
 		// A retry through a shopping line names the kept product after a merge,
 		// the stored booking the one it was merged from.
 		input.productId
