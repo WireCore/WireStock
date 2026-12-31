@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as mupdf from 'mupdf';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import prisma from '../src/database.js';
-import type { RowChange } from '../src/services/CountState.js';
+import type { RowChange, StoredRow } from '../src/services/CountState.js';
 import { buildServer } from '../src/server.js';
 import { toolsFor } from '../src/mcp/tools.js';
 import { resetDb } from './helpers/db.js';
@@ -256,6 +256,19 @@ async function setup(
 		close,
 		guest,
 	};
+}
+
+/// The first page of the report of a count.
+async function protocolText(auth: Auth, id: string, locale: string) {
+	const pdf = await app.inject({
+		url: `/api/v1/counts/${id}/protocol.pdf?locale=${locale}`,
+		headers: { authorization: `Bearer ${auth.token}` },
+	});
+	return mupdf.Document.openDocument(pdf.rawPayload, 'application/pdf')
+		.loadPage(0)
+		.toStructuredText('')
+		.asText()
+		.replace(/\s+/g, ' ');
 }
 
 const partsText = (parts: Part[]) =>
@@ -1613,6 +1626,55 @@ describe('stock counts', () => {
 		}
 	);
 
+	// The rows tie by date, so their random ids decide which one it takes.
+	it.each([
+		['without a date', 7, 0],
+		['with a date', 9, 2],
+	])(
+		'a late withdrawal of the batch that takes the row %s is right or marked',
+		async (first, left, marked) => {
+			const t = await countedPile();
+			await t.count('6', { countedAt: at(-20) });
+			const dated = { expiresOn: new Date(JAN) };
+			const { id } = await prisma.stockItem.findFirstOrThrow({
+				where: dated,
+			});
+			await t.book('adjust', '4', { stockItemId: id });
+			await t.close();
+			for (const [where, firstOne] of [
+				[dated, first === 'with a date'],
+				[{ expiresOn: null }, first === 'without a date'],
+			] as const)
+				await prisma.stockItem.updateMany({
+					where,
+					data: {
+						id: `${firstOne ? '0' : 'f'}0000000-0000-4000-8000-000000000000`,
+					},
+				});
+			await t.book('consume', '2', {
+				lotId: t.lotId,
+				occurredAt: at(-40),
+			});
+			expect(await t.left()).toBe(left);
+			expect(await toCheck()).toBe(marked);
+		}
+	);
+
+	it('a line that is only reported counts as a difference in the report too', async () => {
+		const t = await countedPile();
+		await t.count('8', { countedAt: at(-20) });
+		const { id: stockItemId } = await prisma.stockItem.findFirstOrThrow({
+			where: { expiresOn: null },
+		});
+		await t.book('adjust', '7', { stockItemId });
+		await t.close();
+		const { id, differences } =
+			await prisma.countSession.findFirstOrThrow();
+		expect(differences).toBe(0);
+		const text = await protocolText(t.owner, id, 'de');
+		expect(text).toContain('Differenzen: 1, nicht gebucht: 1');
+	});
+
 	it.each([false, true])(
 		'a late withdrawal sent twice, the count closed by an earlier version: %s',
 		async (old) => {
@@ -1933,18 +1995,7 @@ describe('stock counts', () => {
 			['de', ['nicht gebucht: 1', 'nicht alles gebucht', 'neu zählen']],
 			['en', ['not booked: 1', 'not all of it booked', 'count again']],
 		] as const) {
-			const pdf = await app.inject({
-				url: `/api/v1/counts/${id}/protocol.pdf?locale=${locale}`,
-				headers: { authorization: `Bearer ${t.owner.token}` },
-			});
-			const text = mupdf.Document.openDocument(
-				pdf.rawPayload,
-				'application/pdf'
-			)
-				.loadPage(0)
-				.toStructuredText('')
-				.asText()
-				.replace(/\s+/g, ' ');
+			const text = await protocolText(t.owner, id, locale);
 			for (const part of texts) expect(text).toContain(part);
 		}
 	});
@@ -4063,6 +4114,7 @@ describe('for any order of bookings', () => {
 			let doubled = 0;
 			let latePiles = 0;
 			let setPiles = 0;
+			let openPiles = 0;
 			for (let i = 0; i < 200; i++) {
 				const here = pick(places);
 				const there = places.find((p) => p !== here)!;
@@ -4158,7 +4210,8 @@ describe('for any order of bookings', () => {
 						}
 					// Just before this count, or before some earlier ones too.
 					const old = random(2) === 1;
-					const before = old ? at(-1) : at(0);
+					const justBefore = at(0);
+					const before = old ? at(-1) : justBefore;
 					const id = await t.start([here]);
 					const rows =
 						type === 'countRows' || type === 'countPiles'
@@ -4283,20 +4336,43 @@ describe('for any order of bookings', () => {
 						expect(_sum.quantity?.toNumber()).toBe(held.get(here));
 					}
 					if (piles.size) {
-						// Made before the count, arrives after it: of a pile that
-						// was counted, so nothing changes.
-						const lotId = pick([...piles.keys()]);
+						// Made before the count, arrives after it. Of a pile that
+						// was counted and booked, so nothing changes; where closing
+						// only reported the difference it counts, but not in the
+						// row somebody set by hand.
+						const { rows: closed } =
+							await prisma.countLine.findFirstOrThrow({
+								where: { sessionId: id },
+							});
+						const open = (closed as StoredRow[]).find(
+							(r) => r.withheld
+						);
+						const lotId = open?.lotId ?? pick([...piles.keys()]);
 						const { code } = await prisma.lot.findUniqueOrThrow({
 							where: { id: lotId },
 						});
 						const late = random(2) ? 'receive' : 'consume';
-						await t.book(late, '1', {
+						const { movement } = await t.book(late, '1', {
 							locationId: here,
-							occurredAt: before,
+							// An earlier count may have booked that pile.
+							occurredAt: open ? justBefore : before,
 							...(late === 'receive'
 								? { lotCode: code }
 								: { lotId }),
 						});
+						const { rowChanges } =
+							await prisma.movement.findUniqueOrThrow({
+								where: { id: movement.id },
+							});
+						for (const c of rowChanges as RowChange[])
+							if (
+								open &&
+								!c.openedOn &&
+								c.expiresOn !== day(row!.expiresOn)
+							) {
+								add(here, Number(c.delta));
+								openPiles++;
+							}
 						latePiles++;
 					}
 					if (type !== 'countLate') continue;
@@ -4453,6 +4529,7 @@ describe('for any order of bookings', () => {
 				expect(doubled).toBeGreaterThan(0);
 				expect(latePiles).toBeGreaterThan(0);
 				expect(setPiles).toBeGreaterThan(0);
+				expect(openPiles).toBeGreaterThan(0);
 			}
 			const keys = rows.map((r) =>
 				keyOf({

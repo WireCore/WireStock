@@ -1580,6 +1580,21 @@ export async function bookIn(
 					new Decimal(c.delta).gt(0)
 			);
 			unclear.push(...(open ? [late.change, ...surplus] : surplus));
+			// The withdrawal named no row, so it may have been another one than
+			// the one set by hand it took from.
+			if (late.byHand && !picked && !input.lotIds) {
+				const could = await tx.stockItem.findMany({
+					where: {
+						productId: product.id,
+						locationId: late.change.locationId,
+						quantity: { gt: 0 },
+						...(lot && { lotId: lot.id }),
+						...(input.expiresOn && expiring(input.expiresOn)),
+					},
+				});
+				if (late.change.delta.startsWith('-') && could.length > 1)
+					unclear.push(...could.map((r) => changeOf(r, r.quantity)));
+			}
 		}
 		unclear.push(
 			...(await unsettled(

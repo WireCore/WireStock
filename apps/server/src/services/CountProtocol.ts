@@ -163,7 +163,7 @@ export async function protocolPdf(
 			t.sum(
 				session.countedLines,
 				session.totalLines,
-				session.differences
+				lines.filter((l) => differs(l) || l.withheld).length
 			),
 			...(notBooked ? [t.notBooked(notBooked)] : []),
 		].join(', '),

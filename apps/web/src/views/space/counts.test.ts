@@ -553,7 +553,7 @@ const reported = (correction: string) =>
 		rows: [row('10', '8', undefined, correction)],
 	});
 const NOT_BOOKED =
-	'For 1 product the stock still differs from the count, as it was changed by hand afterwards. The count does not book that: count the product there again.';
+	'In 1 line the stock still differs from the count, as it was changed by hand afterwards. The count does not book that: count again there.';
 
 it.each([
 	['nothing', '0', 'Nothing is booked.', 'Close', 'Not booked: the stock'],

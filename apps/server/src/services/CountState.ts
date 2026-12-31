@@ -786,7 +786,8 @@ export async function countsSince(
 /// somebody counted. `namedId` is the product the booking names, `productId`
 /// the one it was merged into since: a count of that one says something about
 /// the other only if it was made after the merge. `named`: the count named this
-/// row, it did not count several as a sum.
+/// row, it did not count several as a sum. `byHand`: the count booked nothing
+/// there, only whoever set the row since saw the booking.
 ///
 /// shortcut: after two merges in a row (A into B, then B into C) A only knows
 /// C and the time of its own merge, so counts of B, or of C between the two, are
@@ -799,23 +800,35 @@ export async function alreadyCounted(
 	productId: string,
 	at: Date,
 	changes: RowChange[]
-): Promise<{ change: RowChange; count: CountEntry; named: boolean }[]> {
+): Promise<
+	{
+		change: RowChange;
+		count: CountEntry;
+		named: boolean;
+		byHand: boolean;
+	}[]
+> {
 	const counts = await countsSince(tx, namedId, productId, at, changes, [
 		'closed',
 	]);
-	const found: { change: RowChange; count: CountEntry }[] = [];
+	const found: {
+		change: RowChange;
+		count: CountEntry;
+		byHand: boolean;
+	}[] = [];
 	for (const change of changes) {
 		for (const count of counts.filter((c) => covers(c, change))) {
 			// It booked nothing there, but an earlier one may have. Who set the
 			// row by hand since saw the booking too.
-			if (await wasWithheld(tx, count, change)) {
+			const byHand = await wasWithheld(tx, count, change);
+			if (byHand) {
 				const { locationId } = change;
 				const place = { productId, locationId };
 				const rows = await rowsSince(tx, spaceId, place, at);
 				const row = rows.find((r) => rowKey(r) === rowKey(change));
 				if (!row?.later) continue;
 			}
-			found.push({ change, count });
+			found.push({ change, count, byHand });
 			break;
 		}
 	}
@@ -836,9 +849,10 @@ export async function alreadyCounted(
 	);
 	return late
 		.filter((_, i) => !missed.at(i))
-		.map(({ change, count }) => ({
+		.map(({ change, count, byHand }) => ({
 			change,
 			count,
+			byHand,
 			named: namesRow(
 				(count.rows as CountedRow[] | null)?.filter((r) => !r.allLots),
 				change
