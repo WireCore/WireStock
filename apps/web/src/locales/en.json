@@ -1048,7 +1048,7 @@
 			"NOT_TRACKED": "The item is not tracked by such numbers",
 			"TRACK_NEW": "New item without tracking. Go back and switch on “Track new items by batch or serial number”",
 			"LOT_BOTH": "Batch and serial numbers do not go together in one line",
-			"LOT_NEEDED": "There is stock with numbers here that the file does not name completely; the quantity would come on top. Add the missing numbers in the file, or choose Add to stock or Skip",
+			"LOT_NEEDED": "There is stock with numbers here that no imported line names; the quantity would come on top. Add them in the file, or choose Add to stock or Skip",
 			"LOT_DATE": "The batch or device has another best-before date",
 			"MODULE_OFF": "The module for new numbers is off in this space",
 			"SERIAL_COUNT": "The number of serial numbers does not match the quantity",

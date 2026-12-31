@@ -1673,8 +1673,7 @@ async function apply(
 					lotCodes,
 					quantity: '0',
 					unitId: null,
-					openedOn: undefined,
-					expiresOn: undefined,
+					expiresOn: null,
 				})
 			: new Decimal(0);
 	const booked =
