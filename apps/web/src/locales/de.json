@@ -167,6 +167,7 @@
 			"ORDER_DUPLICATE": "Ein Artikel steht zweimal in der Bestellung.",
 			"ORDER_STORED": "Diese Bestellung ist schon gespeichert.",
 			"ORDER_NOT_DRAFT": "Die Bestellung ist schon bestellt und lässt sich nicht mehr ändern.",
+			"ORDER_NOTHING_CAME": "Zu dieser Bestellung ist noch nichts gekommen, und es bliebe nichts offen. Sie lässt sich stattdessen stornieren, das macht ein Verwalter.",
 			"ORDER_NOT_OPEN": "Die Bestellung lässt sich nicht mehr stornieren: Es ist schon Ware da, oder sie ist nicht offen.",
 			"ON_ORDER": "Der Artikel ist bestellt und noch nicht geliefert. Storniere zuerst die Bestellung oder warte die Lieferung ab.",
 			"ORDER_NOT_PLACED": "Zu dieser Bestellung lässt sich nichts einbuchen: Sie ist noch ein Entwurf oder storniert.",
@@ -1521,6 +1522,9 @@
 		"courseTitle": "Verlauf",
 		"course": {
 			"created": "Angelegt",
+			"received": "Wareneingang",
+			"closed": "Rest nicht mehr erwartet",
+			"reopened": "Rest wieder erwartet",
 			"ordered": "Bestellt",
 			"cancelled": "Storniert"
 		}
@@ -1559,7 +1563,7 @@
 		"refused": "Es wurde nichts gebucht. Prüfe die Position „{name}“.",
 		"overTitle": "Mehr einbuchen, als offen ist?",
 		"overItem": "{name}: {amount} eingegangen, offen {open}",
-		"overText": "{items}. Es wird so gebucht und am Eingang vermerkt.",
+		"overText": "{items}. Es wird so gebucht. Was über die bestellte Menge geht, wird am Eingang vermerkt.",
 		"overYes": "Trotzdem einbuchen",
 		"changedTitle": "Inzwischen wurde zu dieser Bestellung gebucht",
 		"changed": "Offen ist jetzt: {items}. Es wurde nichts gebucht, deine Eingaben stehen noch hier.",

@@ -167,6 +167,7 @@
 			"ORDER_DUPLICATE": "A product is in the order twice.",
 			"ORDER_STORED": "This order is saved already.",
 			"ORDER_NOT_DRAFT": "The order has been placed already and cannot be changed any more.",
+			"ORDER_NOTHING_CAME": "Nothing has arrived for this order yet, and nothing would stay open. It can be cancelled instead, which a manager does.",
 			"ORDER_NOT_OPEN": "The order cannot be cancelled any more: goods have arrived, or it is not open.",
 			"ON_ORDER": "The product is on order and has not arrived yet. Cancel the order first or wait for the delivery.",
 			"ORDER_NOT_PLACED": "Nothing can be received for this order: it is still a draft, or it was cancelled.",
@@ -1521,6 +1522,9 @@
 		"courseTitle": "History",
 		"course": {
 			"created": "Created",
+			"received": "Goods received",
+			"closed": "Rest no longer expected",
+			"reopened": "Rest expected again",
 			"ordered": "Ordered",
 			"cancelled": "Cancelled"
 		}
@@ -1559,7 +1563,7 @@
 		"refused": "Nothing was booked. Check the item “{name}”.",
 		"overTitle": "Receive more than is open?",
 		"overItem": "{name}: {amount} received, {open} open",
-		"overText": "{items}. It is booked like this and noted on the receipt.",
+		"overText": "{items}. It is booked like this. What goes beyond the ordered amount is noted on the receipt.",
 		"overYes": "Receive anyway",
 		"changedTitle": "Something was received for this order meanwhile",
 		"changed": "Open now: {items}. Nothing was booked, your input is still here.",

@@ -1,5 +1,12 @@
 <script setup lang="ts">
-	import { computed, inject, ref, shallowRef, watch } from 'vue';
+	import {
+		type Component,
+		computed,
+		inject,
+		ref,
+		shallowRef,
+		watch,
+	} from 'vue';
 	import { useI18n } from 'vue-i18n';
 	import { RouterLink, useRoute, useRouter } from 'vue-router';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
@@ -8,7 +15,9 @@
 		CircleX,
 		FilePlus,
 		FileText,
+		PackageCheck,
 		PackagePlus,
+		PackageX,
 		ShoppingCart,
 		Trash2,
 	} from '@lucide/vue';
@@ -29,7 +38,7 @@
 	import TabularNum from '../../components/TabularNum.vue';
 	import { cards } from '../../lib/counts';
 	import { errorText } from '../../lib/errorText';
-	import { gql } from '../../lib/graphql';
+	import { gql, type GqlError } from '../../lib/graphql';
 	import { useLeaveGuard } from '../../lib/leaveGuard';
 	import { byLot, dayText } from '../../lib/lots';
 	import {
@@ -201,8 +210,10 @@
 				confirmLabel: t('orders.cancel'),
 				cancelLabel: t('orders.keep'),
 			})
-		)
+		) {
+			close.reset();
 			cancel.mutate();
+		}
 	}
 	const canCancel = computed(
 		() =>
@@ -254,6 +265,17 @@
 			{ label: t('stock.note'), text: o.note },
 		].map((f) => ({ ...f, text: f.text || '–' }));
 	});
+	const noteText = (r: Receipt) =>
+		r.deliveryNote
+			? t('receipts.note', { number: r.deliveryNote })
+			: t('receipts.noNote');
+	type Event = {
+		at?: string | null;
+		by?: { name: string } | null;
+		key: string;
+		icon: Component;
+		more?: string;
+	};
 	const course = computed(() => {
 		const o = order.value!;
 		return [
@@ -263,6 +285,20 @@
 				key: 'cancelled',
 				icon: CircleX,
 			},
+			...o.closings.map((c) => ({
+				at: c.at,
+				by: c.user,
+				key: c.closed ? 'closed' : 'reopened',
+				icon: c.closed ? PackageX : PackagePlus,
+				more: c.lines.join(', '),
+			})),
+			...o.receipts.map((r) => ({
+				at: r.createdAt,
+				by: r.user,
+				key: 'received',
+				icon: PackageCheck,
+				more: noteText(r),
+			})),
 			{
 				at: o.orderedAt,
 				by: o.orderedBy,
@@ -275,22 +311,30 @@
 				key: 'created',
 				icon: FilePlus,
 			},
-		].flatMap(({ at, by, key, icon }) =>
-			at
-				? [
-						{
-							time: dateTimeText(at, locale.value),
-							datetime: at,
-							icon,
-							title: t(`orders.course.${key}`),
-							description: by?.name || undefined,
-						},
-					]
-				: []
-		);
+		]
+			.flatMap(({ at, by, key, icon, more }: Event) =>
+				at
+					? [
+							{
+								time: dateTimeText(at, locale.value),
+								datetime: at,
+								icon,
+								title: t(`orders.course.${key}`),
+								description:
+									[by?.name, more]
+										.filter(Boolean)
+										.join(', ') || undefined,
+							},
+						]
+					: []
+			)
+			.sort((a, b) => Date.parse(b.datetime) - Date.parse(a.datetime));
 	});
 
 	const rowId = (l: OrderLine) => l.id;
+	/// Without headers on phones, a dash would say nothing.
+	const unpriced = (l: OrderLine) =>
+		l.price == null ? 'max-sm:hidden!' : '';
 	const columns = computed<DataTableColumn<OrderLine>[]>(() => [
 		{
 			id: 'name',
@@ -316,14 +360,15 @@
 					{
 						id: 'price',
 						header: t('suppliers.price'),
-						cellClass: 'max-sm:row-start-4 sm:whitespace-nowrap',
+						cellClass: (l: OrderLine) =>
+							`max-sm:row-start-4 sm:whitespace-nowrap ${unpriced(l)}`,
 					},
 					{
 						id: 'sum',
 						header: t('orders.sum'),
 						align: 'end' as const,
-						cellClass:
-							'max-sm:row-start-4 max-sm:col-start-2 whitespace-nowrap',
+						cellClass: (l: OrderLine) =>
+							`max-sm:row-start-4 max-sm:col-start-2 whitespace-nowrap ${unpriced(l)}`,
 					},
 				]
 			: []),
@@ -429,9 +474,26 @@
 			<Alert v-if="missed" status="warn" data-testid="order-missed">{{
 				t('orders.missed', missed)
 			}}</Alert>
-			<Alert v-if="actionError" status="danger">{{
-				errorText(actionError)
-			}}</Alert>
+			<Alert v-if="actionError" status="danger"
+				>{{ errorText(actionError) }}
+				<template
+					v-if="
+						canCancel &&
+						(close.error.value as GqlError | null)?.reason ===
+							'ORDER_NOTHING_CAME'
+					"
+					#actions
+				>
+					<Button
+						variant="outline"
+						size="sm"
+						:disabled="cancel.isPending.value"
+						data-testid="order-cancel-instead"
+						@click="askCancel"
+						>{{ t('orders.cancel') }}</Button
+					>
+				</template></Alert
+			>
 			<template v-if="editable">
 				<OrderEditor
 					v-if="editing"
@@ -603,13 +665,7 @@
 										<TabularNum
 											:text="`${t('receipts.receivedOn')} ${dayText(r.receivedOn)}`"
 										/>,
-										{{
-											r.deliveryNote
-												? t('receipts.note', {
-														number: r.deliveryNote,
-													})
-												: t('receipts.noNote')
-										}}
+										{{ noteText(r) }}
 									</p>
 									<p class="text-[13px] text-muted">
 										{{ r.user.name }},

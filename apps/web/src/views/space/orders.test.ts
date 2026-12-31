@@ -147,6 +147,7 @@ const makeOrder = (more: object = {}) => ({
 	total: '57.60' as string | null,
 	unpricedLines: 0 as number | null,
 	receipts: [],
+	closings: [],
 	revision: 3,
 	...more,
 });

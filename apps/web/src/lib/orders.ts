@@ -147,6 +147,14 @@ export const orderQuery = graphql(`
 					}
 				}
 			}
+			closings {
+				at
+				user {
+					name
+				}
+				closed
+				lines
+			}
 			revision
 		}
 	}
@@ -355,8 +363,9 @@ export type ReceiveRow = {
 /// The amount as the API takes it, '0' for none; null when it is no number.
 export const typedQuantity = (row: ReceiveRow) =>
 	row.text.trim() ? parseQuantity(row.text) : '0';
-/// The same in base units.
+/// The same in base units. Of a deleted product nothing can be received.
 export function baseOf(row: ReceiveRow, line: OrderLine) {
+	if (line.gone) return 0;
 	const q = typedQuantity(row);
 	return q === null
 		? null

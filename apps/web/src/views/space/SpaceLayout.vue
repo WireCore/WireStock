@@ -291,7 +291,8 @@
 </script>
 
 <template>
-	<Alert v-if="error || (data && !space)" status="danger">{{
+	<!-- A reload that fails must not take the page below, with what is typed. -->
+	<Alert v-if="data ? !space : error" status="danger">{{
 		t('errors.NOT_FOUND')
 	}}</Alert>
 	<div v-else-if="space" class="flex flex-col gap-4">

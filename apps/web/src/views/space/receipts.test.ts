@@ -147,6 +147,7 @@ const makeOrder = (more: object = {}) => ({
 	total: null,
 	unpricedLines: null,
 	receipts: [] as object[],
+	closings: [] as object[],
 	revision: 3,
 	...more,
 });
@@ -210,7 +211,7 @@ async function open(path = '/s/s1/orders/o1/receive') {
 		},
 	});
 	await flushPromises();
-	return { router, wrapper };
+	return { router, wrapper, queryClient };
 }
 
 beforeEach(() => {
@@ -440,6 +441,84 @@ it('a receipt that is booked already is named, and not sent again', async () => 
 	expect(received()).toHaveLength(1);
 });
 
+it.each([
+	['Order', ['orders']],
+	['Space', ['space']],
+])(
+	'a reload of the %s that fails keeps what is typed',
+	async (name, queryKey) => {
+		order.lines = [line('Fish', { tracking: 'batch' })];
+		const { wrapper, queryClient } = await open();
+		await type('receive-amount', '7');
+		wrapper.getComponent(Autocomplete).vm.$emit('update:modelValue', 'L1');
+		await flushPromises();
+		const calls = sent(name).length;
+		Object.assign(state.answers, {
+			[name]: () => {
+				throw new Error('offline');
+			},
+		});
+		await queryClient.invalidateQueries({ queryKey });
+		await flushPromises();
+		expect(sent(name).length).toBeGreaterThan(calls);
+		await submit();
+		expect(received()[0]!.lines).toMatchObject([
+			{ quantity: '7', lotCode: 'L1' },
+		]);
+	}
+);
+
+it('a product deleted meanwhile is not sent and says why', async () => {
+	const { queryClient } = await open();
+	order.lines[0] = line('Breaker', { gone: true });
+	await queryClient.invalidateQueries({ queryKey: ['orders'] });
+	await flushPromises();
+	expect(get('receive-line').text()).toContain(t('receipts.gone'));
+	expect(text('receive-submit')).toBe('Receive 1 item');
+	expect(text('receive-remains')).toContain('30 pcs Breaker stay open');
+	await submit();
+	expect(received()[0]!.lines.map((l) => l.lineId)).toEqual(['l-Cable']);
+});
+
+it('after a lost answer the unchanged form sends the same again, without a question', async () => {
+	const { router, queryClient } = await open();
+	await type('receive-amount', '20');
+	await click('receive-close');
+	state.errors = [{ message: 'Failed to fetch' }];
+	await submit();
+	expect(has('receive-problem')).toBe(true);
+	// It was booked all the same.
+	order = makeOrder({
+		status: 'delivered',
+		lines: [
+			line('Breaker', { received: '20', open: '0', closed: true }),
+			cable({ received: '100', open: '0' }),
+		],
+	});
+	await queryClient.invalidateQueries({ queryKey: ['orders'] });
+	await flushPromises();
+	expect(text('receive-open')).toBe('0 pcs open');
+	await submit();
+	expect(confirm).not.toHaveBeenCalled();
+	const [first, second] = received();
+	expect(first!.closeLineIds).toEqual(['l-Breaker']);
+	expect(second).toEqual(first);
+	expect(router.currentRoute.value.name).toBe('space-order');
+});
+
+it('after a lost answer a changed form is a new request', async () => {
+	await open();
+	state.errors = [{ message: 'Failed to fetch' }];
+	await submit();
+	await type('receive-amount', '31');
+	await submit();
+	expect(confirm).toHaveBeenCalledTimes(1);
+	expect(received()[1]!.lines[0]).toMatchObject({
+		quantity: '31',
+		over: true,
+	});
+});
+
 it('a code goes to its line and changes no amount', async () => {
 	order.lines.push(line('Done', { received: '30', open: '0' }));
 	state.answers.LookupCode = ({ code }) => ({
@@ -576,4 +655,72 @@ it('the order shows what came and what is not expected any more', async () => {
 		{ lineIds: ['l-Cable'], closed: false, revision: 3 },
 		{ lineIds: null, closed: true },
 	]);
+});
+
+it.each(['member', 'manager'])(
+	'an order of which nothing came is cancelled instead (%s)',
+	async (as) => {
+		role = as;
+		await open('/s/s1/orders/o1');
+		state.errors = [{ code: 'VALIDATION', reason: 'ORDER_NOTHING_CAME' }];
+		await click('line-close');
+		expect(body.text()).toContain(t('errors.reasons.ORDER_NOTHING_CAME'));
+		expect(has('order-cancel-instead')).toBe(as === 'manager');
+		if (as === 'member') return;
+		await click('order-cancel-instead');
+		expect(sent('CancelOrder')).toEqual([
+			{ spaceId: 's1', id: 'o1', revision: 3 },
+		]);
+		expect(body.text()).not.toContain(
+			t('errors.reasons.ORDER_NOTHING_CAME')
+		);
+	}
+);
+
+it('the course shows receipts and what was closed, the newest first', async () => {
+	order = makeOrder({
+		status: 'partial',
+		receipts: [
+			{
+				id: 'r1',
+				user: { name: 'Sophie' },
+				createdAt: '2026-12-22T08:00:00Z',
+				receivedOn: '2026-12-22',
+				deliveryNote: '55201',
+				positions: [],
+			},
+		],
+		closings: [true, false].map((closed, i) => ({
+			closed,
+			at: `2026-12-2${3 + i}T08:00:00Z`,
+			user: { name: 'Ben' },
+			lines: ['Cable'],
+		})),
+	});
+	await open('/s/s1/orders/o1');
+	const course = text('order-course');
+	expect(course).toContain('Ben, Cable');
+	expect(course).toContain('Sophie, Delivery note 55201');
+	const places = ['reopened', 'closed', 'received', 'ordered', 'created'].map(
+		(key) => course.indexOf(t(`orders.course.${key}`))
+	);
+	expect(places).not.toContain(-1);
+	expect(places).toEqual([...places].sort((a, b) => a - b));
+});
+
+it('a line without a price has no lone dashes on phones', async () => {
+	const answer = state.answers.Space!;
+	state.answers.Space = (vars) => {
+		const { space } = answer(vars) as { space: object };
+		return { space: { ...space, canSeePrices: true } };
+	};
+	order.lines = [line('Breaker', { price: '2', sum: '60' }), cable()];
+	await open('/s/s1/orders/o1');
+	const hidden = body.findAll('tbody tr').map((row) =>
+		row
+			.findAll('td')
+			.filter((cell) => cell.classes('max-sm:hidden!'))
+			.map((cell) => cell.text())
+	);
+	expect(hidden).toEqual([[], ['–', '–']]);
 });

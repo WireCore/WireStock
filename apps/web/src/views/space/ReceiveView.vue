@@ -154,9 +154,7 @@
 	const amount = (n: number, line: OrderLine) =>
 		formatQuantity(n, line.baseUnit, locale.value);
 	const arrived = computed(() =>
-		rows.value.filter(
-			(r) => typedQuantity(r) === null || Number(typedQuantity(r))
-		)
+		rows.value.filter((r) => baseOf(r, lineOf(r)) !== 0)
 	);
 	/// What is still missing after this, unless it is not expected any more.
 	const rests = computed(() =>
@@ -177,35 +175,39 @@
 	const future = computed(
 		() => !!receivedOn.value && receivedOn.value > today
 	);
+	const inputOf = (over: string[]) => ({
+		id,
+		deliveryNote: deliveryNote.value.trim() || null,
+		// Today is what the space calls so.
+		receivedOn: receivedOn.value === today ? null : receivedOn.value,
+		lines: arrived.value.map((row) => ({
+			lineId: row.lineId,
+			open: lineOf(row).open,
+			quantity: typedQuantity(row)!,
+			inUnit: row.inUnit,
+			over: over.includes(row.lineId),
+			locationId: row.locationId,
+			expiresOn: row.expiresOn,
+			...forms.get(row.lineId)!.input(),
+		})),
+		closeLineIds: rests.value
+			.filter((r) => r.row.close)
+			.map((r) => r.row.lineId),
+	});
+	type Sent = { form: string; input: ReturnType<typeof inputOf> };
+	/// Sent without an answer: it may be booked, and what is open may have
+	/// changed by it, so the unchanged form sends the same again.
+	let unanswered: Sent | undefined;
 	const checked = ref(false);
 	const problem = ref('');
 	/// The open amounts after a refusal because they had changed.
 	const changed = ref('');
 	const save = useMutation({
-		mutationFn: (over: string[]) =>
+		mutationFn: ({ input }: Sent) =>
 			gql(receiveOrderMutation, {
 				spaceId: space.id,
 				id: orderId,
-				input: {
-					id,
-					deliveryNote: deliveryNote.value.trim() || null,
-					// Today is what the space calls so.
-					receivedOn:
-						receivedOn.value === today ? null : receivedOn.value,
-					lines: arrived.value.map((row) => ({
-						lineId: row.lineId,
-						open: lineOf(row).open,
-						quantity: typedQuantity(row)!,
-						inUnit: row.inUnit,
-						over: over.includes(row.lineId),
-						locationId: row.locationId,
-						expiresOn: row.expiresOn,
-						...forms.get(row.lineId)!.input(),
-					})),
-					closeLineIds: rests.value
-						.filter((r) => r.row.close)
-						.map((r) => r.row.lineId),
-				},
+				input,
 			}),
 		onSuccess: async ({ receiveOrder }) => {
 			leaving.value = true;
@@ -215,7 +217,8 @@
 				void queryClient.invalidateQueries({ queryKey });
 			await router.push(toOrder);
 		},
-		onError: async (e: GqlError) => {
+		onError: async (e: GqlError, sent) => {
+			unanswered = e.reason ? undefined : sent;
 			const line = order.value!.lines.find((l) => l.id === e.lineId);
 			if (e.reason === 'LOCATION_GONE')
 				void queryClient.invalidateQueries({ queryKey: ['locations'] });
@@ -255,6 +258,10 @@
 	async function submit() {
 		if (save.isPending.value || stored.value) return;
 		problem.value = changed.value = '';
+		if (unanswered?.form === typed()) {
+			save.mutate(unanswered);
+			return;
+		}
 		checked.value = true;
 		if (!arrived.value.length) {
 			problem.value = t('receipts.nothing');
@@ -297,7 +304,7 @@
 			}))
 		)
 			return;
-		save.mutate(over.map((o) => o.id));
+		save.mutate({ form: typed(), input: inputOf(over.map((o) => o.id)) });
 	}
 
 	const code = ref('');
@@ -354,7 +361,7 @@
 		</div>
 		<Alert v-if="error" status="danger">{{ errorText(error) }}</Alert>
 		<Alert
-			v-else-if="order && !possible"
+			v-if="order && !possible"
 			status="info"
 			data-testid="receive-not"
 			>{{ t('errors.reasons.ORDER_NOT_PLACED') }}</Alert

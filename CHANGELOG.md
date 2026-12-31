@@ -66,8 +66,9 @@ All notable changes to WireStock. The format follows
   line; batches, best-before dates and serial numbers are asked for as usual, and
   batches get the supplier of the order. More than is open is booked after a question
   and noted. What is not coming any more is closed for one line or for all, and can be
-  expected again; the proposal and the shopping list follow. The order lists its
-  receipts; history, batches, change log and exports name supplier and delivery note.
+  expected again; the proposal and the shopping list follow. An order of which nothing
+  arrived is cancelled instead. The order lists its receipts, and its course shows
+  them and what was closed; history, batches, change log and exports name supplier and delivery note.
   Goods on open orders can be received with the module off.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
@@ -90,8 +91,8 @@ All notable changes to WireStock. The format follows
   export `orders.csv` with one line per article, both also with the module off.
   `LowStock.suggestedQuantity` leaves out what is on order, `LowStock.inDrafts`
   names what is in drafts, and `removeShoppingItem` takes `ordered`.
-- API: `receiveOrder` and `closeOrderLines`; `PurchaseOrder.receipts`,
-  `PurchaseOrderLine.open`, `stockUnit`, `tracking`, `shelfLifeDays` and
+- API: `receiveOrder` and `closeOrderLines`; `PurchaseOrder.receipts`
+  and `closings`, `PurchaseOrderLine.open`, `stockUnit`, `tracking`, `shelfLifeDays` and
   `suggestedLocationId`, `Movement.receipt` and `Movement.unitPrice` (null without
   `Space.canSeePrices`). `movements.csv` gets the columns order, supplier and delivery
   note once a space has receipts, for those who see prices also the net price;
