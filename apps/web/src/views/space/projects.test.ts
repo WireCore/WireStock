@@ -397,37 +397,168 @@ describe('the field of a withdrawal', () => {
 		}
 	);
 
-	describe('typed while the field keeps the focus', () => {
+	// What the combobox tells in a browser: every new text, first as the one
+	// shown, a typed one also as the search. A value only when it changes.
+	describe('on every way through the field', () => {
+		const LIME = 'Lime Court, P-118';
+		async function shows(value: string) {
+			field().vm.$emit('inputValueChange', value);
+			await flushPromises();
+		}
 		async function type(value: string) {
+			await shows(value);
 			field().vm.$emit('filterChange', value);
 			await flushPromises();
 		}
-		it('refuses a text, also in place of a chosen project', async () => {
-			await takeOn();
-			await type('Clin');
+		const refuse = async () => {
 			await click('book-submit');
 			expect(inputs('Book')).toHaveLength(0);
-			expect(body.text()).toContain(
-				t('projects.notChosen', { text: 'Clin' })
-			);
-			await choose('p2');
-			await click('book-submit');
-			expect(inputs('Book')).toMatchObject([{ projectId: 'p2' }]);
-		});
+		};
+		const last = () => click('project-last');
 
-		it('books without a project once it is emptied', async () => {
+		it.each<[string, string | undefined, () => Promise<unknown>]>([
+			['set by the page', 'p1', async () => {}],
+			[
+				'typed, another one chosen',
+				'p2',
+				async () => {
+					await type('Clin');
+					await choose('p2');
+					await shows('Clinic');
+				},
+			],
+			[
+				'typed, the same one chosen',
+				'p1',
+				async () => {
+					await type('Lim');
+					await shows(LIME);
+				},
+			],
+			[
+				'typed, refused, the same one chosen',
+				'p1',
+				async () => {
+					await type('Lim');
+					await refuse();
+					await shows(LIME);
+					expect(body.text()).not.toContain('Lim”');
+				},
+			],
+			[
+				'typed, refused, another one chosen',
+				'p2',
+				async () => {
+					await type('Clin');
+					await refuse();
+					await choose('p2');
+				},
+			],
+			[
+				'chosen, then the same once more',
+				'p2',
+				async () => {
+					await choose('p2');
+					await shows('Clinic');
+					await type('Cl');
+					await shows('Clinic');
+				},
+			],
+			['the whole name typed', 'p1', () => type('lime court, P-118')],
+			['emptied', undefined, () => type('')],
+			[
+				'typed, then emptied',
+				undefined,
+				async () => {
+					await type('Lim');
+					await refuse();
+					await type('');
+				},
+			],
+			[
+				'left with a text, then cleared',
+				undefined,
+				async () => {
+					await type('Lim');
+					await choose('Lim');
+					await refuse();
+					await choose(null);
+				},
+			],
+			[
+				'left with a text, then the last one',
+				'p2',
+				async () => {
+					await type('Lim');
+					await choose('Lim');
+					await refuse();
+					await last();
+				},
+			],
+			[
+				'cleared, typed, then the last one',
+				'p2',
+				async () => {
+					await choose(null);
+					await type('Lim');
+					await last();
+				},
+			],
+		])('%s', async (_, projectId, way) => {
+			lastUsed = clinic;
 			await takeOn();
-			await type('');
+			await way();
 			await click('book-submit');
 			expect(inputs('Book')).toHaveLength(1);
-			expect(inputs('Book')[0]).not.toHaveProperty('projectId');
+			expect(inputs('Book')[0]!.projectId).toBe(projectId);
 		});
 
-		it('takes the name of the chosen project for it', async () => {
+		it.each<[string, () => Promise<unknown>]>([
+			// Escape only closes the list.
+			['in place of the chosen one', () => type('Lim')],
+			[
+				'after it was cleared',
+				async () => {
+					await choose(null);
+					await type('Lim');
+				},
+			],
+			[
+				'after another one was chosen',
+				async () => {
+					await choose('p2');
+					await type('Lim');
+				},
+			],
+			[
+				'left with it',
+				async () => {
+					await type('Lim');
+					await choose('Lim');
+					await shows('Lim');
+				},
+			],
+		])('a text typed %s is refused every time', async (_, way) => {
 			await takeOn();
-			await type('lime court, P-118');
-			await click('book-submit');
-			expect(inputs('Book')).toMatchObject([{ projectId: 'p1' }]);
+			await way();
+			await refuse();
+			await refuse();
+			expect(body.text()).toContain(
+				t('projects.notChosen', { text: 'Lim' })
+			);
+		});
+
+		it('offers what was found before the one chosen already', async () => {
+			await takeOn();
+			list = [clinic];
+			await type('Clin');
+			await vi.waitFor(() =>
+				expect(
+					(
+						field().props() as { items: { value: string }[] }
+					).items.map((i) => i.value)
+				).toEqual(['p2', 'p1'])
+			);
 		});
 	});
 

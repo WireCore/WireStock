@@ -136,6 +136,24 @@ test('material goes on a project, a part comes back', async ({ page }) => {
 	await field.fill('Linden');
 	await page.getByRole('option', { name }).click();
 	await expect(field).toHaveValue(`${name}, P-${stamp}`);
+	// Typed over, and the same one chosen again: by keyboard, then by mouse.
+	for (const again of [
+		async () => {
+			await field.press('ArrowDown');
+			await field.press('Enter');
+		},
+		() => page.getByRole('option', { name }).click(),
+	]) {
+		await field.fill('Linden');
+		await dialog
+			.getByTestId('book-submit')
+			.evaluate((button: HTMLElement) => button.click());
+		await expect(dialog).toContainText('ist kein gewähltes Projekt');
+		await expect(page.getByRole('option', { name })).toBeVisible();
+		await again();
+		await expect(field).toHaveValue(`${name}, P-${stamp}`);
+		await expect(dialog).not.toContainText('ist kein gewähltes Projekt');
+	}
 	await dialog.getByTestId('book-submit').click();
 	await expect(dialog).toHaveCount(0);
 

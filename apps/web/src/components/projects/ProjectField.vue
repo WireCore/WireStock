@@ -43,7 +43,7 @@
 		const chosen = model.value;
 		const all =
 			chosen && !found.value.some((p) => p.id === chosen.id)
-				? [chosen, ...found.value]
+				? [...found.value, chosen]
 				: found.value;
 		return [
 			// The combobox shows only what it finds among its items.
@@ -65,6 +65,12 @@
 	function onType(value: string) {
 		search.value = value;
 		typing.value = value.trim();
+		refused.value = false;
+	}
+	/// Chosen again, the same project is no new value; only its text comes back.
+	function onText(value: string) {
+		if (!model.value || value !== projectText(model.value)) return;
+		typing.value = null;
 		refused.value = false;
 	}
 	function set(project: ProjectName | null, left = '') {
@@ -116,6 +122,7 @@
 				stop-key-propagation
 				data-testid="project"
 				@update:model-value="choose"
+				@input-value-change="onText"
 				@filter-change="onType"
 		/></Field>
 		<Button
