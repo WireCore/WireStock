@@ -233,7 +233,7 @@ const RECEIPT_HEADERS: Record<ExportLocale, string[]> = {
 	en: ['Order', 'Supplier', 'Delivery note'],
 };
 
-/// Two more of `suppliers` and `orders`, for those who may see prices.
+/// More of these, for those who may see prices; of `movements` with receipts.
 const PRICE_HEADERS: Record<
 	ExportLocale,
 	Partial<Record<ExportKind, string[]>>
@@ -241,10 +241,12 @@ const PRICE_HEADERS: Record<
 	de: {
 		suppliers: ['Nettopreis in EUR', 'Preis je'],
 		orders: ['Nettopreis in EUR', 'Summe netto in EUR'],
+		movements: ['Nettopreis in EUR'],
 	},
 	en: {
 		suppliers: ['Net price in EUR', 'Price per'],
 		orders: ['Net price in EUR', 'Net sum in EUR'],
+		movements: ['Net price in EUR'],
 	},
 };
 
@@ -403,6 +405,8 @@ export async function exportCsv(args: {
 				)
 			: [];
 
+	const priceColumns = prices && (kind !== 'movements' || withReceipts);
+
 	async function* rows(): AsyncGenerator<string> {
 		yield (
 			BOM +
@@ -411,11 +415,8 @@ export async function exportCsv(args: {
 				...(withLots ? lotHeaders(locale) : []),
 				// eslint-disable-next-line security/detect-object-injection -- closed union
 				...(withReceipts ? RECEIPT_HEADERS[locale] : []),
-				...(withReceipts && prices
-					? [PRICE_HEADERS[locale].orders![0]!]
-					: []),
 				// eslint-disable-next-line security/detect-object-injection -- closed unions
-				...((prices && PRICE_HEADERS[locale][kind]) || []),
+				...((priceColumns && PRICE_HEADERS[locale][kind]) || []),
 			])
 		);
 		if (kind === 'products') {
