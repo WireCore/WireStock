@@ -4,8 +4,19 @@ import type {
 	StockRow,
 	TakeFrom,
 } from '../../components/stock/types';
+import type { AssignmentRow } from '../../lib/assignments';
+import type { DeviceRow } from '../../lib/devices';
 import type { LabelKind } from '../../lib/labels';
 import type { LocationRow } from '../../lib/stock';
+
+/// A device in stock, to hand it out.
+export type IssueTarget = Pick<DeviceRow, 'lot' | 'product' | 'stockItem'>;
+/// What is known of a return beforehand; `done` gets where it went.
+export type ReturnOptions = {
+	locationId?: string;
+	occurredAt?: string;
+	done?: (locationId: string) => void;
+};
 
 /// What SpaceLayout hands its tabs: the space, its places and the booking dialog.
 export interface SpaceContext {
@@ -19,6 +30,9 @@ export interface SpaceContext {
 	modules: ComputedRef<string[]>;
 	locations: ComputedRef<LocationRow[]>;
 	book: (type: BookingKind, item?: StockRow, take?: TakeFrom) => void;
+	/// Opens the dialog to hand a device out, or to take it back.
+	issue: (device?: IssueTarget) => void;
+	giveBack: (assignment: AssignmentRow, options?: ReturnOptions) => void;
 	/// Opens the page to print labels with these ticked.
 	printLabels: (kind: LabelKind, ids: string[]) => void;
 }

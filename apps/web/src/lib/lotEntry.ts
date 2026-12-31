@@ -6,8 +6,9 @@ import {
 	MAX_SERIALS,
 	sameCode,
 	splitCodes,
-	takenText,
+	refusedText,
 } from './devices';
+import type { AssignmentRow } from './assignments';
 import { errorText } from './errorText';
 import { gql, type GqlError } from './graphql';
 import { dayText, lotsQuery, type Tracking } from './lots';
@@ -43,8 +44,9 @@ export function useLotEntry(options: {
 	const knownDate = ref('');
 	/// Its tracking or the module was switched off meanwhile.
 	const refused = ref<'' | 'NOT_TRACKED' | 'MODULE_OFF'>('');
-	/// Serial numbers that are in stock already.
+	/// Serial numbers that are in stock already, or handed out.
 	const taken = ref<string[]>([]);
+	const issued = ref<AssignmentRow[]>([]);
 	const untracked = ref(false);
 	/// Until the space is loaded again.
 	const moduleOff = ref(false);
@@ -121,6 +123,7 @@ export function useLotEntry(options: {
 		without.value = untracked.value = false;
 		refused.value = '';
 		taken.value = [];
+		issued.value = [];
 		lotError.value = '';
 	}
 
@@ -185,27 +188,33 @@ export function useLotEntry(options: {
 				code: lotCode.value.trim(),
 				date: dayText(knownDate.value),
 			});
-		taken.value = (reason === 'SERIAL_IN_STOCK' && inStock) || [];
-		if (taken.value.length)
-			return t('devices.inStock', {
-				list: await takenText(
-					options.spaceId,
-					options.product()?.id,
-					taken.value
-				),
-			});
-		return errorText(e);
+		taken.value =
+			((reason === 'SERIAL_IN_STOCK' || reason === 'SERIAL_ISSUED') &&
+				inStock) ||
+			[];
+		issued.value = [];
+		if (!taken.value.length) return errorText(e);
+		const refusal = await refusedText(
+			reason,
+			options.spaceId,
+			options.product()?.id,
+			taken.value
+		);
+		issued.value = refusal.issued;
+		return refusal.text;
 	}
 	function takeKnownDate() {
 		setExpiresOn(knownDate.value);
 		knownDate.value = '';
 	}
-	/// Takes the numbers out that are in stock, and their pieces with them.
-	function dropTaken() {
+	/// Takes the refused numbers out, or the one that came back with its return,
+	/// and their pieces with them.
+	function dropTaken(list = taken.value) {
 		serials.value = codes().filter(
-			(c) => !taken.value.some((o) => sameCode(o, c))
+			(c) => !list.some((o) => sameCode(o, c))
 		);
 		taken.value = [];
+		issued.value = [];
 		if (serials.value.length) options.setCount(serials.value.length);
 	}
 	/// After a refusal: the goods come in without a batch or number.
@@ -225,6 +234,7 @@ export function useLotEntry(options: {
 		knownDate,
 		refused,
 		taken,
+		issued,
 		tracking,
 		newOnes,
 		lots,

@@ -87,8 +87,6 @@ const COUNT = `mutation ($input: CountLineInput!) { countLine(input: $input) { e
 const SESSION = `query ($id: ID!) { countSession(id: $id) { revision lines { expected counted correction skipped } } }`;
 const step = (name: string) =>
 	`mutation ($id: ID!, $revision: Int!) { ${name}Count(id: $id, revision: $revision) { id } }`;
-const SHARE = `mutation ($spaceId: ID!, $input: ShareSpaceInput!) {
-	shareSpace(spaceId: $spaceId, input: $input) { grant { id } } }`;
 
 /// Minutes from now (negative: ago).
 const at = (minutes: number) =>

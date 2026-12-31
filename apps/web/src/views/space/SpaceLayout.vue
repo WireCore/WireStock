@@ -6,6 +6,7 @@
 	import {
 		ClipboardCheck,
 		Download,
+		HandHelping,
 		PackagePlus,
 		QrCode,
 		ScanBarcode,
@@ -21,6 +22,8 @@
 	} from '@wirecore/wirelayer-vue';
 	import { tabs as tabsRecipe } from '@wirecore/wirelayer-recipes';
 	import { newMovementId } from '@wirestock/client';
+	import IssueDialog from '../../components/assignments/IssueDialog.vue';
+	import ReturnDialog from '../../components/assignments/ReturnDialog.vue';
 	import NewCountDialog from '../../components/counts/NewCountDialog.vue';
 	import BookingDialog from '../../components/stock/BookingDialog.vue';
 	import DeviceBookingDialog from '../../components/stock/DeviceBookingDialog.vue';
@@ -31,13 +34,17 @@
 		StockRow,
 		TakeFrom,
 	} from '../../components/stock/types';
+	import {
+		assignmentCountsQuery,
+		type AssignmentRow,
+	} from '../../lib/assignments';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { addShoppingItemMutation } from '../../lib/shopping';
 	import { effectiveRole, spaceQuery } from '../../lib/spaces';
 	import { canBook, locationsQuery } from '../../lib/stock';
 	import { useSessionStore } from '../../stores/session';
-	import { spaceKey } from './context';
+	import { spaceKey, type IssueTarget, type ReturnOptions } from './context';
 
 	const { t } = useI18n();
 	const route = useRoute();
@@ -56,6 +63,12 @@
 		queryKey: ['locations', id],
 		queryFn: () => gql(locationsQuery, { spaceId: id }),
 	});
+	const { data: assignmentData } = useQuery({
+		// Under the stock, so a booking refreshes it.
+		queryKey: ['stock', id, 'assignments', 'counts'],
+		queryFn: () => gql(assignmentCountsQuery, { spaceId: id }),
+	});
+	const out = computed(() => assignmentData.value?.assignments);
 	const space = computed(() => data.value?.space);
 	const role = computed(() => space.value?.myRole ?? 'viewer');
 	const locations = computed(() => locationData.value?.locations ?? []);
@@ -70,6 +83,11 @@
 		space.value ? effectiveRole(space.value) : 'viewer'
 	);
 
+	const issuing = computed(
+		() => space.value?.modules.includes('assignments') ?? false
+	);
+	/// Also with the module off, as long as somebody has a device.
+	const assignments = computed(() => issuing.value || !!out.value?.open);
 	const tabs = computed(() => [
 		{ name: 'space', label: t('stock.tab') },
 		...(shopping.value
@@ -77,6 +95,15 @@
 			: []),
 		...(space.value?.modules.includes('batches')
 			? [{ name: 'space-batches', label: t('lots.tab') }]
+			: []),
+		...(assignments.value
+			? [
+					{
+						name: 'space-assignments',
+						label: t('assignments.tab'),
+						overdue: out.value?.overdue,
+					},
+				]
 			: []),
 		...(space.value?.modules.includes('inventory')
 			? [{ name: 'space-counts', label: t('counts.tab') }]
@@ -98,6 +125,7 @@
 			'space-counts',
 			'space-count',
 			'space-batch',
+			'space-assignments',
 			'space-device',
 		].includes(String(route.name))
 	);
@@ -131,7 +159,14 @@
 		{ flush: 'post' }
 	);
 	const exports = computed(() =>
-		(['stock', 'movements', 'products'] as const).map((kind) => ({
+		(
+			[
+				'stock',
+				'movements',
+				'products',
+				...(assignments.value ? (['assignments'] as const) : []),
+			] as const
+		).map((kind) => ({
 			value: kind,
 			label: t(`export.${kind}`),
 			href: `/api/v1/spaces/${id}/export/${kind}.csv`,
@@ -160,6 +195,16 @@
 		booking.value = null;
 		void router.push({ name: 'space-device', params: { id, lotId } });
 	}
+	const issue = ref<{ device?: IssueTarget }>();
+	const returning = ref<{
+		assignment: AssignmentRow;
+		options: ReturnOptions;
+	}>();
+	function returned(locationId: string) {
+		const { done } = returning.value!.options;
+		returning.value = undefined;
+		done?.(locationId);
+	}
 	provide(spaceKey, {
 		id,
 		name: computed(() => space.value?.name ?? ''),
@@ -168,6 +213,9 @@
 		modules: computed(() => space.value?.modules ?? []),
 		locations,
 		book,
+		issue: (device) => (issue.value = { device }),
+		giveBack: (assignment, options = {}) =>
+			(returning.value = { assignment, options }),
 		printLabels: (kind, ids) =>
 			void router.push({
 				name: 'space-labels',
@@ -244,12 +292,20 @@
 					!ownPage ||
 					(route.name === 'space-counts' &&
 						tabRole === 'manager' &&
-						space.modules.includes('inventory'))
+						space.modules.includes('inventory')) ||
+					(route.name === 'space-assignments' && writable && issuing)
 				"
 				#actions
 			>
 				<!-- AuditList puts its export here. -->
 				<div v-if="changes" id="space-actions" />
+				<Button
+					v-else-if="route.name === 'space-assignments'"
+					:leading-icon="HandHelping"
+					data-testid="issue-device"
+					@click="issue = {}"
+					>{{ t('assignments.issueTitle') }}</Button
+				>
 				<Button
 					v-else-if="ownPage"
 					:leading-icon="ClipboardCheck"
@@ -331,7 +387,23 @@
 									? 'tab-shopping'
 									: undefined
 							"
-							>{{ tab.label }}</RouterLink
+							>{{ tab.label
+							}}<template v-if="'overdue' in tab && tab.overdue"
+								>{{ ' '
+								}}<Badge
+									variant="danger"
+									data-testid="tab-overdue"
+									><span aria-hidden="true">{{
+										tab.overdue
+									}}</span
+									><span class="sr-only">{{
+										t(
+											'assignments.overdueCount',
+											tab.overdue
+										)
+									}}</span></Badge
+								></template
+							></RouterLink
 						>
 					</nav>
 				</div>
@@ -414,6 +486,25 @@
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"
+		/>
+		<IssueDialog
+			v-if="issue"
+			:space-id="id"
+			:locations="locations"
+			:device="issue.device"
+			@done="issue = undefined"
+			@cancel="issue = undefined"
+		/>
+		<!-- After the others: it opens on top of the one it was in the way of. -->
+		<ReturnDialog
+			v-if="returning"
+			:key="returning.assignment.id"
+			:assignment="returning.assignment"
+			:locations="locations"
+			:location-id="returning.options.locationId"
+			:occurred-at="returning.options.occurredAt"
+			@done="returned"
+			@cancel="returning = undefined"
 		/>
 		<NewCountDialog
 			v-if="newCount"

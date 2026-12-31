@@ -224,6 +224,12 @@
 		tick(id, true);
 		close();
 	}
+	/// Its return is booked; where it went to this place it is ticked.
+	function cameBack(device: DeviceRow, locationId: string) {
+		emit('stale');
+		if (locationId === props.line.location.id)
+			countHere(device, () => undefined);
+	}
 	/// Booked at once, like every move; then it lies here and is ticked.
 	const moving = ref('');
 	let move = { id: '', lotId: '' };
@@ -277,7 +283,9 @@
 			:space-id="spaceId"
 			:product-id="line.product.id"
 			:here="all"
+			:return-to="line.location.id"
 			@found="(id) => tick(id, true)"
+			@returned="cameBack"
 		>
 			<template #other="{ device, done: close }">
 				<Button
@@ -293,7 +301,9 @@
 					@click="moveHere(device, close)"
 					>{{ t('devices.moveHere') }}</Button
 				>
+				<!-- One handed out would be left out: it has to come back first. -->
 				<Button
+					v-if="device.status !== 'issued'"
 					type="button"
 					size="sm"
 					variant="outline"

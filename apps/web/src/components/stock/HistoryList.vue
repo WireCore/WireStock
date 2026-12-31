@@ -7,6 +7,7 @@
 		ArrowRightLeft,
 		ClipboardCheck,
 		ClipboardList,
+		HandHelping,
 		History,
 		Import,
 		PackageMinus,
@@ -14,6 +15,7 @@
 		PackagePlus,
 		PackageX,
 		Truck,
+		Undo2,
 	} from '@lucide/vue';
 	import { formatQuantity, formatUnits } from '@wirestock/client';
 	import {
@@ -91,6 +93,8 @@
 		container_move: Truck,
 		migration: Import,
 		open: PackageOpen,
+		issue: HandHelping,
+		return: Undo2,
 	};
 	const columns = computed<DataTableColumn<Row>[]>(() => [
 		{
@@ -108,7 +112,14 @@
 			id: 'location',
 			header: t('history.location'),
 			accessor: (m) =>
-				[m.fromLocation?.name, m.toLocation?.name]
+				[
+					m.type === 'return'
+						? m.assignment?.person.name
+						: m.fromLocation?.name,
+					m.type === 'issue'
+						? m.assignment?.person.name
+						: m.toLocation?.name,
+				]
 					.filter(Boolean)
 					.join(' → '),
 			cellClass:

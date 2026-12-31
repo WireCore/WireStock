@@ -35,6 +35,19 @@ All notable changes to WireStock. The format follows
   stock any more. The code of a product comes first.
 - Checking off a tracked product of the shopping list asks for the batch or the
   serial numbers, or books in without.
+- Handing devices out (module "Ausgabe an Personen"): the page "Ausgabe" says who
+  has which device since when and until when, overdue ones first, by device or by
+  person. A device goes to a member or to a free name, and comes back to the
+  location it came from or another one; its history names the person. A device that
+  is out counts for the total and the minimum stock, not as available. Receiving or
+  moving its number is refused and offers the return, a stock count leaves it out
+  and does the same. With the module off devices can still come back.
+- The daily e-mail also names devices whose return date has passed: managers get
+  those of their spaces, a person with an account their own.
+- API: `assignments`, `assignmentPersons`, `assignees`, `issueDevice` and
+  `returnDevice`; bookings of the types `issue` and `return` with
+  `Movement.assignment`, `Device.assignment`, the device status `issued`,
+  `LotTrace.handedOut`, and the export `assignments.csv`.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

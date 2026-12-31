@@ -143,6 +143,8 @@ async function open(role = 'manager', modules = ['units', 'minStock']) {
 					modules: computed(() => modules),
 					locations: computed(() => []),
 					book: () => {},
+					issue: () => {},
+					giveBack: () => {},
 					printLabels: () => {},
 				});
 				return () => h(RouterView);

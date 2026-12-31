@@ -152,7 +152,14 @@
 			"SERIAL_COUNT": "Each device needs exactly one serial number. Please check quantity and numbers.",
 			"SERIAL_IN_STOCK": "A device with this serial number is in stock already.",
 			"SERIAL_NOT_IN_STOCK": "A chosen device is not here any more.",
-			"SERIAL_TAKEN": "Another device of this product has this serial number."
+			"SERIAL_TAKEN": "Another device of this product has this serial number.",
+			"SERIAL_ISSUED": "The device is handed out. Book its return first.",
+			"SERIAL_IN_OTHER_SPACE": "The device is in another space. It can only be handed out there.",
+			"DUE_PAST": "The return cannot be before today.",
+			"NOT_A_MEMBER": "The person has no access to this space any more. Choose somebody else or hand the device out to the free name.",
+			"ALREADY_RETURNED": "Somebody has booked the return already.",
+			"LOCATION_GONE": "This location no longer exists. Please choose another one.",
+			"DEVICES_OUT": "Some of its devices are still handed out. Book their return first."
 		},
 		"WC-SUS": "This is read-only because the WireCloud plan or organisation is suspended.",
 		"WC-LIM": "The limit of your WireCloud plan is reached.",
@@ -487,7 +494,9 @@
 			"migration": "Imported",
 			"open": "Opened",
 			"count": "Stock count",
-			"identify": "Number given"
+			"identify": "Number given",
+			"issue": "Handed out",
+			"return": "Returned"
 		},
 		"emptyText": "This shows who received, used or moved what, and when.",
 		"type": "Booking",
@@ -522,7 +531,8 @@
 	"export": {
 		"stock": "Stock (CSV)",
 		"movements": "Movements (CSV)",
-		"products": "Products (CSV)"
+		"products": "Products (CSV)",
+		"assignments": "Handed out (CSV)"
 	},
 	"catalog": {
 		"title": "Catalog",
@@ -636,7 +646,7 @@
 	"settings": {
 		"title": "Settings",
 		"language": "Language",
-		"expiryDigest": "E-mail about items that expire soon",
+		"expiryDigest": "E-mail about items that expire soon and overdue devices",
 		"expiryDays": "Days ahead",
 		"saved": "Settings saved.",
 		"general": "General",
@@ -1089,7 +1099,8 @@
 		"skipped": {
 			"NEGATIVE": "{quantity} is booked, there is no more left.",
 			"COUNTED_LATER": "{quantity} is booked, the stock was already counted by hand afterwards.",
-			"SERIAL_ELSEWHERE": "Not booked: the device is still in stock at another location. Count it there too, or move it."
+			"SERIAL_ELSEWHERE": "Not booked: the device is still in stock at another location. Count it there too, or move it.",
+			"SERIAL_ISSUED": "Not booked: a device is still recorded as handed out. Book its return first."
 		},
 		"lotsLeft": "Not counted yet: {rows}. What you leave out stays as it is.",
 		"changed": "The stock has changed meanwhile and the items were reloaded. Check your numbers and save again.",
@@ -1190,7 +1201,7 @@
 		"hint": "One number per piece, at most {max} at once. Enter goes to the next free field; several numbers can be pasted at once.",
 		"twice": "This number is here twice.",
 		"twiceError": "A serial number is entered twice.",
-		"taken": "Already in stock.",
+		"taken": "Already in stock or handed out.",
 		"tooLong": "A serial number has at most 64 characters.",
 		"more": "There are {n} numbers for {all} pieces.",
 		"fit": "Set the quantity to {n}",
@@ -1208,7 +1219,8 @@
 		"is": {
 			"available": "{code} is in {place}.",
 			"elsewhere": "{code} is in a space you cannot see.",
-			"gone": "{code} is not in stock."
+			"gone": "{code} is not in stock.",
+			"issued": "{code} is {place}."
 		},
 		"unknown": "{code} is no known serial number of this product. Receive the device first.",
 		"dismiss": "Close",
@@ -1251,7 +1263,8 @@
 		"statuses": {
 			"available": "available",
 			"elsewhere": "elsewhere",
-			"gone": "not in stock"
+			"gone": "not in stock",
+			"issued": "handed out"
 		},
 		"elsewhereText": "There are more devices in spaces you cannot see. They are not counted here.",
 		"none": "No device with a serial number yet.",
@@ -1266,7 +1279,8 @@
 		"hidden": "You cannot open this serial number here. The device is in a space you cannot see, or the number does not exist.",
 		"statusText": {
 			"gone": "This device is not in stock any more.",
-			"elsewhere": "This device is in a space you cannot see."
+			"elsewhere": "This device is in a space you cannot see.",
+			"issued": "This device is handed out."
 		},
 		"otherSpace": "This device is in the space {name}.",
 		"openThere": "Open it there",
@@ -1280,9 +1294,64 @@
 			"found": "Found when counting",
 			"counted": "Counted, was there",
 			"open": "Opened",
-			"missing": "Not found when counting"
+			"missing": "Not found when counting",
+			"issueNamed": "Handed out to {name}",
+			"issue": "Handed out",
+			"returnNamed": "Returned by {name}",
+			"return": "Returned"
 		},
 		"rename": "Correct number",
-		"renameText": "For a typing mistake. The history stays, the change is in the change log."
+		"renameText": "For a typing mistake. The history stays, the change is in the change log.",
+		"issued": "handed out",
+		"areIssued": "Handed out, not back yet: {list}. Nothing was booked, your input is still there."
+	},
+	"assignments": {
+		"tab": "Handed out",
+		"view": "View",
+		"devices": "Devices",
+		"persons": "People",
+		"search": "Search device, number or person",
+		"device": "Device",
+		"with": "With",
+		"issuedAt": "Handed out",
+		"return": "Return",
+		"returnOf": "Return of {code}",
+		"returnBook": "Book return",
+		"overdue": "{n} day overdue | {n} days overdue",
+		"overdueCount": "{n} overdue | {n} overdue",
+		"noDate": "no date",
+		"until": "until {date}",
+		"deviceCount": "{n} device | {n} devices",
+		"noAccount": "No WireStock account",
+		"empty": "No device is handed out",
+		"emptyText": "Hand out a device with a serial number to a person. This page then shows who has it and when it comes back.",
+		"emptyRead": "This page shows who has which device and when it comes back.",
+		"showFirst": "The first {n}. Search for a device, number or person to find more.",
+		"issue": "Hand out",
+		"issueOf": "Hand out {code}",
+		"issueTitle": "Hand out a device",
+		"deviceOrCode": "Device or serial number",
+		"lies": "{code}, is in {place}",
+		"otherDevice": "Other device",
+		"chooseDevice": "Please choose a device.",
+		"noneHere": "No device here is called that. Press Enter to see where a number is.",
+		"unknown": "{code} is not a known serial number.",
+		"person": "Person",
+		"personHint": "A member or a free name, for example for temporary staff.",
+		"free": "Free name, no account",
+		"name": "Name",
+		"choosePerson": "Please choose a person.",
+		"enterName": "Please enter a name.",
+		"isMember": "{name} has an account in this space. Handed out to the member, they get the reminder themselves.",
+		"takeMember": "Take the member",
+		"asFree": "Hand out to the free name",
+		"dueOn": "Return by",
+		"issuedTo": "Handed out to {name}",
+		"returnText": "{product}, {code}, from {name}",
+		"returned": "Return booked",
+		"wasDue": "Was due on {date}.",
+		"backTo": "Back to",
+		"outTo": "handed out to {name}",
+		"otherSpace": "This device was handed out in the space {name} and comes back there."
 	}
 }

@@ -4,6 +4,7 @@
 	import { Alert, Button } from '@wirecore/wirelayer-vue';
 	import type { LotEntry } from '../../lib/lotEntry';
 	import { dayText } from '../../lib/lots';
+	import ReturnButton from './ReturnButton.vue';
 
 	/// Why a receipt was refused, with the way on.
 	const props = defineProps<{ entry: LotEntry; title?: string }>();
@@ -50,6 +51,16 @@
 	<Alert status="danger" :title="title"
 		><slot />
 		<template v-if="way" #actions>
+			<!-- What came back with its return is not received as well. -->
+			<ReturnButton
+				:issued="entry.issued"
+				@returned="
+					(a) => {
+						entry.dropTaken([a.lot.code]);
+						emit('solved');
+					}
+				"
+			/>
 			<Button
 				variant="outline"
 				size="sm"

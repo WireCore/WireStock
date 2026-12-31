@@ -152,7 +152,14 @@
 			"SERIAL_COUNT": "Jedes Gerät braucht genau eine Seriennummer. Bitte prüfe Menge und Nummern.",
 			"SERIAL_IN_STOCK": "Ein Gerät mit dieser Seriennummer ist schon im Bestand.",
 			"SERIAL_NOT_IN_STOCK": "Ein gewähltes Gerät ist nicht mehr hier.",
-			"SERIAL_TAKEN": "Diese Seriennummer hat schon ein anderes Gerät dieses Artikels."
+			"SERIAL_TAKEN": "Diese Seriennummer hat schon ein anderes Gerät dieses Artikels.",
+			"SERIAL_ISSUED": "Das Gerät ist ausgegeben. Buche zuerst die Rückgabe.",
+			"SERIAL_IN_OTHER_SPACE": "Das Gerät liegt in einem anderen Bereich. Ausgeben lässt es sich nur dort.",
+			"DUE_PAST": "Die Rückgabe kann nicht vor heute liegen.",
+			"NOT_A_MEMBER": "Die Person hat keinen Zugriff mehr auf diesen Bereich. Wähle eine andere oder gib das Gerät an den freien Namen aus.",
+			"ALREADY_RETURNED": "Die Rückgabe hat schon jemand gebucht.",
+			"LOCATION_GONE": "Diesen Ort gibt es nicht mehr. Bitte wähle einen anderen.",
+			"DEVICES_OUT": "Davon sind noch Geräte ausgegeben. Buche zuerst ihre Rückgabe."
 		},
 		"WC-SUS": "Nur lesbar, weil der WireCloud-Tarif oder die Organisation gesperrt ist.",
 		"WC-LIM": "Das Limit deines WireCloud-Tarifs ist erreicht.",
@@ -487,7 +494,9 @@
 			"migration": "Importiert",
 			"open": "Geöffnet",
 			"count": "Inventur",
-			"identify": "Nummer vergeben"
+			"identify": "Nummer vergeben",
+			"issue": "Ausgegeben",
+			"return": "Zurückgegeben"
 		},
 		"emptyText": "Hier steht, wer wann was eingelagert, verbraucht oder verschoben hat.",
 		"type": "Buchung",
@@ -522,7 +531,8 @@
 	"export": {
 		"stock": "Bestand (CSV)",
 		"movements": "Bewegungen (CSV)",
-		"products": "Artikel (CSV)"
+		"products": "Artikel (CSV)",
+		"assignments": "Ausgaben (CSV)"
 	},
 	"catalog": {
 		"title": "Katalog",
@@ -636,7 +646,7 @@
 	"settings": {
 		"title": "Einstellungen",
 		"language": "Sprache",
-		"expiryDigest": "E-Mail über bald ablaufende Artikel",
+		"expiryDigest": "E-Mail über bald ablaufende Artikel und überfällige Geräte",
 		"expiryDays": "Tage im Voraus",
 		"saved": "Einstellungen gespeichert.",
 		"general": "Allgemein",
@@ -1089,7 +1099,8 @@
 		"skipped": {
 			"NEGATIVE": "Gebucht wird {quantity}, mehr ist nicht mehr da.",
 			"COUNTED_LATER": "Gebucht wird {quantity}, der Bestand wurde danach schon von Hand gezählt.",
-			"SERIAL_ELSEWHERE": "Nicht gebucht: Das Gerät liegt laut Bestand noch an einem anderen Ort. Zähle es auch dort oder verschiebe es."
+			"SERIAL_ELSEWHERE": "Nicht gebucht: Das Gerät liegt laut Bestand noch an einem anderen Ort. Zähle es auch dort oder verschiebe es.",
+			"SERIAL_ISSUED": "Nicht gebucht: Ein Gerät ist noch als ausgegeben eingetragen. Buche zuerst die Rückgabe."
 		},
 		"lotsLeft": "Noch nicht gezählt: {rows}. Was du auslässt, bleibt, wie es ist.",
 		"changed": "Der Bestand hat sich inzwischen geändert, die Positionen sind neu geladen. Prüfe deine Zahlen und speichere noch einmal.",
@@ -1190,7 +1201,7 @@
 		"hint": "Eine Nummer je Stück, höchstens {max} auf einmal. Enter springt zum nächsten freien Feld, mehrere Nummern lassen sich auf einmal einfügen.",
 		"twice": "Diese Nummer steht zweimal hier.",
 		"twiceError": "Eine Seriennummer ist doppelt eingetragen.",
-		"taken": "Schon im Bestand.",
+		"taken": "Schon im Bestand oder ausgegeben.",
 		"tooLong": "Eine Seriennummer hat höchstens 64 Zeichen.",
 		"more": "Es sind {n} Nummern für {all} Stück.",
 		"fit": "Menge auf {n} setzen",
@@ -1208,7 +1219,8 @@
 		"is": {
 			"available": "{code} liegt in {place}.",
 			"elsewhere": "{code} liegt in einem Bereich, den du nicht sehen kannst.",
-			"gone": "{code} ist nicht im Bestand."
+			"gone": "{code} ist nicht im Bestand.",
+			"issued": "{code} ist {place}."
 		},
 		"unknown": "{code} ist keine bekannte Seriennummer dieses Artikels. Lagere das Gerät zuerst ein.",
 		"dismiss": "Schließen",
@@ -1251,7 +1263,8 @@
 		"statuses": {
 			"available": "verfügbar",
 			"elsewhere": "anderswo",
-			"gone": "nicht im Bestand"
+			"gone": "nicht im Bestand",
+			"issued": "ausgegeben"
 		},
 		"elsewhereText": "Es gibt weitere Geräte in Bereichen, die du nicht sehen kannst. Sie sind hier nicht mitgezählt.",
 		"none": "Noch kein Gerät mit Seriennummer.",
@@ -1266,7 +1279,8 @@
 		"hidden": "Diese Seriennummer kannst du hier nicht öffnen. Das Gerät liegt in einem Bereich, den du nicht sehen kannst, oder es gibt die Nummer nicht.",
 		"statusText": {
 			"gone": "Dieses Gerät ist nicht mehr im Bestand.",
-			"elsewhere": "Dieses Gerät liegt in einem Bereich, den du nicht sehen kannst."
+			"elsewhere": "Dieses Gerät liegt in einem Bereich, den du nicht sehen kannst.",
+			"issued": "Dieses Gerät ist ausgegeben."
 		},
 		"otherSpace": "Dieses Gerät liegt im Bereich {name}.",
 		"openThere": "Dort öffnen",
@@ -1280,9 +1294,64 @@
 			"found": "Beim Zählen gefunden",
 			"counted": "Gezählt, war da",
 			"open": "Geöffnet",
-			"missing": "Beim Zählen nicht gefunden"
+			"missing": "Beim Zählen nicht gefunden",
+			"issueNamed": "An {name} ausgegeben",
+			"issue": "Ausgegeben",
+			"returnNamed": "Rückgabe von {name}",
+			"return": "Zurückgegeben"
 		},
 		"rename": "Nummer berichtigen",
-		"renameText": "Für einen Tippfehler. Der Verlauf bleibt, die Änderung steht im Änderungsprotokoll."
+		"renameText": "Für einen Tippfehler. Der Verlauf bleibt, die Änderung steht im Änderungsprotokoll.",
+		"issued": "ausgegeben",
+		"areIssued": "Ausgegeben, noch nicht zurück: {list}. Es wurde nichts gebucht, deine Eingaben sind noch da."
+	},
+	"assignments": {
+		"tab": "Ausgabe",
+		"view": "Ansicht",
+		"devices": "Geräte",
+		"persons": "Personen",
+		"search": "Gerät, Nummer oder Person suchen",
+		"device": "Gerät",
+		"with": "Bei",
+		"issuedAt": "Ausgegeben",
+		"return": "Rückgabe",
+		"returnOf": "Rückgabe von {code}",
+		"returnBook": "Rückgabe buchen",
+		"overdue": "seit {n} Tag fällig | seit {n} Tagen fällig",
+		"overdueCount": "{n} überfällig | {n} überfällig",
+		"noDate": "ohne Datum",
+		"until": "bis {date}",
+		"deviceCount": "{n} Gerät | {n} Geräte",
+		"noAccount": "Ohne WireStock-Konto",
+		"empty": "Kein Gerät ausgegeben",
+		"emptyText": "Gib ein Gerät mit Seriennummer an eine Person aus. Hier steht dann, wer es hat und wann es zurückkommt.",
+		"emptyRead": "Hier steht, wer welches Gerät hat und wann es zurückkommt.",
+		"showFirst": "Die ersten {n}. Such nach Gerät, Nummer oder Person, um weitere zu finden.",
+		"issue": "Ausgeben",
+		"issueOf": "{code} ausgeben",
+		"issueTitle": "Gerät ausgeben",
+		"deviceOrCode": "Gerät oder Seriennummer",
+		"lies": "{code}, liegt in {place}",
+		"otherDevice": "Anderes Gerät",
+		"chooseDevice": "Bitte ein Gerät wählen.",
+		"noneHere": "Hier ist kein Gerät, das so heißt. Mit Enter siehst du, wo eine Nummer ist.",
+		"unknown": "{code} ist keine bekannte Seriennummer.",
+		"person": "Person",
+		"personHint": "Mitglied oder freier Name, etwa für Aushilfen.",
+		"free": "Freier Name, ohne Konto",
+		"name": "Name",
+		"choosePerson": "Bitte eine Person wählen.",
+		"enterName": "Bitte einen Namen eingeben.",
+		"isMember": "{name} hat ein Konto in diesem Bereich. Als Mitglied bekommt die Person die Erinnerung selbst.",
+		"takeMember": "Mitglied nehmen",
+		"asFree": "Als freien Namen ausgeben",
+		"dueOn": "Rückgabe bis",
+		"issuedTo": "Ausgegeben an {name}",
+		"returnText": "{product}, {code}, von {name}",
+		"returned": "Rückgabe gebucht",
+		"wasDue": "War am {date} fällig.",
+		"backTo": "Zurück nach",
+		"outTo": "ausgegeben an {name}",
+		"otherSpace": "Dieses Gerät wurde im Bereich {name} ausgegeben und kommt dorthin zurück."
 	}
 }

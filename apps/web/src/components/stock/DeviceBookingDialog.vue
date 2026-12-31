@@ -19,7 +19,8 @@
 		NativeSelect,
 		toast,
 	} from '@wirecore/wirelayer-vue';
-	import { MAX_SERIALS } from '../../lib/devices';
+	import type { AssignmentRow } from '../../lib/assignments';
+	import { MAX_SERIALS, refusedText } from '../../lib/devices';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { bestBefore, dayText, lotLabel } from '../../lib/lots';
@@ -30,6 +31,7 @@
 		type LocationRow,
 	} from '../../lib/stock';
 	import FindDevice from './FindDevice.vue';
+	import ReturnButton from './ReturnButton.vue';
 	import type { StockRow } from './types';
 
 	/// Withdraws or moves devices: the person says which ones, all go or none.
@@ -127,6 +129,8 @@
 	const toLocation = ref('');
 	const note = ref('');
 	const error = ref('');
+	/// Handed out meanwhile.
+	const issued = ref<AssignmentRow[]>([]);
 	const invalid = ref<'' | 'devices' | 'quantity' | 'location'>('');
 	watch([ticked, from, quantity, toLocation], () => (invalid.value = ''), {
 		deep: true,
@@ -198,17 +202,28 @@
 				await queryClient.invalidateQueries({ queryKey: [key] });
 			emit('done');
 		},
-		onError: (e) => {
+		onError: async (e) => {
 			const { reason, codes } = e as {
 				reason?: string;
 				codes?: string[];
 			};
-			error.value =
-				reason === 'SERIAL_NOT_IN_STOCK' && codes?.length
-					? t('devices.notHere', { codes: codes.join(', ') })
-					: errorText(e);
 			// What went meanwhile is named by the list.
 			void queryClient.invalidateQueries({ queryKey: ['stock'] });
+			issued.value = [];
+			if (reason === 'SERIAL_ISSUED' && codes?.length) {
+				const refusal = await refusedText(
+					reason,
+					props.spaceId,
+					product.id,
+					codes
+				);
+				error.value = refusal.text;
+				issued.value = refusal.issued;
+			} else
+				error.value =
+					reason === 'SERIAL_NOT_IN_STOCK' && codes?.length
+						? t('devices.notHere', { codes: codes.join(', ') })
+						: errorText(e);
 		},
 	});
 </script>
@@ -233,8 +248,14 @@
 					v-if="error"
 					status="danger"
 					:title="t('stock.bookFailed')"
-					>{{ error }}</Alert
-				>
+					>{{ error }}
+					<template v-if="issued.length" #actions>
+						<ReturnButton
+							:issued="issued"
+							:location-id="location.id"
+							@returned="error = ''"
+						/> </template
+				></Alert>
 				<Field
 					:label="
 						type === 'move'

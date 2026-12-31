@@ -6,13 +6,14 @@
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
 	import {
 		devicesQuery,
+		isText,
 		sameCode,
 		splitCodes,
-		whereText,
 		type DeviceRow,
 	} from '../../lib/devices';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import ReturnButton from './ReturnButton.vue';
 
 	/// Finds devices of a list by their number, typed or scanned. A number that
 	/// is not in the list is looked up, so the person learns where it is.
@@ -21,8 +22,13 @@
 		productId: string;
 		/// The devices of the list.
 		here: { id: string; code: string }[];
+		/// Where a device goes that comes back.
+		returnTo?: string;
 	}>();
-	const emit = defineEmits<{ found: [lotId: string] }>();
+	const emit = defineEmits<{
+		found: [lotId: string];
+		returned: [device: DeviceRow, locationId: string];
+	}>();
 	/// The text, to narrow the list down.
 	const search = defineModel<string>({ required: true });
 	const { t } = useI18n();
@@ -56,14 +62,7 @@
 				code: device?.lot.code ?? code,
 				device,
 				text: device
-					? t(`devices.is.${device.status}`, {
-							code: device.lot.code,
-							place: whereText(
-								device,
-								props.spaceId,
-								devices.spaces
-							),
-						})
+					? isText(device, props.spaceId, devices.spaces)
 					: t('devices.unknown', { code }),
 			});
 		} catch (e) {
@@ -127,6 +126,17 @@
 			data-testid="device-other"
 			>{{ other.text }}
 			<template #actions>
+				<ReturnButton
+					v-if="other.device?.assignment"
+					:issued="[other.device.assignment]"
+					:location-id="returnTo"
+					@returned="
+						(_, locationId) => {
+							drop(other.code);
+							emit('returned', other.device!, locationId);
+						}
+					"
+				/>
 				<slot
 					v-if="other.device"
 					name="other"

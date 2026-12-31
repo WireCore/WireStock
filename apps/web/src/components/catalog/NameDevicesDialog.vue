@@ -15,13 +15,16 @@
 		codesProblem,
 		MAX_SERIALS,
 		placeText,
+		refusedText,
+		sameCode,
 		splitCodes,
-		takenText,
 		type DeviceList,
 	} from '../../lib/devices';
+	import type { AssignmentRow } from '../../lib/assignments';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { bookMutation } from '../../lib/stock';
+	import ReturnButton from '../stock/ReturnButton.vue';
 	import SerialNumbers from '../stock/SerialNumbers.vue';
 
 	/// Gives devices that lie there without a serial number theirs. As many as
@@ -42,10 +45,18 @@
 	const serials = ref<string[]>([]);
 	const codes = computed(() => serials.value.flatMap(splitCodes));
 	const taken = ref<string[]>([]);
+	const issued = ref<AssignmentRow[]>([]);
 	const error = ref('');
 	const problem = ref('');
 	watch(serials, () => (problem.value = ''));
 
+	/// It is a device of its own again, not one of these goods.
+	function cameBack({ lot }: AssignmentRow) {
+		serials.value = codes.value.filter((c) => !sameCode(c, lot.code));
+		taken.value = [];
+		issued.value = [];
+		error.value = '';
+	}
 	function submit() {
 		const list = codes.value;
 		problem.value = !list.length
@@ -84,18 +95,23 @@
 				reason?: string;
 				codes?: string[];
 			};
-			taken.value = (reason === 'SERIAL_IN_STOCK' && inStock) || [];
-			error.value = taken.value.length
-				? t('devices.inStock', {
-						list: await takenText(
-							props.spaceId,
-							props.product.id,
-							taken.value
-						),
-					})
-				: reason === 'NOT_ENOUGH'
-					? t('devices.fewer')
-					: errorText(e);
+			taken.value =
+				((reason === 'SERIAL_IN_STOCK' || reason === 'SERIAL_ISSUED') &&
+					inStock) ||
+				[];
+			issued.value = [];
+			if (taken.value.length) {
+				const refusal = await refusedText(
+					reason,
+					props.spaceId,
+					props.product.id,
+					taken.value
+				);
+				error.value = refusal.text;
+				issued.value = refusal.issued;
+			} else
+				error.value =
+					reason === 'NOT_ENOUGH' ? t('devices.fewer') : errorText(e);
 			void queryClient.invalidateQueries({ queryKey: ['stock'] });
 		},
 	});
@@ -131,8 +147,13 @@
 					v-if="error"
 					status="danger"
 					:title="t('stock.bookFailed')"
-					>{{ error }}</Alert
-				>
+					>{{ error }}
+					<template v-if="issued.length" #actions>
+						<ReturnButton
+							:issued="issued"
+							@returned="cameBack"
+						/> </template
+				></Alert>
 				<SerialNumbers
 					v-model="serials"
 					:count="Math.min(there, MAX_SERIALS)"

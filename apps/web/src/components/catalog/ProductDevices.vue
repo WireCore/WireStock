@@ -24,14 +24,15 @@
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
 	import type { ProductRow } from '../../lib/catalog';
+	import type { AssignmentRow } from '../../lib/assignments';
 	import { cards } from '../../lib/counts';
 	import { useDebounced } from '../../lib/debounced';
 	import {
 		devicesQuery,
 		oneCodeProblem,
 		placeText,
+		refusedText,
 		splitCodes,
-		takenText,
 		whereText,
 		type DeviceList,
 		type DeviceRow,
@@ -43,6 +44,7 @@
 	import { vTableRoles } from '../../lib/tableRoles';
 	import { spaceKey } from '../../views/space/context';
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
+	import ReturnButton from '../stock/ReturnButton.vue';
 	import TabularNum from '../TabularNum.vue';
 	import NameDevicesDialog from './NameDevicesDialog.vue';
 
@@ -115,11 +117,15 @@
 	const rowId = (d: DeviceRow) => d.lot.id;
 	const badge = {
 		available: 'success',
+		issued: 'warn',
 		elsewhere: 'info',
 		gone: 'outline',
 	} as const;
 
 	const booking = computed(() => canBook(space.role.value));
+	const issuing = computed(
+		() => booking.value && space.modules.value.includes('assignments')
+	);
 	/// New numbers: only while the product and the space ask for them.
 	const adding = computed(
 		() =>
@@ -145,6 +151,8 @@
 	const code = ref('');
 	const locationId = ref('');
 	const addError = ref('');
+	/// Somebody has the device that was to be added.
+	const issued = ref<AssignmentRow[]>([]);
 	const scanning = ref(false);
 	/// The same number at the same place keeps its id, so a retry books once.
 	let sent = { content: '', id: '' };
@@ -181,19 +189,23 @@
 				reason?: string;
 				codes?: string[];
 			};
-			addError.value =
-				reason === 'SERIAL_IN_STOCK' && codes?.length
-					? t('devices.inStock', {
-							list: await takenText(
-								space.id,
-								props.product.id,
-								codes
-							),
-						})
-					: errorText(e);
+			if (
+				codes?.length &&
+				(reason === 'SERIAL_IN_STOCK' || reason === 'SERIAL_ISSUED')
+			) {
+				const refusal = await refusedText(
+					reason,
+					space.id,
+					props.product.id,
+					codes
+				);
+				addError.value = refusal.text;
+				issued.value = refusal.issued;
+			} else addError.value = errorText(e);
 		},
 	});
 	function submit() {
+		issued.value = [];
 		addError.value =
 			oneCodeProblem(code.value) ||
 			(locationId.value ? '' : t('devices.chooseLocation'));
@@ -288,15 +300,47 @@
 					>
 				</template>
 				<template #cell-actions="{ row }">
-					<Button as-child size="sm" variant="outline"
-						><RouterLink
-							:to="lotRoute(space.id, row.lot)"
-							:aria-label="
-								t('devices.historyOf', { code: row.lot.code })
+					<div class="flex flex-wrap gap-2 sm:justify-end">
+						<Button
+							v-if="
+								row.assignment?.spaceId === space.id && booking
 							"
-							>{{ t('history.tab') }}</RouterLink
-						></Button
-					>
+							size="sm"
+							variant="outline"
+							:aria-label="
+								t('assignments.returnOf', {
+									code: row.lot.code,
+								})
+							"
+							data-testid="device-return"
+							@click="space.giveBack(row.assignment)"
+							>{{ t('assignments.return') }}</Button
+						>
+						<Button
+							v-else-if="
+								row.stockItem?.spaceId === space.id && issuing
+							"
+							size="sm"
+							variant="outline"
+							:aria-label="
+								t('assignments.issueOf', { code: row.lot.code })
+							"
+							data-testid="device-issue"
+							@click="space.issue(row)"
+							>{{ t('assignments.issue') }}</Button
+						>
+						<Button as-child size="sm" variant="outline"
+							><RouterLink
+								:to="lotRoute(space.id, row.lot)"
+								:aria-label="
+									t('devices.historyOf', {
+										code: row.lot.code,
+									})
+								"
+								>{{ t('history.tab') }}</RouterLink
+							></Button
+						>
+					</div>
 				</template>
 			</DataTable>
 			<p v-else class="text-muted" data-testid="devices-none">
@@ -323,9 +367,14 @@
 			@submit.prevent="submit"
 		>
 			<h3 class="text-base font-semibold">{{ t('devices.new') }}</h3>
-			<Alert v-if="addError" status="danger" data-testid="add-error">{{
-				addError
-			}}</Alert>
+			<Alert v-if="addError" status="danger" data-testid="add-error"
+				>{{ addError }}
+				<template v-if="issued.length" #actions>
+					<ReturnButton
+						:issued="issued"
+						@returned="addError = code = ''"
+					/> </template
+			></Alert>
 			<BarcodeScanner v-if="scanning" @detected="onScan" />
 			<div class="flex flex-wrap items-end gap-3">
 				<Field

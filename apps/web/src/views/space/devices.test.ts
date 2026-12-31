@@ -123,7 +123,7 @@ const row = (
 	product: drill,
 	location,
 });
-type Where = ReturnType<typeof row> | 'elsewhere' | 'gone';
+type Where = ReturnType<typeof row> | 'elsewhere' | 'gone' | 'issued';
 const device = (code: string, where: Where) => ({
 	lot: lotOf(code),
 	product: { id: drill.id, name: drill.name },
@@ -150,6 +150,7 @@ const booked = () => ({
 });
 
 const book = vi.fn();
+const giveBack = vi.fn();
 let queryClient: QueryClient;
 let modules = ['serials', 'inventory'];
 async function open(
@@ -194,6 +195,7 @@ async function open(
 					modules: computed(() => modules),
 					locations: computed(() => places),
 					book,
+					giveBack,
 					printLabels: vi.fn(),
 				},
 			},
@@ -213,6 +215,7 @@ beforeEach(() => {
 	state.error = null;
 	modules = ['serials', 'inventory'];
 	book.mockClear();
+	giveBack.mockClear();
 	vi.mocked(toast).mockClear();
 	vi.mocked(confirm).mockClear();
 	state.answers = {
@@ -399,6 +402,39 @@ describe('receiving', () => {
 		const [first, second] = sent('Book');
 		expect(second).toMatchObject({ lotCodes: ['C'], quantity: '1' });
 		expect(second!.movementId).toBe(first!.movementId);
+	});
+
+	it('one that is handed out: says so; with its return it leaves the receipt', async () => {
+		await receive({}, '2');
+		await fill('A', 'B');
+		const out = {
+			id: 'a1',
+			spaceId: 's1',
+			lot: lotOf('A'),
+			product: { id: drill.id, name: drill.name },
+			person: { userId: null, name: 'Jo' },
+		};
+		state.answers.Devices = () =>
+			list([{ ...device('A', 'issued'), assignment: out }]);
+		state.error = {
+			code: 'VALIDATION',
+			reason: 'SERIAL_ISSUED',
+			codes: ['A'],
+		};
+		await submit();
+		expect(tidy(body.text())).toContain(
+			t('devices.areIssued', { list: 'A (handed out to Jo)' })
+		);
+		expect(serials()).toEqual(['A', 'B']);
+		await click('return-issued');
+		const [[assignment, options]] = giveBack.mock.calls as [
+			[object, { done: (to: string) => void }],
+		];
+		expect(assignment).toEqual(out);
+		options.done('l1');
+		await flushPromises();
+		expect(serials()).toEqual(['B']);
+		expect(has('return-issued')).toBe(false);
 	});
 
 	it.each(['MODULE_OFF', 'NOT_TRACKED'])(
@@ -747,6 +783,26 @@ describe('counting', () => {
 				],
 			},
 		]);
+	});
+
+	it('one that is handed out comes back here first, then it is ticked', async () => {
+		await count(countRow('A'));
+		const out = { id: 'a1', spaceId: 's1', person: { name: 'Jo' } };
+		state.answers.Devices = () =>
+			list([{ ...device('C', 'issued'), assignment: out }]);
+		await find('C');
+		expect(text('device-other')).toContain('C is handed out to Jo.');
+		// Counted as it is, it would be left out.
+		expect(has('count-here')).toBe(false);
+		await click('return-issued');
+		const [[, options]] = giveBack.mock.calls as [
+			[object, { locationId: string; done: (to: string) => void }],
+		];
+		expect(options.locationId).toBe('l1');
+		options.done('l1');
+		await flushPromises();
+		expect(has('device-other')).toBe(false);
+		expect((tickOf('C').element as HTMLInputElement).checked).toBe(true);
 	});
 
 	it('one only an earlier count found is taken back when it is not ticked', async () => {

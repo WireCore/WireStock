@@ -126,6 +126,13 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 									import('./views/space/BatchView.vue'),
 							},
 							{
+								// `?view=persons`: by who has them.
+								path: 'assignments',
+								name: 'space-assignments',
+								component: () =>
+									import('./views/space/AssignmentsTab.vue'),
+							},
+							{
 								path: 'devices/:lotId',
 								name: 'space-device',
 								component: () =>

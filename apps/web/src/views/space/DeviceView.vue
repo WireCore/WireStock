@@ -9,12 +9,14 @@
 		Barcode,
 		ClipboardCheck,
 		ClipboardList,
+		HandHelping,
 		Import,
 		PackageMinus,
 		PackageOpen,
 		PackagePlus,
 		Pencil,
 		QrCode,
+		Undo2,
 	} from '@lucide/vue';
 	import {
 		Alert,
@@ -28,6 +30,7 @@
 		Timeline,
 	} from '@wirecore/wirelayer-vue';
 	import ProductTile from '../../components/stock/ProductTile.vue';
+	import { dueText } from '../../lib/assignments';
 	import {
 		deviceQuery,
 		oneCodeProblem,
@@ -67,23 +70,67 @@
 	const booking = computed(
 		() => inThisSpace.value && canBook(space.role.value)
 	);
+	const assignment = computed(() => device.value?.assignment);
+	/// It comes back to the space it was handed out from.
+	const returning = computed(
+		() =>
+			assignment.value?.spaceId === space.id && canBook(space.role.value)
+	);
 	const spaces = computed(() => trace.value?.spaces ?? []);
+	/// The other space it is in, or was handed out from.
+	const otherSpace = computed(() => {
+		const id = item.value?.spaceId ?? assignment.value?.spaceId;
+		return id === space.id ? undefined : id;
+	});
 	const badge = {
 		available: 'success',
+		issued: 'warn',
 		elsewhere: 'info',
 		gone: 'outline',
 	} as const;
 
 	const facts = computed(() => {
 		const first = trace.value?.steps[0]?.movement;
+		const a = assignment.value;
 		return [
-			{
-				label: t('stock.location'),
-				text: item.value
-					? placeText(item.value, space.id, spaces.value)
-					: t(`devices.${device.value!.status}`),
-				testId: 'device-place',
-			},
+			...(a
+				? [
+						{
+							label: t('assignments.with'),
+							text: a.person.name,
+							testId: 'device-person',
+						},
+						{
+							label: t('assignments.issuedAt'),
+							text: localDayText(a.issuedAt, locale.value),
+							testId: 'device-issued',
+						},
+						{
+							label: t('assignments.dueOn'),
+							text: a.dueOn
+								? dayText(a.dueOn)
+								: t('assignments.noDate'),
+							testId: 'device-due',
+						},
+						...(a.note
+							? [
+									{
+										label: t('stock.note'),
+										text: a.note,
+										testId: 'device-note',
+									},
+								]
+							: []),
+					]
+				: [
+						{
+							label: t('stock.location'),
+							text: item.value
+								? placeText(item.value, space.id, spaces.value)
+								: t(`devices.${device.value!.status}`),
+							testId: 'device-place',
+						},
+					]),
 			...(first
 				? [
 						{
@@ -113,6 +160,8 @@
 		['adjust', ClipboardList],
 		['migration', Import],
 		['open', PackageOpen],
+		['issue', HandHelping],
+		['return', Undo2],
 	]);
 	function inSpace(spaceId: string, place: string) {
 		const name = spaces.value.find((s) => s.id === spaceId)?.name;
@@ -130,25 +179,32 @@
 					: m.type;
 			// It was here before, so it came back.
 			const again = i > 0 && all.slice(0, i).some((s) => +s.quantity > 0);
+			const who = m.assignment?.person.name;
+			const due = m.type === 'issue' && m.assignment?.dueOn;
 			const title =
-				kind === 'identify' || kind === 'move' || kind === 'open'
-					? kind
-					: kind === 'count' || kind === 'adjust'
-						? q > 0
-							? 'found'
-							: q < 0
-								? 'missing'
-								: 'counted'
-						: q > 0
-							? again
-								? 'back'
-								: 'in'
-							: 'out';
+				kind === 'issue' || kind === 'return'
+					? // A deleted account leaves no name behind.
+						who
+						? `${kind}Named`
+						: kind
+					: kind === 'identify' || kind === 'move' || kind === 'open'
+						? kind
+						: kind === 'count' || kind === 'adjust'
+							? q > 0
+								? 'found'
+								: q < 0
+									? 'missing'
+									: 'counted'
+							: q > 0
+								? again
+									? 'back'
+									: 'in'
+								: 'out';
 			return {
 				time: dateTimeText(m.occurredAt, locale.value),
 				datetime: m.occurredAt,
 				icon: icons.get(kind) ?? PackageMinus,
-				title: t(`devices.steps.${title}`),
+				title: t(`devices.steps.${title}`, { name: who }),
 				description: [
 					inSpace(
 						m.spaceId,
@@ -156,6 +212,7 @@
 							? t('lots.fromTo', { from, to })
 							: (to ?? from ?? '')
 					),
+					due && t('assignments.until', { date: dayText(due) }),
 					m.user.name,
 					m.note && `„${m.note}“`,
 				]
@@ -261,12 +318,37 @@
 									t(`devices.statuses.${device.status}`)
 								}}</Badge
 							>
+							<Badge
+								v-if="assignment?.overdueDays"
+								variant="danger"
+								data-testid="device-overdue"
+								>{{ dueText(assignment) }}</Badge
+							>
 						</div>
 					</div>
 				</div>
 				<div class="flex flex-wrap gap-2">
+					<Button
+						v-if="returning"
+						:leading-icon="Undo2"
+						data-testid="device-return"
+						@click="space.giveBack(assignment!)"
+						>{{ t('assignments.return') }}</Button
+					>
 					<template v-if="booking && item">
 						<Button
+							v-if="space.modules.value.includes('assignments')"
+							:leading-icon="HandHelping"
+							data-testid="device-issue"
+							@click="space.issue(device)"
+							>{{ t('assignments.issue') }}</Button
+						>
+						<Button
+							:variant="
+								space.modules.value.includes('assignments')
+									? 'outline'
+									: undefined
+							"
 							:leading-icon="PackageMinus"
 							data-testid="device-consume"
 							@click="space.book('consume', item)"
@@ -307,22 +389,27 @@
 			</div>
 			<Alert v-if="labelError" status="danger">{{ labelError }}</Alert>
 			<Alert
-				v-if="device.status !== 'available'"
+				v-if="device.status !== 'available' && !assignment"
 				status="info"
 				data-testid="device-not-here"
 				>{{ t(`devices.statusText.${device.status}`) }}</Alert
 			>
-			<Alert v-else-if="!inThisSpace" status="info"
+			<Alert v-else-if="otherSpace" status="info"
 				>{{
-					t('devices.otherSpace', {
-						name: spaces.find((s) => s.id === item?.spaceId)?.name,
-					})
+					t(
+						assignment
+							? 'assignments.otherSpace'
+							: 'devices.otherSpace',
+						{
+							name: spaces.find((s) => s.id === otherSpace)?.name,
+						}
+					)
 				}}
 				<template #actions>
 					<!-- Another space: its layout has to load anew. -->
 					<Button as-child variant="outline" size="sm"
 						><a
-							:href="`/spaces/${item?.spaceId}/devices/${lotId}`"
+							:href="`/spaces/${otherSpace}/devices/${lotId}`"
 							data-testid="device-open-space"
 							>{{ t('devices.openThere') }}</a
 						></Button

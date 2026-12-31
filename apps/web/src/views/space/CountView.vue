@@ -24,6 +24,7 @@
 	} from '@wirecore/wirelayer-vue/data-table';
 	import AddLineDialog from '../../components/counts/AddLineDialog.vue';
 	import CountDevices from '../../components/counts/CountDevices.vue';
+	import CountIssued from '../../components/counts/CountIssued.vue';
 	import CountInput from '../../components/counts/CountInput.vue';
 	import TabularNum from '../../components/TabularNum.vue';
 	import {
@@ -506,6 +507,12 @@
 									})
 								}}</span
 							>
+							<CountIssued
+								v-if="row.skipped === 'SERIAL_ISSUED'"
+								:space-id="space.id"
+								:line="row"
+								:open="status !== 'closed'"
+							/>
 						</div>
 					</template>
 				</DataTable>
