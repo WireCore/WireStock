@@ -23,6 +23,7 @@
 	import { newMovementId } from '@wirestock/client';
 	import NewCountDialog from '../../components/counts/NewCountDialog.vue';
 	import BookingDialog from '../../components/stock/BookingDialog.vue';
+	import DeviceBookingDialog from '../../components/stock/DeviceBookingDialog.vue';
 	import OpenDialog from '../../components/stock/OpenDialog.vue';
 	import ReceiveDialog from '../../components/stock/ReceiveDialog.vue';
 	import type {
@@ -97,6 +98,7 @@
 			'space-counts',
 			'space-count',
 			'space-batch',
+			'space-device',
 		].includes(String(route.name))
 	);
 	const changes = computed(
@@ -109,6 +111,7 @@
 		const name = String(route.name);
 		if (name === 'space-count') return 'space-counts';
 		if (name === 'space-batch') return 'space-batches';
+		if (name === 'space-device') return 'catalog';
 		return ['space-import', 'space-labels', 'space-location'].includes(name)
 			? 'space'
 			: name;
@@ -152,6 +155,10 @@
 	}
 	function receive(mode: 'search' | 'code') {
 		booking.value = { type: 'receive', mode };
+	}
+	function openDevice(lotId: string) {
+		booking.value = null;
+		void router.push({ name: 'space-device', params: { id, lotId } });
 	}
 	provide(spaceKey, {
 		id,
@@ -363,9 +370,11 @@
 			:units="space.modules.includes('units')"
 			:min-stock="space.modules.includes('minStock')"
 			:batches="space.modules.includes('batches')"
+			:serials="space.modules.includes('serials')"
 			:locations="locations"
 			@done="done"
 			@cancel="booking = null"
+			@device="openDevice"
 		/>
 		<OpenDialog
 			v-else-if="booking?.type === 'open'"
@@ -375,6 +384,21 @@
 			:timezone="space.timezone"
 			:units="space.modules.includes('units')"
 			:can-save-days="tabRole === 'manager'"
+			@done="done"
+			@cancel="booking = null"
+		/>
+		<DeviceBookingDialog
+			v-else-if="
+				booking &&
+				(booking.type === 'consume' || booking.type === 'move') &&
+				(booking.item.product.tracking === 'serial' ||
+					booking.item.lot?.kind === 'serial')
+			"
+			:key="`devices:${booking.type}:${booking.item.id}`"
+			:space-id="id"
+			:type="booking.type"
+			:item="booking.item"
+			:locations="locations"
 			@done="done"
 			@cancel="booking = null"
 		/>

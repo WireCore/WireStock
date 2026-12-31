@@ -8,7 +8,7 @@
 		watch,
 	} from 'vue';
 	import { useI18n } from 'vue-i18n';
-	import { ArrowLeft, Plus, ScanBarcode, Search } from '@lucide/vue';
+	import { ArrowLeft, Barcode, Plus, ScanBarcode, Search } from '@lucide/vue';
 	import {
 		formatQuantity,
 		newMovementId,
@@ -16,10 +16,10 @@
 		todayIso,
 		type Unit,
 	} from '@wirestock/client';
+	import type { ResultOf } from '@graphql-typed-document-node/core';
 	import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query';
 	import {
 		Alert,
-		Autocomplete,
 		Button,
 		DatePicker,
 		Dialog,
@@ -33,11 +33,15 @@
 	} from '@wirecore/wirelayer-vue';
 	import BarcodeScanner from '../scan/BarcodeScanner.vue';
 	import TabularNum from '../TabularNum.vue';
+	import LotError from './LotError.vue';
+	import LotFields from './LotFields.vue';
 	import ProductTile from './ProductTile.vue';
 	import { lookupCodeQuery, productDatabaseQuery } from '../../lib/catalog';
+	import { devicesQuery, whereText } from '../../lib/devices';
 	import { errorText } from '../../lib/errorText';
-	import { gql, type GqlError } from '../../lib/graphql';
-	import { dayText, lotsQuery, type Tracking } from '../../lib/lots';
+	import { gql } from '../../lib/graphql';
+	import { useLotEntry } from '../../lib/lotEntry';
+	import type { Tracking } from '../../lib/lots';
 	import {
 		bookMutation,
 		locationLabel,
@@ -60,8 +64,15 @@
 		minStock?: boolean;
 		/// The space has the module `batches`: new batches can be received.
 		batches?: boolean;
+		/// The same for the module `serials` and new serial numbers.
+		serials?: boolean;
 	}>();
-	const emit = defineEmits<{ done: []; cancel: [] }>();
+	const emit = defineEmits<{
+		done: [];
+		cancel: [];
+		/// Opens the page of a device that was looked for.
+		device: [lotId: string];
+	}>();
 	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
 	const formId = useId();
@@ -86,6 +97,8 @@
 		units?: Unit[];
 		imageUrl?: string | null;
 		tracking?: Tracking;
+		/// The code that was looked up is the serial number of this one too.
+		device?: { id: string; code: string; name: string } | null;
 	};
 
 	const step = ref<'search' | 'scan' | 'details'>(
@@ -111,12 +124,6 @@
 	const expiresOn = ref<string | null>(null);
 	// The date came from the product's shelf life (helper text).
 	const suggested = ref(false);
-	const lotCode = ref('');
-	const lotError = ref(false);
-	/// The date a batch brought, and what the field had before.
-	const lotBrought = ref<{ date: string | null; suggested: boolean }>();
-	/// The known date of a batch that was refused with another one.
-	const knownDate = ref('');
 	const note = ref('');
 	const error = ref('');
 	const quantityError = ref(false);
@@ -146,81 +153,29 @@
 		expiresOn.value = todayIso(d);
 		suggested.value = true;
 	}
-	function setExpiresOn(value: string | null) {
-		expiresOn.value = value;
-		suggested.value = false;
-		lotBrought.value = undefined;
-	}
-
-	const byBatch = computed(() => picked.value?.tracking === 'batch');
-	/// shortcut: the 200 newest batches; the date of an older one is told when
-	/// the receipt is refused (LOT_DATE), a search once products have more.
-	const { data: lotData } = useQuery({
-		queryKey: computed(() => [
-			'lots',
-			props.spaceId,
-			picked.value?.productId,
-		]),
-		queryFn: () =>
-			gql(lotsQuery, {
-				spaceId: props.spaceId,
-				productId: picked.value!.productId!,
-			}),
-		enabled: () => byBatch.value && !!picked.value?.productId,
+	/// The amount in base units.
+	const count = computed(() => {
+		const q = parseQuantity(quantity.value);
+		return q === null ? null : entry.toBase(Number(q));
 	});
-	const lots = computed(() =>
-		(lotData.value?.lots ?? []).filter((l) => l.kind === 'batch')
-	);
-	const knownLot = computed(() => {
-		const code = lotCode.value.trim().toLowerCase();
-		return code
-			? lots.value.find((l) => l.code.toLowerCase() === code)
-			: undefined;
+	const lot = useLotEntry({
+		spaceId: props.spaceId,
+		product: () =>
+			picked.value && {
+				id: picked.value.productId,
+				tracking: picked.value.tracking,
+			},
+		batches: () => props.batches,
+		serials: () => props.serials,
+		expiresOn,
+		suggested,
+		count: () => count.value,
+		setCount: (n) => {
+			unitId.value = '';
+			quantity.value = String(n);
+		},
 	});
-	// A batch has one date: a known one brings it, another code gives back what
-	// was there before.
-	watch(knownLot, (lot) => {
-		if (lotBrought.value) {
-			const { date, suggested: before } = lotBrought.value;
-			setExpiresOn(date);
-			suggested.value = before;
-		}
-		if (!lot?.expiresOn) return;
-		const before = { date: expiresOn.value, suggested: suggested.value };
-		setExpiresOn(lot.expiresOn.slice(0, 10));
-		lotBrought.value = before;
-	});
-	watch(lotCode, () => {
-		knownDate.value = '';
-		lotError.value = false;
-	});
-	function takeKnownDate() {
-		setExpiresOn(knownDate.value);
-		knownDate.value = '';
-		error.value = '';
-	}
-	/// Its tracking or the module was switched off meanwhile.
-	const refused = ref<'' | 'NOT_TRACKED' | 'MODULE_OFF'>('');
-	/// Until the space is loaded again.
-	const moduleOff = ref(false);
-	watch(
-		() => props.batches,
-		() => (moduleOff.value = false)
-	);
-	const newLots = computed(() => !!props.batches && !moduleOff.value);
-	/// Never a new code the form does not show any more.
-	const sentCode = computed(() => {
-		if (!byBatch.value) return '';
-		return newLots.value ? lotCode.value.trim() : knownLot.value?.code;
-	});
-	function bookWithout() {
-		if (refused.value === 'NOT_TRACKED')
-			picked.value = { ...picked.value!, tracking: 'none' };
-		// The date on the screen stays, whatever the batch had replaced.
-		lotBrought.value = undefined;
-		lotCode.value = '';
-		submit();
-	}
+	const { setExpiresOn } = lot;
 
 	/// Fills in the product's default location while none is chosen.
 	async function presetDefault(what: Picked) {
@@ -246,9 +201,10 @@
 		codeUnitId?: string
 	) {
 		// Before the product changes: the date of its batch goes.
-		if (lotBrought.value) setExpiresOn(null);
-		lotCode.value = '';
-		refused.value = '';
+		lot.reset();
+		// A device is one piece; another product does not keep that amount.
+		if (what.tracking === 'serial') quantity.value ||= '1';
+		else if (picked.value?.tracking === 'serial') quantity.value = '';
 		picked.value = what;
 		unitId.value = codeUnitId ?? '';
 		void presetDefault(what);
@@ -275,6 +231,26 @@
 			imageUrl: s.imageUrl,
 		});
 
+	type Lookup = ResultOf<typeof lookupCodeQuery>['lookupCode'];
+	/// Whether the code is only the serial number of a device: product codes win.
+	/// The catalog may keep one with other leading zeros than it was scanned with.
+	function onlyDevice({ device, product, unit }: Lookup, value: string) {
+		if (!device || unit || product?.id !== device.product.id) return false;
+		const bare = (code: string) => code.replace(/\s|^[\s0]+/g, '');
+		return !product.codes.some((c) => bare(c) === bare(value));
+	}
+	/// A hand scanner sends Enter before any result is here: a serial number
+	/// opens its device, everything else waits for the results.
+	async function openDevice(text: string) {
+		const run = lookupRun;
+		const { devices } = await gql(devicesQuery, {
+			spaceId: props.spaceId,
+			codes: [text],
+		}).catch(() => ({ devices: null }));
+		const [device] = devices?.devices ?? [];
+		if (device && run === lookupRun) emit('device', device.lot.id);
+	}
+
 	async function lookUp(value: string) {
 		cancelLookup();
 		const run = lookupRun;
@@ -287,7 +263,15 @@
 				code: value,
 			});
 			if (run !== lookupRun) return;
-			if (lookupCode.product) {
+			const { device } = lookupCode;
+			const also = device && {
+				id: device.lot.id,
+				code: device.lot.code,
+				name: device.product.name,
+			};
+			if (device && onlyDevice(lookupCode, value)) {
+				emit('device', device.lot.id);
+			} else if (lookupCode.product) {
 				const p = lookupCode.product;
 				pick(
 					{
@@ -299,6 +283,7 @@
 						units: p.units,
 						imageUrl: p.imageUrl,
 						tracking: p.tracking,
+						device: also,
 					},
 					p.shelfLifeDays,
 					lookupCode.unit?.id
@@ -320,6 +305,7 @@
 				pick(
 					{
 						kind: 'hidden',
+						device: also,
 						code: value,
 						name: t('scan.existsTitle'),
 						detail: [t('scan.exists'), pack]
@@ -402,6 +388,23 @@
 		staleTime: 5 * 60_000,
 	});
 
+	/// Those the catalog has, also with the devices that are not in stock.
+	const devices = useQuery({
+		queryKey: computed(() => [
+			'stock',
+			props.spaceId,
+			'devices',
+			term.value,
+		]),
+		queryFn: () =>
+			gql(devicesQuery, {
+				spaceId: props.spaceId,
+				search: term.value,
+				take: 5,
+			}),
+		enabled: computed(() => !!props.serials && term.value.length >= 2),
+	});
+
 	const asCode = computed(() => {
 		const clean = search.value.replace(/\s+/g, '');
 		return /^\d{8,14}$/.test(clean) ? clean : '';
@@ -469,6 +472,16 @@
 					p.shelfLifeDays
 				),
 		}));
+		const list = current ? devices.data.value?.devices : undefined;
+		const found: Row[] = (list?.devices ?? []).map((d) => ({
+			key: d.lot.id,
+			testId: 'device-option',
+			label: d.lot.code,
+			detail: `${d.product.name}, ${whereText(d, props.spaceId, list!.spaces)}`,
+			icon: Barcode,
+			own: true,
+			run: () => emit('device', d.lot.id),
+		}));
 		const known: Row[] = (
 			current ? (database.data.value?.searchProductDatabase ?? []) : []
 		).map((s) => ({
@@ -510,6 +523,7 @@
 		];
 		return [
 			{ key: 'catalog', label: t('stock.groupCatalog'), rows: own },
+			{ key: 'devices', label: t('devices.tab'), rows: found },
 			{ key: 'database', label: t('stock.groupDatabase'), rows: known },
 			{ key: 'actions', label: t('stock.groupActions'), rows: actions },
 		].filter((g) => g.rows.length);
@@ -520,6 +534,7 @@
 			!!search.value.trim() &&
 			(search.value.trim() !== term.value ||
 				catalog.isFetching.value ||
+				devices.isFetching.value ||
 				database.isFetching.value)
 	);
 	const nothing = computed(
@@ -559,6 +574,7 @@
 			// it would create may be about to appear.
 			const row = active.value;
 			if (chosen.value || !loading.value || row?.own) row?.run();
+			else if (props.serials) void openDevice(search.value.trim());
 		}
 	}
 
@@ -571,14 +587,8 @@
 		const q = parseQuantity(quantity.value);
 		quantityError.value = q === null || Number(q) === 0;
 		nameError.value = changeable.value && !productName.value.trim();
-		lotError.value =
-			byBatch.value && newLots.value && !lotCode.value.trim();
-		if (
-			q === null ||
-			quantityError.value ||
-			nameError.value ||
-			lotError.value
-		)
+		const lotOk = lot.check();
+		if (q === null || quantityError.value || nameError.value || !lotOk)
 			return;
 		book.mutate(q);
 	}
@@ -598,14 +608,14 @@
 					locationId: location.value,
 					quantity: q,
 					...entry.input.value,
-					...(sentCode.value && { lotCode: sentCode.value }),
+					...lot.input(),
 					...(expiresOn.value && { expiresOn: expiresOn.value }),
 					...(note.value && { note: note.value }),
 				},
 			}),
 		onSuccess: async ({ book }) => {
 			// Without a batch by the person's choice there is nothing to tell.
-			if (book.lotMissing && !byBatch.value)
+			if (book.lotMissing && lot.tracking === 'none')
 				toast({
 					type: 'warn',
 					title: t('lots.missingTitle'),
@@ -621,31 +631,16 @@
 			await queryClient.invalidateQueries({ queryKey: ['shopping'] });
 			emit('done');
 		},
-		onError: (e) => {
-			const { reason, expiresOn: known } = e as GqlError;
-			refused.value =
-				reason === 'NOT_TRACKED' || reason === 'MODULE_OFF'
-					? reason
-					: '';
-			if (reason === 'MODULE_OFF') {
-				moduleOff.value = true;
-				void queryClient.invalidateQueries({
-					queryKey: ['space', props.spaceId],
-				});
-			}
-			knownDate.value = (reason === 'LOT_DATE' && known) || '';
-			error.value = knownDate.value
-				? t('lots.dateDiffers', {
-						code: lotCode.value.trim(),
-						date: dayText(knownDate.value),
-					})
-				: errorText(e);
-		},
+		onError: async (e) => (error.value = await lot.refuse(e)),
 	});
 
 	const unitSum = computed(() => {
 		const q = parseQuantity(quantity.value);
 		return entry.sum(q === null ? null : Number(q));
+	});
+	// What was refused belongs to the message.
+	watch(error, (text) => {
+		if (!text) lot.refused = lot.knownDate = '';
 	});
 	const locationItems = computed(() => [
 		{ value: '', label: '–' },
@@ -721,33 +716,13 @@
 				</div>
 			</template>
 
-			<Alert
+			<LotError
 				v-if="error"
-				status="danger"
+				:entry="lot"
 				:title="step === 'details' ? t('stock.bookFailed') : undefined"
-				>{{ error }}
-				<template v-if="knownDate || refused" #actions>
-					<Button
-						v-if="knownDate"
-						variant="outline"
-						size="sm"
-						type="button"
-						data-testid="take-lot-date"
-						@click="takeKnownDate"
-						>{{
-							t('lots.dateTake', { date: dayText(knownDate) })
-						}}</Button
-					>
-					<Button
-						v-else
-						variant="outline"
-						size="sm"
-						type="button"
-						data-testid="book-without"
-						@click="bookWithout"
-						>{{ t('lots.bookWithout') }}</Button
-					>
-				</template></Alert
+				@solved="error = ''"
+				@without="submit"
+				>{{ error }}</LotError
 			>
 
 			<div v-if="step === 'search'" class="-mx-2 flex flex-col gap-1">
@@ -896,6 +871,22 @@
 						>{{ t('stock.change') }}</Button
 					>
 				</div>
+				<Alert
+					v-if="picked.device"
+					status="info"
+					data-testid="also-device"
+					>{{ t('devices.alsoCode', picked.device) }}
+					<template #actions>
+						<Button
+							variant="outline"
+							size="sm"
+							type="button"
+							data-testid="open-device"
+							@click="emit('device', picked.device.id)"
+							>{{ t('devices.open') }}</Button
+						>
+					</template></Alert
+				>
 				<div class="grid grid-cols-2 gap-3">
 					<Field
 						:label="t('stock.quantity')"
@@ -941,50 +932,12 @@
 						/>
 					</Field>
 				</div>
-				<Field
-					v-if="byBatch && newLots"
-					:label="t('lots.code')"
-					:helper-text="t('lots.codeHint')"
-					:error="lotError ? t('lots.codeMissing') : undefined"
-				>
-					<Autocomplete
-						v-model="lotCode"
-						:items="lots.map((l) => l.code)"
-						required
-						maxlength="64"
-						data-testid="lot-code"
-					/>
-				</Field>
-				<Alert
-					v-else-if="byBatch"
-					status="info"
-					data-testid="batches-off"
-					>{{
-						t(lots.length ? 'lots.moduleOff' : 'lots.moduleOffNone')
-					}}</Alert
-				>
-				<Field
-					v-if="byBatch && !newLots && lots.length"
-					:label="t('lots.code')"
-				>
-					<NativeSelect
-						:model-value="knownLot?.code ?? ''"
-						data-testid="known-lot"
-						:items="[
-							{ value: '', label: t('lots.without.batch') },
-							...lots.map((l) => ({
-								value: l.code,
-								label: l.code,
-							})),
-						]"
-						@update:model-value="(code) => (lotCode = code)"
-					/>
-				</Field>
+				<LotFields :entry="lot" />
 				<Field
 					:label="t('stock.bestBefore')"
 					:helper-text="
-						lotBrought && knownLot
-							? t('lots.dateTaken', { code: knownLot.code })
+						lot.dateOf
+							? t('lots.dateTaken', { code: lot.dateOf })
 							: suggested && expiresOn
 								? t('stock.shelfLifeHint')
 								: undefined

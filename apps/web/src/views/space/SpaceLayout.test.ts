@@ -6,6 +6,8 @@ import { createMemoryHistory, createRouter, RouterView } from 'vue-router';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../../i18n';
 import { operationName } from '../../lib/testGql';
+import BookingDialog from '../../components/stock/BookingDialog.vue';
+import DeviceBookingDialog from '../../components/stock/DeviceBookingDialog.vue';
 import { useSessionStore } from '../../stores/session';
 import LocationView from './LocationView.vue';
 import SpaceLayout from './SpaceLayout.vue';
@@ -19,6 +21,7 @@ const calls = vi.hoisted(() => ({
 let bookFails = true;
 let role = 'viewer';
 let modules = ['shopping'];
+let tracking = 'none';
 let readOnlyReason: string | null = null;
 const toast = vi.hoisted(() =>
 	Object.assign(
@@ -81,7 +84,12 @@ vi.mock('../../lib/graphql', () => ({
 				stock: [
 					{
 						id: 'i1',
-						product: { id: 'p1', name: 'Milk', baseUnit: 'l' },
+						product: {
+							id: 'p1',
+							name: 'Milk',
+							baseUnit: 'l',
+							tracking,
+						},
 						location: { id: 'f', name: 'Fridge' },
 						expiresOn: null,
 						quantity: '2',
@@ -97,6 +105,7 @@ vi.mock('../../lib/graphql', () => ({
 beforeEach(() => {
 	role = 'viewer';
 	modules = ['shopping'];
+	tracking = 'none';
 	readOnlyReason = null;
 	bookFails = true;
 	calls.stock.length = 0;
@@ -485,5 +494,16 @@ it('stock counts have a tab with their module, managers start one', async () => 
 	await wrapper.get(button).trigger('click');
 	await flushPromises();
 	expect(body.find('[data-testid="count-places"]').exists()).toBe(true);
+	wrapper.unmount();
+});
+
+it('withdrawing a product with serial numbers asks for the devices', async () => {
+	role = 'member';
+	tracking = 'serial';
+	const { wrapper } = await mountView();
+	await wrapper.get('[data-testid="consume"]').trigger('click');
+	await flushPromises();
+	expect(wrapper.findComponent(DeviceBookingDialog).exists()).toBe(true);
+	expect(wrapper.findComponent(BookingDialog).exists()).toBe(false);
 	wrapper.unmount();
 });

@@ -25,8 +25,20 @@ All notable changes to WireStock. The format follows
 - API: `lots` and `lotTrace`, `stock` takes `productId` and `lotKind` and finds
   batches by `search`; `GET /api/v1/spaces/:id/lots/:lotId/trace.csv` and
   `trace.pdf`.
-- API: batches and serial numbers in the stock (serial numbers have no pages yet).
-  `Product.tracking` says what a receipt asks for; `BookingInput` takes `lotCode`,
+- Serial numbers (module "Seriennummern"): receiving asks for one number for each
+  piece, typed, pasted or scanned one after the other. Using and moving ask which
+  devices, counting ticks them and names those not found before it is saved.
+- The product in the catalog gets the tab "Seriennummern": where each device is, a
+  new one, and numbers for goods that came in without. The page of a device shows
+  its history, corrects a wrong number and prints a label with the number as a code.
+- Scanning or typing a serial number opens the device, also one that is not in
+  stock any more. The code of a product comes first.
+- Checking off a tracked product of the shopping list asks for the batch or the
+  serial numbers, or books in without.
+- API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
+  moves several devices at once, the booking `identify` gives numbers to goods in
+  stock, `CodeLookup.device`, and labels of the kind `device`.
+- API: batches and serial numbers in the stock. `Product.tracking` says what a receipt asks for; `BookingInput` takes `lotCode`,
   `lotCodes` and `lotId`, stock rows, bookings, counts and `changes` carry the
   lot, and `withdrawalPlan` shows what a withdrawal would take from which batch.
   `lookupCode` finds serial numbers. A receipt without its number (older apps) is
@@ -40,6 +52,7 @@ All notable changes to WireStock. The format follows
 
 - `Space.modules` lists the active modules; `updateSpace` refuses to add unknown
   names and `assignments` without `serials`.
+- The stock list on a phone gives the location the whole width.
 
 ## [0.3.0] - 2026-12-30
 

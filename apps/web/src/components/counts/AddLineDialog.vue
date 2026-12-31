@@ -16,6 +16,7 @@
 	import PickList from '../catalog/PickList.vue';
 	import { countLineMutation } from '../../lib/counts';
 	import { useDebounced } from '../../lib/debounced';
+	import { devicesQuery, whereText } from '../../lib/devices';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { lotsQuery, lotText } from '../../lib/lots';
@@ -78,12 +79,42 @@
 	});
 	const lots = computed(() => lotData.value?.lots ?? []);
 	watch(product, () => (lotId.value = ''));
-	const quantity = computed(() => parseQuantity(text.value));
+	/// A device, one of the known ones; more are ticked in the line then.
+	const bySerial = computed(() => product.value?.tracking === 'serial');
+	const { data: deviceData } = useQuery({
+		queryKey: computed(() => [
+			'stock',
+			props.spaceId,
+			'devices',
+			product.value?.id,
+		]),
+		queryFn: () =>
+			gql(devicesQuery, {
+				spaceId: props.spaceId,
+				productId: product.value!.id,
+				take: 1000,
+			}),
+		enabled: () => bySerial.value,
+	});
+	const devices = computed(() => {
+		const list = deviceData.value?.devices;
+		return (list?.devices ?? []).map((d) => ({
+			value: d.lot.id,
+			label: `${d.lot.code}, ${whereText(d, props.spaceId, list!.spaces)}`,
+		}));
+	});
+	const isDevice = computed(
+		() => bySerial.value && !!lotId.value && lotId.value !== 'none'
+	);
+	const quantity = computed(() =>
+		isDevice.value ? '1' : parseQuantity(text.value)
+	);
 	const known = computed(() =>
 		props.listed.includes(`${locationId.value}:${product.value?.id}`)
 	);
 
 	function lotRow() {
+		if (isDevice.value) return { lotId: lotId.value, quantity: '1' };
 		const lot = lots.value.find((l) => l.id === lotId.value);
 		return {
 			...(lot
@@ -100,10 +131,10 @@
 				countId: props.countId,
 				productId: product.value!.id,
 				locationId: locationId.value,
-				...(byBatch.value
+				...(byBatch.value || bySerial.value
 					? { rows: [lotRow()] }
 					: { quantity: quantity.value }),
-				...entry.input.value,
+				...(!isDevice.value && entry.input.value),
 			};
 			const content = JSON.stringify(count);
 			if (sent.content !== content)
@@ -196,7 +227,25 @@
 							]"
 						/>
 					</Field>
-					<div class="flex items-start gap-3">
+					<Field
+						v-else-if="bySerial"
+						:label="t('devices.one')"
+						:helper-text="t('devices.addHint')"
+					>
+						<NativeSelect
+							v-model="lotId"
+							data-testid="add-device"
+							:items="[
+								{ value: '', label: t('counts.chooseLot') },
+								...devices,
+								{
+									value: 'none',
+									label: t('lots.without.serial'),
+								},
+							]"
+						/>
+					</Field>
+					<div v-if="!isDevice" class="flex items-start gap-3">
 						<Field
 							class="min-w-0 flex-1"
 							:label="t('counts.counted')"
@@ -244,7 +293,7 @@
 						!product ||
 						!locationId ||
 						!quantity ||
-						(byBatch && !lotId) ||
+						((byBatch || bySerial) && !lotId) ||
 						known ||
 						add.isPending.value
 					"

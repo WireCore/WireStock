@@ -13,6 +13,8 @@
 		:role="space.role.value"
 		:units="space.modules.value.includes('units')"
 		:min-stock="space.modules.value.includes('minStock')"
+		:batches="space.modules.value.includes('batches')"
+		:serials="space.modules.value.includes('serials')"
 		:locations="space.locations.value"
 	/>
 </template>

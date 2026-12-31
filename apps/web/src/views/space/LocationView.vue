@@ -70,6 +70,7 @@
 		:role="space.role.value"
 		:expiry="space.modules.value.includes('expiry')"
 		:shopping="space.modules.value.includes('shopping')"
+		:serials="space.modules.value.includes('serials')"
 		:locations="space.locations.value"
 		:space-name="space.name.value"
 		@book="space.book"

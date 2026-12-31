@@ -79,6 +79,7 @@ export const lotTraceQuery = graphql(`
 					id
 					spaceId
 					type
+					quantity
 					note
 					occurredAt
 					countSessionId
@@ -144,10 +145,26 @@ export function lotLabel(row: {
 export const withoutText = (tracking?: Tracking) =>
 	i18n.global.t(`lots.without.${tracking === 'serial' ? 'serial' : 'batch'}`);
 
+/// The page of a lot: of the device, or the way of the batch.
+export const lotRoute = (
+	spaceId: string,
+	lot: Pick<LotRow, 'id' | 'kind'>
+) => ({
+	name: lot.kind === 'serial' ? 'space-device' : 'space-batch',
+	params: { id: spaceId, lotId: lot.id },
+});
+
 type Part = {
 	lot?: Pick<LotRow, 'id' | 'code' | 'kind'> | null;
 	quantity: string;
 };
+/// Goods in stock got their serial numbers: stored as an adjust of nothing.
+export const isNaming = (m: {
+	type: string;
+	quantity?: string | null;
+	countSessionId?: string | null;
+}) => m.type === 'adjust' && !m.countSessionId && Number(m.quantity) === 0;
+
 /// The parts of an amount per lot, in their order.
 export function byLot(parts: readonly Part[]) {
 	const sums = new Map<string, { lot: Part['lot']; quantity: number }>();

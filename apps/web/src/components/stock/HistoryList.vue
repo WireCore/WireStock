@@ -28,7 +28,13 @@
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
 	import { gql } from '../../lib/graphql';
-	import { byLot, lotText, withoutText } from '../../lib/lots';
+	import {
+		byLot,
+		isNaming,
+		lotRoute,
+		lotText,
+		withoutText,
+	} from '../../lib/lots';
 	import TabularNum from '../TabularNum.vue';
 	import {
 		dateTimeText,
@@ -170,6 +176,8 @@
 			].join(': '),
 		}));
 	}
+	const named = (m: Row) =>
+		isNaming(m) && m.parts?.some((p) => p.lot?.kind === 'serial');
 	const rowId = (m: Row) => m.id;
 	const who = (m: Row) =>
 		m.user.id === props.meId ? t('history.you') : m.user.name;
@@ -290,7 +298,9 @@
 							>{{ t('history.types.count') }}</RouterLink
 						>
 						<span v-else class="font-semibold">{{
-							t(`history.types.${row.type}`)
+							t(
+								`history.types.${named(row) ? 'identify' : row.type}`
+							)
 						}}</span>
 					</div>
 				</template>
@@ -302,10 +312,7 @@
 					>
 						<RouterLink
 							v-if="lot"
-							:to="{
-								name: 'space-batch',
-								params: { id: spaceId, lotId: lot.id },
-							}"
+							:to="lotRoute(spaceId, lot)"
 							class="block w-fit text-[13px] text-muted underline max-sm:flex max-sm:min-h-11 max-sm:items-center"
 							data-testid="history-lot"
 							>{{ text }}</RouterLink

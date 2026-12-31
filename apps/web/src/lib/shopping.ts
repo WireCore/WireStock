@@ -1,5 +1,6 @@
 import { graphql } from '@wirestock/api-types';
 import type { Unit } from '@wirestock/client';
+import type { Tracking } from './lots';
 
 export const shoppingListQuery = graphql(`
 	query ShoppingList($spaceId: ID!, $includeChecked: Boolean) {
@@ -18,6 +19,7 @@ export const shoppingListQuery = graphql(`
 				id
 				name
 				baseUnit
+				tracking
 				shelfLifeDays
 				units {
 					id
@@ -115,6 +117,7 @@ export type ShoppingRow = {
 		id: string;
 		name: string;
 		baseUnit: string;
+		tracking?: Tracking;
 		shelfLifeDays?: number | null;
 		units?: Unit[];
 	} | null;

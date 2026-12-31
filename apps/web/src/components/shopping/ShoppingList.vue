@@ -30,9 +30,12 @@
 		Switch,
 	} from '@wirecore/wirelayer-vue';
 	import { errorText } from '../../lib/errorText';
+	import LotError from '../stock/LotError.vue';
+	import LotFields from '../stock/LotFields.vue';
 	import TabularNum from '../TabularNum.vue';
 	import ReorderTable from './ReorderTable.vue';
 	import { gql } from '../../lib/graphql';
+	import { useLotEntry } from '../../lib/lotEntry';
 	import {
 		addShoppingItemMutation,
 		checkShoppingItemMutation,
@@ -60,6 +63,9 @@
 		units?: boolean;
 		/// The space has the module `minStock`.
 		minStock?: boolean;
+		/// The modules `batches` and `serials`: new ones can come in.
+		batches?: boolean;
+		serials?: boolean;
 	}>();
 	const { t, locale } = useI18n();
 	const queryClient = useQueryClient();
@@ -163,6 +169,23 @@
 		() => props.units
 	);
 	const { unitId } = entry;
+	const lot = useLotEntry({
+		spaceId: props.spaceId,
+		product: () => checking.value?.product,
+		batches: () => props.batches,
+		serials: () => props.serials,
+		expiresOn,
+		count: () => {
+			const q = parseQuantity(receiveQuantity.value);
+			return q === null ? null : entry.toBase(Number(q));
+		},
+		setCount: (n) => {
+			unitId.value = '';
+			receiveQuantity.value = String(n);
+		},
+	});
+	/// Why the receipt was refused; beside the form, which keeps what was typed.
+	const refusal = ref('');
 	// Typed form ("1,5" in German); no grouping, which would parse as decimals.
 	const typedForm = (n: number | null) =>
 		n === null
@@ -193,6 +216,8 @@
 	});
 
 	function startCheck(row: ShoppingRow) {
+		lot.reset();
+		refusal.value = '';
 		checking.value = row;
 		movementId.value = newMovementId();
 		receive.value = true;
@@ -225,18 +250,19 @@
 			await refresh();
 			await queryClient.invalidateQueries({ queryKey: ['stock'] });
 			await queryClient.invalidateQueries({ queryKey: ['movements'] });
+			await queryClient.invalidateQueries({ queryKey: ['lots'] });
 		},
-		onError: failed,
+		onError: async (e) => (refusal.value = await lot.refuse(e)),
 	});
 
 	function submitCheck() {
 		const row = checking.value!;
+		receiveError.value = false;
 		if (!receive.value) return check.mutate({ id: row.id });
 		const q = parseQuantity(receiveQuantity.value);
-		if (q === null || Number(q) === 0 || !location.value) {
-			receiveError.value = true;
-			return;
-		}
+		const lotOk = lot.check();
+		receiveError.value = q === null || Number(q) === 0 || !location.value;
+		if (receiveError.value || !lotOk) return;
 		check.mutate({
 			id: row.id,
 			receive: {
@@ -244,6 +270,7 @@
 				locationId: location.value,
 				quantity: q,
 				...entry.input.value,
+				...lot.input(),
 				...(expiresOn.value && { expiresOn: expiresOn.value }),
 			},
 		});
@@ -491,6 +518,14 @@
 								data-testid="check-receive"
 								>{{ t('shopping.receive') }}</Switch
 							>
+							<LotError
+								v-if="refusal"
+								:entry="lot"
+								:title="t('stock.bookFailed')"
+								@solved="refusal = ''"
+								@without="submitCheck"
+								>{{ refusal }}</LotError
+							>
 							<template v-if="receive">
 								<Field :label="t('stock.location')">
 									<NativeSelect
@@ -529,11 +564,22 @@
 										/>
 									</Field>
 								</div>
-								<Field :label="t('stock.bestBefore')">
+								<LotFields :entry="lot" leave-out />
+								<Field
+									:label="t('stock.bestBefore')"
+									:helper-text="
+										lot.dateOf
+											? t('lots.dateTaken', {
+													code: lot.dateOf,
+												})
+											: undefined
+									"
+								>
 									<DatePicker
-										v-model="expiresOn"
+										:model-value="expiresOn"
 										:locale="locale"
 										clearable
+										@update:model-value="lot.setExpiresOn"
 									/>
 								</Field>
 								<p

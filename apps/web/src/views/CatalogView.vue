@@ -1,9 +1,16 @@
 <script setup lang="ts">
 	import { computed, inject, onMounted, ref } from 'vue';
+	import { useI18n } from 'vue-i18n';
 	import { useQuery } from '@tanstack/vue-query';
+	import {
+		SegmentedControl,
+		SegmentedControlItem,
+	} from '@wirecore/wirelayer-vue';
+	import ProductDevices from '../components/catalog/ProductDevices.vue';
 	import ProductEditor from '../components/catalog/ProductEditor.vue';
 	import ProductList from '../components/catalog/ProductList.vue';
 	import { catalogProductQuery, type ProductRow } from '../lib/catalog';
+	import { devicesQuery } from '../lib/devices';
 	import { gql } from '../lib/graphql';
 	import type { Tracking } from '../lib/lots';
 	import { spaceQuery, spacesQuery } from '../lib/spaces';
@@ -13,9 +20,12 @@
 	const props = defineProps<{
 		/// The product to open at first.
 		productId?: string;
+		/// `serials`: with its serial numbers.
+		view?: string;
 	}>();
 	// The role is the effective one: a read-only space counts as viewer.
 	const space = inject(spaceKey)!;
+	const { t } = useI18n();
 	const selected = ref<ProductRow | null>(null);
 	onMounted(async () => {
 		if (!props.productId) return;
@@ -26,6 +36,36 @@
 		}).catch(() => null);
 		if (found) selected.value ??= found.product;
 	});
+	const view = ref<'data' | 'serials'>(
+		props.view === 'serials' ? 'serials' : 'data'
+	);
+	const serials = computed(() => space.modules.value.includes('serials'));
+	// Devices from before the tracking was changed keep their tab.
+	const { data: some } = useQuery({
+		queryKey: computed(() => [
+			'stock',
+			space.id,
+			'devices',
+			selected.value?.id,
+			'any',
+		]),
+		queryFn: () =>
+			gql(devicesQuery, {
+				spaceId: space.id,
+				productId: selected.value!.id,
+				take: 1,
+			}),
+		enabled: () =>
+			serials.value &&
+			!!selected.value &&
+			selected.value.tracking !== 'serial',
+	});
+	const hasSerials = computed(
+		() =>
+			serials.value &&
+			(selected.value?.tracking === 'serial' ||
+				!!some.value?.devices.devices.length)
+	);
 	const canEdit = computed(() => space.role.value === 'manager');
 
 	// Tracking belongs to the catalog: a module that is on in any space of it
@@ -66,18 +106,46 @@
 			@select="selected = $event"
 			@receive="space.book('receive')"
 		/>
-		<ProductEditor
-			v-if="selected"
-			:key="selected.id"
-			:space-id="space.id"
-			:product="selected"
-			:can-edit="canEdit"
-			:space-name="space.name.value"
-			:modules="space.modules.value"
-			:locations="space.locations.value"
-			:trackings="trackings"
-			@done="selected = null"
-			@label="space.printLabels('product', [selected.id])"
-		/>
+		<div v-if="selected" class="flex min-w-0 flex-col gap-5">
+			<SegmentedControl
+				v-if="hasSerials"
+				v-model="view"
+				required
+				class="self-start"
+				:label="t('devices.view', { name: selected.name })"
+			>
+				<SegmentedControlItem
+					value="data"
+					:label="t('devices.data')"
+					class="max-sm:min-h-11"
+					data-testid="view-data"
+				/>
+				<SegmentedControlItem
+					value="serials"
+					:label="t('devices.tab')"
+					class="max-sm:min-h-11"
+					data-testid="view-serials"
+				/>
+			</SegmentedControl>
+			<ProductDevices
+				v-if="hasSerials && view === 'serials'"
+				:key="selected.id"
+				:product="selected"
+			/>
+			<!-- Kept while the serial numbers are shown, with what was typed. -->
+			<ProductEditor
+				v-show="!hasSerials || view === 'data'"
+				:key="selected.id"
+				:space-id="space.id"
+				:product="selected"
+				:can-edit="canEdit"
+				:space-name="space.name.value"
+				:modules="space.modules.value"
+				:locations="space.locations.value"
+				:trackings="trackings"
+				@done="selected = null"
+				@label="space.printLabels('product', [selected.id])"
+			/>
+		</div>
 	</div>
 </template>

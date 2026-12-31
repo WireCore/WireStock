@@ -26,7 +26,12 @@
 	import { signed } from '../../lib/counts';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
-	import { dayText, lotTraceQuery, type LotTrace } from '../../lib/lots';
+	import {
+		dayText,
+		isNaming,
+		lotTraceQuery,
+		type LotTrace,
+	} from '../../lib/lots';
 	import { dateTimeText } from '../../lib/stock';
 	import { spaceKey } from './context';
 
@@ -98,7 +103,7 @@
 					icon: m.countSessionId ? ClipboardCheck : icons[m.type],
 					title: [
 						t(
-							`history.types.${m.countSessionId ? 'count' : m.type}`
+							`history.types.${m.countSessionId ? 'count' : isNaming(m) ? 'identify' : m.type}`
 						),
 						// A count tells the difference, the others an amount; what
 						// emptying below zero adds was not used either.

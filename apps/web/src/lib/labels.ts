@@ -55,7 +55,12 @@ export const labelTargetQuery = graphql(`
 
 export async function labelsPdf(
 	spaceId: string,
-	body: LabelChoice & { format: LabelFormat; locale: string }
+	body: {
+		kind: LabelKind | 'device';
+		ids: string[];
+		format: LabelFormat;
+		locale: string;
+	}
 ): Promise<Blob> {
 	const response = await fetch(`/api/v1/spaces/${spaceId}/labels.pdf`, {
 		method: 'POST',

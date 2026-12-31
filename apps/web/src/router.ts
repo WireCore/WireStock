@@ -126,6 +126,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 									import('./views/space/BatchView.vue'),
 							},
 							{
+								path: 'devices/:lotId',
+								name: 'space-device',
+								component: () =>
+									import('./views/space/DeviceView.vue'),
+							},
+							{
 								path: 'import',
 								name: 'space-import',
 								component: () =>
@@ -140,9 +146,11 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 							{
 								path: 'catalog',
 								name: 'catalog',
-								// `?product=` opens one, e.g. from its label.
+								// `?product=` opens one, e.g. from its label,
+								// `&view=serials` with its serial numbers.
 								props: (to) => ({
 									productId: to.query.product,
+									view: to.query.view,
 								}),
 								component: () =>
 									import('./views/CatalogView.vue'),

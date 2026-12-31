@@ -222,6 +222,11 @@ it('names the batch of a booking, several with their amounts', async () => {
 				name: 'space-batch',
 				component: {},
 			},
+			{
+				path: '/s/:id/devices/:lotId',
+				name: 'space-device',
+				component: {},
+			},
 		],
 	});
 	const wrapper = mount(HistoryList, {
@@ -239,4 +244,32 @@ it('names the batch of a booking, several with their amounts', async () => {
 	expect(none).not.toContain('batch');
 	expect(serial).toContain('without a serial number: 2 l');
 	expect(wrapper.get('tbody a').attributes('href')).toBe('/s/s/batches/L1');
+});
+
+it('giving numbers to goods in stock is no correction', async () => {
+	state.movements = [
+		{
+			...move,
+			type: 'adjust',
+			quantity: '0',
+			parts: [
+				{ lot: null, quantity: '-1' },
+				{
+					lot: { id: 'A', code: 'A', kind: 'serial' },
+					quantity: '1',
+				},
+			],
+		},
+	];
+	const wrapper = mount(HistoryList, {
+		props: { spaceId: 's', locations: [], meId: 'u1' },
+		global: {
+			plugins: [VueQueryPlugin, i18n],
+			stubs: { RouterLink: true },
+		},
+	});
+	await flushPromises();
+	expect(wrapper.find('tbody tr').text()).toContain(
+		i18n.global.t('history.types.identify')
+	);
 });

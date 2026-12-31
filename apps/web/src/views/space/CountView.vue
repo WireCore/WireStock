@@ -23,6 +23,7 @@
 		type DataTableColumn,
 	} from '@wirecore/wirelayer-vue/data-table';
 	import AddLineDialog from '../../components/counts/AddLineDialog.vue';
+	import CountDevices from '../../components/counts/CountDevices.vue';
 	import CountInput from '../../components/counts/CountInput.vue';
 	import TabularNum from '../../components/TabularNum.vue';
 	import {
@@ -180,6 +181,9 @@
 	}
 
 	const rowId = (l: CountLine) => l.id;
+	const hasDevices = (l: CountLine) =>
+		l.product.tracking === 'serial' ||
+		l.rows.some((r) => r.lot?.kind === 'serial');
 	const lines = computed(() => session.value?.lines ?? []);
 	const amount = (n: string | null | undefined, line: CountLine) =>
 		n == null
@@ -376,21 +380,27 @@
 						</div>
 					</template>
 					<template #cell-count="{ row }">
-						<CountInput
+						<component
+							:is="hasDevices(row) ? CountDevices : CountInput"
 							:ref="
-								(el) =>
+								(el: unknown) =>
 									el
-										? inputs.set(
-												row.id,
-												el as unknown as Fields
-											)
+										? inputs.set(row.id, el as Fields)
 										: inputs.delete(row.id)
 							"
 							:space-id="space.id"
 							:count-id="id"
 							:line="row"
-							:units="units"
-							:expiry="space.modules.value.includes('expiry')"
+							v-bind="
+								hasDevices(row)
+									? {}
+									: {
+											units,
+											expiry: space.modules.value.includes(
+												'expiry'
+											),
+										}
+							"
 							@saved="
 								unstored = '';
 								reload();

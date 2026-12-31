@@ -43,9 +43,17 @@
 	} from '@wirecore/wirelayer-vue/data-table';
 	import LocationDialog from '../locations/LocationDialog.vue';
 	import TabularNum from '../TabularNum.vue';
+	import { useDebounced } from '../../lib/debounced';
+	import { devicesQuery, whereText } from '../../lib/devices';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
-	import { bestBefore, isTracked, lotLabel, lotText } from '../../lib/lots';
+	import {
+		bestBefore,
+		isTracked,
+		lotLabel,
+		lotRoute,
+		lotText,
+	} from '../../lib/lots';
 	import { mySettingsQuery } from '../../lib/settings';
 	import {
 		addShoppingItemMutation,
@@ -73,6 +81,9 @@
 		expiry: boolean;
 		/// The space has a shopping list.
 		shopping?: boolean;
+		/// The space has the module `serials`: the search finds devices that are
+		/// not in stock here too.
+		serials?: boolean;
 		locations: LocationRow[];
 		/// Names the space in the "New location" dialog.
 		spaceName: string;
@@ -214,6 +225,36 @@
 		}
 	}
 
+	/// Devices with the number that no row shows: at another place, in another
+	/// space, or not in stock any more.
+	const term = useDebounced(search);
+	const { data: deviceData } = useQuery({
+		queryKey: computed(() => [
+			'stock',
+			props.spaceId,
+			'devices',
+			term.value,
+		]),
+		queryFn: () =>
+			gql(devicesQuery, {
+				spaceId: props.spaceId,
+				search: term.value,
+				take: 5,
+			}),
+		enabled: () => !!props.serials && term.value.trim().length >= 2,
+	});
+	const otherDevices = computed(() => {
+		const list = deviceData.value?.devices;
+		if (!list || term.value !== search.value.trim() || !data.value)
+			return [];
+		return list.devices
+			.filter((d) => !rows.value.some((r) => r.lot?.id === d.lot.id))
+			.map(({ lot, product, ...d }) => ({
+				lot,
+				text: `${product.name}, ${whereText(d, props.spaceId, list.spaces)}`,
+			}));
+	});
+
 	const filtered = computed(() => !!search.value || expiring.value);
 	const empty = computed(
 		() => !!data.value && !rows.value.length && !filtered.value
@@ -244,7 +285,8 @@
 			id: 'location',
 			header: t('stock.location'),
 			accessor: (r) => r.location.name,
-			cellClass: `max-sm:col-start-2 max-sm:text-muted max-sm:wrap-anywhere ${beside.value}`,
+			// A row of its own: beside the buttons its words would break.
+			cellClass: `max-sm:col-start-2 max-sm:col-end-5 max-sm:text-muted max-sm:wrap-anywhere ${beside.value}`,
 		},
 		...(props.expiry
 			? [
@@ -278,7 +320,7 @@
 						header: t('stock.book'),
 						align: 'end' as const,
 						cellClass:
-							'max-sm:col-start-3 max-sm:col-end-5 max-sm:row-start-2 max-sm:row-span-2 max-sm:self-end',
+							'max-sm:col-start-3 max-sm:col-end-5 max-sm:row-start-3 max-sm:self-end',
 					},
 				]
 			: []),
@@ -297,7 +339,8 @@
 	const canOpen = (r: StockRow) =>
 		props.expiry && !r.openedOn && Number(r.quantity) > 0;
 	const moreBookings = (r: StockRow) => [
-		...(isTracked(r.product)
+		// Which device goes out is never left to the server.
+		...(r.product.tracking === 'batch'
 			? [
 					{
 						value: 'oldest',
@@ -453,7 +496,10 @@
 				<Alert v-if="error" status="danger">{{
 					t('errors.generic')
 				}}</Alert>
-				<p v-else-if="data && !rows.length" class="text-muted">
+				<p
+					v-else-if="data && !rows.length && !otherDevices.length"
+					class="text-muted"
+				>
 					{{ t('stock.noMatch') }}
 				</p>
 				<p
@@ -507,10 +553,7 @@
 							>
 							<RouterLink
 								v-if="row.lot"
-								:to="{
-									name: 'space-batch',
-									params: { id: spaceId, lotId: row.lot.id },
-								}"
+								:to="lotRoute(spaceId, row.lot)"
 								class="w-full text-[13px] font-normal text-muted underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
 								data-testid="row-lot"
 								>{{ lotText(row.lot) }}</RouterLink
@@ -588,6 +631,31 @@
 						</div>
 					</template>
 				</DataTable>
+				<div
+					v-if="otherDevices.length"
+					class="flex flex-col gap-1"
+					data-testid="other-devices"
+				>
+					<h2 class="text-sm font-medium">
+						{{ t('devices.others') }}
+					</h2>
+					<ul class="ws-list">
+						<li
+							v-for="{ lot, text } in otherDevices"
+							:key="lot.id"
+							class="flex min-h-11 flex-wrap items-center gap-x-3 py-1.5"
+						>
+							<RouterLink
+								:to="lotRoute(spaceId, lot)"
+								class="font-semibold underline wrap-anywhere"
+								>{{ lot.code }}</RouterLink
+							>
+							<span class="text-muted wrap-anywhere">{{
+								text
+							}}</span>
+						</li>
+					</ul>
+				</div>
 			</section>
 			<ActionBar
 				:count="selected.length"

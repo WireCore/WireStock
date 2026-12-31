@@ -1,0 +1,407 @@
+<script setup lang="ts">
+	import { computed, nextTick, ref, watch } from 'vue';
+	import { useI18n } from 'vue-i18n';
+	import { useQueryClient } from '@tanstack/vue-query';
+	import {
+		formatQuantity,
+		newMovementId,
+		parseQuantity,
+	} from '@wirestock/client';
+	import { Button, Checkbox, Input } from '@wirecore/wirelayer-vue';
+	import {
+		countLineMutation,
+		keyOf,
+		rowText,
+		type CountLine,
+		type CountRow,
+	} from '../../lib/counts';
+	import type { DeviceRow } from '../../lib/devices';
+	import { errorText } from '../../lib/errorText';
+	import { gql } from '../../lib/graphql';
+	import { withoutText } from '../../lib/lots';
+	import { bookMutation } from '../../lib/stock';
+	import FindDevice from '../stock/FindDevice.vue';
+
+	/// Counts a product with serial numbers: the devices that are there are
+	/// ticked, goods without a number are counted. Stored by its button, as an
+	/// unticked device counts as not found.
+	const props = defineProps<{
+		spaceId: string;
+		countId: string;
+		line: CountLine;
+	}>();
+	/// `stale`: the stock is another one than on the screen.
+	const emit = defineEmits<{ saved: []; stale: [] }>();
+	const { t, locale } = useI18n();
+	const queryClient = useQueryClient();
+
+	const order = new Intl.Collator(undefined, { numeric: true });
+	const some = (r: CountRow) => Number(r.expected) !== 0;
+	/// Those that lie here by the stock, or were found here before.
+	const devices = computed(() =>
+		props.line.rows
+			.filter(
+				(r) =>
+					r.lot?.kind === 'serial' && (some(r) || r.counted != null)
+			)
+			.sort((a, b) => order.compare(a.lot!.code, b.lot!.code))
+	);
+	/// Found here now, by their number.
+	const added = ref<{ id: string; code: string }[]>([]);
+	const extra = computed(() =>
+		added.value.filter(
+			(a) => !devices.value.some((d) => d.lot!.id === a.id)
+		)
+	);
+	const all = computed<{ id: string; code: string; row?: CountRow }[]>(() => [
+		...devices.value.map((d) => ({
+			id: d.lot!.id,
+			code: d.lot!.code,
+			row: d,
+		})),
+		...extra.value,
+	]);
+	const ticked = ref(new Set<string>());
+	function tick(id: string, on: boolean) {
+		if (on) ticked.value.add(id);
+		else ticked.value.delete(id);
+	}
+
+	/// Goods without a serial number, one empty row where there are none.
+	const unnamed = computed<CountRow[]>(() => {
+		const rows = props.line.rows.filter(
+			(r) => r.lot?.kind !== 'serial' && (some(r) || r.counted != null)
+		);
+		return rows.length
+			? rows
+			: [
+					{
+						expiresOn: null,
+						openedOn: null,
+						lot: null,
+						expected: '0',
+						counted: null,
+					},
+				];
+	});
+	/// By `keyOf`: the rows can change while somebody types.
+	const texts = ref<Record<string, string>>({});
+	const textOf = (r: CountRow) => texts.value[keyOf(r)] ?? '';
+	const nameOf = (r: CountRow) =>
+		unnamed.value.length === 1 && !r.lot
+			? withoutText('serial')
+			: rowText(r, props.line.product);
+
+	const touched = computed(
+		() =>
+			ticked.value.size > 0 ||
+			added.value.length > 0 ||
+			unnamed.value.some((r) => textOf(r).trim())
+	);
+	/// Not found, to be named before that is stored.
+	const missing = computed(() =>
+		all.value.filter((d) => !ticked.value.has(d.id)).map((d) => d.code)
+	);
+	const counted = computed(() =>
+		devices.value.filter((d) => Number(d.counted) > 0)
+	);
+	const wasCounted = computed(() =>
+		props.line.rows.some((r) => r.counted != null)
+	);
+
+	const error = ref('');
+	/// The devices the person is asked about.
+	const asked = ref<string[]>();
+	watch(
+		[ticked, texts, added],
+		() => {
+			asked.value = undefined;
+			error.value = '';
+			done.value = false;
+		},
+		{ deep: true }
+	);
+	const done = ref(false);
+	const busy = ref(false);
+
+	function rows() {
+		const list = all.value.map(({ id, row }) => {
+			const quantity = ticked.value.has(id) ? '1' : '0';
+			// Exactly the row on the screen where the device lies here.
+			return row && some(row)
+				? {
+						lotId: id,
+						expiresOn: row.expiresOn,
+						openedOn: row.openedOn,
+						quantity,
+					}
+				: { lotId: id, quantity };
+		});
+		// One only an earlier count found is taken back by leaving it out.
+		const kept = list.filter((r) => 'openedOn' in r || r.quantity === '1');
+		const goods = unnamed.value.flatMap((r) => {
+			const quantity = parseQuantity(textOf(r));
+			const { expiresOn, openedOn, lot } = r;
+			return quantity
+				? [{ expiresOn, openedOn, lotId: lot?.id ?? null, quantity }]
+				: [];
+		});
+		const sent = [...kept, ...goods];
+		return sent.length ? sent : list;
+	}
+	// The same content keeps its id until it is stored, so sending it again
+	// counts once.
+	let sent = { content: '', id: '' };
+	/// Whether what is ticked and typed is stored now.
+	async function store(): Promise<boolean> {
+		if (busy.value) return false;
+		error.value = '';
+		const wrong = unnamed.value.some((r) => {
+			const text = textOf(r).trim();
+			const n = Number(parseQuantity(text));
+			return text && !(parseQuantity(text) && Number.isInteger(n));
+		});
+		if (wrong) {
+			error.value = t('devices.countWhole');
+			return false;
+		}
+		const open = unnamed.value.filter((r) => some(r) && !textOf(r).trim());
+		if (open.length) {
+			error.value = t('devices.countUnnamed', {
+				rows: open.map(nameOf).join('; '),
+			});
+			return false;
+		}
+		// Also when others went or came while the question was on the screen.
+		const names = missing.value;
+		if (names.length && asked.value?.join() !== names.join()) {
+			asked.value = names;
+			return false;
+		}
+		const input = {
+			countId: props.countId,
+			productId: props.line.product.id,
+			locationId: props.line.location.id,
+			rows: rows(),
+		};
+		const content = JSON.stringify(input);
+		if (sent.content !== content) sent = { content, id: newMovementId() };
+		busy.value = true;
+		try {
+			await gql(countLineMutation, { input: { id: sent.id, ...input } });
+		} catch (e) {
+			const { reason } = e as { reason?: string };
+			asked.value = undefined;
+			if (reason === 'LOT_ROWS' || reason === 'LOT_DATE') {
+				error.value = t('counts.changed');
+				emit('stale');
+			} else error.value = errorText(e);
+			return false;
+		} finally {
+			busy.value = false;
+		}
+		sent = { content: '', id: '' };
+		ticked.value = new Set();
+		texts.value = {};
+		added.value = [];
+		// After the watcher that takes it back for the next input.
+		await nextTick();
+		done.value = true;
+		emit('saved');
+		return true;
+	}
+	/// From the page, before the count is handed in: nothing done, nothing
+	/// to store.
+	const save = async () => !touched.value || store();
+	defineExpose({ save, product: props.line.product.name });
+
+	function countHere(device: DeviceRow, close: () => void) {
+		const { id, code } = device.lot;
+		if (!all.value.some((d) => d.id === id)) added.value.push({ id, code });
+		tick(id, true);
+		close();
+	}
+	/// Booked at once, like every move; then it lies here and is ticked.
+	const moving = ref('');
+	let move = { id: '', lotId: '' };
+	async function moveHere(device: DeviceRow, close: () => void) {
+		const { id } = device.lot;
+		if (move.lotId !== id) move = { id: newMovementId(), lotId: id };
+		moving.value = id;
+		error.value = '';
+		try {
+			await gql(bookMutation, {
+				input: {
+					movementId: move.id,
+					spaceId: props.spaceId,
+					type: 'move',
+					productId: props.line.product.id,
+					locationId: device.stockItem!.location.id,
+					toLocationId: props.line.location.id,
+					lotIds: [id],
+					quantity: '1',
+				},
+			});
+			move = { id: '', lotId: '' };
+			for (const key of ['stock', 'movements'])
+				await queryClient.invalidateQueries({ queryKey: [key] });
+			emit('stale');
+			countHere(device, close);
+		} catch (e) {
+			error.value = errorText(e);
+		} finally {
+			moving.value = '';
+		}
+	}
+	const search = ref('');
+	const listed = computed(() => {
+		const text = search.value.trim().toLowerCase();
+		return all.value.filter((d) => d.code.toLowerCase().includes(text));
+	});
+	const amount = (n: string) =>
+		formatQuantity(Number(n), props.line.product.baseUnit, locale.value);
+</script>
+
+<template>
+	<div
+		role="group"
+		:aria-label="t('counts.countedOf', { name: line.product.name })"
+		class="flex min-w-0 flex-col gap-3 sm:max-w-104"
+		data-testid="count-devices"
+	>
+		<FindDevice
+			v-model="search"
+			:space-id="spaceId"
+			:product-id="line.product.id"
+			:here="all"
+			@found="(id) => tick(id, true)"
+		>
+			<template #other="{ device, done: close }">
+				<Button
+					v-if="
+						device.stockItem?.spaceId === spaceId &&
+						device.stockItem.location.id !== line.location.id
+					"
+					type="button"
+					size="sm"
+					variant="outline"
+					:disabled="!!moving"
+					data-testid="move-here"
+					@click="moveHere(device, close)"
+					>{{ t('devices.moveHere') }}</Button
+				>
+				<Button
+					type="button"
+					size="sm"
+					variant="outline"
+					:disabled="!!moving"
+					data-testid="count-here"
+					@click="countHere(device, close)"
+					>{{ t('devices.countHere') }}</Button
+				>
+			</template>
+		</FindDevice>
+		<div
+			v-if="all.length"
+			class="flex max-h-72 flex-col overflow-y-auto"
+			data-testid="device-list"
+		>
+			<Checkbox
+				v-for="d in listed"
+				:key="d.id"
+				:checked="ticked.has(d.id)"
+				:classes="{
+					base: 'min-h-10 shrink-0 items-center px-1 max-sm:min-h-11',
+					label: 'min-w-0 wrap-anywhere',
+				}"
+				data-testid="device-tick"
+				@update:checked="(on) => tick(d.id, on === true)"
+				>{{ d.code
+				}}<span
+					v-if="d.row?.counted != null"
+					class="block text-[13px] text-muted"
+					>{{
+						t(
+							Number(d.row.counted)
+								? 'devices.lastFound'
+								: 'devices.lastMissing'
+						)
+					}}</span
+				></Checkbox
+			>
+			<p v-if="!listed.length" class="text-sm text-muted">
+				{{ t('devices.noneHere') }}
+			</p>
+		</div>
+		<p v-if="all.length" class="text-[13px] text-muted" role="status">
+			{{ t('devices.ticked', { n: ticked.size, all: all.length }) }}
+		</p>
+		<label
+			v-for="row in unnamed"
+			:key="keyOf(row)"
+			class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px]"
+		>
+			<span class="flex min-w-0 flex-col text-muted"
+				>{{ nameOf(row) }}
+				<span v-if="row.counted != null">{{
+					t('counts.last', { quantity: amount(row.counted) })
+				}}</span></span
+			>
+			<Input
+				v-model="texts[keyOf(row)]"
+				inputmode="numeric"
+				class="w-32"
+				:suffix="line.product.baseUnit"
+				:aria-label="`${line.product.name}, ${nameOf(row)}`"
+				data-testid="count-unnamed"
+			/>
+		</label>
+		<p
+			v-if="asked"
+			role="alert"
+			class="text-[13px]"
+			data-testid="count-missing"
+		>
+			{{
+				t('devices.notFound', { codes: asked.join(', ') }, asked.length)
+			}}
+		</p>
+		<p v-if="error" role="alert" class="text-[13px] text-danger">
+			{{ error }}
+		</p>
+		<div class="flex flex-wrap items-center gap-2">
+			<Button
+				type="button"
+				size="sm"
+				variant="outline"
+				:disabled="busy"
+				data-testid="count-save"
+				@click="store"
+				>{{
+					t(asked ? 'devices.countAnyway' : 'devices.countSave')
+				}}</Button
+			>
+			<Button
+				v-if="counted.length && !touched"
+				type="button"
+				size="sm"
+				variant="text"
+				data-testid="count-as-before"
+				@click="ticked = new Set(counted.map((d) => d.lot!.id))"
+				>{{ t('devices.asBefore') }}</Button
+			>
+			<span
+				class="text-[13px] text-muted"
+				role="status"
+				data-testid="count-saved"
+				>{{
+					done
+						? t('devices.countSaved')
+						: wasCounted && touched
+							? t('devices.countReplaces')
+							: ''
+				}}</span
+			>
+		</div>
+	</div>
+</template>

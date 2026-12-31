@@ -17,7 +17,9 @@ export class GqlError extends Error {
 		/// the way.
 		readonly count?: { id: string; name: string },
 		/// `extensions.expiresOn` of LOT_DATE: the date the batch has.
-		readonly expiresOn?: string
+		readonly expiresOn?: string,
+		/// `extensions.codes`: the serial numbers a booking was refused for.
+		readonly codes?: string[]
 	) {
 		super(message);
 	}
@@ -72,7 +74,8 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 			first?.extensions?.count as GqlError['count'],
 			typeof first?.extensions?.expiresOn === 'string'
 				? first.extensions.expiresOn
-				: undefined
+				: undefined,
+			first?.extensions?.codes as GqlError['codes']
 		);
 	}
 }

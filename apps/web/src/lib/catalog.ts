@@ -66,10 +66,21 @@ export const lookupCodeQuery = graphql(`
 				tracking
 				shelfLifeDays
 				imageUrl
+				codes
 				units {
 					id
 					name
 					factor
+				}
+			}
+			device {
+				lot {
+					id
+					code
+				}
+				product {
+					id
+					name
 				}
 			}
 			unit {
