@@ -122,8 +122,8 @@ async function leftSince(tx: Tx, scopes: string[], userId: string, at: Date) {
 }
 
 /// Where a late issue takes the device from, and since when it was there. One
-/// that a count closed after `at` took out of stock is taken from its place
-/// there: `missedBy` is that count.
+/// that a count here, closed after `at`, took out of stock is taken from its
+/// place there: `missedBy` is that count. Not once it was booked anywhere since.
 async function placeOf(
 	tx: Tx,
 	lot: Lot & { stockItems: StockItem[] },
@@ -133,7 +133,7 @@ async function placeOf(
 ) {
 	const ids = await tx.$queryRaw<{ id: string }[]>`
 		SELECT id FROM Movement
-		WHERE productId = ${lot.productId} AND spaceId = ${spaceId}
+		WHERE productId = ${lot.productId}
 			AND rowChanges LIKE ${`%${lot.id}%`}`;
 	const movements = await tx.movement.findMany({
 		where: { id: { in: ids.map((m) => m.id) } },
@@ -142,7 +142,7 @@ async function placeOf(
 	const last = movements.at(-1);
 	const missedBy =
 		!lot.stockItems.length &&
-		last?.createdAt &&
+		last?.spaceId === spaceId &&
 		last.createdAt > at &&
 		last.quantity?.isNeg() &&
 		last.countSessionId;

@@ -858,6 +858,35 @@ describe('handed out offline, booked later', () => {
 		expect(await t.stock()).toEqual(['A 1', 'B 1', 'C 1']);
 	});
 
+	it('not once it was in another space after the count that missed it', async () => {
+		const t = await setup();
+		const van = await t.space('Transporter');
+		const there = {
+			spaceId: van,
+			locationId: await t.place(van, 'Kiste'),
+		};
+		const c = await counting(t);
+		await c.count({ A: '0', B: '1', C: '1' });
+		await c.close();
+		await t.book('receive', '1', { ...there, lotCode: 'A' });
+		const late = { occurredAt: at(-20) };
+		expect(reasonOf(await t.tryIssue('A', late))).toBe(
+			'SERIAL_IN_OTHER_SPACE'
+		);
+		await t.book('consume', '1', {
+			...there,
+			lotIds: [await t.lotId('A')],
+		});
+		// As if it had been used up here: nothing about the other space.
+		const { errors } = await t.tryIssue('A', late);
+		expect(errors![0]!.extensions).toEqual({
+			code: 'VALIDATION',
+			reason: 'SERIAL_NOT_IN_STOCK',
+			codes: ['A'],
+		});
+		expect(await t.stock()).toEqual(['B 1', 'C 1']);
+	});
+
 	it('to a person who has left since, by their name', async () => {
 		const t = await setup();
 		const milan = await t.guest('member', 'Milan Ott');
