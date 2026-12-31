@@ -158,7 +158,9 @@
 					:optional="!f.required"
 					:error="problem(f)"
 					:helper-text="
-						missing(f) ? t('customFields.missingHint') : undefined
+						missing(f) && !problem(f)
+							? t('customFields.missingHint')
+							: undefined
 					"
 				>
 					<NativeSelect

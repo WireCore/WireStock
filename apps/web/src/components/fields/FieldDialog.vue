@@ -295,7 +295,10 @@
 							}))
 						"
 				/></Field>
-				<fieldset v-if="type === 'choice'" class="flex flex-col gap-2">
+				<fieldset
+					v-if="type === 'choice'"
+					class="flex min-w-0 flex-col gap-2"
+				>
 					<legend class="mb-2 text-sm font-medium">
 						{{ t('customFields.choices') }}
 					</legend>
