@@ -1252,6 +1252,7 @@ describe('access', () => {
 					return JSON.stringify(a);
 				});
 				for (const path of [
+					'export/stock.csv',
 					'export/movements.csv',
 					'export/projects.csv',
 					`projects/${id}/material.csv`,
@@ -1271,10 +1272,7 @@ describe('access', () => {
 					expect(reasonOf(log)).toBe('A-FORBIDDEN');
 				}
 				// These tell a price to nobody.
-				const none = [
-					(await t.file('export/stock.csv', user)).body,
-					(await t.file('export/products.csv', user)).body,
-				];
+				const none = [(await t.file('export/products.csv', user)).body];
 				const chat = await connectChat(app, user.cookie);
 				for (const [name, args] of [
 					['get_stock', { productId }],
@@ -1296,7 +1294,7 @@ describe('access', () => {
 					expect(res.statusCode).toBe(200);
 					none.push(res.body);
 				}
-				expect(none[2]).toContain('Dose');
+				expect(none[1]).toContain('Dose');
 				for (const text of none) expect(text).not.toMatch(LEAK);
 			}
 			const stranger = await t.guest();

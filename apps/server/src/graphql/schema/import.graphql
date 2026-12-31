@@ -53,6 +53,32 @@ input ImportRowInput {
 	"Further units as the export writes them: Karton=12;Pack=6, a backslash before ; = or a backslash in a name."
 	units: String
 	"""
+	The batch the quantity is of. Needs a product tracked by batch. With mode set it
+	is what is there of this batch now, the others stay; without openedOn the opened
+	packs of it included. Absent and empty differ: with set, a line of a tracked
+	product that has batches or devices there is refused (LOT_NEEDED) when batch or
+	serials is absent, or empty while nothing without a number lies there.
+	"""
+	batch: String
+	"""
+	Serial numbers, separated by commas, semicolons or line breaks, at most 200, as
+	many as the quantity in base units. Needs a product tracked by serial number.
+	With set these are there; with set and quantity 0 they are not there any more.
+	"""
+	serials: String
+	"""
+	Net EUR for one base unit, up to 4 fraction digits. With add the price of the
+	receipt, with set the starting price of a product without one (manager of the
+	space). Not read without Space.canSeePrices or the module valuation.
+	"""
+	price: String
+	"""
+	With set and serials: other devices that are not at this place any more, at most
+	200, as importPreview names them in leftover. Those that are not there are
+	passed over.
+	"""
+	removes: [String!]
+	"""
 	Of custom fields, texts as in the file: numbers in the numberFormat, days as
 	expiresOn, a choice by its name, ja, nein, yes, no, true, false, 1 or 0. One of a
 	field that does not apply to the category is left out (kept).
@@ -75,7 +101,11 @@ type ImportPreviewRow {
 	Of an error: NAME_MISSING, CODE, CODE_NUMBER, CODE_TAKEN, CODES_DIFFER, NAME_AMBIGUOUS,
 	QUANTITY, SET_TWICE (an earlier line sets this stock), QUANTITY_MISSING, NEGATIVE, UNIT, UNITS, LOCATION,
 	LOCATION_MISSING, LOCATION_UNKNOWN, LOCATION_AMBIGUOUS, DATE, DAYS, MIN_QUANTITY,
-	TOO_LONG, MANAGER, LIMIT, FIELD_GONE, FIELD_NUMBER, FIELD_CHOICE, FIELD_BOOLEAN.
+	TOO_LONG, MANAGER, LIMIT, FIELD_GONE, FIELD_NUMBER, FIELD_CHOICE, FIELD_BOOLEAN,
+	PRICE, NOT_TRACKED (the product has no numbers of this kind), TRACK_NEW (a new
+	product, and trackNew is off), LOT_BOTH (batch and serial numbers), LOT_NEEDED,
+	LOT_DATE, MODULE_OFF, SERIAL_COUNT, SERIALS_MANY, SERIAL_TWICE (in the file),
+	SERIAL_IN_STOCK, SERIAL_ISSUED.
 	"""
 	reason: String
 	"The field of ImportRowInput the reason is about, custom:<id> for a custom field."
@@ -92,21 +122,64 @@ type ImportPreviewRow {
 	openedOn: Date
 	"In base units; null for a line without one."
 	quantity: Decimal
-	"Of the row with this best-before date and opening day, earlier lines counted."
+	"""
+	Of the row with this best-before date and opening day, of the batch, or of all
+	devices with a number there; earlier lines counted.
+	"""
 	stockNow: Decimal
 	stockAfter: Decimal
 	"Equal for lines of this answer that book on the same row."
 	stockKey: String
-	"Stock of the product there in other rows (dated, opened or of a lot); null if none."
+	"""
+	Stock of the product there in other rows (dated, opened or of a lot); of a line
+	with a batch or serial numbers what has no number. Null if none.
+	"""
 	otherStock: Decimal
 	"Fields that stay as they are although the line has another value; custom:<id> for custom ones."
 	kept: [String!]!
 	"Nothing would change."
 	unchanged: Boolean!
+	"As stored."
+	batch: String
+	"The tracking the product gets by this line (trackNew)."
+	tracking: Tracking
+	"Of a line with serial numbers: how many of them are at the place already."
+	devicesHere: Int
+	"With mode null: what refuses the line with add, or with set."
+	addReason: String
+	addField: String
+	setReason: String
+	setField: String
+	"Null also where prices are not read."
+	price: Price
+	"With set the price would be taken as starting price."
+	startsPrice: Boolean
+	"Of a line with a price: the average price of the product now, earlier lines roughly counted."
+	averagePrice: Price
+}
+
+"Devices at a place the file counts by serial number, but does not name."
+type ImportLeftover {
+	"Of the lines of this place."
+	stockKey: String!
+	"The first 200, for removes."
+	serials: [String!]!
+	total: Int!
+}
+
+"Why the prices of a file are not read."
+enum ImportNoPrices {
+	"The caller may not see prices."
+	RIGHT
+	"The module valuation is off."
+	MODULE
 }
 
 type ImportPreview {
 	rows: [ImportPreviewRow!]!
+	leftover: [ImportLeftover!]!
+	"Null: they are read, or the file has none."
+	pricesIgnored: ImportNoPrices
 	"New products the plan still allows; null: no limit."
 	productsLeft: Int
 }
@@ -115,12 +188,14 @@ input ImportRowsInput {
 	"Client-generated UUID, one per import."
 	importId: ID!
 	spaceId: ID!
-	"1 to 50."
+	"1 to 50, with at most 1,000 serial numbers."
 	rows: [ImportRowInput!]!
 	createLocations: Boolean = false
 	"For lines without a location whose product has no default location."
 	locationId: ID
 	numberFormat: ImportNumberFormat = point
+	"Products the import creates are tracked by batch or serial number if their lines have one."
+	trackNew: Boolean = false
 }
 
 enum ImportOutcome {
@@ -151,6 +226,8 @@ extend type Query {
 		createLocations: Boolean = false
 		locationId: ID
 		numberFormat: ImportNumberFormat = point
+		"As in ImportRowsInput."
+		trackNew: Boolean = false
 	): ImportPreview!
 }
 

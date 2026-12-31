@@ -1,9 +1,10 @@
 import prisma from '../database.js';
-import { Prisma } from '../generated/prisma/client.js';
+import { type LotKind, Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
 import { gaveUp } from '../utils/gaveUp.js';
 import { uuidv7 } from '../utils/uuid.js';
 import { recordImport } from './AuditService.js';
+import { addChange, averageOf, averages } from './AveragePrice.js';
 import {
 	appliesTo,
 	choicesOf,
@@ -16,12 +17,15 @@ import { productsLeft } from './LimitService.js';
 import { assertMovementId } from './LocationService.js';
 import {
 	completeSetting,
+	onHand,
 	syncMinStock,
 	underBookingLocks,
 } from './MinStockService.js';
+import { activeModules, type Module } from './modules.js';
 import {
 	completeProduct,
 	createProduct,
+	MAX_BULK,
 	MAX_TAGS,
 	MAX_UNITS,
 	type OwnerKey,
@@ -29,7 +33,7 @@ import {
 	sameName,
 	toBase,
 } from './ProductService.js';
-import { bookIn, dayIn, hashOf } from './StockService.js';
+import { type BookingInput, bookIn, dayIn, hashOf } from './StockService.js';
 
 type Tx = Prisma.TransactionClient;
 type Decimal = Prisma.Decimal;
@@ -39,6 +43,8 @@ const MAX_ROWS = 5000;
 /// Per `importRows`: the locks are held for well under a second, so people can
 /// book in between (a booking gives up after 5 s).
 const MAX_BATCH = 50;
+/// For the same reason: the serial numbers of one `importRows`.
+const MAX_DEVICES = 1000;
 /// More levels than any real place has.
 const MAX_LEVELS = 20;
 
@@ -61,11 +67,21 @@ export type ImportRow = {
 	minQuantity?: string | null;
 	note?: string | null;
 	units?: string | null;
+	/// The numbers and the price. Absent (null) is not the same as empty: the
+	/// file has no such column.
+	batch?: string | null;
+	serials?: string | null;
+	price?: string | null;
+	/// Of `set`: other devices of this place that are not there any more.
+	removes?: string[] | null;
 	/// Of custom fields, texts as in the file too.
 	customFields?: { fieldId: string; value?: string | null }[] | null;
 	mode?: 'add' | 'set' | 'skip' | null;
 };
-type Column = Exclude<keyof ImportRow, 'line' | 'mode' | 'customFields'>;
+type Column = Exclude<
+	keyof ImportRow,
+	'line' | 'mode' | 'customFields' | 'removes'
+>;
 type Field = Column | `custom:${string}`;
 
 type Options = {
@@ -75,7 +91,12 @@ type Options = {
 	locationId?: string | null;
 	/// `comma` is 1.234,5; else 1,234.5.
 	numberFormat?: 'comma' | 'point' | null;
+	/// Products the import creates get their tracking from the numbers they have.
+	trackNew?: boolean | null;
 };
+
+/// Why the prices of a file are not read.
+export type NoPrices = 'RIGHT' | 'MODULE';
 
 export type Importer = {
 	userId: string;
@@ -84,6 +105,8 @@ export type Importer = {
 	manager: boolean;
 	/// The products the caller sees.
 	visible: Prisma.ProductWhereInput;
+	/// Null: the caller sees and sets prices here.
+	noPrices: NoPrices | null;
 };
 
 type Unit = { id?: string; name: string; factor: Decimal };
@@ -152,13 +175,14 @@ const SHORTENED = /^\d[\d.,]*E\+\d+$/i;
 /// Thousands separators only where they belong; `0.500` has none. The number
 /// as `1234.5`, or null. Keep in step with the
 /// function of this name in apps/web/src/lib/csvImport.ts.
-function plainNumber(text: string, comma: boolean): string | null {
+function plainNumber(text: string, comma: boolean, digits = 3): string | null {
 	const [group, point] = comma ? ['.', ','] : [',', '.'];
 	const [whole = '', fraction, ...more] = text.split(point);
 	const [first = '', ...groups] = whole.split(group);
 	const ok =
 		!more.length &&
-		(fraction === undefined || /^\d{1,3}$/.test(fraction)) &&
+		(fraction === undefined ||
+			(/^\d+$/.test(fraction) && fraction.length <= digits)) &&
 		(groups.length
 			? /^[1-9]\d{0,2}$/.test(first) &&
 				groups.every((g) => /^\d{3}$/.test(g))
@@ -170,10 +194,14 @@ function amount(
 	text: string,
 	comma: boolean,
 	reason: string,
-	field: Field
+	field: Field,
+	digits?: number
 ): Decimal {
-	if (/^[-\u2212]\d/.test(text)) fail('NEGATIVE', field);
-	const value = new Decimal(plainNumber(text, comma) ?? fail(reason, field));
+	if (/^[-\u2212]\d/.test(text))
+		fail(field === 'price' ? reason : 'NEGATIVE', field);
+	const value = new Decimal(
+		plainNumber(text, comma, digits) ?? fail(reason, field)
+	);
 	return value.lt('1e15') ? value : fail(reason, field);
 }
 
@@ -257,6 +285,19 @@ function customValue(
 	}
 }
 
+/// Several serial numbers in one cell.
+const serialsOf = (text: string | null | undefined) =>
+	(text ?? '')
+		.split(/[\r\n\t,;]+/)
+		.map((s) => s.trim())
+		.filter(Boolean);
+
+const MODULE_OF = {
+	batch: 'batches',
+	serial: 'serials',
+} as const satisfies Record<LotKind, Module>;
+const COLUMN_OF = { batch: 'batch', serial: 'serials' } as const;
+
 const pathKey = (path: string) =>
 	path
 		.split('/')
@@ -277,12 +318,30 @@ type State = {
 	byName: Map<string, Item[]>;
 	places: Map<string, Place[]>;
 	fallback: Place | null;
-	/// By `stockKey`; without the rows of lots, which no line names.
+	/// By `stockKey`, `batchKey` and `devicesKey`.
 	stock: Map<string, Decimal>;
+	/// Batches and devices, by `lotKey`: those the lines name or the space has.
+	lots: Map<string, Known>;
+	/// Products and places with stock of lots.
+	lotted: Set<string>;
+	/// Of them those of which the import booked a lot: a line without a number is
+	/// what lies there besides.
+	told: Set<string>;
+	/// Devices an earlier line has, by `lotKey`.
+	named: Set<string>;
+	/// Products the import created, or of which nothing was ever booked: they may
+	/// still get a tracking.
+	fresh: Set<string>;
+	averages: Map<string, Decimal>;
+	modules: string[];
+	trackNew: boolean;
+	noPrices: NoPrices | null;
 	/// The rows an earlier line has set.
 	counted: Set<string>;
 	/// Dated and opened rows and those of lots together, by product and place.
 	others: Map<string, Decimal>;
+	/// What has no number, the same way.
+	loose: Map<string, Decimal>;
 	/// The custom fields of the catalog.
 	fields: Map<string, FieldDefinition>;
 	left: number | null;
@@ -300,6 +359,34 @@ const stockKey = (
 	date: Date | null,
 	opened: Date | null
 ) => [item, place, day(date), day(opened)].join('|');
+
+/// A batch or device as the lines find it.
+type Known = {
+	code: string;
+	kind: LotKind;
+	expiresOn: Date | null;
+	/// Where a device is: the key of a place, '' in another space; null: nowhere.
+	at: string | null;
+	issued: boolean;
+};
+const lotKey = (item: string, code: string) => [item, lower(code)].join('|');
+/// What a place has of a batch: opened that day, not opened (null), or all of
+/// it, for a file that does not tell opened packs apart.
+const batchKey = (
+	item: string,
+	place: string,
+	code: string,
+	opened: Date | null | undefined
+) =>
+	[
+		item,
+		place,
+		`lot:${lower(code)}`,
+		opened === undefined ? '*' : day(opened),
+	].join('|');
+/// The devices with a number, together.
+const devicesKey = (item: string, place: string) =>
+	[item, place, 'devices'].join('|');
 
 async function load(
 	db: Tx,
@@ -436,6 +523,47 @@ async function load(
 
 	const stock = new Map<string, Decimal>();
 	const others = new Map<string, Decimal>();
+	const loose = new Map<string, Decimal>();
+	const lots = new Map<string, Known>();
+	const lotted = new Set<string>();
+	const lotCodes = [
+		...new Set(
+			rows.flatMap((r) => [
+				...(r.batch?.trim() ? [r.batch.trim()] : []),
+				...serialsOf(r.serials),
+				...(r.removes ?? []),
+			])
+		),
+	].filter((c) => c.length <= 64);
+	for (let i = 0; items.size && i < lotCodes.length; i += 10_000) {
+		for (const l of await db.lot.findMany({
+			where: {
+				productId: { in: [...items.keys()] },
+				code: { in: lotCodes.slice(i, i + 10_000) },
+			},
+			include: {
+				stockItems: {
+					where: { quantity: { not: 0 } },
+					select: { spaceId: true, locationId: true },
+				},
+				assignments: {
+					where: { returnedAt: null },
+					select: { id: true },
+				},
+			},
+		})) {
+			const [row] = l.stockItems;
+			lots.set(lotKey(l.productId, l.code), {
+				code: l.code,
+				kind: l.kind,
+				expiresOn: l.expiresOn,
+				at: !row ? null : row.spaceId === spaceId ? row.locationId : '',
+				issued: l.assignments.length > 0,
+			});
+		}
+	}
+	const add = (map: Map<string, Decimal>, key: string, quantity: Decimal) =>
+		map.set(key, quantity.plus(map.get(key) ?? 0));
 	for (const s of await db.stockItem.findMany({
 		where: { spaceId, productId: { in: [...items.keys()] } },
 		select: {
@@ -443,24 +571,58 @@ async function load(
 			locationId: true,
 			expiresOn: true,
 			openedOn: true,
-			lotId: true,
+			lot: true,
 			quantity: true,
 		},
 	})) {
 		const item = items.get(s.productId)!;
 		const at = place(s.locationId);
 		if (!at) continue;
-		if (!s.lotId) {
+		const here = stockKey(item.key, at.key, null, null);
+		if (!s.lot) {
 			stock.set(
 				stockKey(item.key, at.key, s.expiresOn, s.openedOn),
 				s.quantity
 			);
+			add(loose, here, s.quantity);
+		} else if (!s.quantity.isZero()) {
+			const { code, kind, expiresOn } = s.lot;
+			lotted.add(here);
+			if (kind === 'serial')
+				add(stock, devicesKey(item.key, at.key), s.quantity);
+			else
+				for (const opened of [s.openedOn, undefined])
+					add(
+						stock,
+						batchKey(item.key, at.key, code, opened),
+						s.quantity
+					);
+			const key = lotKey(item.key, code);
+			if (!lots.has(key))
+				lots.set(key, {
+					code,
+					kind,
+					expiresOn,
+					at: at.key,
+					issued: false,
+				});
 		}
-		if (s.openedOn || s.expiresOn || s.lotId) {
-			const key = stockKey(item.key, at.key, null, null);
-			others.set(key, s.quantity.plus(others.get(key) ?? 0));
-		}
+		if (s.openedOn || s.expiresOn || s.lot) add(others, here, s.quantity);
 	}
+	const plain = lotCodes.length
+		? [...items.values()].filter((i) => i.tracking === 'none')
+		: [];
+	const booked = new Set(
+		who.manager && plain.length
+			? (
+					await db.movement.findMany({
+						where: { productId: { in: plain.map((i) => i.key) } },
+						distinct: ['productId'],
+						select: { productId: true },
+					})
+				).map((m) => m.productId)
+			: []
+	);
 	const { timezone } = await db.space.findUniqueOrThrow({
 		where: { id: spaceId },
 		select: { timezone: true },
@@ -471,8 +633,25 @@ async function load(
 		places,
 		fallback,
 		stock,
+		lots,
+		lotted,
+		told: new Set(),
+		named: new Set(),
+		fresh: new Set(
+			who.manager
+				? plain.map((i) => i.key).filter((id) => !booked.has(id))
+				: []
+		),
+		averages:
+			!who.noPrices && rows.some((r) => r.price?.trim())
+				? await averages(db, spaceId, { productIds: [...items.keys()] })
+				: new Map<string, Decimal>(),
+		modules: lotCodes.length ? await activeModules(db, spaceId) : [],
+		trackNew: !!options.trackNew,
+		noPrices: who.noPrices,
 		counted: new Set(),
 		others,
+		loose,
 		fields: new Map(
 			rows.some((r) => r.customFields?.length)
 				? (await liveFields(db, owner)).map((f) => [f.id, f])
@@ -535,6 +714,46 @@ function itemOf(s: State, name: string, codes: string[]): Item | null {
 	}
 	if (byName.length > 1) fail('NAME_AMBIGUOUS', 'name');
 	return byName[0] ?? null;
+}
+
+type Problem = { reason: string; field: Field };
+
+/// What a line says of batch and devices: which of the two columns it uses, and
+/// the tracking the product gets by it. Refuses what neither booking could do.
+function lotsIn(s: State, row: ImportRow, item: Item, isNew: boolean) {
+	const batch = row.batch?.trim() ?? '';
+	const serials = serialsOf(row.serials);
+	if (batch.length > 64) fail('TOO_LONG', 'batch');
+	if (serials.some((c) => c.length > 64)) fail('TOO_LONG', 'serials');
+	if (serials.length > MAX_BULK) fail('SERIALS_MANY', 'serials');
+	if (new Set(serials.map(lower)).size < serials.length)
+		fail('SERIAL_TWICE', 'serials');
+	if (batch && serials.length) fail('LOT_BOTH', 'serials');
+	const kind: LotKind | null = batch
+		? 'batch'
+		: serials.length
+			? 'serial'
+			: null;
+	if (!kind) return { kind, codes: [], known: [], tracking: null };
+	// eslint-disable-next-line security/detect-object-injection -- closed union
+	const column = COLUMN_OF[kind];
+	const tracking = item.tracking === kind ? null : kind;
+	if (tracking) {
+		// The tracking of a product people have is theirs to change.
+		if (item.tracking !== 'none' || !(isNew || s.fresh.has(item.key)))
+			fail('NOT_TRACKED', column);
+		if (!s.trackNew) fail('TRACK_NEW', column);
+	}
+	const codes = batch ? [batch] : serials;
+	const known = codes.map((c) => s.lots.get(lotKey(item.key, c)));
+	if (known.some((l) => l && l.kind !== kind)) fail('NOT_TRACKED', column);
+	if (
+		(tracking || known.includes(undefined)) &&
+		// eslint-disable-next-line security/detect-object-injection -- closed union
+		!s.modules.includes(MODULE_OF[kind])
+	)
+		fail('MODULE_OFF', column);
+	return { kind, codes, known, tracking };
 }
 
 type Plan = ReturnType<typeof plan>;
@@ -724,9 +943,29 @@ function plan(s: State, row: ImportRow) {
 			fail('QUANTITY', 'quantity');
 		}
 	}
+	const lot = lotsIn(s, row, item, !found);
+	const tracking = lot.tracking ?? item.tracking;
+	if (lot.kind && !entered) fail('QUANTITY_MISSING', 'quantity');
 	// Devices are whole.
-	if (item.tracking === 'serial' && quantity && !quantity.isInteger())
+	if (tracking === 'serial' && quantity && !quantity.isInteger())
 		fail('QUANTITY', 'quantity');
+	const present = !!quantity && !quantity.isZero();
+	if (lot.kind === 'serial' && present && !quantity!.eq(lot.codes.length))
+		fail('SERIAL_COUNT', 'serials');
+	if (present && expiresOn)
+		for (const l of lot.known)
+			if (
+				l?.expiresOn &&
+				(openedOn
+					? expiresOn > l.expiresOn
+					: day(expiresOn) !== day(l.expiresOn))
+			)
+				fail('LOT_DATE', 'expiresOn');
+	const priceText = s.noPrices ? '' : text('price', 32);
+	const price = priceText
+		? amount(priceText, s.comma, 'PRICE', 'price', 4)
+		: null;
+	if (price?.gte('1e14')) fail('PRICE', 'price');
 
 	const path = row.location?.trim() ?? '';
 	const at = path ? placeAt(s, path) : null;
@@ -743,24 +982,107 @@ function plan(s: State, row: ImportRow) {
 			fail('LOCATION_MISSING', 'location'))
 		: (at?.place ?? null);
 
-	const key = entered && stockKey(item.key, place!.key, expiresOn, openedOn);
 	const sets = row.mode === 'set';
+	const devices = lot.kind === 'serial';
+	// A file without the column does not tell opened packs of a batch apart.
+	const opened = row.openedOn == null ? undefined : openedOn;
+	const keyOf = (item: string, place: string) =>
+		devices
+			? devicesKey(item, place)
+			: lot.kind
+				? batchKey(item, place, lot.codes[0]!, opened)
+				: stockKey(item, place, expiresOn, openedOn);
+	const key = entered && keyOf(item.key, place!.key);
+	const here = place && stockKey(item.key, place.key, null, null);
+	const here_ = (l: Known | undefined) => !!l && l.at === place!.key;
+	// Which of the devices are here now.
+	const there = devices
+		? lot.codes.filter((c) => here_(s.lots.get(lotKey(item.key, c))))
+		: [];
+	if (devices && present) {
+		if (lot.codes.some((c) => s.named.has(lotKey(item.key, c))))
+			fail('SERIAL_TWICE', 'serials');
+		if (lot.known.some((l) => l?.issued)) fail('SERIAL_ISSUED', 'serials');
+		if (lot.known.some((l) => l && l.at !== null && !here_(l)))
+			fail('SERIAL_IN_STOCK', 'serials');
+	}
+	/// What stops only one of the two ways to book the line.
+	const addProblem: Problem | null =
+		present && there.length
+			? { reason: 'SERIAL_IN_STOCK', field: 'serials' }
+			: null;
+	const column = tracking === 'serial' ? 'serials' : 'batch';
+	// eslint-disable-next-line security/detect-object-injection -- closed union
+	const cell = row[column];
+	// A count that does not say which batch it means would add to them.
+	const setProblem: Problem | null =
+		!lot.kind &&
+		tracking !== 'none' &&
+		entered &&
+		s.lotted.has(here!) &&
+		(cell == null ||
+			(present &&
+				!s.told.has(here!) &&
+				(s.stock.get(key!) ?? new Decimal(0)).isZero()))
+			? { reason: 'LOT_NEEDED', field: column }
+			: null;
+	const problem = sets ? setProblem : row.mode === 'add' ? addProblem : null;
+	if (problem) fail(problem.reason, problem.field);
 	// The last count would win silently.
-	if (sets && key && s.counted.has(key)) fail('SET_TWICE', 'quantity');
+	if (sets && !devices && key && s.counted.has(key))
+		fail('SET_TWICE', 'quantity');
 	const now = key ? (s.stock.get(key) ?? new Decimal(0)) : null;
-	const books = !!entered && (sets || entered.gt(0));
+	const own = new Set(lot.codes.map(lower));
+	const removes =
+		sets && devices
+			? (row.removes ?? []).filter(
+					(c) =>
+						!own.has(lower(c)) &&
+						here_(s.lots.get(lotKey(item.key, c)))
+				)
+			: [];
+	const books =
+		!!entered &&
+		(present ||
+			(sets &&
+				// No number is stored to say that it is not there.
+				(lot.kind === null ||
+					there.length > 0 ||
+					removes.length > 0 ||
+					(!devices && lot.known[0] !== undefined))));
 	const after =
 		now && quantity && row.mode !== 'skip'
-			? sets
-				? quantity
-				: now.plus(quantity)
+			? !sets
+				? now.plus(quantity)
+				: devices
+					? now
+							.plus(quantity)
+							.minus(there.length)
+							.minus(removes.length)
+					: quantity
 			: now;
+	const average = s.averages.get(item.key);
+	// A count is no purchase: its price counts only where there is none yet.
+	const startsPrice = !!price && present && s.manager && !average;
+	if (price && !(sets ? startsPrice || average?.eq(price) : books))
+		kept.push('price');
 	const completes =
 		Object.values(data).some((v) => v !== undefined) ||
 		values.size > 0 ||
 		newCodes.length > 0 ||
 		units.length > 0;
 	return {
+		lot,
+		opened,
+		keyOf,
+		here,
+		there,
+		removes,
+		addProblem,
+		setProblem,
+		price,
+		startsPrice,
+		average,
 		item,
 		isNew: !found,
 		data,
@@ -785,7 +1107,7 @@ function plan(s: State, row: ImportRow) {
 		after,
 		other:
 			place && !expiresOn && !openedOn && entered
-				? s.others.get(stockKey(item.key, place.key, null, null))
+				? (lot.kind ? s.loose : s.others).get(here!)
 				: null,
 		kept,
 		unchanged: !(
@@ -821,15 +1143,45 @@ function commit(s: State, p: Plan) {
 	for (const [id, value] of p.values) item.values.set(id, value);
 	item.min ??= p.min ?? null;
 	item.defaultAt ??= p.defaultAt ?? null;
+	if (p.isNew) s.fresh.add(item.key);
+	if (p.lot.tracking) item.tracking = p.lot.tracking;
 	if (p.key && p.after) s.stock.set(p.key, p.after);
 	if (p.key && p.sets) s.counted.add(p.key);
+	if (p.price && p.quantity?.gt(0) && !s.averages.has(item.key))
+		s.averages.set(item.key, p.price);
+	if (!p.lot.kind || !p.books) return;
+	s.told.add(p.here!);
+	const gone = p.quantity!.isZero();
+	if (!gone) s.lotted.add(p.here!);
+	const at = (code: string) => {
+		const key = lotKey(item.key, code);
+		const known = s.lots.get(key) ?? {
+			code,
+			kind: p.lot.kind!,
+			expiresOn: null,
+			at: null,
+			issued: false,
+		};
+		s.lots.set(key, known);
+		return known;
+	};
+	for (const code of p.lot.codes) {
+		const lot = at(code);
+		if (!gone && !p.openedOn) lot.expiresOn ??= p.expiresOn;
+		if (lot.kind === 'batch') continue;
+		if (!gone) s.named.add(lotKey(item.key, code));
+		if (!gone) lot.at = p.place!.key;
+		else if (p.there.includes(code)) lot.at = null;
+	}
+	for (const code of p.removes) at(code).at = null;
 }
 
 function checkRows(rows: ImportRow[], max: number) {
 	if (
 		!rows.length ||
 		rows.length > max ||
-		new Set(rows.map((r) => r.line)).size < rows.length
+		new Set(rows.map((r) => r.line)).size < rows.length ||
+		rows.some((r) => (r.removes?.length ?? 0) > MAX_BULK)
 	)
 		invalid('Invalid rows');
 }
@@ -847,53 +1199,97 @@ export async function importPreview(
 	checkRows(rows, MAX_ROWS);
 	const state = await load(prisma, who, options, rows);
 	const { left } = state;
+	/// The devices that were there, by product and place.
+	const devices = new Map<string, string[]>();
+	for (const [key, l] of state.lots)
+		if (l.kind === 'serial' && l.at) {
+			const item = key.slice(0, key.indexOf('|'));
+			put(devices, stockKey(item, l.at, null, null), l.code);
+		}
+	/// Those the file has, also in a line that is skipped or wrong.
+	const named = new Set<string>();
+	const counts = new Map<string, { key: string; item: string }>();
 	/// The row as a number: the key has ids the caller may not see.
 	const rowsSeen = new Map<string, string>();
 	const opaque = (key: string) => {
 		if (!rowsSeen.has(key)) rowsSeen.set(key, `${rowsSeen.size}`);
 		return rowsSeen.get(key);
 	};
-	return {
-		productsLeft: left,
-		rows: rows.map((row) => {
-			let p: Plan;
-			try {
-				p = plan(state, row);
-			} catch (e) {
-				return {
-					line: row.line,
-					action: 'error',
-					...failed(e),
-					newLocation: false,
-					kept: [],
-					unchanged: false,
-				};
-			}
-			if (row.mode !== 'skip') commit(state, p);
-			const { hidden } = p.item;
+	const lines = rows.map((row) => {
+		let p: Plan;
+		try {
+			p = plan(state, row);
+		} catch (e) {
+			for (const c of serialsOf(row.serials)) named.add(lotKey('', c));
 			return {
 				line: row.line,
-				action: p.isNew ? 'create' : 'update',
-				productId: hidden ? null : p.item.id,
-				productName: hidden ? null : p.item.name,
-				baseUnit: hidden ? null : p.item.baseUnit,
-				locationPath: p.place?.path,
-				newLocation: p.fresh.length > 0,
-				expiresOn: p.expiresOn,
-				openedOn: p.openedOn,
-				quantity: p.quantity,
-				stockNow: p.now,
-				stockAfter: p.after,
-				stockKey: p.key && opaque(p.key),
-				otherStock: p.other?.isZero() ? null : p.other,
-				kept: hidden ? [] : p.kept,
-				unchanged: p.unchanged,
+				action: 'error',
+				...failed(e),
+				newLocation: false,
+				kept: [],
+				unchanged: false,
 			};
-		}),
+		}
+		if (row.mode !== 'skip') commit(state, p);
+		const { hidden } = p.item;
+		if (p.lot.kind === 'serial') {
+			for (const c of p.lot.codes) named.add(lotKey(p.item.key, c));
+			if (!hidden && p.key)
+				counts.set(p.here!, { key: p.key, item: p.item.key });
+		}
+		return {
+			line: row.line,
+			action: p.isNew ? 'create' : 'update',
+			productId: hidden ? null : p.item.id,
+			productName: hidden ? null : p.item.name,
+			baseUnit: hidden ? null : p.item.baseUnit,
+			locationPath: p.place?.path,
+			newLocation: p.fresh.length > 0,
+			expiresOn: p.expiresOn,
+			openedOn: p.openedOn,
+			quantity: p.quantity,
+			stockNow: p.now,
+			stockAfter: p.after,
+			stockKey: p.key && opaque(p.key),
+			otherStock: p.other?.isZero() ? null : p.other,
+			kept: hidden ? [] : p.kept,
+			unchanged: p.unchanged,
+			batch: p.lot.kind === 'batch' ? p.lot.codes[0] : null,
+			tracking: p.lot.tracking,
+			devicesHere: p.lot.kind === 'serial' ? p.there.length : null,
+			addReason: p.addProblem?.reason,
+			addField: p.addProblem?.field,
+			setReason: p.setProblem?.reason,
+			setField: p.setProblem?.field,
+			price: p.price,
+			startsPrice: p.startsPrice,
+			averagePrice: p.price && p.average,
+		};
+	});
+	const leftover = [...counts].flatMap(([here, { key, item }]) => {
+		const serials = (devices.get(here) ?? []).filter(
+			(c) => !named.has(lotKey(item, c)) && !named.has(lotKey('', c))
+		);
+		return serials.length
+			? [
+					{
+						stockKey: opaque(key),
+						serials: serials.sort().slice(0, MAX_BULK),
+						total: serials.length,
+					},
+				]
+			: [];
+	});
+	return {
+		productsLeft: left,
+		pricesIgnored: rows.some((r) => r.price?.trim()) ? who.noPrices : null,
+		leftover,
+		rows: lines,
 	};
 }
 
-/// Writes a planned line; what it creates gets its id. Returns the movement.
+/// Writes a planned line; what it creates gets its id. Returns what the stock
+/// changed by, null when nothing was booked.
 async function apply(
 	tx: Tx,
 	who: Importer,
@@ -918,7 +1314,14 @@ async function apply(
 		const { name, baseUnit } = item;
 		const product = await createProduct(
 			who.ownerKey,
-			{ name, baseUnit, ...p.data, codes: p.codes, values: p.values },
+			{
+				name,
+				baseUnit,
+				...(p.lot.tracking && { tracking: p.lot.tracking }),
+				...p.data,
+				codes: p.codes,
+				values: p.values,
+			},
 			tx
 		);
 		item.id = product.id;
@@ -933,6 +1336,12 @@ async function apply(
 		);
 	}
 	const productId = item.id!;
+	// Created by this import without one.
+	if (!p.isNew && p.lot.tracking)
+		await tx.product.update({
+			where: { id: productId },
+			data: { tracking: p.lot.tracking, revision: { increment: 1 } },
+		});
 	for (const unit of p.units) {
 		const { name, factor } = unit;
 		const { id } = await tx.productUnit.create({
@@ -948,26 +1357,72 @@ async function apply(
 		);
 	}
 	if (!p.books) return null;
-	return bookIn(
-		tx,
-		who.userId,
-		{
-			movementId: uuidv7(),
-			spaceId,
-			type: mode === 'set' ? 'adjust' : 'receive',
-			productId,
-			locationId: p.place!.id,
-			quantity: p.entered!.toString(),
-			unitId: p.unit?.id,
-			expiresOn: p.expiresOn,
-			openedOn: p.openedOn,
-			note: p.note,
-		},
-		hash,
-		undefined,
-		false
-	);
+	const book = async (input: Partial<BookingInput>) =>
+		(
+			await bookIn(
+				tx,
+				who.userId,
+				{
+					movementId: uuidv7(),
+					spaceId,
+					type: mode === 'set' ? 'adjust' : 'receive',
+					productId,
+					locationId: p.place!.id,
+					quantity: p.entered!.toString(),
+					unitId: p.unit?.id,
+					expiresOn: p.expiresOn,
+					openedOn: p.openedOn,
+					note: p.note,
+					...(mode !== 'set' &&
+						p.price && { unitPrice: p.price.toString() }),
+					...input,
+				},
+				hash,
+				undefined,
+				false
+			)
+		).quantity!;
+	const { kind, codes } = p.lot;
+	/// These devices are not there.
+	const without = (lotCodes: string[]) =>
+		lotCodes.length
+			? book({ lotCodes, quantity: '0', unitId: null, expiresOn: null })
+			: new Decimal(0);
+	const booked =
+		kind === 'batch'
+			? await book({
+					lotCode: codes[0],
+					...(mode === 'set' && { openedOn: p.opened }),
+				})
+			: kind === 'serial' && p.quantity!.isZero()
+				? await without(p.there)
+				: await book(kind ? { lotCodes: codes } : {});
+	const changed = booked.plus(await without(p.removes));
+	if (mode === 'set' && p.startsPrice) {
+		const [stock] = await onHand(tx, [{ spaceId, productId }]);
+		if (stock!.gt(0) && !(await averageOf(tx, spaceId, productId)))
+			await addChange(tx, {
+				spaceId,
+				productId,
+				kind: 'start',
+				price: p.price!,
+				average: p.price!,
+				note: p.note || null,
+				userId: who.userId,
+			});
+	}
+	return changed;
 }
+
+/// What a booking may refuse although the line was planned.
+const REFUSALS: Record<string, Field> = {
+	LOT_DATE: 'expiresOn',
+	MODULE_OFF: 'batch',
+	NOT_TRACKED: 'batch',
+	SERIAL_COUNT: 'serials',
+	SERIAL_IN_STOCK: 'serials',
+	SERIAL_ISSUED: 'serials',
+};
 
 type Result = {
 	line: number;
@@ -977,7 +1432,14 @@ type Result = {
 	booked?: string;
 };
 /// As stored, with the row a `set` counted and the product it changed.
-type Stored = Result & { counted?: string; product?: string };
+type Stored = Result & {
+	counted?: string;
+	product?: string;
+	/// Product and place of a line with a batch or devices.
+	told?: string;
+	/// A product a later line may still give a tracking.
+	fresh?: string;
+};
 
 /// Imports lines in one transaction under the booking locks. A line that was
 /// carried out is remembered by import and line number, with its answer; a
@@ -992,6 +1454,8 @@ export async function importRows(
 ): Promise<Result[]> {
 	assertMovementId(importId);
 	checkRows(rows, MAX_BATCH);
+	if (rows.flatMap((r) => serialsOf(r.serials)).length > MAX_DEVICES)
+		invalid('Too many serial numbers');
 	const { spaceId } = options;
 	return underBookingLocks(spaceId, async (tx) => {
 		const known = new Map(
@@ -1008,6 +1472,19 @@ export async function importRows(
 			const { counted } = l.result as Stored;
 			if (counted) state.counted.add(counted);
 		}
+		// What earlier batches did, where the numbers of the file ask for it.
+		if (open.some((r) => (r.batch ?? r.serials) != null)) {
+			const before = await tx.$queryRaw<
+				{ fresh: string | null; told: string | null }[]
+			>`
+				SELECT DISTINCT JSON_VALUE(result, '$.told') AS told,
+					JSON_VALUE(result, '$.fresh') AS fresh
+				FROM ImportLine WHERE importId = ${importId} AND spaceId = ${spaceId}`;
+			for (const { fresh, told } of before) {
+				if (fresh) state.fresh.add(fresh);
+				if (told) state.told.add(told);
+			}
+		}
 		const stored: Prisma.ImportLineCreateManyInput[] = [];
 		/// Whether stock was added, by product.
 		const touched = new Map<string, boolean>();
@@ -1015,14 +1492,20 @@ export async function importRows(
 		const created = new Set<string>();
 		const completed = new Set<string>();
 
+		// Left out when off, so lines of an import begun before it existed stay the
+		// same.
+		const { trackNew, ...sent } = options;
+		const hashed = { ...sent, ...(trackNew && { trackNew }) };
 		const run = async (row: ImportRow): Promise<Result> => {
 			const { line, mode } = row;
-			const hash = hashOf(who.userId, [options, row]);
+			const hash = hashOf(who.userId, [hashed, row]);
 			const before = known.get(line);
 			if (before) {
 				const result = { ...(before.result as Stored) };
 				delete result.counted;
 				delete result.product;
+				delete result.told;
+				delete result.fresh;
 				return before.payloadHash === hash
 					? result
 					: { line, outcome: 'failed', reason: 'LINE_USED' };
@@ -1030,25 +1513,28 @@ export async function importRows(
 			if (mode === 'skip') return { line, outcome: 'skipped' };
 			let p: Plan;
 			try {
-				p = plan(state, row);
+				p = plan(state, { ...row, mode: mode ?? 'add' });
 			} catch (e) {
 				return { line, outcome: 'failed', ...failed(e) };
 			}
 			await tx.$executeRaw`SAVEPOINT import_line`;
 			let booked: string | undefined;
 			try {
-				const movement = await apply(tx, who, spaceId, p, mode, hash);
-				booked = movement?.quantity?.toString();
+				const by = await apply(tx, who, spaceId, p, mode, hash);
+				booked = by?.toString();
 				if (!p.unchanged) {
 					const id = p.item.id!;
-					const added =
-						!!movement?.quantity?.gt(0) && p.quantity!.gt(0);
+					const added = !!by?.gt(0) && p.quantity!.gt(0);
 					touched.set(id, added || !!touched.get(id));
 				}
 			} catch (e) {
 				// The client sends the batch again.
 				if (gaveUp(e)) throw e;
 				await tx.$executeRaw`ROLLBACK TO SAVEPOINT import_line`;
+				const reason = e instanceof HttpError ? e.reason : undefined;
+				// eslint-disable-next-line security/detect-object-injection -- our own codes
+				const field = reason && REFUSALS[reason];
+				if (field) return { line, outcome: 'failed', reason, field };
 				// eslint-disable-next-line no-console -- no request logger here
 				console.error('import line failed', e);
 				return { line, outcome: 'failed', reason: 'FAILED' };
@@ -1079,13 +1565,19 @@ export async function importRows(
 				result: {
 					...result,
 					...((p.isNew || p.completes) && { product: id }),
+					...(state.fresh.has(p.item.key) &&
+						p.item.tracking === 'none' && { fresh: id }),
 					...(p.key &&
 						p.sets && {
-							counted: stockKey(
+							counted: p.keyOf(p.item.id!, p.place!.id!),
+						}),
+					...(p.lot.kind &&
+						p.books && {
+							told: stockKey(
 								p.item.id!,
 								p.place!.id!,
-								p.expiresOn,
-								p.openedOn
+								null,
+								null
 							),
 						}),
 				} satisfies Stored,

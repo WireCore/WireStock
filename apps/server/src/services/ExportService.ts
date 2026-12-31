@@ -6,6 +6,7 @@ import type {
 } from '../generated/prisma/client.js';
 import prisma from '../database.js';
 import { personByMovement, shownNames } from './AssignmentService.js';
+import { averages } from './AveragePrice.js';
 import {
 	choiceName,
 	type FieldDefinition,
@@ -298,7 +299,7 @@ const RECEIPT_HEADERS: Record<ExportLocale, string[]> = {
 };
 
 /// More of these, for those who may see prices; of `movements` once one has a
-/// price, of `projects` with the module `valuation`.
+/// price, of `projects` and `stock` with the module `valuation`.
 export const PRICE_HEADERS: Record<
 	ExportLocale,
 	Partial<Record<ExportKind, string[]>>
@@ -306,12 +307,14 @@ export const PRICE_HEADERS: Record<
 	de: {
 		suppliers: ['Nettopreis in EUR', 'Preis je'],
 		orders: ['Nettopreis in EUR', 'Summe netto in EUR'],
+		stock: ['Durchschnittspreis netto in EUR'],
 		movements: ['Nettopreis in EUR'],
 		projects: ['Durchschnittspreis netto in EUR', 'Wert netto in EUR'],
 	},
 	en: {
 		suppliers: ['Net price in EUR', 'Price per'],
 		orders: ['Net price in EUR', 'Net sum in EUR'],
+		stock: ['Average net price in EUR'],
 		movements: ['Net price in EUR'],
 		projects: ['Average net price in EUR', 'Net value in EUR'],
 	},
@@ -326,6 +329,7 @@ const TAKEN = new Set(
 		...Object.values(HEADERS).flatMap((h) => [...h.products, ...h.stock]),
 		...lotHeaders('de'),
 		...lotHeaders('en'),
+		...Object.values(PRICE_HEADERS).flatMap((h) => h.stock ?? []),
 		'Problem',
 	].map(letters)
 );
@@ -552,7 +556,7 @@ export async function exportCsv(args: {
 	const priceColumns =
 		kind === 'movements'
 			? withPrices
-			: kind === 'projects'
+			: kind === 'projects' || kind === 'stock'
 				? args.values
 				: prices;
 
@@ -640,6 +644,10 @@ export async function exportCsv(args: {
 				}
 			}
 		} else if (kind === 'stock') {
+			// Per base unit, as the import takes it.
+			const prices = args.values
+				? await averages(prisma, spaceId)
+				: new Map<string, never>();
 			for await (const batch of pages((cursor) =>
 				prisma.stockItem.findMany({
 					// A merged product keeps its joined rows, empty.
@@ -661,6 +669,9 @@ export async function exportCsv(args: {
 						s.needsReview ? (locale === 'de' ? 'ja' : 'yes') : '',
 						f.date(s.openedOn),
 						...lotCells([s.lotId], lots),
+						...(args.values
+							? [f.num(prices.get(s.productId) ?? null)]
+							: []),
 					]);
 				}
 			}

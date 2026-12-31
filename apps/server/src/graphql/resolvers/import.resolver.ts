@@ -4,6 +4,8 @@ import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import {
 	assertCatalogRole,
+	canSeePrices,
+	showsValues,
 	visibleProductFilter,
 } from '../policies/product.policy.js';
 import { canManageSpace } from '../policies/space.policy.js';
@@ -17,8 +19,18 @@ async function importer(ctx: Context, spaceId: string) {
 		ownerKey,
 		manager: await canManageSpace(ctx, spaceId),
 		visible: await visibleProductFilter(ctx, ownerKey),
+		noPrices: await noPrices(ctx, ownerKey, spaceId),
 	};
 }
+
+const noPrices = async (
+	...[ctx, ownerKey, spaceId]: Parameters<typeof showsValues>
+): Promise<ImportService.NoPrices | null> =>
+	(await showsValues(ctx, ownerKey, spaceId))
+		? null
+		: (await canSeePrices(ctx, ownerKey))
+			? 'MODULE'
+			: 'RIGHT';
 
 export const importResolvers = {
 	Query: {

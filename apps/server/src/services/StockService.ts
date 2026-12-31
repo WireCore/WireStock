@@ -122,9 +122,11 @@ export type BookingInput = {
 	lotId?: string | null;
 	/// Several devices to consume or move in one booking.
 	lotIds?: string[] | null;
-	/// Only to receive: the batch or serial number, created if it is new.
+	/// Only to receive: the batch or serial number, created if it is new. The
+	/// import also counts a batch by it; `book` refuses that.
 	lotCode?: string | null;
-	/// To receive or identify devices: one serial number for each.
+	/// To receive or identify devices: one serial number for each. The import
+	/// also counts by them: each is there, or with quantity 0 none is.
 	lotCodes?: string[] | null;
 	/// To receive a lot: who it came from.
 	supplierId?: string | null;
@@ -140,7 +142,7 @@ export type BookingInput = {
 	expiresOn?: Date | null;
 	/// For open, default today. What comes back from a project says the opening
 	/// day it had. The import receives and counts opened rows by it; `book`
-	/// refuses it there.
+	/// refuses it there. Absent when it counts a batch: opened or not.
 	openedOn?: Date | null;
 	note?: string | null;
 	/// Of a consume: what it is for. Of a receive: where it comes back from.
@@ -654,7 +656,7 @@ async function lotsOf(
 		}
 	}
 	if (
-		(type === 'receive' || type === 'identify') &&
+		(type === 'receive' || type === 'identify' || (one ?? lotCodes)) &&
 		lots.some((l) => l.kind !== product.tracking)
 	)
 		invalid('The product is not tracked like this lot', 'NOT_TRACKED');
@@ -667,13 +669,21 @@ export const otherLotDate = (lot: Lot) =>
 	});
 
 /// The best-before date belongs to the lot: the first receipt that has one sets
-/// it, another one is refused.
+/// it, another one is refused. An opened pack may have an earlier one.
 async function lotDate(
 	tx: Tx,
 	lot: Lot,
-	{ type, expiresOn }: Pick<BookingInput, 'type' | 'expiresOn'>
+	{
+		type,
+		expiresOn,
+		openedOn,
+	}: Pick<BookingInput, 'type' | 'expiresOn' | 'openedOn'>
 ) {
 	if (!expiresOn) return lot.expiresOn;
+	if (openedOn)
+		return lot.expiresOn && expiresOn > lot.expiresOn
+			? otherLotDate(lot)
+			: expiresOn;
 	if (!lot.expiresOn && type === 'receive') {
 		await tx.lot.update({ where: { id: lot.id }, data: { expiresOn } });
 	} else if (lot.expiresOn?.getTime() !== expiresOn.getTime()) {
@@ -700,6 +710,52 @@ async function rowOfLot(tx: Tx, source: Source & { lot: Lot }): Promise<Row> {
 		invalid('The lot lies in several rows here: name one', 'LOT_ROWS');
 	}
 	return row ?? rowFor(tx, { ...source, expiresOn: date, lotId: lot.id });
+}
+
+/// Sets what a place has of a lot, for the import: over all its rows there, or
+/// those of `openedOn`. What is missing goes first where it would have been taken
+/// first; what is more is not opened, unless the count says so.
+async function countLot(
+	tx: Tx,
+	source: Source & { lot: Lot },
+	quantity: Decimal,
+	openedOn: Date | null | undefined,
+	set: (row: Row, delta: Decimal) => Promise<unknown>
+) {
+	const { productId, locationId, lot } = source;
+	const expiresOn = quantity.isZero()
+		? lot.expiresOn
+		: await lotDate(tx, lot, {
+				type: 'receive',
+				expiresOn: source.expiresOn,
+				openedOn,
+			});
+	const rows = fefo(
+		await tx.stockItem.findMany({
+			where: { productId, locationId, lotId: lot.id, openedOn },
+			include: withLot,
+		})
+	);
+	const isTarget = (r: Row) =>
+		r.openedOn?.getTime() === openedOn?.getTime() &&
+		expiryOf(r)?.getTime() === expiresOn?.getTime();
+	if (!rows.some(isTarget))
+		rows.push(
+			await rowFor(tx, { ...source, expiresOn, openedOn, lotId: lot.id })
+		);
+	const target = rows.find(isTarget)!;
+	const held = (r: Row) => Decimal.max(r.quantity, 0);
+	let over = rows
+		.reduce((sum, r) => sum.plus(held(r)), new Decimal(0))
+		.minus(quantity);
+	for (const row of rows) {
+		const less = Decimal.max(Decimal.min(over, held(row)), 0);
+		over = over.minus(less);
+		const more = row === target ? Decimal.max(over.neg(), 0) : 0;
+		const delta = held(row).minus(less).plus(more).minus(row.quantity);
+		if (row === target || !row.quantity.isZero()) await set(row, delta);
+	}
+	return target;
 }
 
 /// A device is one thing: refuses (with the serial numbers) when a booking
@@ -1213,8 +1269,9 @@ function checked(input: BookingInput) {
 		!list || (list.length > 0 && list.length <= MAX_BULK);
 	need(
 		[lotId, lotIds, code, lotCodes].filter((v) => v != null).length < 2 &&
-			(input.type === 'receive' || code == null) &&
-			(input.type === 'receive' || identify || lotCodes == null) &&
+			(['receive', 'adjust'].includes(input.type) || code == null) &&
+			(['receive', 'adjust', 'identify'].includes(input.type) ||
+				lotCodes == null) &&
 			(!identify || lotCodes) &&
 			fits(lotCodes),
 		'lot'
@@ -1475,6 +1532,30 @@ export async function bookIn(
 		}
 		case 'migration':
 		case 'adjust': {
+			if (input.lotCode ?? input.lotCodes) {
+				if (input.lotCodes && !q.isZero() && !q.eq(lots.length))
+					invalid(
+						'One serial number for each device',
+						'SERIAL_COUNT'
+					);
+				delta = new Decimal(0);
+				for (const l of lots) {
+					const there =
+						input.lotCodes && !q.isZero() ? new Decimal(1) : q;
+					first = await countLot(
+						tx,
+						{ ...source, lot: l },
+						there,
+						input.openedOn,
+						(row, by) => {
+							delta = delta.plus(by);
+							return change(tx, row, by, changes, product, true);
+						}
+					);
+				}
+				({ expiresOn } = first!);
+				break;
+			}
 			first =
 				picked ??
 				(lot
@@ -1767,6 +1848,8 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 	const { q: entered, note } = checked(input);
 	if (input.type !== 'open' && !isBack(input) && input.openedOn)
 		invalid('Invalid openedOn');
+	if (input.type === 'adjust' && (input.lotCode ?? input.lotCodes))
+		invalid('Invalid lot');
 	const { unitId, unitFactor } = input;
 	const hashFor = (productId: string | null) =>
 		hashOf(userId, {

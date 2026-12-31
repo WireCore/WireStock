@@ -3217,10 +3217,17 @@ describe('reading', () => {
 			location: 'Regal 1',
 			mode: 'set',
 		};
+		// Set to 2, but which of the batches?
 		expect(
 			await ok(t.owner, IMPORT_PREVIEW, {
 				spaceId: t.spaceId,
 				rows: [row],
+			})
+		).toMatchObject({ rows: [{ reason: 'LOT_NEEDED' }] });
+		expect(
+			await ok(t.owner, IMPORT_PREVIEW, {
+				spaceId: t.spaceId,
+				rows: [{ ...row, mode: 'add' }],
 			})
 		).toMatchObject({
 			rows: [{ stockNow: '0', stockAfter: '2', otherStock: '10' }],
@@ -3233,7 +3240,7 @@ describe('reading', () => {
 					rows: [{ ...row, mode }],
 				},
 			});
-		expect(await t.stock()).toEqual(['- 4', 'L1 4', 'L2 6']);
+		expect(await t.stock()).toEqual(['- 2', 'L1 4', 'L2 6']);
 		expect(
 			await prisma.stockItem.findFirst({ where: { lotId: null } })
 		).toMatchObject({ needsReview: true });
