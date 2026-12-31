@@ -53,7 +53,9 @@ vi.mock('../../lib/graphql', () => ({
 			state.error = null;
 			return Promise.reject(failure);
 		}
-		const answer = state.answers[name];
+		const answer = Object.entries(state.answers).find(
+			([key]) => key === name
+		)?.[1];
 		return answer
 			? Promise.resolve(answer(vars)).then((data) => {
 					if (data instanceof Error) throw data;
