@@ -800,6 +800,34 @@ describe('counting', () => {
 		]);
 	});
 
+	it('a device opened after the first count is listed once', async () => {
+		const opened = { ...countRow('A', '0'), openedOn: '2026-12-02' };
+		const rows = [countRow('A', '1', '1'), opened, countRow('C', '1', '1')];
+		await count(...rows);
+		expect(all('device-tick')).toHaveLength(2);
+		await click('count-as-before');
+		expect(body.text()).toContain(t('devices.ticked', { n: 2, all: 2 }));
+		await click('count-save');
+		const of = (openedOn: string | null, quantity: string) => ({
+			lotId: 'lot-A',
+			expiresOn: null,
+			openedOn,
+			quantity,
+		});
+		// Where it lies now, and no longer where it was counted.
+		const c = { ...of(null, '1'), lotId: 'lot-C' };
+		expect(sent('CountLine')).toMatchObject([
+			{ rows: [of('2026-12-02', '1'), of(null, '0'), c] },
+		]);
+		await tick('C');
+		await click('count-save');
+		expect(text('count-missing')).toContain('1 not found: A.');
+		await click('count-save');
+		expect(sent('CountLine')[1]).toMatchObject({
+			rows: [of('2026-12-02', '0'), of(null, '0'), c],
+		});
+	});
+
 	it('asks before the page is left with ticks that are not saved', async () => {
 		state.answers.CountSession = () => session([countRow('A')]);
 		state.answers.CountLine = () => ({ countLine: { id: 'x' } });
@@ -825,6 +853,23 @@ describe('counting', () => {
 		await router.push('/s/s1');
 		expect(confirm).toHaveBeenCalledOnce();
 		expect(router.currentRoute.value.name).toBe('space');
+	});
+
+	it('asks before going from one count straight to another', async () => {
+		state.answers.CountSession = () => session([countRow('A')]);
+		const { router } = await open(
+			RouterView,
+			{},
+			'manager',
+			'/s/s1/counts/c1'
+		);
+		await tick('A');
+		// Another query is the same count.
+		await router.push('/s/s1/counts/c1?x=1');
+		expect(confirm).not.toHaveBeenCalled();
+		await router.push('/s/s1/counts/c2');
+		expect(confirm).toHaveBeenCalledOnce();
+		expect(router.currentRoute.value.params.countId).toBe('c1');
 	});
 
 	it('a cancelled count does not ask for its ticks', async () => {

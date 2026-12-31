@@ -1,5 +1,5 @@
 import { onUnmounted } from 'vue';
-import { onBeforeRouteLeave } from 'vue-router';
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router';
 import { confirm } from '@wirecore/wirelayer-vue';
 
 /// Asks before the page is left or reloaded while something would be lost.
@@ -12,5 +12,8 @@ export function useLeaveGuard(
 	};
 	window.addEventListener('beforeunload', warn);
 	onUnmounted(() => window.removeEventListener('beforeunload', warn));
-	onBeforeRouteLeave(() => !losing() || confirm(question()));
+	const leave = () => !losing() || confirm(question());
+	onBeforeRouteLeave(leave);
+	// The same page for another id is built anew, its input is lost as well.
+	onBeforeRouteUpdate((to, from) => to.path === from.path || leave());
 }

@@ -36,26 +36,34 @@
 	const queryClient = useQueryClient();
 
 	const order = new Intl.Collator(undefined, { numeric: true });
-	/// All of the line: in a counted one those that came since have 0 expected.
-	const devices = computed(() =>
-		props.line.rows
-			.filter((r) => r.lot?.kind === 'serial')
-			.sort((a, b) => order.compare(a.lot!.code, b.lot!.code))
-	);
+	type Device = { id: string; code: string; rows: CountRow[] };
+	/// All of the line, each once: one opened since the first count has two
+	/// rows. Where it lies now comes first: the row nobody counted yet, or the
+	/// one that is expected.
+	const devices = computed(() => {
+		const byId = new Map<string, Device>();
+		for (const row of props.line.rows) {
+			if (row.lot?.kind !== 'serial') continue;
+			const { id, code } = row.lot;
+			const known = byId.get(id);
+			if (known) known.rows.push(row);
+			else byId.set(id, { id, code, rows: [row] });
+		}
+		const now = (r: CountRow) =>
+			r.counted == null ? 2 : Number(Number(r.expected) > 0);
+		for (const { rows } of byId.values())
+			rows.sort((a, b) => now(b) - now(a));
+		return [...byId.values()].sort((a, b) => order.compare(a.code, b.code));
+	});
+	const wasFound = (d: Device) => d.rows.some((r) => Number(r.counted) > 0);
 	/// Found here now, by their number.
 	const added = ref<{ id: string; code: string }[]>([]);
 	const extra = computed(() =>
-		added.value.filter(
-			(a) => !devices.value.some((d) => d.lot!.id === a.id)
-		)
+		added.value.filter((a) => !devices.value.some((d) => d.id === a.id))
 	);
-	const all = computed<{ id: string; code: string; row?: CountRow }[]>(() => [
-		...devices.value.map((d) => ({
-			id: d.lot!.id,
-			code: d.lot!.code,
-			row: d,
-		})),
-		...extra.value,
+	const all = computed<Device[]>(() => [
+		...devices.value,
+		...extra.value.map((a) => ({ ...a, rows: [] })),
 	]);
 	const ticked = ref(new Set<string>());
 	function tick(id: string, on: boolean) {
@@ -99,9 +107,7 @@
 	const missing = computed(() =>
 		all.value.filter((d) => !ticked.value.has(d.id)).map((d) => d.code)
 	);
-	const counted = computed(() =>
-		devices.value.filter((d) => Number(d.counted) > 0)
-	);
+	const counted = computed(() => devices.value.filter(wasFound));
 	const wasCounted = computed(() =>
 		props.line.rows.some((r) => r.counted != null)
 	);
@@ -122,17 +128,17 @@
 	const busy = ref(false);
 
 	function rows() {
-		const list = all.value.map(({ id, row }) => {
+		const list = all.value.flatMap(({ id, rows }) => {
 			const quantity = ticked.value.has(id) ? '1' : '0';
-			// Exactly the row on the screen where the line has one.
-			return row
-				? {
+			// Exactly the rows of the line where it has some.
+			return rows.length
+				? rows.map(({ expiresOn, openedOn }, i) => ({
 						lotId: id,
-						expiresOn: row.expiresOn,
-						openedOn: row.openedOn,
-						quantity,
-					}
-				: { lotId: id, quantity };
+						expiresOn,
+						openedOn,
+						quantity: i ? '0' : quantity,
+					}))
+				: [{ lotId: id, quantity }];
 		});
 		// One only added here is taken back by leaving it out.
 		const kept = list.filter((r) => 'openedOn' in r || r.quantity === '1');
@@ -315,11 +321,11 @@
 				@update:checked="(on) => tick(d.id, on === true)"
 				>{{ d.code
 				}}<span
-					v-if="d.row?.counted != null"
+					v-if="d.rows.some((r) => r.counted != null)"
 					class="block text-[13px] text-muted"
 					>{{
 						t(
-							Number(d.row.counted)
+							wasFound(d)
 								? 'devices.lastFound'
 								: 'devices.lastMissing'
 						)
@@ -384,7 +390,7 @@
 				size="sm"
 				variant="text"
 				data-testid="count-as-before"
-				@click="ticked = new Set(counted.map((d) => d.lot!.id))"
+				@click="ticked = new Set(counted.map((d) => d.id))"
 				>{{ t('devices.asBefore') }}</Button
 			>
 			<span

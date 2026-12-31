@@ -288,7 +288,6 @@ export function locationTree(locations: LocationRow[]) {
 export const canBook = (role: string | undefined) =>
 	role === 'member' || role === 'manager';
 
-/// dd.mm.yyyy, hh:mm in the user's time zone.
 /// The day of a moment, as it was here.
 export const localDayText = (iso: string, locale: string) =>
 	new Intl.DateTimeFormat(locale, {
@@ -297,6 +296,7 @@ export const localDayText = (iso: string, locale: string) =>
 		year: 'numeric',
 	}).format(new Date(iso));
 
+/// dd.mm.yyyy, hh:mm in the user's time zone.
 export const dateTimeText = (iso: string, locale: string) =>
 	new Intl.DateTimeFormat(locale, {
 		day: '2-digit',
