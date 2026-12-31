@@ -38,6 +38,7 @@
 		lotText,
 		withoutText,
 	} from '../../lib/lots';
+	import { receiptText } from '../../lib/orders';
 	import TabularNum from '../TabularNum.vue';
 	import {
 		dateTimeText,
@@ -372,6 +373,19 @@
 				</template>
 				<template #cell-time="{ row }">
 					<TabularNum :text="dateTimeText(row.occurredAt, locale)" />
+					<RouterLink
+						v-if="row.receipt"
+						:to="{
+							name: 'space-order',
+							params: {
+								id: spaceId,
+								orderId: row.receipt.orderId,
+							},
+						}"
+						class="block w-fit text-[13px] text-muted underline max-sm:flex max-sm:min-h-11 max-sm:items-center"
+						data-testid="history-receipt"
+						>{{ receiptText(row.receipt) }}</RouterLink
+					>
 					<template v-if="row.note">
 						<br />
 						<span class="text-muted">{{ row.note }}</span>

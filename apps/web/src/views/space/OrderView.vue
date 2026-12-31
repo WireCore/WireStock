@@ -8,6 +8,7 @@
 		CircleX,
 		FilePlus,
 		FileText,
+		PackagePlus,
 		ShoppingCart,
 		Trash2,
 	} from '@lucide/vue';
@@ -30,9 +31,10 @@
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
 	import { useLeaveGuard } from '../../lib/leaveGuard';
-	import { dayText } from '../../lib/lots';
+	import { byLot, dayText } from '../../lib/lots';
 	import {
 		cancelOrderMutation,
+		closeOrderLinesMutation,
 		deleteOrderMutation,
 		moneyText,
 		orderBadge,
@@ -44,6 +46,7 @@
 		type DraftLine,
 		type Order,
 		type OrderLine,
+		type Receipt,
 	} from '../../lib/orders';
 	import { priceText } from '../../lib/prices';
 	import { canBook, dateTimeText, locationLabel } from '../../lib/stock';
@@ -166,6 +169,17 @@
 			}),
 		onSettled: reload,
 	});
+	/// The rest is not expected any more, or is again; null: of all lines.
+	const close = useMutation({
+		mutationFn: (of: { lineIds: string[] | null; closed: boolean }) =>
+			gql(closeOrderLinesMutation, {
+				spaceId: space.id,
+				id: orderId,
+				revision: order.value!.revision,
+				...of,
+			}),
+		onSettled: reload,
+	});
 	async function askRemove() {
 		if (
 			await confirm({
@@ -196,6 +210,29 @@
 			order.value?.status === 'ordered' &&
 			order.value.lines.every((l) => !Number(l.received))
 	);
+
+	const canReceive = computed(
+		() =>
+			writable.value &&
+			['ordered', 'partial', 'delivered'].includes(order.value!.status)
+	);
+	/// "50 m, Halle, L26-1207"
+	const positionText = (p: Receipt['positions'][number]) =>
+		[
+			orderedText({ ...p.movement, baseUnit: p.baseUnit }),
+			p.movement.toLocation?.name,
+			...byLot(p.movement.parts).flatMap((part) => part.lot?.code ?? []),
+			Number(p.over) &&
+				t('receipts.over', {
+					amount: formatQuantity(
+						Number(p.over),
+						p.baseUnit,
+						locale.value
+					),
+				}),
+		]
+			.filter(Boolean)
+			.join(', ');
 
 	const facts = computed(() => {
 		const o = order.value!;
@@ -297,7 +334,7 @@
 			all: formatQuantity(Number(l.quantity), l.baseUnit, locale.value),
 		});
 	const actionError = computed(
-		() => remove.error.value ?? cancel.error.value
+		() => remove.error.value ?? cancel.error.value ?? close.error.value
 	);
 </script>
 
@@ -333,6 +370,31 @@
 					>
 				</div>
 				<div v-if="!editable" class="flex flex-wrap gap-2">
+					<Button
+						v-if="canReceive"
+						as-child
+						:variant="
+							order.status === 'delivered' ? 'outline' : undefined
+						"
+						><RouterLink
+							:to="{
+								name: 'space-receive',
+								params: { id: space.id, orderId: order.id },
+							}"
+							data-testid="order-receive"
+							><PackagePlus class="size-4" aria-hidden="true" />{{
+								t('receipts.book')
+							}}</RouterLink
+						></Button
+					>
+					<Button
+						v-if="canReceive && order.status === 'partial'"
+						variant="outline"
+						:disabled="close.isPending.value"
+						data-testid="order-close"
+						@click="close.mutate({ lineIds: null, closed: true })"
+						>{{ t('receipts.close') }}</Button
+					>
 					<!-- Downloads by the browser itself, so no error to show. -->
 					<Button as-child variant="outline"
 						><a
@@ -440,6 +502,43 @@
 								aria-hidden="true"
 								>{{ t('orders.received') }}{{ ' ' }}</span
 							><TabularNum :text="receivedText(row)" />
+							<span
+								v-if="row.closed"
+								class="block text-[13px] text-muted"
+								>{{ t('receipts.closed') }}</span
+							>
+							<Button
+								v-if="
+									canReceive &&
+									(row.closed ? !row.gone : Number(row.open))
+								"
+								variant="text"
+								size="sm"
+								class="block"
+								:disabled="close.isPending.value"
+								:aria-label="
+									t(
+										row.closed
+											? 'receipts.reopenOf'
+											: 'receipts.closeLineOf',
+										{ name: row.name }
+									)
+								"
+								data-testid="line-close"
+								@click="
+									close.mutate({
+										lineIds: [row.id],
+										closed: !row.closed,
+									})
+								"
+								>{{
+									t(
+										row.closed
+											? 'receipts.reopen'
+											: 'receipts.closeLine'
+									)
+								}}</Button
+							>
 						</template>
 						<template #cell-price="{ row }">
 							<TabularNum
@@ -481,6 +580,70 @@
 							}}</span
 						>
 					</p>
+					<section
+						v-if="order.status !== 'cancelled' && !draft"
+						:aria-label="t('receipts.list')"
+						class="flex flex-col gap-3"
+					>
+						<h3 class="text-base font-semibold">
+							{{ t('receipts.list') }}
+						</h3>
+						<p v-if="!order.receipts.length" class="text-muted">
+							{{ t('receipts.none') }}
+						</p>
+						<template v-else>
+							<ul class="flex flex-col gap-4">
+								<li
+									v-for="r in order.receipts"
+									:key="r.id"
+									class="text-sm wrap-anywhere"
+									data-testid="order-receipt"
+								>
+									<p class="font-semibold">
+										<TabularNum
+											:text="
+												t('receipts.arrivedOn', {
+													date: dayText(r.receivedOn),
+												})
+											"
+										/>,
+										{{
+											r.deliveryNote
+												? t('receipts.note', {
+														number: r.deliveryNote,
+													})
+												: t('receipts.noNote')
+										}}
+									</p>
+									<p class="text-[13px] text-muted">
+										{{ r.user.name }},
+										<TabularNum
+											:text="
+												dateTimeText(
+													r.createdAt,
+													locale
+												)
+											"
+										/>
+									</p>
+									<ul class="mt-1">
+										<li
+											v-for="p in r.positions"
+											:key="p.movement.id"
+										>
+											{{ p.name }}:
+											<TabularNum
+												:text="positionText(p)"
+											/>
+										</li>
+									</ul>
+								</li>
+							</ul>
+							<p class="text-[13px] text-muted">
+								{{ t('receipts.corrected') }}
+							</p>
+						</template>
+					</section>
 				</div>
 				<div class="flex flex-col gap-6">
 					<section :aria-label="t('orders.delivery')">

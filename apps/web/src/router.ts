@@ -120,6 +120,12 @@ export function createAppRouter(history: RouterHistory = createWebHistory()) {
 									import('./views/space/OrderView.vue'),
 							},
 							{
+								path: 'orders/:orderId/receive',
+								name: 'space-receive',
+								component: () =>
+									import('./views/space/ReceiveView.vue'),
+							},
+							{
 								path: 'history',
 								name: 'space-history',
 								component: () =>

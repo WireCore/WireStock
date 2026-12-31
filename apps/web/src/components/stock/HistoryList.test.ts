@@ -130,6 +130,46 @@ it('a correction of a stock count is named as such and leads to it', async () =>
 	});
 });
 
+it('a receipt of an order names supplier and delivery note and leads there', async () => {
+	const receipt = {
+		deliveryNote: '88213' as string | null,
+		orderId: 'o1',
+		orderNumber: 'B-2026-031',
+		supplierName: 'Nordfisch',
+	};
+	state.movements = [
+		{ ...move, type: 'receive', receipt },
+		{
+			...move,
+			id: 'm3',
+			type: 'receive',
+			receipt: { ...receipt, deliveryNote: null },
+		},
+	];
+	const wrapper = mount(HistoryList, {
+		props: { spaceId: 's', locations: [], meId: 'u1' },
+		global: {
+			plugins: [VueQueryPlugin, i18n],
+			stubs: {
+				RouterLink: {
+					props: ['to'],
+					template: '<a :data-to="JSON.stringify(to)"><slot /></a>',
+				},
+			},
+		},
+	});
+	await flushPromises();
+	const links = wrapper.findAll('[data-testid="history-receipt"]');
+	expect(links.map((l) => l.text())).toEqual([
+		'Nordfisch, Delivery note 88213',
+		'Nordfisch, Order B-2026-031',
+	]);
+	expect(JSON.parse(links[0]!.attributes('data-to')!)).toEqual({
+		name: 'space-order',
+		params: { id: 's', orderId: 'o1' },
+	});
+});
+
 it('offers every booking user as filter', async () => {
 	const wrapper = mountList();
 	await flushPromises();

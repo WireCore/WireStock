@@ -138,6 +138,7 @@
 			'space-orders',
 			'space-order-new',
 			'space-order',
+			'space-receive',
 		].includes(String(route.name))
 	);
 	const changes = computed(
@@ -151,7 +152,12 @@
 		if (name === 'space-count') return 'space-counts';
 		if (name === 'space-batch') return 'space-batches';
 		if (
-			['space-suppliers', 'space-order-new', 'space-order'].includes(name)
+			[
+				'space-suppliers',
+				'space-order-new',
+				'space-order',
+				'space-receive',
+			].includes(name)
 		)
 			return 'space-orders';
 		if (name === 'space-device') return 'catalog';

@@ -27,6 +27,13 @@ export class GqlError extends Error {
 			number: string | null;
 			status: string;
 			revision: number;
+		},
+		/// `extensions.lineId`: the line of an order a receipt was refused for.
+		readonly lineId?: string,
+		/// `extensions.receipt` of RECEIPT_STORED: what is booked already.
+		readonly receipt?: {
+			deliveryNote: string | null;
+			receivedOn: string;
 		}
 	) {
 		super(message);
@@ -84,7 +91,9 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 				? first.extensions.expiresOn
 				: undefined,
 			first?.extensions?.codes as GqlError['codes'],
-			first?.extensions?.order as GqlError['order']
+			first?.extensions?.order as GqlError['order'],
+			first?.extensions?.lineId as GqlError['lineId'],
+			first?.extensions?.receipt as GqlError['receipt']
 		);
 	}
 }

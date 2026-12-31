@@ -33,6 +33,7 @@
 	import { signed } from '../../lib/counts';
 	import { errorText } from '../../lib/errorText';
 	import { gql } from '../../lib/graphql';
+	import { receiptText } from '../../lib/orders';
 	import {
 		dayText,
 		isNaming,
@@ -136,6 +137,7 @@
 							: amount(Math.abs(q)),
 					].join(', '),
 					description: [
+						m.receipt && receiptText(m.receipt),
 						m.note,
 						inSpace(
 							m.spaceId,

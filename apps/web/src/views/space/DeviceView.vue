@@ -45,6 +45,7 @@
 	import { download } from '../../lib/imports';
 	import { labelsPdf, type LabelFormat } from '../../lib/labels';
 	import { dayText, isNaming, lotTraceQuery } from '../../lib/lots';
+	import { receiptText } from '../../lib/orders';
 	import { canBook, dateTimeText, localDayText } from '../../lib/stock';
 	import { spaceKey } from './context';
 
@@ -233,6 +234,7 @@
 							? t('lots.fromTo', { from, to })
 							: (to ?? from ?? '')
 					),
+					m.receipt && receiptText(m.receipt),
 					due && t('assignments.until', { date: dayText(due) }),
 					m.user.name,
 					m.note && `„${m.note}“`,

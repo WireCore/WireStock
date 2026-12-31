@@ -60,6 +60,15 @@ All notable changes to WireStock. The format follows
   amount, and an automatic entry stays away while an order covers what is missing.
   The proposal also names what is in drafts.
   An article on an open order cannot be deleted.
+- Goods receipts (same module): "Wareneingang buchen" on the order books in what
+  arrived, all lines or none, also in parts, with the delivery note and the day. The
+  open amounts are filled in, in the unit of the order; a scanned code leads to its
+  line; batches, best-before dates and serial numbers are asked for as usual, and
+  batches get the supplier of the order. More than is open is booked after a question
+  and noted. What is not coming any more is closed for one line or for all, and can be
+  expected again; the proposal and the shopping list follow. The order lists its
+  receipts; history, batches, change log and exports name supplier and delivery note.
+  Goods on open orders can be received with the module off.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
 - The daily e-mail also names devices whose return date has passed: managers get
@@ -81,6 +90,12 @@ All notable changes to WireStock. The format follows
   export `orders.csv` with one line per article, both also with the module off.
   `LowStock.suggestedQuantity` leaves out what is on order, `LowStock.inDrafts`
   names what is in drafts, and `removeShoppingItem` takes `ordered`.
+- API: `receiveOrder` and `closeOrderLines`; `PurchaseOrder.receipts`,
+  `PurchaseOrderLine.open`, `stockUnit`, `tracking`, `shelfLifeDays` and
+  `suggestedLocationId`, `Movement.receipt` and `Movement.unitPrice` (null without
+  `Space.canSeePrices`). `movements.csv` gets the columns order, supplier and delivery
+  note once a space has receipts, for those who see prices also the net price;
+  `trace.csv` gets order, delivered by and delivery note.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.

@@ -223,6 +223,12 @@ export const movementsQuery = graphql(`
 			}
 			occurredAt
 			countSessionId
+			receipt {
+				deliveryNote
+				orderId
+				orderNumber
+				supplierName
+			}
 			assignment {
 				person {
 					name

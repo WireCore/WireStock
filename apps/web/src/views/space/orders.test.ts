@@ -121,6 +121,7 @@ const line = (id: string, more: object = {}) => ({
 	unitName: null,
 	unitQuantity: null,
 	received: '0',
+	open: '24',
 	closed: false,
 	orderNumber: 'EN-1',
 	price: '2.4',
@@ -145,6 +146,7 @@ const makeOrder = (more: object = {}) => ({
 	lines: [line('Breaker')],
 	total: '57.60' as string | null,
 	unpricedLines: 0 as number | null,
+	receipts: [],
 	revision: 3,
 	...more,
 });
@@ -231,6 +233,11 @@ async function open(path: string) {
 						path: 'orders/:orderId',
 						name: 'space-order',
 						component: OrderView,
+					},
+					{
+						path: 'orders/:orderId/receive',
+						name: 'space-receive',
+						component: stub,
 					},
 				],
 			},

@@ -1,6 +1,13 @@
 import type { ResultOf } from '@graphql-typed-document-node/core';
 import { graphql } from '@wirestock/api-types';
-import { formatQuantity, formatUnits, type Unit } from '@wirestock/client';
+import {
+	formatQuantity,
+	formatUnits,
+	inUnit,
+	parseQuantity,
+	toBaseQuantity,
+	type Unit,
+} from '@wirestock/client';
 import type { QueryClient } from '@tanstack/vue-query';
 import { confirm, toast } from '@wirecore/wirelayer-vue';
 import { i18n } from '../i18n';
@@ -97,19 +104,56 @@ export const orderQuery = graphql(`
 				unitName
 				unitQuantity
 				received
+				open
 				closed
+				stockUnit
+				tracking
+				shelfLifeDays
+				suggestedLocationId
 				orderNumber
 				price
 				sum
 			}
 			total
 			unpricedLines
+			receipts {
+				id
+				user {
+					name
+				}
+				createdAt
+				receivedOn
+				deliveryNote
+				positions {
+					name
+					baseUnit
+					over
+					movement {
+						id
+						quantity
+						unitName
+						unitQuantity
+						toLocation {
+							name
+						}
+						parts {
+							lot {
+								id
+								code
+								kind
+							}
+							quantity
+						}
+					}
+				}
+			}
 			revision
 		}
 	}
 `);
 export type Order = ResultOf<typeof orderQuery>['order'];
 export type OrderLine = Order['lines'][number];
+export type Receipt = Order['receipts'][number];
 
 export const createOrderMutation = graphql(`
 	mutation CreateOrder(
@@ -152,6 +196,38 @@ export const deleteOrderMutation = graphql(`
 export const cancelOrderMutation = graphql(`
 	mutation CancelOrder($spaceId: ID!, $id: ID!, $revision: Int!) {
 		cancelOrder(spaceId: $spaceId, id: $id, revision: $revision) {
+			id
+		}
+	}
+`);
+
+export const receiveOrderMutation = graphql(`
+	mutation ReceiveOrder($spaceId: ID!, $id: ID!, $input: ReceiveOrderInput!) {
+		receiveOrder(spaceId: $spaceId, id: $id, input: $input) {
+			receipt {
+				id
+			}
+			keptSuppliers {
+				name
+			}
+		}
+	}
+`);
+export const closeOrderLinesMutation = graphql(`
+	mutation CloseOrderLines(
+		$spaceId: ID!
+		$id: ID!
+		$revision: Int!
+		$lineIds: [ID!]
+		$closed: Boolean!
+	) {
+		closeOrderLines(
+			spaceId: $spaceId
+			id: $id
+			revision: $revision
+			lineIds: $lineIds
+			closed: $closed
+		) {
 			id
 		}
 	}
@@ -232,14 +308,83 @@ export const typedAmount = (n: number) =>
 		maximumFractionDigits: 3,
 	}).format(n);
 
+/// An amount with the unit it was entered in.
+type Entered = {
+	quantity?: string | null;
+	unitName?: string | null;
+	unitQuantity?: string | null;
+};
 /// "2 Ring (100 m)", without a unit "100 m".
-export function orderedText(line: OrderLine) {
+export function orderedText(of: Entered & { baseUnit: string }) {
 	const locale = i18n.global.locale.value;
-	const base = formatQuantity(Number(line.quantity), line.baseUnit, locale);
-	return line.unitName && line.unitQuantity
-		? `${formatUnits(Number(line.unitQuantity), line.unitName, locale)} (${base})`
+	const base = formatQuantity(Number(of.quantity), of.baseUnit, locale);
+	return of.unitName && of.unitQuantity
+		? `${formatUnits(Number(of.unitQuantity), of.unitName, locale)} (${base})`
 		: base;
 }
+
+/// How much of the base unit one of the unit is that the line was ordered in;
+/// null without a unit. What the unit is today does not matter.
+export const lineFactor = (l: OrderLine) =>
+	l.unitName && l.unitQuantity
+		? Number(l.quantity) / Number(l.unitQuantity)
+		: null;
+/// What is open: "2 Ring (100 m)", or "70 m" when it is no even number of them.
+export function openText(l: OrderLine) {
+	const factor = lineFactor(l);
+	const n = factor && inUnit(l.open, factor);
+	return orderedText({
+		baseUnit: l.baseUnit,
+		quantity: l.open,
+		...(n && { unitName: l.unitName, unitQuantity: String(n) }),
+	});
+}
+
+/// What is typed for a line of an order. An empty amount or 0: it did not
+/// come.
+export type ReceiveRow = {
+	lineId: string;
+	text: string;
+	/// The amount is in the unit the line was ordered in.
+	inUnit: boolean;
+	locationId: string;
+	expiresOn: string | null;
+	/// The rest is not expected any more.
+	close: boolean;
+};
+/// The amount as the API takes it, '0' for none; null when it is no number.
+export const typedQuantity = (row: ReceiveRow) =>
+	row.text.trim() ? parseQuantity(row.text) : '0';
+/// The same in base units.
+export function baseOf(row: ReceiveRow, line: OrderLine) {
+	const q = typedQuantity(row);
+	return q === null
+		? null
+		: toBaseQuantity(q, (row.inUnit && lineFactor(line)) || 1);
+}
+/// What the page asks of the form of a line.
+export type ReceiveLineForm = {
+	focus: () => void;
+	/// Whether it can be sent; says what is missing.
+	check: () => boolean;
+	input: () => { lotCode?: string; lotCodes?: string[] };
+	/// Says why the server refused it.
+	refuse: (e: unknown) => Promise<void>;
+};
+
+/// "Nordfisch, Lieferschein 88213"; without a number the one of the order.
+export const receiptText = (r: {
+	deliveryNote?: string | null;
+	orderNumber: string;
+	supplierName: string;
+}) => {
+	const { t } = i18n.global;
+	return `${r.supplierName}, ${
+		r.deliveryNote
+			? t('receipts.note', { number: r.deliveryNote })
+			: t('receipts.order', { number: r.orderNumber })
+	}`;
+};
 
 const supplierLeadTimeQuery = graphql(`
 	query SupplierLeadTime($spaceId: ID!, $id: ID!) {
@@ -346,6 +491,14 @@ export const savedDraft = (error: unknown) =>
 	(error as GqlError | null)?.code === 'CONFLICT'
 		? ((error as GqlError).current as SavedDraft)
 		: undefined;
+
+/// The query keys that change with a goods receipt.
+export const receiptKeys = (spaceId: string) => [
+	...orderKeys(spaceId),
+	['stock'],
+	['movements'],
+	['lots'],
+];
 
 /// The query keys that change with an order.
 export const orderKeys = (spaceId: string) => [

@@ -92,6 +92,12 @@ export const lotTraceQuery = graphql(`
 					note
 					occurredAt
 					countSessionId
+					receipt {
+						deliveryNote
+						orderId
+						orderNumber
+						supplierName
+					}
 					assignment {
 						person {
 							name
