@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
 	BATCH,
 	changed,
+	inOrder,
 	nextBatch,
 	problemText,
 	review,
@@ -38,12 +39,13 @@ const line = (n: number, more: Partial<PreviewRow> = {}): PreviewRow => ({
 	price: null,
 	startsPrice: null,
 	averagePrice: null,
+	needs: null,
 	...more,
 });
 const follow = (
 	seen: PreviewRow[],
 	modes: [number, Mode][],
-	...rest: [Preview['leftover']?, Set<number>?]
+	...rest: [Preview['leftover']?, Set<number>?, Preview['needs']?]
 ) =>
 	review(
 		seen,
@@ -112,14 +114,90 @@ describe('review', () => {
 		expect(as('skip')).toMatchObject({ action: 'update', reason: null });
 	});
 	it('refuses a second count of one batch only', () => {
-		const seen = [line(2), line(3)];
-		expect(
+		const seen = [
+			line(5),
+			line(2),
+			line(3, { stockKey: 'other' }),
+			line(4, { action: 'error', reason: 'EXPIRES_ON' }),
+		];
+		const as = (mode: Mode) =>
 			follow(seen, [
-				[2, 'set'],
+				[5, 'set'],
+				[2, mode],
 				[3, 'set'],
-			]).map((r) => r.reason)
-		).toEqual([null, 'SET_TWICE']);
+				[4, 'set'],
+			]);
+		// Both, or the first one would book without a word.
+		expect(as('set')).toMatchObject([
+			{ reason: 'SET_TWICE', twins: [2, 5], open: true, after: null },
+			{ reason: 'SET_TWICE', twins: [2, 5], open: true, after: null },
+			{ reason: null, after: 1 },
+			{ reason: 'EXPIRES_ON', open: false },
+		]);
+		expect(as('skip').map((r) => r.reason)).toEqual([
+			null,
+			null,
+			null,
+			'EXPIRES_ON',
+		]);
 	});
+	describe('goods without a number beside batches', () => {
+		const need = {
+			key: 'n',
+			reason: 'LOT_NEEDED',
+			field: 'batch',
+			named: [[2, 3], [4]],
+			leftover: null,
+		};
+		const seen = [
+			line(2, { stockKey: 'a' }),
+			line(3, { stockKey: 'a' }),
+			line(4, { stockKey: 'b' }),
+			line(5, { needs: 'n' }),
+		];
+		const last = (modes: string, more = {}, stays = new Set<number>()) =>
+			follow(
+				seen,
+				modes
+					.split(' ')
+					.map((mode, i) => [i + 2, mode as Mode] as [number, Mode]),
+				[{ stockKey: 'b', serials: ['X'], total: 1 }],
+				stays,
+				[{ ...need, ...more }]
+			).at(-1)!.reason;
+		it('can be set when imported lines name all of them', () => {
+			expect(last('set skip set set')).toBe(null);
+			expect(last('skip add add set')).toBe(null);
+			expect(last('set skip skip set')).toBe('LOT_NEEDED');
+			expect(last('skip skip set set')).toBe('LOT_NEEDED');
+			// These two collide: neither is imported.
+			expect(last('set set set set')).toBe('LOT_NEEDED');
+			expect(last('set skip skip add')).toBe(null);
+			expect(last('set skip set set', { named: [[2], []] })).toBe(
+				'LOT_NEEDED'
+			);
+		});
+		it('can be set when the devices no line has are booked out', () => {
+			const more = { leftover: 'b', named: [[2]] };
+			expect(last('set skip set set', more)).toBe(null);
+			expect(last('set skip set set', more, new Set([4]))).toBe(
+				'LOT_NEEDED'
+			);
+			// Without a count of them there is nothing to decide.
+			expect(last('set skip add set', more)).toBe('LOT_NEEDED');
+		});
+	});
+});
+
+it('sends what names more first, else in the order of the file', () => {
+	const rows: ImportRow[] = [
+		{ line: 2, batch: '', serials: '' },
+		{ line: 3, batch: 'L1', expiresOn: '' },
+		{ line: 4, batch: 'L1', expiresOn: '01.02.2027' },
+		{ line: 5, serials: 'A1', expiresOn: '01.02.2027' },
+		{ line: 6, batch: '', expiresOn: '01.02.2027' },
+	];
+	expect(inOrder(rows).map((r) => r.line)).toEqual([4, 5, 3, 2, 6]);
 });
 
 describe('nextBatch', () => {
@@ -155,6 +233,7 @@ describe('changed', () => {
 		productsLeft: null,
 		pricesIgnored: null,
 		leftover: [],
+		needs: [],
 		rows: [line(2, more)],
 		...beside,
 	});
@@ -169,6 +248,21 @@ describe('changed', () => {
 		['a device of the file came', { devicesHere: 1 }, {}],
 		['the product is tracked now', { tracking: 'batch' }, {}],
 		['the price starts one', { startsPrice: true }, {}],
+		[
+			'another batch lies there',
+			{},
+			{
+				needs: [
+					{
+						key: 'n',
+						reason: 'LOT_NEEDED',
+						field: 'batch',
+						named: [[]],
+						leftover: null,
+					},
+				],
+			},
+		],
 		['prices are left out', {}, { pricesIgnored: 'RIGHT' }],
 		[
 			'another device is there',
@@ -178,6 +272,21 @@ describe('changed', () => {
 	])('when %s', (_, more, beside) => {
 		expect(changed(seen(), seen(more, beside))).toBe(true);
 	});
+});
+
+it('names the lines that set the same stock, and says when they are cut', () => {
+	const text = (n: number) =>
+		problemText(
+			{
+				reason: 'SET_TWICE',
+				field: 'quantity',
+				twins: Array.from({ length: n }, (_, i) => i + 2),
+			},
+			{ line: 2, quantity: '7' },
+			new Map()
+		);
+	expect(text(2)).toContain('Lines 2 and 3 set the same stock');
+	expect(text(13)).toContain('10, 11, and 3 more set');
 });
 
 it('cuts a long cell in the text of a problem', () => {

@@ -191,6 +191,7 @@ describe('batch, serial numbers and price', () => {
 			{
 				...row,
 				quantity: '2',
+				expiresOn: '',
 				openedOn: '',
 				batch: 'L1',
 				serials: '',
@@ -205,6 +206,7 @@ describe('batch, serial numbers and price', () => {
 			{
 				...row,
 				quantity: '1',
+				expiresOn: '',
 				openedOn: '',
 				batch: '',
 				serials: 'S1',

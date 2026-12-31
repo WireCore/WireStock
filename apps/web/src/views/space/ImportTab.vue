@@ -53,6 +53,7 @@
 		download,
 		importPreviewQuery,
 		importRowsMutation,
+		inOrder,
 		nextBatch,
 		persistently,
 		previewRows,
@@ -164,6 +165,7 @@
 	}
 
 	// 2. and 3. What would happen
+	/// `inOrder`; people see them in the order of the file.
 	const sent = shallowRef<ImportRow[]>([]);
 	const seen = shallowRef<Preview>();
 	/// The choices other than "add", by line.
@@ -183,9 +185,13 @@
 			new Map(sent.value.map((r) => [r.line, r])),
 			modes.value,
 			seen.value?.leftover,
-			stays.value
+			stays.value,
+			seen.value?.needs
 		)
 	);
+	const byLine = <T extends { line: number }>(all: readonly T[]) =>
+		[...all].sort((a, b) => a.line - b.line);
+	const shown = computed(() => byLine(rows.value));
 	const options = () => ({
 		createLocations: manager.value && createLocations.value,
 		locationId: locationId.value || null,
@@ -222,7 +228,7 @@
 	}
 	const check = () =>
 		guarded(async () => {
-			sent.value = toRows(file.value!, mapping.value);
+			sent.value = inOrder(toRows(file.value!, mapping.value));
 			seen.value = await preview();
 			outdated.value = false;
 			step.value = 'check';
@@ -250,7 +256,7 @@
 		saveProblems(
 			file.value!.name,
 			file.value!.header,
-			rows.value
+			shown.value
 				.filter((r) => r.action === 'error')
 				.map((r) => ({
 					cells: cells.get(r.line)!,
@@ -394,20 +400,12 @@
 		saveProblems(
 			fileName,
 			header,
-			results.value.flatMap((r, i) =>
-				r.outcome === 'failed'
-					? [
-							{
-								cells: all.at(i)!.cells,
-								problem: problemText(
-									r,
-									all.at(i)!.row,
-									names.value
-								),
-							},
-						]
-					: []
-			)
+			byLine(results.value.map((r, i) => ({ ...r, sent: all.at(i)! })))
+				.filter((r) => r.outcome === 'failed')
+				.map((r) => ({
+					cells: r.sent.cells,
+					problem: problemText(r, r.sent.row, names.value),
+				}))
 		);
 	}
 	function again() {
@@ -524,7 +522,7 @@
 		/>
 		<ImportReview
 			v-else-if="step === 'check'"
-			:rows="rows"
+			:rows="shown"
 			:names="names"
 			:products-left="seen?.productsLeft ?? null"
 			:prices-ignored="seen?.pricesIgnored ?? null"

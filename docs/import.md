@@ -48,18 +48,31 @@ opening, minimum stock, further units, note and the custom fields of the catalog
 
 ## Add, set or skip
 
-Each line is added to the stock, sets it, or is skipped.
+Each line is added to the stock, sets it, or is skipped. The export of the stock,
+imported again with "Set to value", changes nothing.
 
 - **Set with a batch** sets what is there of this batch at this location. Other
   batches stay. Without a column "Geöffnet am" the opened packs of the batch are
-  part of the amount; with it, an empty cell means the unopened ones.
+  part of the amount; with it, an empty cell means the unopened ones. If the
+  packs of a batch opened on one day have different best-before dates, each date is
+  its own amount; an empty date means that of the batch. A line without a date, or
+  with a date that is not there yet, is refused while the file does not name the
+  other packs of that day.
 - **Set with serial numbers** says that these devices are there. The preview
   names the others at this location ("Wird ausgebucht", "Will be booked out"),
   and the person decides for each location. An import books out at most 200 per
   location and says how many are left. With quantity 0 the devices of the line are
-  not there any more.
-- **Set without a number** is refused where a tracked product has batches or
-  devices: it cannot say which of them is meant.
+  not there any more. Opened devices are found too; one that stays keeps its
+  opening day unless the file names another.
+- **Set without a number** sets what lies there without one. Where batches or
+  devices lie too, every one of them has to be named by a line that is imported, or
+  be booked out; else the line is refused, or its quantity would come on top. The
+  order of the lines does not matter: the page sends those without a number last.
+  Quantity 0 with an empty cell is always possible.
+- **Lines that set the same stock** are all marked, with their line numbers, and none
+  of them is imported until only one is left.
+- What lies there with a number can be set even if the product is not tracked any
+  more; adding to it is refused.
 
 ## Prices
 

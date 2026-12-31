@@ -68,6 +68,7 @@ vi.mock('../../lib/graphql', () => ({
 					productsLeft: null,
 					pricesIgnored: null,
 					leftover: [],
+					needs: [],
 					...state.beside,
 					rows: (vars.rows as Sent[]).map((r) => {
 						const bad = r.quantity === 'ca. 12';
@@ -390,15 +391,57 @@ it('marks a second count of the same stock until it is chosen otherwise', async 
 	)!;
 	await new DOMWrapper(set).trigger('click');
 	await flushPromises();
-	expect(w.text()).toContain('An earlier line already sets this stock');
-	expect(tidy(get(w, 'import-counts').text())).toContain('With errors1');
-	expect(changes(w)).toEqual(['from 5 → to 5 pc']);
-	expect(get(w, 'import-start').text()).toBe('Import 1 line');
+	expect(w.text()).toContain('Lines 2 and 3 set the same stock');
+	// Neither books, or the stock would be the one of the first.
+	expect(tidy(get(w, 'import-counts').text())).toContain('With errors2');
+	expect(changes(w)).toEqual([]);
+	expect(get(w, 'import-start').text()).toBe('Import 0 lines');
+	expect(get(w, 'import-start').attributes('disabled')).toBeDefined();
 	await all(w, 'import-mode')[1]!.setValue('add');
 	expect(changes(w)).toEqual(['from 5 → to 5 pc', 'from 5 → to 6 pc']);
-	await all(w, 'import-mode')[1]!.setValue('set');
+	await all(w, 'import-mode')[1]!.setValue('skip');
 	await click(w, 'import-start');
 	expect((state.batches[0]!.rows as Sent[]).map((r) => r.line)).toEqual([2]);
+});
+
+it('sends lines without a batch last, and shows all as in the file', async () => {
+	state.beside = {
+		needs: [
+			{
+				key: 'n',
+				reason: 'LOT_NEEDED',
+				field: 'batch',
+				named: [[3], [4]],
+				leftover: null,
+			},
+		],
+	};
+	state.more = {
+		Loose: { needs: 'n' },
+		One: { batch: 'L1' },
+		Two: { batch: 'L2' },
+	};
+	const { wrapper: w } = await open('manager', TRACKED);
+	await choose(w, 'Name;Menge;Charge\nLoose;6;\nOne;4;L1\nTwo;6;L2');
+	await next(w);
+	const lines = (rows: unknown) => (rows as Sent[]).map((r) => r.line);
+	expect(lines(state.previews[0]!.rows)).toEqual([3, 4, 2]);
+	const names = () =>
+		w
+			.findAll('tbody tr')
+			.map((row) => /Loose|One|Two/.exec(row.text())?.[0]);
+	expect(names()).toEqual(['Loose', 'One', 'Two']);
+	const mode = (i: number, to: string) =>
+		all(w, 'import-mode').at(i)!.setValue(to);
+	for (const i of [0, 1, 2]) await mode(i, 'set');
+	expect(w.text()).not.toContain('There is stock with numbers here');
+	// Left out, the batch would stay beside the count.
+	await mode(1, 'skip');
+	expect(w.text()).toContain('There is stock with numbers here');
+	await mode(1, 'set');
+	await click(w, 'import-start');
+	expect(lines(state.batches[0]!.rows)).toEqual([3, 4, 2]);
+	expect(names()).toEqual(['Loose', 'One', 'Two']);
 });
 
 it('asks for the number format when the file leaves it open', async () => {

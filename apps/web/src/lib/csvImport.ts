@@ -318,7 +318,8 @@ export const serialsOf = (text: string | null | undefined) =>
 		.filter(Boolean);
 
 /// The lines as the server takes them; empty cells are left out, but for those
-/// that say "without a batch", "without a number" and "not opened".
+/// that say "without a batch", "without a number", "not opened" and, of a batch,
+/// "with its own date".
 export const toRows = (
 	file: CsvFile,
 	mapping: readonly (Target | '')[]
@@ -326,7 +327,9 @@ export const toRows = (
 	const told = new Set<Target | ''>([
 		'batch',
 		'serials',
-		...(mapping.includes('batch') ? (['openedOn'] as const) : []),
+		...(mapping.includes('batch')
+			? (['openedOn', 'expiresOn'] as const)
+			: []),
 	]);
 	return file.lines.map(({ line, cells }) => {
 		const given = mapping

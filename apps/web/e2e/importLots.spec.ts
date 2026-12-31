@@ -135,4 +135,22 @@ test('import batches and devices, find them in the history, import the own expor
 	expect(left).toMatch(/;1;Stück;.*;BH-1;/);
 	expect(left).not.toMatch(/;1;Stück;.*;BH-2;/);
 	expect(left).toContain(`LOT-${stamp}`);
+
+	// The same batch twice, and goods without a number beside a device that no
+	// line names: said for each line, and nothing of it is booked.
+	await page.getByTestId('import-again').click();
+	await upload(
+		'fehler.csv',
+		'Artikel;Menge;Lagerort;Charge;Seriennummer\n' +
+			`${glue};3;Halle;LOT-${stamp};\n` +
+			`${drill};1;Halle;;\n` +
+			`${glue};1;Halle;LOT-${stamp};\n`
+	);
+	await page.getByTestId('import-next').click();
+	await page.getByTestId('import-all').click();
+	await page.getByRole('menuitem', { name: 'Auf Wert setzen' }).click();
+	await expect(line('Die Zeilen 2 und 4 setzen')).toHaveCount(2);
+	await expect(line(drill)).toContainText('Bestand mit Nummern');
+	await expect(page.getByTestId('import-start')).toBeDisabled();
+	expect(await wide(page)).toBe(390);
 });

@@ -29,10 +29,9 @@
 	type Row = ImportResult & { sent: ImportDraft['rows'][number] };
 	// What failed comes first.
 	const rows = computed<Row[]>(() => {
-		const all = props.results.map((r, i) => ({
-			...r,
-			sent: props.draft.rows.at(i)!,
-		}));
+		const all = props.results
+			.map((r, i) => ({ ...r, sent: props.draft.rows.at(i)! }))
+			.sort((a, b) => a.line - b.line);
 		return [
 			...all.filter((r) => r.outcome === 'failed'),
 			...all.filter((r) => r.outcome !== 'failed'),

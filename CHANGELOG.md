@@ -109,7 +109,9 @@ All notable changes to WireStock. The format follows
 - Import of batches, serial numbers and purchase prices, with checks per line before
   anything is booked; the export of stock has the average price for those who see
   prices and can be imported again. A line that sets devices names the others at the
-  location, and the person decides whether they are booked out. New items are tracked
+  location, and the person decides whether they are booked out. Lines that set the
+  same stock are all marked and none is imported; goods without a number can be set
+  beside batches or devices only when the file names all of those. New items are tracked
   by their numbers only when a manager switches it on. See `docs/import.md`.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
@@ -159,8 +161,11 @@ All notable changes to WireStock. The format follows
 - API: `movements` takes `kinds`, `projectId`, `reference`, `from` and `to`, and so
   does `movements.csv`; `movementProducts` and `movementProjects` are the choices.
   `ImportRowInput` takes `batch`, `serials`, `price` and `removes`, the import
-  `trackNew`; `ImportPreview` has `leftover` and `pricesIgnored`. A line with mode
-  `set` that names no batch is refused where the product has batches (`LOT_NEEDED`).
+  `trackNew`; `ImportPreview` has `leftover`, `pricesIgnored` and `needs`. A line with
+  mode `set` that names no batch is refused where batches or devices lie, unless the
+  import has named all of them before (`LOT_NEEDED`).
+- The export of the stock has one line for each product, location, batch, opening day
+  and best-before date, and leaves empty rows of a batch out.
 - API: `devices`, `device` and `renameDevice`; `BookingInput.lotIds` withdraws or
   moves several devices at once, the booking `identify` gives numbers to goods in
   stock, `CodeLookup.device`, and labels of the kind `device`.
