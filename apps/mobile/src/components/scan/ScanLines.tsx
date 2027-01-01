@@ -222,13 +222,15 @@ function EditLine({
 				(serials.active && (serials.codes.length || serials.note)
 					? serials.problem
 					: undefined));
-	function apply() {
+	/// `only`: no more pieces than there are numbers, e.g. of a pack in which some
+	/// are missing.
+	function apply(only = false) {
 		setTouched(true);
 		if (lot.conflict) return;
 		const codes = serials.active ? serials.take(true) : undefined;
 		if (serials.active ? !codes : !amount) return;
 		// The pieces that were scanned stay, more numbers make more.
-		const more = codes && codes.length > piecesOf(line);
+		const more = codes && (only || codes.length > piecesOf(line));
 		changeLine(
 			spaceId,
 			line.id,
@@ -256,6 +258,7 @@ function EditLine({
 			title={product.name}
 			closeLabel={t('booking.close')}
 			notice={problem ? { status: 'danger', text: problem } : undefined}
+			unsaved={serials.changed ? t('serials.unsaved') : undefined}
 			footer={
 				<View className="w-full flex-row gap-2">
 					<Button
@@ -267,7 +270,11 @@ function EditLine({
 						{t('scanMode.remove')}
 					</Button>
 					{!line.gone && (
-						<Button size="lg" className="flex-1" onPress={apply}>
+						<Button
+							size="lg"
+							className="flex-1"
+							onPress={() => apply()}
+						>
 							{t('booking.apply')}
 						</Button>
 					)}
@@ -300,12 +307,25 @@ function EditLine({
 					/>
 				)}
 				{serials.active && serials.codes.length < piecesOf(line) && (
-					<Text>
-						{t('serials.ofCount', {
-							count: String(serials.codes.length),
-							all: String(piecesOf(line)),
-						})}
-					</Text>
+					<View className="gap-2">
+						<Text>
+							{t('serials.ofCount', {
+								count: String(serials.codes.length),
+								all: String(piecesOf(line)),
+							})}
+						</Text>
+						{serials.codes.length > 0 && (
+							<Button
+								variant="outline"
+								className="min-h-11 self-start"
+								onPress={() => apply(true)}
+							>
+								{t('serials.onlyThese', {
+									count: String(serials.codes.length),
+								})}
+							</Button>
+						)}
+					</View>
 				)}
 				{serials.asked && <SerialFields serials={serials} />}
 				<LotFields lot={lot} description={product.name} />

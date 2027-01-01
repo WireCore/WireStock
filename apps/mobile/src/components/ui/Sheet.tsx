@@ -1,7 +1,13 @@
-import { Alert, Drawer, type DrawerProps } from '@wirecore/wirelayer-native';
-import { createContext, useContext, useEffect } from 'react';
+import {
+	Alert,
+	Button,
+	Drawer,
+	type DrawerProps,
+} from '@wirecore/wirelayer-native';
+import { createContext, useContext, useEffect, useState } from 'react';
 import { AccessibilityInfo, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { t } from '../../i18n';
 
 /// Tells the page around how many sheets are open: one that has to close
 /// (`ModulePage`) waits, so that nothing typed is lost without a word.
@@ -16,16 +22,52 @@ export type SheetNotice = { status: 'warn' | 'danger'; text: string };
 /// edge to edge and the bottom sheet has no inset of its own. The inset goes
 /// below the footer, else below the body. `notice` stands above the footer, in
 /// sight wherever the body is scrolled to, and is read out when it appears.
+/// `unsaved`: what would be lost; back, X and a tap outside ask first then. Needs
+/// a footer.
 /// shortcut: Android only; on iOS the sheet keeps its 24pt bottom padding
 /// against the 34pt home indicator, check with the iOS build.
 export function Sheet({
-	footer,
-	notice,
+	footer: ownFooter,
+	notice: ownNotice,
+	unsaved,
 	children,
-	...props
-}: DrawerProps & { notice?: SheetNotice }) {
+	...rest
+}: DrawerProps & { notice?: SheetNotice; unsaved?: string }) {
 	const count = useContext(OpenSheets);
-	const { open } = props;
+	const { open, onOpenChange } = rest;
+	const [leaving, setLeaving] = useState(false);
+	// What was to be lost is gone: the next time it asks anew.
+	if (leaving && !unsaved) setLeaving(false);
+	const asks = leaving && !!unsaved;
+	const props = {
+		...rest,
+		onOpenChange: (next: boolean) =>
+			!next && unsaved ? setLeaving(true) : onOpenChange(next),
+	};
+	const notice: SheetNotice | undefined = asks
+		? { status: 'warn', text: unsaved }
+		: ownNotice;
+	const footer = asks ? (
+		<>
+			<Button
+				variant="outline"
+				size="lg"
+				className="flex-1"
+				onPress={() => onOpenChange(false)}
+			>
+				{t('booking.discard')}
+			</Button>
+			<Button
+				size="lg"
+				className="flex-1"
+				onPress={() => setLeaving(false)}
+			>
+				{t('sheet.stay')}
+			</Button>
+		</>
+	) : (
+		ownFooter
+	);
 	useEffect(() => {
 		if (!open || !count) return;
 		count(1);

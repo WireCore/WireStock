@@ -112,6 +112,9 @@ export function CheckSheet({
 			description={row.name}
 			closeLabel={t('booking.close')}
 			notice={problem ? { status: 'danger', text: problem } : undefined}
+			unsaved={
+				receive && serials.changed ? t('serials.unsaved') : undefined
+			}
 			footer={
 				<Button
 					size="lg"

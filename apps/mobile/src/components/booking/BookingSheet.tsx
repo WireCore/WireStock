@@ -234,6 +234,7 @@ export function BookingSheet({
 			}
 			closeLabel={t('booking.close')}
 			notice={problem ? { status: 'danger', text: problem } : undefined}
+			unsaved={serials.changed ? t('serials.unsaved') : undefined}
 			footer={
 				<Button size="lg" className="flex-1" onPress={submit}>
 					{booked?.base && (entry.units.length || pieces !== null)
