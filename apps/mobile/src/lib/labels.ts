@@ -94,22 +94,26 @@ export function readIn(spaceId: string, raw: string, source: Source): Reading {
 }
 
 /// A scan for the list of serial numbers of a receipt: the code of the article,
-/// which is on the same box, and our own labels are none.
+/// which is on the same box, and our own labels are none. `own`: the article, for
+/// when there is no copy.
 export function readSerial(
 	spaceId: string,
 	raw: string,
-	source: Source
+	source: Source,
+	own?: { name?: string; codes?: string[] }
 ): { code: string; problem?: undefined } | { problem: string } {
 	const { kind } = readScan(raw, source);
 	if (kind === 'label' || kind === 'foreign')
 		return { problem: t('serials.label') };
 	const code = raw.trim();
-	const known = readableCopy(spaceId) && copyCode(spaceId, code);
+	const known = own?.codes?.includes(code.replace(/\s+/g, ''))
+		? own
+		: readableCopy(spaceId) && copyCode(spaceId, code)?.product;
 	return known
 		? {
 				problem: t('serials.productCode', {
 					code,
-					name: known.product.name,
+					name: known.name ?? '',
 				}),
 			}
 		: { code };

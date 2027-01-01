@@ -2,12 +2,15 @@ import {
 	ClipboardList,
 	Hammer,
 	HandHelping,
+	Truck,
 	type LucideIcon,
 } from 'lucide-react-native';
-import { t, type TextKey } from '../i18n';
+import { t, useLocale, type TextKey } from '../i18n';
 import { useOpenCounts } from './counts';
 import { overdueDays, useAssignments } from './devices';
+import { nextText, useOrders } from './orders';
 import { useProjects } from './projects';
+import { useDrafts } from './receipts';
 import { useSpace } from './spaces';
 
 /// A page of a module under „Mehr“.
@@ -16,7 +19,7 @@ export type MoreEntry = {
 	label: TextKey;
 	icon: LucideIcon;
 	/// Opened with the `spaceId`.
-	pathname: '/counts' | '/projects' | '/assignments';
+	pathname: '/counts' | '/orders' | '/projects' | '/assignments';
 	/// A hook: the short state below the name, undefined while nothing is to be
 	/// told or known.
 	useStatus: (spaceId: string) => string | undefined;
@@ -39,6 +42,18 @@ export const MORE: readonly MoreEntry[] = [
 			return running === 1
 				? t('more.running')
 				: t('more.runningMany', { count: String(running) });
+		},
+	},
+	{
+		module: 'orders',
+		label: 'orders.title',
+		icon: Truck,
+		pathname: '/orders',
+		useStatus: (spaceId) => {
+			const open = useOrders(spaceId).data;
+			const timeZone = useSpace(spaceId).data?.timezone;
+			const locale = useLocale();
+			return open && nextText(open, timeZone, locale);
 		},
 	},
 	{
@@ -86,16 +101,13 @@ export const isOff = (
 
 /// What „Mehr“ lists in a space; without any the tab is not shown. A private
 /// space with stock counts alone looks as it always did: they are opened from
-/// the stock. `out`: devices are handed out, which come back also with the module
-/// off.
+/// the stock. `still`: modules that have something to do also when they are off.
 export function moreEntries(
 	space: { mode: string; modules: string[] } | null | undefined,
-	out = false
+	still: string[] = []
 ): MoreEntry[] {
 	const entries = MORE.filter(
-		(e) =>
-			space?.modules.includes(e.module) ||
-			(out && e.module === 'assignments')
+		(e) => space?.modules.includes(e.module) || still.includes(e.module)
 	);
 	return space?.mode === 'household' &&
 		entries.every((e) => e.module === 'inventory')
@@ -103,8 +115,15 @@ export function moreEntries(
 		: entries;
 }
 
-/// `moreEntries` for screens.
+/// `moreEntries` for screens: devices that are out come back, and goods that are
+/// on their way arrive, also with the module off.
 export function useMoreEntries(spaceId: string): MoreEntry[] {
 	const space = useSpace(spaceId).data;
-	return moreEntries(space, !!useAssignments(spaceId).data?.length);
+	const out = useAssignments(spaceId).data?.length;
+	const orders = useOrders(spaceId).data?.length;
+	const drafts = useDrafts(spaceId).length;
+	return moreEntries(space, [
+		...(out ? ['assignments'] : []),
+		...(orders || drafts ? ['orders'] : []),
+	]);
 }

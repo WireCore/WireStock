@@ -80,6 +80,13 @@ export const projectKey = (spaceId: string, ...of: string[]) => [
 	...of,
 ];
 
+/// The orders of a space that are on their way: the list, and one of them.
+export const ordersKey = (spaceId: string, ...of: string[]) => [
+	'orders',
+	spaceId,
+	...of,
+];
+
 /// The devices of a space that are out, one device, and who can get one.
 export const assignmentsKey = (spaceId: string) => ['assignments', spaceId];
 export const deviceKey = (spaceId: string, ...of: (string | number)[]) => [

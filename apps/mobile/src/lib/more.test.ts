@@ -14,6 +14,7 @@ vi.mock('lucide-react-native', () => ({
 	ClipboardList: 'icon',
 	HandHelping: null,
 	Hammer: 'icon',
+	Truck: null,
 }));
 
 describe('which modules are on', () => {
@@ -119,11 +120,14 @@ describe('the tab "Mehr"', () => {
 	});
 
 	it('devices that are out can come back when handing out was switched off', () => {
-		const entries = (modules: string[], out: boolean) =>
-			moreEntries({ ...business, modules }, out).map((e) => e.module);
-		expect(entries(['assignments'], false)).toEqual(['assignments']);
-		expect(entries([], true)).toEqual(['assignments']);
-		expect(entries([], false)).toEqual([]);
+		const entries = (modules: string[], still: string[]) =>
+			moreEntries({ ...business, modules }, still).map((e) => e.module);
+		expect(entries(['assignments'], [])).toEqual(['assignments']);
+		expect(entries([], ['assignments'])).toEqual(['assignments']);
+		expect(entries([], [])).toEqual([]);
+		// So do goods that are on their way.
+		expect(entries([], ['orders'])).toEqual(['orders']);
+		expect(entries(['orders'], [])).toEqual(['orders']);
 	});
 
 	it('a private space with counts only stays as it was', () => {

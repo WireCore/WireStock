@@ -177,6 +177,15 @@ describe('readScan', () => {
 });
 
 describe('readSerial', () => {
+	it('the code of the article itself, also without a copy', () => {
+		const own = { name: 'Bohrer', codes: ['4006381333931', '99'] };
+		const read = (code: string) =>
+			readSerial('s9', code, 'barcode', own).problem;
+		expect(read('4006381333931')).toContain('Bohrer');
+		expect(read('9 9')).toContain('Bohrer');
+		expect(read('SN-1')).toBeUndefined();
+	});
+
 	it('takes what a device says, not the other codes on its box', () => {
 		keep('s1', { products: [product('p1', { codes: ['4006381333931'] })] });
 		expect(readSerial('s1', ' SN 47 A ', 'qr')).toEqual({

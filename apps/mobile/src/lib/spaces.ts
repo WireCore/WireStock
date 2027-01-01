@@ -39,6 +39,7 @@ export const spaceDocument = graphql(`
 			timezone
 			mode
 			modules
+			hasOrders
 			myRole
 			readOnlyReason
 			owner {

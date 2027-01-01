@@ -17,3 +17,5 @@ export const PUSH_SESSION_KEY = 'wirestock.push.session';
 export const PUSH_DROP_KEY = 'wirestock.push.drop';
 /// The lists of the scan mode (`scanList.ts`), followed by their owner (`scanKey`).
 export const SCAN_KEY = 'wirestock.scan';
+/// The goods receipts that are not booked yet (`receipts.ts`), by owner too.
+export const RECEIPT_KEY = 'wirestock.receipts';

@@ -38,9 +38,11 @@ import { countItem } from './counts';
 import { assigneesQuery } from './deviceData';
 import { issueDevice, returnDevice } from './devices';
 import { meQuery } from './me';
+import { orderDocument } from './orders';
 import { saveProduct } from './products';
 import { clearCache, PERSISTED, persistFor, queryClient } from './queryClient';
 import { enqueue, MUTATIONS, queueState } from './queue';
+import { draftOf, editDraft, inputOf, withAllRows } from './receipts';
 import { addItem, checkItem, markAlmostEmpty } from './shopping';
 import {
 	expiryDaysQuery,
@@ -171,7 +173,15 @@ function pricesIn(source: string): string[] {
 it('no query of the app asks for a price', () => {
 	const all = documents();
 	// The pages of the modules are in it.
-	for (const name of ['AppProjectMaterial', 'AppProjectParts', 'AppBook'])
+	for (const name of [
+		'AppProjectMaterial',
+		'AppProjectParts',
+		'AppBook',
+		'AppOrders',
+		'AppOrder',
+		'AppOrderFields',
+		'AppReceiveOrder',
+	])
 		expect(all).toContain(name);
 	expect(pricesIn(all)).toEqual([]);
 	expect(
@@ -179,6 +189,11 @@ it('no query of the app asks for a price', () => {
 			'{ projectMaterial(spaceId: "s", id: "j") { material { averagePrice value } } }'
 		)
 	).toHaveLength(2);
+	expect(
+		pricesIn(
+			'{ order(spaceId: "s", id: "o") { total lines { price sum } } }'
+		)
+	).toHaveLength(3);
 });
 
 /// All that lies on the device: the tables of the copy and the kv-store with
@@ -234,6 +249,18 @@ it("no price is stored on the device, also not a manager's", async () => {
 			(await gql(shoppingDocument, { spaceId: 'Space' })).shoppingList,
 	});
 	await queryClient.fetchQuery(assigneesQuery('Space'));
+
+	// A goods receipt that is not booked yet, with what was sent of it.
+	const { order } = await gql(orderDocument, {
+		spaceId: 'Space',
+		id: 'PurchaseOrder',
+	});
+	const draft = withAllRows(draftOf('r1', order), order);
+	expect(draft.rows).toHaveLength(1);
+	editDraft('Space', {
+		...draft,
+		sent: { form: '', input: inputOf(draft, order, null, []) },
+	});
 
 	// What waits in the queue, one of each kind.
 	onlineManager.setOnline(false);
@@ -337,6 +364,9 @@ it("no price is stored on the device, also not a manager's", async () => {
 		() => expect(store.get('wirestock.cache')).toContain('ShoppingItem'),
 		3000
 	);
+	expect(
+		[...store].find(([key]) => key.startsWith('wirestock.receipts'))?.[1]
+	).toContain('PurchaseOrderLine');
 	expect(JSON.stringify(stored())).not.toContain(PRICE);
 
 	// The test sees one, also the sums of an order: with it in a query it would

@@ -20,7 +20,13 @@ import { useQueue } from '../../lib/queue';
 import { useSpace } from '../../lib/spaces';
 import { ScanView } from '../scan/ScanView';
 
-type Product = { id: string; tracking?: CopyProduct['tracking'] };
+type Product = {
+	id: string;
+	name?: string;
+	tracking?: CopyProduct['tracking'];
+	/// With those of its packs: none of them is a serial number.
+	codes?: string[];
+};
 
 /// The serial numbers of a receipt, one for each device. What was entered stays
 /// when the module goes off meanwhile. `initial`: an empty list where they are
@@ -82,7 +88,7 @@ export function useSerials(
 			(!!text.trim() || codes.join('\n') !== (initial ?? []).join('\n')),
 		/// One scan is one number. Says why it is not taken, or cannot stay.
 		scan: (raw: string, source: Source): string | undefined => {
-			const read = readSerial(spaceId, raw, source);
+			const read = readSerial(spaceId, raw, source, product ?? undefined);
 			if (read.problem !== undefined) return read.problem;
 			return (
 				add([read.code]).problem ??

@@ -10,6 +10,7 @@ import {
 	PUSH_DROP_KEY,
 	PUSH_KEY,
 	PUSH_SESSION_KEY,
+	RECEIPT_KEY,
 	SCAN_KEY,
 	storage,
 } from './storage';
@@ -44,13 +45,17 @@ export function getAccount(): string | null {
 	return session?.token ? session.account : null;
 }
 
-/// Where the lists of the scan mode of the signed-in account on this server are;
-/// null without one. Like the queue they outlive an expired session.
-export function scanKey(): string | null {
+/// Where something of the signed-in account on this server is; null without one.
+/// Like the queue it outlives an expired session.
+function ownKey(key: string): string | null {
 	const account = getAccount();
 	const server = serverUrl();
-	return account && server ? `${SCAN_KEY}|${account}|${server}` : null;
+	return account && server ? `${key}|${account}|${server}` : null;
 }
+/// The lists of the scan mode.
+export const scanKey = () => ownKey(SCAN_KEY);
+/// The goods receipts that are not booked yet.
+export const receiptKey = () => ownKey(RECEIPT_KEY);
 
 export async function setToken(token: string): Promise<void> {
 	await SecureStore.setItemAsync(TOKEN_KEY, token);
@@ -78,9 +83,9 @@ export async function clearSession(): Promise<void> {
 }
 
 /// Ends the app session on the server (best effort, also offline) and on
-/// the device. The lists of the scan mode go with it.
+/// the device. The lists of the scan mode and the goods receipts go with it.
 export async function signOut(): Promise<void> {
-	const scanned = scanKey();
+	const lists = [scanKey(), receiptKey()];
 	const token = getToken();
 	const server = serverUrl();
 	if (token && server) {
@@ -116,7 +121,7 @@ export async function signOut(): Promise<void> {
 		storage.setItemSync(PUSH_DROP_KEY, '1');
 		void dropToken();
 	}
-	if (scanned) storage.removeItemSync(scanned);
+	for (const key of lists) if (key) storage.removeItemSync(key);
 	await clearSession();
 }
 

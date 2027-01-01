@@ -20,7 +20,12 @@ export class GqlError extends Error {
 		/// `extensions.expiresOn` of a LOT_DATE: the date the batch has.
 		readonly expiresOn?: string,
 		/// `extensions.codes` of a SERIAL_…: the numbers it is about.
-		readonly codes?: string[]
+		readonly codes?: string[],
+		/// `extensions.lineId`: the line of the order that was refused.
+		readonly lineId?: string,
+		/// `extensions.lines` of a RECEIPT_OPEN_CHANGED or RECEIPT_OVER: what is
+		/// open of each line now.
+		readonly lines?: { lineId: string; open: string }[]
 	) {
 		super(message);
 	}
@@ -83,7 +88,11 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 			typeof ext.max === 'number' ? ext.max : undefined,
 			typeof ext.fieldId === 'string' ? ext.fieldId : undefined,
 			typeof ext.expiresOn === 'string' ? ext.expiresOn : undefined,
-			Array.isArray(ext.codes) ? ext.codes.map(String) : undefined
+			Array.isArray(ext.codes) ? ext.codes.map(String) : undefined,
+			typeof ext.lineId === 'string' ? ext.lineId : undefined,
+			Array.isArray(ext.lines)
+				? (ext.lines as GqlError['lines'])
+				: undefined
 		);
 	}
 }
