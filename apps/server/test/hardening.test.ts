@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GraphQLError } from 'graphql';
+import { parse, print, type DocumentNode, type GraphQLError } from 'graphql';
 import prisma from '../src/database.js';
 import { env } from '../src/lib/env.js';
+import { MAX_QUERY_TOKENS } from '../src/graphql/plugin.js';
 import { DateTime, DateScalar, Decimal } from '../src/graphql/scalars.js';
 import { buildServer } from '../src/server.js';
 import { resetDb } from './helpers/db.js';
@@ -169,4 +170,25 @@ describe('hardening', () => {
 		expect(spy.mock.calls.length + teamMember.mock.calls.length).toBe(1);
 		vi.restoreAllMocks();
 	});
+});
+
+it('takes every document of the app and the web', async () => {
+	// By a variable: the types of all documents are not wanted here.
+	const generated = new URL(
+		'../../../packages/api-types/src/graphql.ts',
+		import.meta.url
+	).pathname;
+	const documents = Object.entries(
+		(await import(generated)) as Record<string, DocumentNode>
+	).filter(([name]) => name.endsWith('Document'));
+	expect(documents.length).toBeGreaterThan(100);
+	const refused = documents.filter(([, document]) => {
+		try {
+			parse(print(document), { maxTokens: MAX_QUERY_TOKENS });
+			return false;
+		} catch {
+			return true;
+		}
+	});
+	expect(refused.map(([name]) => name)).toEqual([]);
 });
