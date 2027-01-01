@@ -41,7 +41,8 @@ export function Picker({
 	emptyText: string;
 	maxLength?: number;
 	onChange: (value: string) => void;
-	/// Takes any text: what was typed counts as well when the sheet is closed.
+	/// Takes any text: what was typed counts on enter, and when the sheet is
+	/// closed with nothing chosen before.
 	onTyped?: (text: string) => void;
 	onClear?: () => void;
 	clearLabel?: string;
@@ -53,9 +54,9 @@ export function Picker({
 	// undefined: the sheet is closed.
 	const [search, setSearch] = useState<string>();
 	const found = search === undefined ? [] : items(search);
-	const close = () => {
+	const close = (entered: boolean) => {
 		const typed = search?.trim();
-		if (typed) onTyped?.(typed);
+		if (typed && (entered || !value)) onTyped?.(typed);
 		setSearch(undefined);
 	};
 	return (
@@ -96,7 +97,7 @@ export function Picker({
 			{search !== undefined && (
 				<Sheet
 					open
-					onOpenChange={(open) => !open && close()}
+					onOpenChange={(open) => !open && close(false)}
 					title={label}
 					size="xl"
 					closeLabel={t('booking.close')}
@@ -116,7 +117,7 @@ export function Picker({
 							placeholder={placeholder}
 							value={search}
 							onChangeText={setSearch}
-							onSubmitEditing={() => onTyped && close()}
+							onSubmitEditing={() => onTyped && close(true)}
 							maxLength={maxLength}
 							clearable
 							autoCorrect={false}
