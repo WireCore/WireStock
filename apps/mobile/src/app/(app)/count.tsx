@@ -157,12 +157,21 @@ function Count() {
 	/// Opens the count of a product that was scanned or searched.
 	function open(
 		product: CountTarget['product'],
-		{ unitId, unlisted }: { unitId?: string; unlisted?: boolean } = {}
+		{
+			unitId,
+			device,
+			unlisted,
+		}: {
+			unitId?: string;
+			device?: CountTarget['device'];
+			unlisted?: boolean;
+		} = {}
 	) {
 		setTarget({
 			id: newMovementId(),
 			product,
 			unitId,
+			device,
 			placeId: presetPlace(count!, product.id, {
 				held: held?.id,
 				last: lastPlace,
@@ -199,7 +208,11 @@ function Count() {
 		Vibration.vibrate(60);
 		if (outcome.kind === 'place') setHeld(outcome.place);
 		else if (outcome.kind === 'new') setUnknown(outcome);
-		else open(outcome.product, { unitId: outcome.unit?.id });
+		else
+			open(outcome.product, {
+				unitId: outcome.unit?.id,
+				device: outcome.device,
+			});
 		return true;
 	}
 

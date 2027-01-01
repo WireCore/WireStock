@@ -10,16 +10,16 @@ import {
 	Field,
 	NumberInput,
 	Text,
-	TreeSelect,
 } from '@wirecore/wirelayer-native';
 import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
-import { unitsOf, type Row } from '../../lib/booking';
+import { unitsOf, type Device, type Row } from '../../lib/booking';
 import { copyLots, useCopy } from '../../lib/copy';
 import {
 	countItem,
 	countsByLot,
+	countsDevices,
 	fieldKey,
 	inPlace,
 	lastCounted,
@@ -36,13 +36,15 @@ import {
 import { findItems, lotLabel, lotText } from '../../lib/lots';
 import { locationPath } from '../../lib/nav';
 import { useProduct } from '../../lib/products';
-import { expiryOf, loadedAt, locationTree } from '../../lib/stock';
+import { expiryOf, loadedAt } from '../../lib/stock';
 import { AmountField, UnitField, useAmount } from '../booking/AmountField';
 import { DateField } from '../booking/DateField';
 import { Picker } from '../ui/Picker';
 import { Segments } from '../ui/Segments';
 import { Sheet } from '../ui/Sheet';
 import { enteredText, personOf } from './CountRow';
+import { CountPlace } from './CountPlace';
+import { DeviceCountSheet } from './DeviceCountSheet';
 
 /// What to count. `choose`: the place is a preset that can be changed, as the
 /// product was scanned or searched and not tapped in the list.
@@ -54,21 +56,11 @@ export type CountTarget = {
 	choose?: true;
 	/// The unit of a scanned pack.
 	unitId?: string;
+	/// The one whose number was scanned.
+	device?: Device;
 };
 
-/// Counts a product at a place, as a sum or row by row. Mounted once per opening
-/// (`key`). All fields start empty: what was counted before is only a hint, as
-/// it may be wrong by now.
-export function CountSheet({
-	spaceId,
-	space,
-	count,
-	stock,
-	locations,
-	target,
-	onClose,
-	onSaved,
-}: {
+export type CountSheetProps = {
 	spaceId: string;
 	space: { modules: string[] };
 	count: ShownCount;
@@ -81,13 +73,53 @@ export function CountSheet({
 	target: CountTarget;
 	onClose: () => void;
 	onSaved: (line: { name: string; placeId: string }) => void;
-}) {
+};
+/// The place, which the sheet may change.
+export type AtPlace = {
+	placeId: string | undefined;
+	setPlaceId: (id: string | undefined) => void;
+};
+
+/// Counts a product at a place, devices one by one. Mounted once per opening
+/// (`key`).
+export function CountSheet(props: CountSheetProps) {
+	const { spaceId, count, stock, target } = props;
+	const [placeId, setPlaceId] = useState(target.placeId);
+	const loaded = useProduct(spaceId, target.product.id).data;
+	const productId = loaded?.id ?? target.product.id;
+	const devices =
+		!!target.device ||
+		countsDevices(
+			{ tracking: loaded?.tracking },
+			stock,
+			{ productId, locationId: placeId ?? '' },
+			count.lines.find(
+				(l) => l.product.id === productId && l.location.id === placeId
+			)
+		);
+	const Kind = devices ? DeviceCountSheet : AmountCountSheet;
+	return <Kind {...props} placeId={placeId} setPlaceId={setPlaceId} />;
+}
+
+/// As a sum or row by row. All fields start empty: what was counted before is
+/// only a hint, as it may be wrong by now.
+function AmountCountSheet({
+	spaceId,
+	space,
+	count,
+	stock,
+	locations,
+	target,
+	placeId,
+	setPlaceId,
+	onClose,
+	onSaved,
+}: CountSheetProps & AtPlace) {
 	const locale = useLocale();
 	const { id, choose } = target;
 	const loaded = useProduct(spaceId, target.product.id).data;
 	const { id: productId, name, baseUnit } = loaded ?? target.product;
 	const units = unitsOf(space, loaded);
-	const [placeId, setPlaceId] = useState(target.placeId);
 	const lineAt = (locationId?: string): ShownLine | undefined =>
 		count.lines.find(
 			(l) => l.product.id === productId && l.location.id === locationId
@@ -364,42 +396,21 @@ export function CountSheet({
 			<View className="gap-4 px-3 py-2">
 				{off && <Alert status="warn">{t('count.saveOff')}</Alert>}
 				{choose && (
-					<Field
-						label={t('count.place')}
-						helperText={
-							place
-								? (locationPath(locations, place.id) ??
-									undefined)
-								: undefined
-						}
-						error={
-							touched && !place
-								? t('booking.locationMissing')
-								: undefined
-						}
-					>
-						<TreeSelect
-							items={locationTree(
-								locations.filter((l) =>
-									count.locationIds.includes(l.id)
-								)
-							)}
-							value={placeId ?? null}
-							onValueChange={(next) => {
-								setPlaceId(next ?? undefined);
-								// Other rows are there.
-								setEntries(new Map());
-								setSeen([]);
-								setByRow(
-									loaded && byLotAt(next ?? undefined).byLot
-								);
-								setAsking(false);
-								setAdding(undefined);
-							}}
-							placeholder={t('booking.location')}
-							size="lg"
-						/>
-					</Field>
+					<CountPlace
+						locations={locations}
+						locationIds={count.locationIds}
+						placeId={place?.id}
+						missing={touched}
+						onChange={(next) => {
+							setPlaceId(next);
+							// Other rows are there.
+							setEntries(new Map());
+							setSeen([]);
+							setByRow(loaded && byLotAt(next).byLot);
+							setAsking(false);
+							setAdding(undefined);
+						}}
+					/>
 				)}
 				{line && last && (
 					<Alert status="info">
