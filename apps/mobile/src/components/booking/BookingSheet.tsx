@@ -87,6 +87,7 @@ export function BookingSheet({
 	// A row with a batch counts too, whatever the product is tracked by now.
 	const taking = useTake(
 		spaceId,
+		product.id,
 		kind === 'consume' ? row : undefined,
 		!!space?.modules.includes('batches') &&
 			(product.tracking === 'batch' || row?.lot?.kind === 'batch')

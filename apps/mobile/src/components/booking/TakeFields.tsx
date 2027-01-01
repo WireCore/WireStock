@@ -16,12 +16,17 @@ import { Choices } from '../ui/Choices';
 
 /// What a withdrawal takes from: the oldest first, or one batch. `on`: the
 /// product is withdrawn by batch; else it is the tapped row, as ever.
-export function useTake(spaceId: string, row: Row | undefined, on: boolean) {
+export function useTake(
+	spaceId: string,
+	productId: string,
+	row: Row | undefined,
+	on: boolean
+) {
 	const stock = useStock(spaceId, {
 		locationId: null,
 		search: '',
 		expiringWithinDays: null,
-		productId: row?.product.id ?? '',
+		productId,
 	}).data;
 	const rows = row
 		? inTakingOrder(

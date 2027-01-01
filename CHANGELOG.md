@@ -135,6 +135,15 @@ All notable changes to WireStock. The format follows
   meanwhile; a field or choice that is gone can be left out and the rest is sent. A
   required field without a value is marked and stops nobody. How an article is tracked
   is shown, it is changed in the web.
+- App: batches. Receiving, the scan mode and the check-off of the shopping list ask for
+  the batch; a known one brings its date. The stock shows batch and date. Using lists
+  from which batches the amount is taken, the oldest first, also without a network, or
+  takes the batch you choose. Stock counts ask per batch and name those left out.
+- App: projects under "Mehr", with search and state. A withdrawal can name a project;
+  the last one is offered, never set by itself. The page of a project shows its material
+  (online) and takes material for it or brings it back. Projects are created in the web.
+- App: a booking the server refuses because of its batch or project says why under
+  "Prüfen" and can be sent without it or with another one; the amount stays.
 - App: the shopping list says "über" and the client for what a chat client added.
 - App: when the space that was open last does not exist any more, another one opens with
   a note instead of an error.

@@ -130,7 +130,8 @@ waiting bookings survive an app update that comes before the server's.
   offline copy wins (`activeModules`). A module that goes off hides its pages with the
   next sync and leaves waiting bookings alone. Every page of a module is wrapped in
   `ModulePage` (`src/components/nav/ModulePage.tsx`): an open one says that the module
-  is off and leads back to the stock.
+  is off and leads back to the stock. While one of its sheets (`components/ui/Sheet.tsx`)
+  is open it waits until that is saved or closed, so nothing typed is lost.
 - The best-before date of a row is its own, else the one of its batch: `expiryOf` in
   `src/lib/stock.ts`, as on the server. `expiresOn` alone is only the key of the row
   for bookings and counts.
@@ -215,6 +216,41 @@ false)`: at the start, when the app comes to the foreground, when the network
   still unsent (pending or „Prüfen“) it asks before signing out or changing
   the server ("Noch nicht gesendet: N").
 - A stored queue that cannot be read counts as empty and is replaced.
+
+- A batch or project the server refuses (`LOT_DATE`, `NOT_TRACKED`, `MODULE_OFF`,
+  `PROJECT_CLOSED`, `PROJECT_GONE`, `NOT_ON_PROJECT`) has its own text and ways on in
+  `src/lib/refusals.ts`: send without it, take the date of the batch, or change it.
+  The entry keeps its id, time and amount (`retryAs`).
+
+## Batches
+
+- With the module "batches" a product tracked by batch asks for batch and best-before
+  date in the receive sheet, the scan mode and the check-off (`useLot` and `LotFields`).
+  A known batch brings its date; another one is explained before sending where the
+  copy knows the batch. Without a batch the amount is marked for review. A new batch
+  has a placeholder id (`pending-…`) until its receipt was answered.
+- Using shows "Wird entnommen aus" (`forecast` in `src/lib/booking.ts`): the shown stock
+  in the order of the server, worked out anew with every amount. It is a forecast, the
+  server's answer counts. The booking names no row for "Älteste zuerst", else the batch
+  (`lotId`) or the row. A tapped row that would not go first is the choice
+  (`firstTake` in `src/lib/lots.ts`). A chosen batch is never replaced: gone it has to
+  be chosen again, too little is said.
+- In the scan mode a line with a batch takes no further scans; the next pack starts a
+  line of its own.
+- Managers can switch on the tracking by batch for a new product. For an existing one
+  this is done in the web.
+- Products tracked by serial number are booked as before, without their numbers.
+
+## Projects
+
+- "Mehr" lists the projects (`src/lib/projects.ts`), planned and running ones from the
+  copy. What is on a project comes from the server and is not kept (`useMaterial`,
+  `useParts`): the page says so offline, and only withdrawing works then.
+- A withdrawal carries `projectId`, a return also `takenFromSpaceId` and exactly the
+  batch and dates it was taken with (`returnOf`). The server decides by `occurredAt`
+  whether a project that was closed meanwhile still takes it.
+- The last project is kept per account and space and offered by a button
+  (`lastProject`).
 
 ## Units, opened packs and "Fast leer"
 
@@ -321,6 +357,10 @@ false)`: at the start, when the app comes to the foreground, when the network
 - An amount goes in as a sum or, with several dates or opened packs, row by row, in
   a unit of the product. 0 is a count, an empty field is none. "Anderes MHD" adds a
   row for a date that is not in stock.
+- Batches are counted one by one, without a sum: the unopened goods of a batch as one
+  amount (`unopenedOfLot`), opened packs and goods without a batch by their exact row.
+  A batch that is not in stock there can be added if it is known. Batches left out are
+  named before saving and stay as they are (`countsByLot`, `rowsToCount`).
 - A recount starts with empty fields; the earlier amount is only a hint, since
   stock may have been booked in between. Row by row every row counted before is
   needed again, as the new count replaces the whole old one; rows nobody counted
@@ -336,7 +376,8 @@ false)`: at the start, when the app comes to the foreground, when the network
   online. While a count of this session waits or is in „Prüfen“, it is not handed
   in.
 - A count the server refuses for good (count closed, cancelled or handed in before,
-  location not part of it, product merged, deleted or not visible) goes to „Prüfen“
+  location not part of it, product merged, deleted or not visible, the stock of a batch
+  changed) goes to „Prüfen“
   with what happened to the amount. Only one that came after the hand-in can be sent again,
   for when a manager reopens the count.
 

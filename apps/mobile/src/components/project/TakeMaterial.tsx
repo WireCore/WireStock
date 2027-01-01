@@ -7,6 +7,7 @@ import { useProduct } from '../../lib/products';
 import { projectText } from '../../lib/projects';
 import { isNew, useStock } from '../../lib/shownStock';
 import { useExpiryDays, useLocations, useSpace } from '../../lib/spaces';
+import { useDebounced } from '../../lib/useDebounced';
 import { BookingSheet } from '../booking/BookingSheet';
 import { StockRow } from '../stock/StockRow';
 import { Sheet } from '../ui/Sheet';
@@ -31,7 +32,7 @@ export function TakeMaterial({
 	const rows = (
 		useStock(spaceId, {
 			locationId: null,
-			search: search.trim(),
+			search: useDebounced(search).trim(),
 			expiringWithinDays: null,
 		}).data ?? []
 	).filter((r) => !isNew(r) && Number(r.quantity) > 0);

@@ -1,5 +1,9 @@
 import type { ResultOf } from '@graphql-typed-document-node/core';
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import {
+	keepPreviousData,
+	useInfiniteQuery,
+	useQuery,
+} from '@tanstack/react-query';
 import { graphql } from '@wirestock/api-types';
 import { useMemo } from 'react';
 import { gql } from './api';
@@ -128,6 +132,7 @@ export function useProjects(spaceId: string, search = '', enabled = true) {
 				})
 			).projects.projects,
 		enabled: enabled && !local,
+		placeholderData: keepPreviousData,
 	});
 	return { data: local ?? query.data, isError: !local && query.isError };
 }

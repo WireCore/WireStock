@@ -18,6 +18,7 @@ import { t, useLocale } from '../../i18n';
 import { useOnline } from '../../lib/network';
 import { PROJECT_BADGE, useProjects } from '../../lib/projects';
 import { useSpace } from '../../lib/spaces';
+import { useDebounced } from '../../lib/useDebounced';
 
 /// The planned and running projects of a space. They are made in the web app.
 export default function ProjectsScreen() {
@@ -36,7 +37,7 @@ function Projects() {
 	const { bottom } = useSafeAreaInsets();
 	const space = useSpace(spaceId).data;
 	const [search, setSearch] = useState('');
-	const { data, isError } = useProjects(spaceId, search);
+	const { data, isError } = useProjects(spaceId, useDebounced(search));
 	return (
 		<View className="flex-1">
 			<PageHeader title={t('project.title')} subtitle={space?.name} />
