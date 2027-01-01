@@ -203,30 +203,33 @@ export async function changes(
 			const allProjects = (await activeModules(tx, spaceId)).includes(
 				'projects'
 			);
-			// Those that were hidden until now are not newer.
-			const fromStart = !since || (allProjects && !knewAll);
+			// Those that were hidden until now are not newer; the client may have
+			// some that were closed meanwhile.
+			const catchUp = since && allProjects && !knewAll;
 			const projects = await tx.project.findMany({
 				where: {
 					AND: [
 						ownerWhere(ownerKey),
 						allProjects ? {} : usedIn(spaceId),
-						{
-							OR: [
-								fromStart
-									? { status: { not: 'closed' } }
-									: changed,
-								// A device may be handed out for one of long ago.
-								{
-									assignments: {
-										some: {
-											spaceId,
-											returnedAt: null,
-											...changed,
+						catchUp
+							? {}
+							: {
+									OR: [
+										since
+											? changed
+											: { status: { not: 'closed' } },
+										// A device may be handed out for one of long ago.
+										{
+											assignments: {
+												some: {
+													spaceId,
+													returnedAt: null,
+													...changed,
+												},
+											},
 										},
-									},
+									],
 								},
-							],
-						},
 					],
 				},
 				orderBy: { id: 'asc' },

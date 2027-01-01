@@ -764,6 +764,60 @@ describe('projects and devices', () => {
 		expect(ids(first.projects)).toEqual([used, other].sort());
 	});
 
+	it('what happened to a project while the module was off arrives once it is on', async () => {
+		const t = await devices();
+		const all = ['serials', 'assignments', 'projects'];
+		const ends = await t.project('Neubau');
+		const named = await t.project('Umbau');
+		const goes = await t.project('Altbau');
+		const again = await t.project('Anbau');
+		await t.close(again);
+		const { cursor } = await news(t.alice, t.spaceId);
+		await age();
+		// Another space of the catalog still works with them.
+		await t.setModules(all.slice(0, 2));
+		const other = await t.space('Werkstatt');
+		const revise = (id: string, set: string) =>
+			ok(
+				t.alice,
+				`mutation ($spaceId: ID!, $id: ID!, $revision: Int!) { ${set} }`,
+				{ spaceId: other, id, revision: id === again ? 2 : 1 }
+			);
+		await revise(
+			ends,
+			'setProjectClosed(spaceId: $spaceId, id: $id, closed: true, revision: $revision) { id }'
+		);
+		await revise(
+			again,
+			'setProjectClosed(spaceId: $spaceId, id: $id, closed: false, revision: $revision) { id }'
+		);
+		await revise(
+			named,
+			'updateProject(spaceId: $spaceId, id: $id, input: { revision: $revision, name: "Ausbau" }) { id }'
+		);
+		const off = await news(t.alice, t.spaceId, cursor);
+		expect(off.projects).toEqual([]);
+		await revise(
+			goes,
+			'deleteProject(spaceId: $spaceId, id: $id, revision: $revision)'
+		);
+		const gone = await news(t.alice, t.spaceId, off.cursor);
+		expect(gone.deletedProjectIds).toEqual([goes]);
+		await age();
+		await t.setModules(all);
+		const on = await news(t.alice, t.spaceId, gone.cursor);
+		expect(on.reload).toBe(false);
+		expect(
+			on.projects.map((p) => [p.id, p.name, p.status === 'closed']).sort()
+		).toEqual(
+			[
+				[ends, 'Neubau', true],
+				[named, 'Ausbau', false],
+				[again, 'Anbau', false],
+			].sort()
+		);
+	});
+
 	it('nobody gets more than the pages show', async () => {
 		const t = await devices();
 		await t.project('Neubau');
