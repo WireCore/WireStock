@@ -48,7 +48,28 @@ export const productFragment = graphql(`
 		imageUrl
 		wcpdProductId
 		labelCode
+		tracking
+		customFields {
+			fieldId
+			value
+		}
 		revision
+	}
+`);
+
+export const fieldFragment = graphql(`
+	fragment CopyField on CustomFieldDefinition {
+		id
+		name
+		type
+		choices {
+			id
+			name
+			removed
+		}
+		categories
+		required
+		position
 	}
 `);
 
@@ -67,8 +88,12 @@ export const locationFragment = graphql(`
 	}
 `);
 
+/// The modules come with every page, as they decide what the rest means.
 export const changesDocument = graphql(`
 	query AppChanges($spaceId: ID!, $since: String) {
+		space(id: $spaceId) {
+			modules
+		}
 		changes(spaceId: $spaceId, since: $since, movements: false) {
 			cursor
 			hasMore
@@ -86,6 +111,7 @@ export const changesDocument = graphql(`
 				quantity
 				needsReview
 				updatedAt
+				lotId
 				product {
 					id
 				}
@@ -103,12 +129,55 @@ export const changesDocument = graphql(`
 			}
 			deletedProductIds
 			deletedLocationIds
+			lots {
+				id
+				productId
+				kind
+				code
+				expiresOn
+			}
+			customFields {
+				...CopyField
+			}
+			deletedCustomFieldIds
+			projects {
+				id
+				name
+				number
+				customer
+				note
+				status
+				revision
+				createdAt
+			}
+			deletedProjectIds
+			assignments {
+				id
+				lot {
+					id
+				}
+				person {
+					userId
+					name
+				}
+				dueOn
+				note
+				project {
+					id
+				}
+				issuedAt
+				from {
+					id
+				}
+			}
+			returnedAssignmentIds
 		}
 	}
 `);
 
+type Answer = ResultOf<typeof changesDocument>;
 /// One answer of the sync.
-export type Changes = ResultOf<typeof changesDocument>['changes'];
+export type Changes = Answer['changes'] & { modules: string[] };
 
 const running = new Map<string, Promise<void>>();
 const again = new Set<string>();
@@ -156,13 +225,21 @@ export function removeSpace(spaceId: string): void {
 	void fillThumbs();
 }
 
-async function fetchPage(spaceId: string, since: string | null) {
+async function fetchPage(
+	spaceId: string,
+	since: string | null
+): Promise<Changes> {
 	// No AbortSignal.timeout in Hermes.
 	const abort = new AbortController();
 	const timer = setTimeout(() => abort.abort(), TIMEOUT_MS);
 	try {
-		return (await gql(changesDocument, { spaceId, since }, abort.signal))
-			.changes;
+		const { changes, space } = await gql(
+			changesDocument,
+			{ spaceId, since },
+			abort.signal
+		);
+		// Null only where `changes` is refused.
+		return { ...changes, modules: space!.modules };
 	} finally {
 		clearTimeout(timer);
 	}

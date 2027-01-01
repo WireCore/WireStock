@@ -103,6 +103,7 @@ export const stockRowFragment = graphql(`
 		quantity
 		needsReview
 		updatedAt
+		lotId
 		product {
 			id
 			name

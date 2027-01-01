@@ -21,20 +21,22 @@ const DIRECTORY = process.env.EXPO_OS === 'ios' ? Paths.cache.uri : undefined;
 export const THUMBS = new Directory(Paths.cache, 'thumbs');
 
 /// Another version drops the copy and loads it again: raise it with SCHEMA.
-const VERSION = 3;
+const VERSION = 4;
 // Amounts are TEXT, as the API sends them. `search` and `codes` are folded;
-// `counts` is JSON.
+// `counts`, `modules`, `customFields`, `choices` and `categories` are JSON.
+// No prices: whoever finds the phone would read them.
 const SCHEMA = `
 CREATE TABLE meta (owner TEXT NOT NULL);
 CREATE TABLE space (
 	id TEXT PRIMARY KEY, cursor TEXT, complete INTEGER NOT NULL,
-	syncedAt INTEGER, fullAt INTEGER, counts TEXT
+	syncedAt INTEGER, fullAt INTEGER, counts TEXT, modules TEXT
 );
 CREATE TABLE product (
 	spaceId TEXT, id TEXT, name TEXT, category TEXT, tags TEXT, baseUnit TEXT,
 	manufacturer TEXT, manufacturerNumber TEXT, shelfLifeDays INTEGER,
 	openedLifeDays INTEGER, wcpdProductId TEXT, imageUrl TEXT,
-	labelCode TEXT, revision INTEGER, search TEXT, codes TEXT,
+	labelCode TEXT, tracking TEXT, customFields TEXT, revision INTEGER,
+	search TEXT, codes TEXT,
 	PRIMARY KEY (spaceId, id)
 ) WITHOUT ROWID;
 CREATE TABLE unit (
@@ -55,6 +57,7 @@ CREATE TABLE location (
 CREATE TABLE stock (
 	spaceId TEXT, id TEXT, productId TEXT, locationId TEXT, expiresOn TEXT,
 	openedOn TEXT, quantity TEXT, needsReview INTEGER, updatedAt TEXT,
+	lotId TEXT,
 	PRIMARY KEY (spaceId, id)
 ) WITHOUT ROWID;
 CREATE INDEX stock_product ON stock (spaceId, productId);
@@ -62,6 +65,28 @@ CREATE TABLE setting (
 	spaceId TEXT, productId TEXT, minQuantity TEXT, reorderQuantity TEXT,
 	reorderUnitId TEXT, defaultLocationId TEXT, revision INTEGER,
 	PRIMARY KEY (spaceId, productId)
+) WITHOUT ROWID;
+CREATE TABLE lot (
+	spaceId TEXT, id TEXT, productId TEXT, kind TEXT,
+	code TEXT COLLATE NOCASE, expiresOn TEXT,
+	PRIMARY KEY (spaceId, id)
+) WITHOUT ROWID;
+CREATE INDEX lot_product ON lot (spaceId, productId);
+CREATE INDEX lot_code ON lot (spaceId, code);
+CREATE TABLE field (
+	spaceId TEXT, id TEXT, name TEXT, type TEXT, choices TEXT,
+	categories TEXT, required INTEGER, position INTEGER,
+	PRIMARY KEY (spaceId, id)
+) WITHOUT ROWID;
+CREATE TABLE project (
+	spaceId TEXT, id TEXT, name TEXT, number TEXT, customer TEXT, note TEXT,
+	status TEXT, revision INTEGER, createdAt TEXT, search TEXT,
+	PRIMARY KEY (spaceId, id)
+) WITHOUT ROWID;
+CREATE TABLE assignment (
+	spaceId TEXT, id TEXT, lotId TEXT, userId TEXT, personName TEXT,
+	dueOn TEXT, note TEXT, projectId TEXT, issuedAt TEXT, fromId TEXT,
+	PRIMARY KEY (spaceId, id)
 ) WITHOUT ROWID;
 CREATE TABLE thumb (url TEXT PRIMARY KEY, bytes INTEGER, at INTEGER);
 CREATE VIEW picture AS
@@ -84,6 +109,8 @@ const COLUMNS = {
 		'wcpdProductId',
 		'imageUrl',
 		'labelCode',
+		'tracking',
+		'customFields',
 		'revision',
 		'search',
 		'codes',
@@ -109,6 +136,7 @@ const COLUMNS = {
 		'quantity',
 		'needsReview',
 		'updatedAt',
+		'lotId',
 	],
 	setting: [
 		'productId',
@@ -117,6 +145,38 @@ const COLUMNS = {
 		'reorderUnitId',
 		'defaultLocationId',
 		'revision',
+	],
+	lot: ['id', 'productId', 'kind', 'code', 'expiresOn'],
+	field: [
+		'id',
+		'name',
+		'type',
+		'choices',
+		'categories',
+		'required',
+		'position',
+	],
+	project: [
+		'id',
+		'name',
+		'number',
+		'customer',
+		'note',
+		'status',
+		'revision',
+		'createdAt',
+		'search',
+	],
+	assignment: [
+		'id',
+		'lotId',
+		'userId',
+		'personName',
+		'dueOn',
+		'note',
+		'projectId',
+		'issuedAt',
+		'fromId',
 	],
 };
 type Table = keyof typeof COLUMNS;
@@ -128,17 +188,16 @@ export type FoundProduct = Pick<
 	'id' | 'name' | 'category' | 'baseUnit' | 'imageUrl'
 >;
 export type CopyLocation = Changes['locations'][number];
+/// A batch or a device. `gone`: neither in the space nor handed out from it.
+export type CopyLot = Changes['lots'][number] & {
+	status: 'available' | 'issued' | 'gone';
+};
+export type CopyProject = Changes['projects'][number];
+export type CopyAssignment = Changes['assignments'][number];
+export type CustomField = Changes['customFields'][number];
 /// What `writeRows` takes: a page of `changes`, or parts of one.
 export type CopyRows = Partial<
-	Pick<
-		Changes,
-		| 'products'
-		| 'stockItems'
-		| 'locations'
-		| 'settings'
-		| 'deletedProductIds'
-		| 'deletedLocationIds'
-	>
+	Omit<Changes, 'cursor' | 'hasMore' | 'reload' | 'modules'>
 >;
 
 /// A kept space.
@@ -158,6 +217,8 @@ export type SpaceCopy = {
 	failed: boolean;
 	/// The open stock counts, null until they were loaded once.
 	counts: CountSession[] | null;
+	/// The active modules as of `syncedAt`, null until the first page.
+	modules: string[] | null;
 };
 
 let db: SQLiteDatabase | null = null;
@@ -234,6 +295,7 @@ const fresh = (): SpaceCopy => ({
 	syncing: false,
 	failed: false,
 	counts: null,
+	modules: null,
 });
 
 function wipe() {
@@ -297,6 +359,7 @@ export function openCopy(accountId: string | null): void {
 						syncedAt: number | null;
 						fullAt: number | null;
 						counts: string | null;
+						modules: string | null;
 					}>('SELECT * FROM space')
 					.map(({ id, ...s }) => [
 						id,
@@ -305,6 +368,8 @@ export function openCopy(accountId: string | null): void {
 							complete: !!s.complete,
 							counts: JSON.parse(s.counts ?? 'null') as
 								CountSession[] | null,
+							modules: JSON.parse(s.modules ?? 'null') as
+								string[] | null,
 						},
 					])
 			);
@@ -441,7 +506,7 @@ function write(file: SQLiteDatabase, spaceId: string, rows: CopyRows) {
 		spaceId,
 		goneProducts
 	);
-	for (const table of ['unit', 'code', 'stock', 'setting'])
+	for (const table of ['unit', 'code', 'stock', 'setting', 'lot'])
 		file.runSync(
 			`DELETE FROM ${table} WHERE spaceId = ? AND productId ${IDS}`,
 			spaceId,
@@ -457,6 +522,16 @@ function write(file: SQLiteDatabase, spaceId: string, rows: CopyRows) {
 		spaceId,
 		goneLocations
 	);
+	for (const [table, gone] of [
+		['field', rows.deletedCustomFieldIds],
+		['project', rows.deletedProjectIds],
+		['assignment', rows.returnedAssignmentIds],
+	] as const)
+		file.runSync(
+			`DELETE FROM ${table} WHERE spaceId = ? AND id ${IDS}`,
+			spaceId,
+			JSON.stringify(gone ?? [])
+		);
 
 	const products = current(
 		file,
@@ -548,6 +623,39 @@ function write(file: SQLiteDatabase, spaceId: string, rows: CopyRows) {
 			locationId: s.location.id,
 		}))
 	);
+	put(file, 'lot', spaceId, rows.lots ?? []);
+	put(file, 'field', spaceId, rows.customFields ?? []);
+	put(
+		file,
+		'project',
+		spaceId,
+		(rows.projects ?? []).map((p) => ({
+			...p,
+			search: fold(
+				[p.name, p.number, p.customer].filter(Boolean).join('\n')
+			),
+		}))
+	);
+	put(
+		file,
+		'assignment',
+		spaceId,
+		(rows.assignments ?? []).map((a) => ({
+			...a,
+			lotId: a.lot.id,
+			userId: a.person.userId,
+			personName: a.person.name,
+			projectId: a.project?.id,
+			fromId: a.from?.id,
+		}))
+	);
+	// A closed project is only kept for the devices that are out for it.
+	file.runSync(
+		`DELETE FROM project WHERE spaceId = ?1 AND status = 'closed'
+			AND id NOT IN (SELECT projectId FROM assignment
+				WHERE spaceId = ?1 AND projectId IS NOT NULL)`,
+		spaceId
+	);
 }
 
 const NOT_ZERO = 'CAST(s.quantity AS REAL) <> 0';
@@ -570,6 +678,7 @@ export function writePages(
 		complete,
 		syncedAt: last.hasMore ? copy.syncedAt : now,
 		fullAt: replace || (complete && !copy.complete) ? now : copy.fullAt,
+		modules: last.modules,
 	};
 	file.withTransactionSync(() => {
 		if (replace) clear(file, spaceId);
@@ -580,22 +689,23 @@ export function writePages(
 			spaceId
 		);
 		file.runSync(
-			`INSERT INTO space (id, cursor, complete, syncedAt, fullAt)
-			VALUES (?, ?, ?, ?, ?)
+			`INSERT INTO space (id, cursor, complete, syncedAt, fullAt, modules)
+			VALUES (?, ?, ?, ?, ?, ?)
 			ON CONFLICT (id) DO UPDATE SET cursor = excluded.cursor,
 				complete = excluded.complete, syncedAt = excluded.syncedAt,
-				fullAt = excluded.fullAt`,
+				fullAt = excluded.fullAt, modules = excluded.modules`,
 			spaceId,
 			next.cursor,
 			Number(complete),
 			next.syncedAt,
-			next.fullAt
+			next.fullAt,
+			JSON.stringify(next.modules)
 		);
 	});
 	const changed =
 		replace ||
 		complete !== copy.complete ||
-		pages.some((p) =>
+		pages.some(({ modules: _, ...p }) =>
 			Object.values(p).some((v) => Array.isArray(v) && v.length)
 		);
 	set(spaceId, {
@@ -668,6 +778,7 @@ export function copyStock(
 		quantity: string;
 		needsReview: number;
 		updatedAt: string;
+		lotId: string | null;
 		productId: string;
 		name: string;
 		baseUnit: string;
@@ -676,7 +787,7 @@ export function copyStock(
 		location: string;
 	}>(
 		`SELECT s.id, s.expiresOn, s.openedOn, s.quantity, s.needsReview,
-			s.updatedAt, s.productId, p.name, p.baseUnit, p.imageUrl,
+			s.updatedAt, s.lotId, s.productId, p.name, p.baseUnit, p.imageUrl,
 			s.locationId, l.name AS location
 		FROM stock s
 		JOIN product p ON p.spaceId = s.spaceId AND p.id = s.productId
@@ -696,6 +807,7 @@ export function copyStock(
 		quantity: r.quantity,
 		needsReview: !!r.needsReview,
 		updatedAt: r.updatedAt,
+		lotId: r.lotId,
 		product: {
 			id: r.productId,
 			name: r.name,
@@ -709,11 +821,14 @@ export function copyStock(
 /// A product with its codes and units, null when the copy does not have it.
 export function copyProduct(spaceId: string, id: string): CopyProduct | null {
 	const [row] = all<
-		Omit<CopyProduct, 'tags' | 'codes' | 'units'> & { tags: string }
+		Omit<CopyProduct, 'tags' | 'codes' | 'units' | 'customFields'> & {
+			tags: string;
+			customFields: string;
+		}
 	>(
 		`SELECT id, name, category, tags, baseUnit, manufacturer,
 			manufacturerNumber, shelfLifeDays, openedLifeDays, wcpdProductId,
-			imageUrl, labelCode, revision
+			imageUrl, labelCode, tracking, customFields, revision
 		FROM product WHERE spaceId = ? AND id = ?`,
 		spaceId,
 		id
@@ -727,6 +842,9 @@ export function copyProduct(spaceId: string, id: string): CopyProduct | null {
 	return {
 		...row,
 		tags: JSON.parse(row.tags) as string[],
+		customFields: JSON.parse(
+			row.customFields
+		) as CopyProduct['customFields'],
 		codes: codes.map((c) => c.code),
 		units: all<{ id: string; name: string; factor: string }>(
 			`SELECT id, name, factor FROM unit WHERE spaceId = ? AND productId = ?
@@ -824,6 +942,82 @@ export const copyLocations = (spaceId: string): CopyLocation[] =>
 			parent: parentId ? { id: parentId } : null,
 		}))
 		.sort((a, b) => a.name.localeCompare(b.name));
+
+/// The batches and devices of a space or product, or those with a code, by code.
+export const copyLots = (
+	spaceId: string,
+	{ productId, code }: { productId?: string; code?: string } = {}
+): CopyLot[] =>
+	all<CopyLot>(
+		`SELECT id, productId, kind, code, expiresOn, CASE
+			WHEN id IN (SELECT lotId FROM stock s
+				WHERE spaceId = ?1 AND CAST(quantity AS REAL) > 0) THEN 'available'
+			WHEN id IN (SELECT lotId FROM assignment
+				WHERE spaceId = ?1) THEN 'issued'
+			ELSE 'gone' END AS status
+		FROM lot WHERE spaceId = ?1
+			AND (?2 IS NULL OR productId = ?2) AND (?3 IS NULL OR code = ?3)
+		ORDER BY code, id`,
+		spaceId,
+		productId ?? null,
+		code ?? null
+	);
+
+/// The custom fields of the catalog in their order.
+export const copyFields = (spaceId: string): CustomField[] =>
+	all<
+		Omit<CustomField, 'choices' | 'categories' | 'required'> & {
+			choices: string;
+			categories: string;
+			required: number;
+		}
+	>(
+		`SELECT id, name, type, choices, categories, required, position
+		FROM field WHERE spaceId = ? ORDER BY position, id`,
+		spaceId
+	).map((f) => ({
+		...f,
+		choices: JSON.parse(f.choices) as CustomField['choices'],
+		categories: JSON.parse(f.categories) as string[],
+		required: !!f.required,
+	}));
+
+/// The projects whose name, number or customer contain `search`, the newest
+/// first: planned and running ones, and closed ones a device is out for.
+export const copyProjects = (spaceId: string, search = ''): CopyProject[] =>
+	all<CopyProject>(
+		`SELECT id, name, number, customer, note, status, revision, createdAt
+		FROM project WHERE spaceId = ? AND instr(search, ?)
+		ORDER BY createdAt DESC, id`,
+		spaceId,
+		fold(search.trim())
+	);
+
+/// The devices that are out, the earliest return date first, without one last.
+export const copyAssignments = (spaceId: string): CopyAssignment[] =>
+	all<{
+		id: string;
+		lotId: string;
+		userId: string | null;
+		personName: string;
+		dueOn: string | null;
+		note: string | null;
+		projectId: string | null;
+		issuedAt: string;
+		fromId: string | null;
+	}>(
+		`SELECT id, lotId, userId, personName, dueOn, note, projectId, issuedAt,
+			fromId
+		FROM assignment WHERE spaceId = ?
+		ORDER BY dueOn IS NULL, dueOn, issuedAt, id`,
+		spaceId
+	).map(({ lotId, userId, personName, projectId, fromId, ...a }) => ({
+		...a,
+		lot: { id: lotId },
+		person: { userId, name: personName },
+		project: projectId ? { id: projectId } : null,
+		from: fromId ? { id: fromId } : null,
+	}));
 
 /// Bytes on the device: the data and the thumbnails.
 export function copySize(): { data: number; thumbs: number } {

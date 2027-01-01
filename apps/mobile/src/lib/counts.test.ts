@@ -38,6 +38,7 @@ import {
 import { queryClient } from './queryClient';
 import { flush, mayBeBooked, queueState, retry } from './queue';
 import { stockOf } from './shownStock';
+import { changesAnswer, EMPTY_PAGE } from './test-data';
 
 vi.mock('react-native', () => ({ AppState: {} }));
 
@@ -62,6 +63,8 @@ const product = (
 	imageUrl: null,
 	labelCode: null,
 	wcpdProductId: null,
+	tracking: 'none',
+	customFields: [],
 	revision: 1,
 	...more,
 });
@@ -87,20 +90,13 @@ const row = (
 	quantity,
 	needsReview: false,
 	updatedAt: '2026-12-30T08:00:00.000Z',
+	lotId: null,
 	product: { id: productId },
 	location: { id: 'l1' },
 	...more,
 });
 const page = (more: Partial<Changes> = {}): Changes => ({
-	cursor: 'c1',
-	hasMore: false,
-	reload: false,
-	products: [],
-	locations: [],
-	stockItems: [],
-	settings: [],
-	deletedProductIds: [],
-	deletedLocationIds: [],
+	...EMPTY_PAGE,
 	...more,
 });
 const line = (
@@ -183,7 +179,7 @@ beforeEach(async () => {
 			};
 			if (mode === 'down') return down();
 			if (query.includes('AppChanges'))
-				return json({ data: { changes: page() } });
+				return json(changesAnswer(page()));
 			if (query.includes('AppCounts')) {
 				const answer = structuredClone(counts);
 				await onCounts?.();

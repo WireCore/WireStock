@@ -11,6 +11,7 @@ import {
 import type { Changes } from './copySync';
 import { readIn, readScan, resolveLabel, type LabelledPlace } from './labels';
 import { moveContainer, moveProblem } from './places';
+import { EMPTY_PAGE } from './test-data';
 
 vi.mock('react-native', () => ({ AppState: {} }));
 
@@ -32,6 +33,8 @@ const product = (id: string, more: Partial<CopyProduct> = {}): CopyProduct => ({
 	imageUrl: null,
 	labelCode: null,
 	wcpdProductId: null,
+	tracking: 'none',
+	customFields: [],
 	revision: 1,
 	...more,
 });
@@ -49,15 +52,7 @@ const keep = (spaceId: string, more: Partial<Changes>) => {
 	keepSpace(spaceId);
 	writePages(spaceId, [
 		{
-			cursor: 'c',
-			hasMore: false,
-			reload: false,
-			products: [],
-			locations: [],
-			stockItems: [],
-			settings: [],
-			deletedProductIds: [],
-			deletedLocationIds: [],
+			...EMPTY_PAGE,
 			...more,
 		},
 	]);
@@ -192,6 +187,7 @@ describe('resolveLabel', () => {
 					quantity: '1',
 					needsReview: false,
 					updatedAt: '2026-12-30T10:00:00.000Z',
+					lotId: null,
 					product: { id: 'p1' },
 					location: { id: 'hall' },
 				},

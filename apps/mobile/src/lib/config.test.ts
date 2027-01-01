@@ -46,9 +46,9 @@ it('the app asks for an update when the server speaks a newer api', () => {
 });
 
 it('the app refuses a server older than it needs', () => {
-	expect(serverTooOld(3)).toBe(false);
 	expect(serverTooOld(4)).toBe(false);
-	expect(serverTooOld(2)).toBe(true);
+	expect(serverTooOld(5)).toBe(false);
+	expect(serverTooOld(3)).toBe(true);
 	// Server 0.2.1 and older send no apiRevision.
 	expect(serverTooOld(undefined)).toBe(true);
 });

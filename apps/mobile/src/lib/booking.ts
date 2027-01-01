@@ -27,6 +27,8 @@ export type Row = {
 	quantity: string;
 	needsReview: boolean;
 	updatedAt: string;
+	/// The batch or device; null: of no known one.
+	lotId: string | null;
 	product: Product;
 	location: Place;
 };
@@ -52,6 +54,11 @@ export type Booking = {
 	openedOn?: string;
 };
 
+/// What tells a product's rows at a place apart. Without `lotId` (an entry of
+/// an app before 0.4) the dates decide alone.
+export type RowKey = Pick<Row, 'expiresOn' | 'openedOn'> &
+	Partial<Pick<Row, 'lotId'>>;
+
 /// What a waiting booking does to the shown stock; the quantity is in base
 /// units.
 export type StockChange = Pick<
@@ -67,8 +74,8 @@ export type StockChange = Pick<
 	/// The movement id.
 	id: string;
 	stockItemId?: string;
-	/// The dates of that row.
-	row?: Pick<Row, 'expiresOn' | 'openedOn'>;
+	/// The dates and lot of that row.
+	row?: RowKey;
 };
 
 /// The local date `days` after `now`, as `YYYY-MM-DD`.
@@ -167,29 +174,26 @@ const milli = (quantity: string) => Math.round(Number(quantity) * 1000);
 const plus = (quantity: string, delta: number) =>
 	String((milli(quantity) + delta) / 1000);
 
-/// Whether a row is the one of the product at `location` with those dates.
+/// Whether a row is the one of the product at `location` with that key.
 const isRow =
-	(
-		b: StockChange,
-		location: Place,
-		{ expiresOn, openedOn }: Pick<Row, 'expiresOn' | 'openedOn'>
-	) =>
+	(b: StockChange, location: Place, { expiresOn, openedOn, lotId }: RowKey) =>
 	(r: Row) =>
 		r.product.id === b.product.id &&
 		r.location.id === location.id &&
 		day(r.expiresOn) === day(expiresOn) &&
-		day(r.openedOn) === day(openedOn);
+		day(r.openedOn) === day(openedOn) &&
+		(lotId === undefined || r.lotId === lotId);
 
-/// Adds `delta` thousandths to the row of the product at `location` with those
-/// dates, or a new row (its id is a placeholder until the booking was sent).
+/// Adds `delta` thousandths to the row of the product at `location` with that
+/// key, or a new row (its id is a placeholder until the booking was sent).
 function into(
 	rows: Row[],
 	b: StockChange,
 	location: Place,
-	{ expiresOn, openedOn }: Pick<Row, 'expiresOn' | 'openedOn'>,
+	{ expiresOn, openedOn, lotId }: RowKey,
 	delta: number
 ): Row[] {
-	const match = isRow(b, location, { expiresOn, openedOn });
+	const match = isRow(b, location, { expiresOn, openedOn, lotId });
 	if (rows.some(match))
 		return rows.map((r) =>
 			match(r) ? { ...r, quantity: plus(r.quantity, delta) } : r
@@ -197,13 +201,14 @@ function into(
 	return [
 		...rows,
 		{
-			// One booking may make several rows, with different dates.
-			id: `pending-${b.id}-${day(expiresOn)}-${day(openedOn)}`,
+			// One booking may make several rows, with different dates or lots.
+			id: `pending-${b.id}-${day(expiresOn)}-${day(openedOn)}-${lotId}`,
 			expiresOn,
 			openedOn,
 			quantity: plus('0', delta),
 			needsReview: false,
 			updatedAt: new Date().toISOString(),
+			lotId: lotId ?? null,
 			product: b.product,
 			location,
 		},
@@ -263,7 +268,7 @@ function sources(rows: Row[], b: StockChange): Row[] {
 	if (!named) return [];
 	const more = b.type === 'consume' || b.type === 'move';
 	return more && !named.openedOn
-		? [named, ...here.filter((r) => r.openedOn)]
+		? [named, ...here.filter((r) => r.openedOn && r.lotId === named.lotId)]
 		: [named];
 }
 
@@ -279,7 +284,7 @@ function booked(listed: Row[], b: StockChange): Row[] {
 			rows,
 			b,
 			b.location,
-			{ expiresOn: b.expiresOn ?? null, openedOn: null },
+			{ expiresOn: b.expiresOn ?? null, openedOn: null, lotId: null },
 			q
 		);
 	const from = sources(rows, b);
@@ -313,7 +318,7 @@ function booked(listed: Row[], b: StockChange): Row[] {
 		};
 	});
 	if (b.type === 'open') {
-		const { expiresOn } = first;
+		const { expiresOn, lotId } = first;
 		const until = b.expiresOn;
 		const keeps = !until || (expiresOn && day(expiresOn)! < day(until)!);
 		return into(
@@ -323,6 +328,7 @@ function booked(listed: Row[], b: StockChange): Row[] {
 			{
 				expiresOn: keeps ? expiresOn : until,
 				openedOn: b.openedOn ?? null,
+				lotId,
 			},
 			q
 		);
@@ -367,7 +373,11 @@ function entryOf(b: Booking, occurredAt: string, locale: string): NewEntry {
 			location: b.location,
 			toLocation: b.toLocation,
 			...(b.row && {
-				row: { expiresOn: b.row.expiresOn, openedOn: b.row.openedOn },
+				row: {
+					expiresOn: b.row.expiresOn,
+					openedOn: b.row.openedOn,
+					lotId: b.row.lotId,
+				},
 			}),
 		},
 		label: [t(`booking.${b.type}`), b.product.name, amount]

@@ -22,10 +22,10 @@ import {
 	tapHandled,
 	tapTarget as targetOf,
 } from './push';
-import type { Changes } from './copySync';
 import { dropToken } from './pushToken';
 import { queryClient } from './queryClient';
 import { scheduleReminders, SERVER_CHANNEL, setChannels } from './reminders';
+import { EMPTY_PAGE } from './test-data';
 
 // Only AppState is used, and only by hooks.
 vi.mock('react-native', () => ({ AppState: {} }));
@@ -33,17 +33,6 @@ vi.mock('react-native', () => ({ AppState: {} }));
 const setPermission = (
 	globalThis as unknown as { setNotificationPermission: (s: string) => void }
 ).setNotificationPermission;
-const EMPTY_PAGE: Changes = {
-	cursor: 'c1',
-	hasMore: false,
-	reload: false,
-	products: [],
-	locations: [],
-	stockItems: [],
-	settings: [],
-	deletedProductIds: [],
-	deletedLocationIds: [],
-};
 const SPACE = '0b5f1c1e-1111-4222-8333-444455556666';
 
 let taps = 0;

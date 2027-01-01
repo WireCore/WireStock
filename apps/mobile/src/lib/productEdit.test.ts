@@ -38,6 +38,7 @@ import {
 	withEdits,
 } from './queue';
 import { stockOf } from './shownStock';
+import { changesAnswer, EMPTY_PAGE } from './test-data';
 
 vi.mock('react-native', () => ({ AppState: {} }));
 
@@ -226,9 +227,7 @@ describe('the queue', () => {
 		reply({ errors: [{ message: code, extensions: { code, current } }] });
 
 	const page = (): Changes => ({
-		cursor: 'c1',
-		hasMore: false,
-		reload: false,
+		...EMPTY_PAGE,
 		products: [product],
 		locations: [
 			{
@@ -250,13 +249,12 @@ describe('the queue', () => {
 				quantity: '2',
 				needsReview: false,
 				updatedAt: '2026-12-30T10:00:00.000Z',
+				lotId: null,
 				product: { id: 'p1' },
 				location: { id: 'l1' },
 			},
 		],
 		settings: setting.revision ? [setting] : [],
-		deletedProductIds: [],
-		deletedLocationIds: [],
 	});
 
 	beforeEach(async () => {
@@ -283,6 +281,8 @@ describe('the queue', () => {
 			imageUrl: null,
 			labelCode: null,
 			wcpdProductId: null,
+			tracking: 'none',
+			customFields: [],
 			revision: 5,
 		};
 		setting = {
@@ -314,7 +314,7 @@ describe('the queue', () => {
 				await Promise.resolve();
 				if (mode === 'down') throw new TypeError('Network failed');
 				if (query.includes('AppChanges'))
-					return reply({ data: { changes: page() } });
+					return reply(changesAnswer(page()));
 				if (/query AppProduct\(/.test(query))
 					return mode === 'gone'
 						? refuse('NOT_FOUND')

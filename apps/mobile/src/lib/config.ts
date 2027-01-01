@@ -9,9 +9,9 @@ export function serverTooNew(apiVersion: unknown): boolean {
 	return typeof apiVersion === 'number' && apiVersion > API_VERSION;
 }
 
-/// The lowest `apiRevision` this app needs (3: `changes` without movements,
-/// `sentAt` of a booking).
-export const MIN_API_REVISION = 3;
+/// The lowest `apiRevision` this app needs (4: batches, devices, custom fields
+/// and projects in `changes`).
+export const MIN_API_REVISION = 4;
 
 /// An older server lacks what this app relies on; one from before
 /// `apiRevision` (server 0.2.1 and older) counts as 1.

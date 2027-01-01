@@ -5,10 +5,14 @@ import { clearSession, setAccount, setToken } from './auth';
 import { book, type Row } from './booking';
 import { confirmServer, setServerUrl } from './config';
 import {
+	copyAssignments,
 	copyCode,
 	copyDb,
+	copyFields,
 	copyLocations,
+	copyLots,
 	copyProduct,
+	copyProjects,
 	copySize,
 	copyStock,
 	keepSpace,
@@ -43,6 +47,7 @@ import { resolveCode } from './resolveCode';
 import { checkItem } from './shopping';
 import { stockOf } from './shownStock';
 import { fillThumbs, thumbUri } from './thumbs';
+import { changesAnswer, EMPTY_PAGE } from './test-data';
 
 // Only AppState is used, and only by hooks.
 vi.mock('react-native', () => ({ AppState: {} }));
@@ -69,6 +74,8 @@ const product = (
 	imageUrl: null,
 	labelCode: null,
 	wcpdProductId: null,
+	tracking: 'none',
+	customFields: [],
 	revision: 1,
 	...more,
 });
@@ -95,20 +102,70 @@ const row = (
 	quantity,
 	needsReview: false,
 	updatedAt: at(0),
+	lotId: null,
 	product: { id: productId },
 	location: { id: 'l1' },
 	...more,
 });
+const lot = (
+	id: string,
+	productId: string,
+	code: string,
+	more: Partial<Changes['lots'][number]> = {}
+): Changes['lots'][number] => ({
+	id,
+	productId,
+	kind: 'serial',
+	code,
+	expiresOn: null,
+	...more,
+});
+const project = (
+	id: string,
+	name: string,
+	more: Partial<Changes['projects'][number]> = {}
+): Changes['projects'][number] => ({
+	id,
+	name,
+	number: null,
+	customer: null,
+	note: null,
+	status: 'running',
+	revision: 1,
+	createdAt: at(0),
+	...more,
+});
+const assignment = (
+	id: string,
+	lotId: string,
+	more: Partial<Changes['assignments'][number]> = {}
+): Changes['assignments'][number] => ({
+	id,
+	lot: { id: lotId },
+	person: { userId: null, name: 'Kim' },
+	dueOn: null,
+	note: null,
+	project: null,
+	issuedAt: at(0),
+	from: { id: 'l1' },
+	...more,
+});
+const field = (
+	id: string,
+	name: string,
+	more: Partial<Changes['customFields'][number]> = {}
+): Changes['customFields'][number] => ({
+	id,
+	name,
+	type: 'text',
+	choices: [],
+	categories: [],
+	required: false,
+	position: 1,
+	...more,
+});
 const page = (more: Partial<Changes> = {}): Changes => ({
-	cursor: 'c1',
-	hasMore: false,
-	reload: false,
-	products: [],
-	locations: [],
-	stockItems: [],
-	settings: [],
-	deletedProductIds: [],
-	deletedLocationIds: [],
+	...EMPTY_PAGE,
 	...more,
 });
 const first = (more: Partial<Changes> = {}) =>
@@ -157,13 +214,11 @@ beforeEach(async () => {
 			if (answer === 'NETWORK') throw new TypeError('Network failed');
 			if (answer === '502')
 				return new Response('<html>', { status: 502 });
-			return typeof answer === 'string'
-				? json({
-						errors: [
-							{ message: 'x', extensions: { code: answer } },
-						],
-					})
-				: json({ data: { changes: answer } });
+			if (typeof answer === 'string')
+				return json({
+					errors: [{ message: 'x', extensions: { code: answer } }],
+				});
+			return json(changesAnswer(answer));
 		})
 	);
 	await setToken('t');
@@ -578,6 +633,231 @@ describe('which spaces and whose', () => {
 		await clearSession();
 		expect([...files.keys()]).toEqual([]);
 		expect(amounts()).toEqual([]);
+	});
+});
+
+describe('the data of the modules', () => {
+	const hammer = product('p2', 'Bohrhammer', { tracking: 'serial' });
+
+	it('a new kind comes with its page and goes again', async () => {
+		answers = [
+			first({
+				hasMore: true,
+				products: [
+					hammer,
+					product('p3', 'Kabel', {
+						tracking: 'batch',
+						customFields: [{ fieldId: 'f1', value: 'rot' }],
+					}),
+				],
+				stockItems: [row('r2', 'p2', '1', { lotId: 'n1' })],
+				lots: [lot('n1', 'p2', 'SN-1'), lot('n2', 'p2', 'SN-2')],
+				customFields: [
+					field('f2', 'Prüfung', { type: 'date', position: 2 }),
+				],
+			}),
+			page({
+				cursor: 'c2',
+				lots: [
+					lot('n3', 'p2', 'SN-3'),
+					lot('b1', 'p3', 'L-7', {
+						kind: 'batch',
+						expiresOn: '2031-05-01',
+					}),
+				],
+				customFields: [
+					field('f1', 'Farbe', {
+						type: 'choice',
+						choices: [{ id: 'rot', name: 'Rot', removed: false }],
+						categories: ['Kabel'],
+						required: true,
+					}),
+				],
+				projects: [
+					project('j1', 'Umbau Süd', { customer: 'Müller' }),
+					project('j2', 'Altbau', { status: 'closed' }),
+				],
+				assignments: [
+					assignment('a1', 'n2', {
+						project: { id: 'j2' },
+						dueOn: '2031-01-15',
+					}),
+				],
+			}),
+		];
+		await keepAndSync('s1');
+		expect(asked).toEqual([null, 'c1']);
+		expect(copyProduct('s1', 'p3')).toMatchObject({
+			tracking: 'batch',
+			customFields: [{ fieldId: 'f1', value: 'rot' }],
+		});
+		expect(copyStock('s1')[0]!.lotId).toBe('n1');
+		expect(copyFields('s1')).toEqual([
+			field('f1', 'Farbe', {
+				type: 'choice',
+				choices: [{ id: 'rot', name: 'Rot', removed: false }],
+				categories: ['Kabel'],
+				required: true,
+			}),
+			field('f2', 'Prüfung', { type: 'date', position: 2 }),
+		]);
+		expect(
+			copyLots('s1', { productId: 'p2' }).map((l) => [l.code, l.status])
+		).toEqual([
+			['SN-1', 'available'],
+			['SN-2', 'issued'],
+			['SN-3', 'gone'],
+		]);
+		// Whatever the case, as the server compares codes.
+		expect(copyLots('s1', { code: 'l-7' })).toEqual([
+			{
+				...lot('b1', 'p3', 'L-7', {
+					kind: 'batch',
+					expiresOn: '2031-05-01',
+				}),
+				status: 'gone',
+			},
+		]);
+		expect(copyProjects('s1', 'muller').map((p) => p.id)).toEqual(['j1']);
+		expect(copyAssignments('s1')).toEqual([
+			assignment('a1', 'n2', {
+				project: { id: 'j2' },
+				dueOn: '2031-01-15',
+			}),
+		]);
+
+		answers = [
+			page({
+				cursor: 'c3',
+				returnedAssignmentIds: ['a1'],
+				deletedCustomFieldIds: ['f2'],
+				deletedProductIds: ['p3'],
+				stockItems: [
+					row('r3', 'p2', '1', { lotId: 'n2', updatedAt: at(1) }),
+				],
+			}),
+			page({ cursor: 'c4', deletedProjectIds: ['j1'] }),
+		];
+		await syncSpace('s1');
+		expect(copyAssignments('s1')).toEqual([]);
+		// Closed, and nothing that is shown names it any more.
+		expect(copyProjects('s1').map((p) => p.id)).toEqual(['j1']);
+		expect(copyFields('s1').map((f) => f.id)).toEqual(['f1']);
+		expect(copyLots('s1').map((l) => [l.id, l.status])).toEqual([
+			['n1', 'available'],
+			['n2', 'available'],
+			['n3', 'gone'],
+		]);
+		await syncSpace('s1');
+		expect(copyProjects('s1')).toEqual([]);
+	});
+
+	it('goes with the space', async () => {
+		answers = [
+			first({
+				lots: [lot('n1', 'p1', 'SN-1')],
+				customFields: [field('f1', 'Farbe')],
+				projects: [project('j1', 'Umbau')],
+				assignments: [assignment('a1', 'n1')],
+			}),
+		];
+		await keepAndSync('s1');
+		removeSpace('s1');
+		for (const table of ['lot', 'field', 'project', 'assignment'])
+			expect(copyDb()!.getAllSync(`SELECT * FROM ${table}`)).toEqual([]);
+	});
+
+	it('knows which modules are on, and no list is read anew for that', async () => {
+		await keepAndSync('s1');
+		const { version } = readableCopy('s1')!;
+		expect(readableCopy('s1')!.modules).toEqual(['expiry', 'shopping']);
+		await syncSpace('s1');
+		expect(readableCopy('s1')!.version).toBe(version);
+		answers = [page({ modules: ['expiry', 'inventory'] })];
+		await syncSpace('s1');
+		vi.resetModules();
+		const copy = await import('./copy');
+		copy.openCopy('a');
+		expect(copy.readableCopy('s1')!.modules).toEqual([
+			'expiry',
+			'inventory',
+		]);
+	});
+
+	it('a copy of 0.3.0 loads again, and its waiting bookings go out', async () => {
+		await keepAndSync('s1');
+		onlineManager.setOnline(false);
+		confirmServer(undefined);
+		enqueue({
+			id: 'm1',
+			spaceId: 's1',
+			mutation: 'book',
+			label: 'Milch',
+			variables: {
+				input: {
+					movementId: 'm1',
+					spaceId: 's1',
+					type: 'consume',
+					productId: 'p1',
+					locationId: 'l1',
+					stockItemId: 'r1',
+					quantity: '1',
+					occurredAt: at(5),
+				},
+			},
+			names: {
+				product: { id: 'p1', name: 'Milch', baseUnit: 'l' },
+				location: { id: 'l1', name: 'Küche' },
+				// As 0.3.0 stored it: without a lot.
+				row: { expiresOn: null, openedOn: null },
+			},
+		});
+		const old = openDatabaseSync('wirestock-copy.db');
+		old.execSync(
+			'DROP TABLE lot; DROP TABLE field; DROP TABLE project; DROP TABLE assignment; PRAGMA user_version = 3'
+		);
+
+		vi.resetModules();
+		const auth = await import('./auth');
+		await auth.setToken('t');
+		auth.setAccount('a');
+		const copy = await import('./copy');
+		const queue = await import('./queue');
+		const sync = await import('./copySync');
+		const { stockOf: shown } = await import('./shownStock');
+		copy.openCopy('a');
+		expect(copy.keptSpaces().get('s1')).toMatchObject({
+			cursor: null,
+			complete: false,
+		});
+		expect(queue.unsentCount('s1')).toBe(1);
+
+		const sent: unknown[] = [];
+		other = (request) => {
+			sent.push(request.variables.input);
+			return {
+				book: {
+					stockItems: [
+						{
+							...row('r1', 'p1', '1', { updatedAt: at(1) }),
+							product: { id: 'p1' },
+						},
+					],
+				},
+			};
+		};
+		answers = [
+			first({ stockItems: [row('r1', 'p1', '1', { updatedAt: at(1) })] }),
+			page({ cursor: 'c2' }),
+		];
+		(await import('./config')).confirmServer('https://stock.example.com');
+		(await import('@tanstack/react-query')).onlineManager.setOnline(true);
+		await sync.syncSpace('s1');
+		expect(sent).toEqual([
+			expect.objectContaining({ movementId: 'm1', quantity: '1' }),
+		]);
+		expect(queue.unsentCount('s1')).toBe(0);
+		expect(shown('s1').map((r) => r.quantity)).toEqual(['1']);
 	});
 });
 

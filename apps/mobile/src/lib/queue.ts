@@ -4,7 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { t } from '../i18n';
 import { gql, GqlError } from './api';
 import { getAccount } from './auth';
-import type { Booking, Row } from './booking';
+import type { Booking, Row, RowKey } from './booking';
 import { serverReady, serverUrl } from './config';
 import { productKey, settingKey } from './context';
 import {
@@ -72,8 +72,9 @@ export type QueueEntry = {
 	/// For the shown stock (`shownStock.ts`): what a booking is about. Missing
 	/// in entries of an app before 0.3 and where it changes no known stock.
 	names?: Pick<Booking, 'product' | 'location' | 'toLocation'> & {
-		/// The dates of the row it names, for when that is not listed any more.
-		row?: Pick<Row, 'expiresOn' | 'openedOn'>;
+		/// The dates and lot of the row it names, for when that is not listed
+		/// any more.
+		row?: RowKey;
 	};
 	/// Of `updateProduct` and `setSetting`; the input is made from it.
 	edit?: ProductEdit;

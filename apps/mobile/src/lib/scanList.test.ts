@@ -20,6 +20,7 @@ import {
 	step,
 } from './scanList';
 import { storage } from './storage';
+import { EMPTY_PAGE } from './test-data';
 
 vi.mock('react-native', () => ({ AppState: {} }));
 
@@ -40,6 +41,8 @@ const milk: CopyProduct = {
 	imageUrl: null,
 	labelCode: 'abcdefgh23',
 	wcpdProductId: null,
+	tracking: 'none',
+	customFields: [],
 	revision: 1,
 };
 const place = (id: string, labelCode: string) => ({
@@ -72,15 +75,7 @@ const lines = () =>
 const keep = (more: Partial<Changes>) =>
 	writePages('s1', [
 		{
-			cursor: 'c',
-			hasMore: false,
-			reload: false,
-			products: [],
-			locations: [],
-			stockItems: [],
-			settings: [],
-			deletedProductIds: [],
-			deletedLocationIds: [],
+			...EMPTY_PAGE,
 			...more,
 		},
 	]);

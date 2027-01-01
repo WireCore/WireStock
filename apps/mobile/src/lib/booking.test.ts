@@ -11,6 +11,7 @@ import {
 	toQuantity,
 	type Booking,
 	type Row,
+	type StockChange,
 } from './booking';
 import { setServerUrl } from './config';
 import { queueState } from './queue';
@@ -25,6 +26,7 @@ const row = {
 	quantity: '2',
 	needsReview: false,
 	updatedAt: '2026-12-01T00:00:00Z',
+	lotId: null,
 	product: milk,
 	location: fridge,
 };
@@ -135,6 +137,89 @@ it('builds the server input with the row and the time of the booking', () => {
 		quantity: '1',
 		occurredAt: '2026-12-22T10:00:00.000Z',
 	});
+});
+
+it('rows of batches stay apart, and what is moved or opened stays in its batch', () => {
+	const batch: Row = { ...row, id: 'r2', lotId: 'b1' };
+	const rows = [batch, row];
+	// What comes without a batch is of none.
+	expect(
+		applyBooking(rows, {
+			...base,
+			type: 'receive',
+			location: fridge,
+			quantity: '1',
+			expiresOn: '2026-12-30',
+		}).map((r) => r.quantity)
+	).toEqual(['2', '3']);
+	const moved = applyBooking(rows, {
+		...base,
+		type: 'move',
+		location: fridge,
+		toLocation: cellar,
+		row: batch,
+		quantity: '1',
+	});
+	expect(moved.map((r) => [r.location.id, r.lotId, r.quantity])).toEqual([
+		['l1', 'b1', '1'],
+		['l1', null, '2'],
+		['l2', 'b1', '1'],
+	]);
+	const opened = applyBooking(rows, {
+		...base,
+		type: 'open',
+		location: fridge,
+		row: batch,
+		quantity: '1',
+		openedOn: '2026-12-20',
+		expiresOn: null,
+	});
+	expect(opened.at(-1)).toMatchObject({
+		openedOn: '2026-12-20',
+		lotId: 'b1',
+	});
+	// Two new rows with the same dates are two rows.
+	const both = applyBookings(rows, [
+		{
+			...base,
+			id: 'm1',
+			type: 'move',
+			location: fridge,
+			toLocation: cellar,
+			stockItemId: 'r1',
+			quantity: '1',
+		},
+		{
+			...base,
+			id: 'm1',
+			type: 'move',
+			location: fridge,
+			toLocation: cellar,
+			stockItemId: 'r2',
+			quantity: '1',
+		},
+	]);
+	expect(new Set(both.map((r) => r.id)).size).toBe(4);
+});
+
+it('a used up row is found again by its batch, one of 0.3.0 by its dates', () => {
+	const batch: Row = { ...row, id: 'r9', lotId: 'b1' };
+	const consume = (lot: { lotId?: string | null }): StockChange => ({
+		...base,
+		id: 'm1',
+		type: 'consume',
+		location: fridge,
+		stockItemId: 'gone',
+		row: { expiresOn: '2026-12-30', openedOn: null, ...lot },
+		quantity: '1',
+	});
+	expect(applyBookings([batch, row], [consume({ lotId: null })])).toEqual([
+		batch,
+		expect.objectContaining({ id: 'r1', quantity: '1' }),
+	]);
+	expect(applyBookings([batch], [consume({})])).toEqual([
+		expect.objectContaining({ id: 'r9', quantity: '1' }),
+	]);
 });
 
 it('an opened row stays apart, amounts do not drift', () => {
