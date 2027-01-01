@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QueueStatus } from '../../components/booking/QueueStatus';
 import { NoCount } from '../../components/count/NoCount';
 import { useCountRefresh } from '../../components/count/useCountRefresh';
+import { ModulePage } from '../../components/nav/ModulePage';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { t, useLocale } from '../../i18n';
 import {
@@ -25,6 +26,15 @@ import { useSpace } from '../../lib/spaces';
 
 /// The differences and what is still open, before a count goes to the manager.
 export default function CountEndScreen() {
+	const { spaceId } = useLocalSearchParams<{ spaceId: string }>();
+	return (
+		<ModulePage spaceId={spaceId} module="inventory">
+			<CountEnd />
+		</ModulePage>
+	);
+}
+
+function CountEnd() {
 	const locale = useLocale();
 	const { spaceId, id } = useLocalSearchParams<{
 		spaceId: string;

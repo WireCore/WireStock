@@ -35,6 +35,13 @@ export const MORE: readonly MoreEntry[] = [
 	},
 ];
 
+/// Whether a module is switched off in a space; not while that is not known.
+/// Pages ask through `ModulePage`.
+export const isOff = (
+	space: { modules: string[] } | null | undefined,
+	module: string
+) => !!space && !space.modules.includes(module);
+
 /// What „Mehr“ lists in a space; without any the tab is not shown. A private
 /// space with stock counts alone looks as it always did: they are opened from
 /// the stock.

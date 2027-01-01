@@ -116,6 +116,10 @@ export const en: Record<keyof typeof de, string> = {
 	'more.running': '1 running',
 	'more.runningMany': '{count} running',
 	'more.hint': 'Only what is switched on for this space is listed here.',
+	'more.off': '{name} is switched off for this space.',
+	'more.offText':
+		'It can be switched on in the web app. What still waits to be sent is kept.',
+	'more.offBack': 'To the stock',
 	'more.none': 'Nothing is switched on here for this space.',
 	'spaces.error': 'Spaces could not be loaded.',
 	'stock.search': 'Search stock',

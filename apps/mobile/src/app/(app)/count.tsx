@@ -37,6 +37,7 @@ import { CodeEntry } from '../../components/scan/CodeEntry';
 import { ProductForm } from '../../components/scan/ProductForm';
 import { Scanner } from '../../components/scan/Scanner';
 import { ListRow } from '../../components/ui/ListRow';
+import { ModulePage } from '../../components/nav/ModulePage';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { Sheet } from '../../components/ui/Sheet';
 import { t, useLocale } from '../../i18n';
@@ -68,6 +69,15 @@ type Unknown = Extract<CountScan, { kind: 'new' }>;
 /// Counts at the shelf: scan the next product or tap it. Everything goes through
 /// the queue, so it works without a network.
 export default function CountScreen() {
+	const { spaceId } = useLocalSearchParams<{ spaceId: string }>();
+	return (
+		<ModulePage spaceId={spaceId} module="inventory">
+			<Count />
+		</ModulePage>
+	);
+}
+
+function Count() {
 	useLocale();
 	const { spaceId, id } = useLocalSearchParams<{
 		spaceId: string;

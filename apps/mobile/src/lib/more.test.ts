@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { setAccount, setToken } from './auth';
 import { setServerUrl } from './config';
 import { keepSpace, openCopy, writePages } from './copy';
-import { MORE, moreEntries } from './more';
+import { isOff, MORE, moreEntries } from './more';
 import { queryClient } from './queryClient';
 import { queueState, enqueue } from './queue';
 import { load } from './remindersSync';
@@ -40,6 +40,15 @@ describe('which modules are on', () => {
 		expect(
 			activeModules('s1', { modules: ['units'], at: at + 2000 })
 		).toEqual(['units']);
+	});
+
+	it('a page of a module closes when it is off, not while nothing is known', () => {
+		expect(isOff(undefined, 'inventory')).toBe(false);
+		expect(isOff(null, 'inventory')).toBe(false);
+		expect(isOff({ modules: ['expiry', 'inventory'] }, 'inventory')).toBe(
+			false
+		);
+		expect(isOff({ modules: ['expiry'] }, 'inventory')).toBe(true);
 	});
 
 	it('a module that goes off leaves what waits alone', () => {

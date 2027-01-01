@@ -13,6 +13,7 @@ import { Pressable, RefreshControl, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QueueStatus } from '../../components/booking/QueueStatus';
 import { OfflineBanner } from '../../components/stock/OfflineBanner';
+import { ModulePage } from '../../components/nav/ModulePage';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { t, useLocale } from '../../i18n';
 import {
@@ -27,6 +28,15 @@ import { useSpace } from '../../lib/spaces';
 
 /// The open stock counts of a space. They are started and closed in the web app.
 export default function CountsScreen() {
+	const { spaceId } = useLocalSearchParams<{ spaceId: string }>();
+	return (
+		<ModulePage spaceId={spaceId} module="inventory">
+			<Counts />
+		</ModulePage>
+	);
+}
+
+function Counts() {
 	useLocale();
 	const { spaceId } = useLocalSearchParams<{ spaceId: string }>();
 	const online = useOnline();

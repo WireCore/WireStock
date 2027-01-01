@@ -116,6 +116,10 @@ export const de = {
 	'more.running': '1 läuft',
 	'more.runningMany': '{count} laufen',
 	'more.hint': 'Hier steht nur, was für diesen Bereich eingeschaltet ist.',
+	'more.off': '{name} ist für diesen Bereich ausgeschaltet.',
+	'more.offText':
+		'Einschalten lässt sich das in der Web-App. Was noch auf das Senden wartet, bleibt erhalten.',
+	'more.offBack': 'Zum Bestand',
 	'more.none': 'Für diesen Bereich ist hier nichts eingeschaltet.',
 	'spaces.error': 'Bereiche konnten nicht geladen werden.',
 	'stock.search': 'Bestand durchsuchen',
