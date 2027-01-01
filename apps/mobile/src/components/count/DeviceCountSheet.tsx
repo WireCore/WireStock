@@ -1,25 +1,30 @@
 import { newMovementId, todayIso } from '@wirestock/client';
 import { Alert, Button, Field, NumberInput } from '@wirecore/wirelayer-native';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { book, type Device } from '../../lib/booking';
 import { copyLots, foldCode, useCopy } from '../../lib/copy';
+import { syncSpace } from '../../lib/copySync';
 import {
 	countItem,
 	countOfDevices,
 	devicesToCount,
 	goodsToCount,
 	lastCounted,
+	lostTicks,
 	MAX_ROWS,
+	readDevice,
 	rowKey,
 } from '../../lib/counts';
 import { deviceOf } from '../../lib/devices';
+import type { Source } from '../../lib/labels';
 import { byCode, findItems, rowText } from '../../lib/lots';
 import { locationPath } from '../../lib/nav';
 import { useProduct } from '../../lib/products';
 import { useQueue } from '../../lib/queue';
 import { loadedAt } from '../../lib/stock';
+import { ScanView } from '../scan/ScanView';
 import { Picker } from '../ui/Picker';
 import { Sheet, type SheetNotice } from '../ui/Sheet';
 import { Ticks } from '../ui/Ticks';
@@ -44,6 +49,8 @@ export function DeviceCountSheet({
 	setPlaceId,
 	onClose,
 	onSaved,
+	onDevices,
+	onRead,
 }: CountSheetProps & AtPlace) {
 	const locale = useLocale();
 	const { id, choose } = target;
@@ -77,11 +84,11 @@ export function DeviceCountSheet({
 	);
 	/// Found here, whatever the stock says.
 	const [added, setAdded] = useState<Device[]>(scanned);
-	const keysOf = (devices: Device[]) =>
-		new Set(devices.map((d) => foldCode(d.code)));
+	const byKey = (devices: Device[]) =>
+		new Map(devices.map((d) => [foldCode(d.code), d]));
 	// By the number: one that only waited here gets another id once it is sent.
-	const [ticked, setTicked] = useState<ReadonlySet<string>>(() =>
-		keysOf(scanned)
+	const [ticked, setTicked] = useState<ReadonlyMap<string, Device>>(() =>
+		byKey(scanned)
 	);
 	const [typed, setTyped] = useState<ReadonlyMap<string, number | null>>(
 		new Map()
@@ -93,12 +100,23 @@ export function DeviceCountSheet({
 	const [touched, setTouched] = useState(false);
 	const [asking, setAsking] = useState(false);
 	const [failed, setFailed] = useState(false);
+	const [scanning, setScanning] = useState(false);
+	// eslint-disable-next-line react-hooks/exhaustive-deps -- once on opening
+	useEffect(onDevices, []);
+	// The copy may be old: then it corrects itself.
+	useEffect(() => {
+		if (refused) void syncSpace(spaceId);
+	}, [refused, spaceId]);
 	// Handed in meanwhile: the server would refuse it.
 	const off = count.status !== 'running';
 
 	const devices = devicesToCount(stock, where, line, added);
 	const goods = goodsToCount(stock, where, line, [...typed.keys()]);
-	const rows = countOfDevices(devices, ticked, goods, typed);
+	const tickedKeys = new Set(ticked.keys());
+	const rows = countOfDevices(devices, tickedKeys, goods, typed);
+	const none = rows?.length === 0;
+	// The server takes no device of it then.
+	const untracked = !!loaded && loaded.tracking !== 'serial';
 	const missing = devices.filter((d) => !ticked.has(d.key));
 	const today = todayIso(new Date());
 
@@ -129,22 +147,40 @@ export function DeviceCountSheet({
 		.sort(byCode);
 
 	const toggle = (key: string) => {
-		const next = new Set(ticked);
-		if (!next.delete(key)) next.add(key);
+		const device = devices.find((d) => d.key === key);
+		const next = new Map(ticked);
+		if (!next.delete(key) && device)
+			next.set(key, { id: device.id, code: device.code });
 		setTicked(next);
 		setAsking(false);
 		setRefused(undefined);
 	};
-	function add(device: Device) {
+	/// Says why it cannot be here. From the lists of that moment: the camera may
+	/// report two before the sheet is drawn anew.
+	function add(device: Device): string | undefined {
 		const text = issuedText(device);
 		setRefused(text);
 		setAsking(false);
-		if (text) return;
-		setAdded([...added, device]);
-		setTicked(new Set([...ticked, foldCode(device.code)]));
+		if (text) return text;
+		const key = foldCode(device.code);
+		setAdded((list) =>
+			list.some((d) => foldCode(d.code) === key)
+				? list
+				: [...list, device]
+		);
+		setTicked((old) => new Map(old).set(key, device));
+	}
+	function scan(raw: string, source: Source): string | undefined {
+		onRead(raw);
+		const read = readDevice(spaceId, { id: productId }, raw, source);
+		if (read.problem === undefined) return add(read.device);
+		setRefused(read.problem);
+		return read.problem;
 	}
 	function moveHere({ lot, product, row }: (typeof elsewhere)[number]) {
-		if (!place) return;
+		// A second tap may come before the sheet shows the first.
+		if (!place || deviceOf(spaceId, lot.id)?.row?.location.id === place.id)
+			return;
 		try {
 			book(
 				{
@@ -179,16 +215,24 @@ export function DeviceCountSheet({
 						? t('count.deviceWhole')
 						: tooMany
 							? t('count.devicesMax', { max: String(MAX_ROWS) })
-							: undefined;
-	const unsure = asking && !problem && missing.length > 0;
+							: untracked && ticked.size
+								? t('count.devicesOff')
+								: undefined;
+	const unsure = asking && !problem && (none || missing.length > 0);
 	const notice: SheetNotice | undefined = problem
 		? { status: 'danger', text: problem }
 		: unsure
 			? {
 					status: 'warn',
-					text: t('count.devicesNotFound', {
-						codes: names.join(', '),
-					}),
+					text: [
+						names.length &&
+							t('count.devicesNotFound', {
+								codes: names.join(', '),
+							}),
+						none && t('count.devicesNone'),
+					]
+						.filter(Boolean)
+						.join(' '),
 				}
 			: undefined;
 
@@ -196,7 +240,28 @@ export function DeviceCountSheet({
 		setTouched(true);
 		setRefused(undefined);
 		if (off || !place || !rows || tooMany) return;
-		if (missing.length && !sure) return setAsking(true);
+		if (untracked && ticked.size) return;
+		const { moved, issued } = lostTicks(ticked, devices, holderOf);
+		if (moved.length || issued.length) {
+			const gone = byKey(issued);
+			const stays = (d: Device) => !gone.has(foldCode(d.code));
+			// Those that moved are on the list again, as found here.
+			setAdded([...added, ...moved].filter(stays));
+			setTicked(byKey([...ticked.values()].filter(stays)));
+			setAsking(false);
+			return setRefused(
+				[
+					...issued.map(issuedText),
+					moved.length &&
+						t('count.devicesMoved', {
+							codes: moved.map((d) => d.code).join(', '),
+						}),
+				]
+					.filter(Boolean)
+					.join(' ')
+			);
+		}
+		if ((none || missing.length) && !sure) return setAsking(true);
 		const counted = {
 			id,
 			spaceId,
@@ -230,6 +295,13 @@ export function DeviceCountSheet({
 			}
 			closeLabel={t('booking.close')}
 			notice={notice}
+			unsaved={
+				[...typed.values()].some((v) => v !== null) ||
+				[...ticked.keys()].join('\n') !==
+					[...byKey(scanned).keys()].join('\n')
+					? t('count.unsaved')
+					: undefined
+			}
 			footer={
 				<View className="flex-1 gap-2">
 					{/* Not in the place of the other: a double tap is no answer. */}
@@ -242,7 +314,9 @@ export function DeviceCountSheet({
 							disabled={off}
 							onPress={() => save(true)}
 						>
-							{t('count.devicesSave')}
+							{t(
+								none ? 'count.devicesZero' : 'count.devicesSave'
+							)}
 						</Button>
 					)}
 					<Button
@@ -260,6 +334,20 @@ export function DeviceCountSheet({
 			{/* Lines the fields up with the title, see BookingSheet. */}
 			<View className="gap-4 px-3 py-2">
 				{off && <Alert status="warn">{t('count.saveOff')}</Alert>}
+				{untracked && (
+					<Alert status="warn">{t('count.devicesOff')}</Alert>
+				)}
+				{scanning && (
+					<ScanView
+						title={name}
+						status={t('devices.ticked', {
+							count: String(devices.length - missing.length),
+							all: String(devices.length),
+						})}
+						onCode={scan}
+						onClose={() => setScanning(false)}
+					/>
+				)}
 				{choose && (
 					<CountPlace
 						locations={locations}
@@ -270,7 +358,7 @@ export function DeviceCountSheet({
 							setPlaceId(next);
 							// Other devices are there.
 							setAdded(scanned);
-							setTicked(keysOf(scanned));
+							setTicked(byKey(scanned));
 							setTyped(new Map());
 							setAsking(false);
 							setRefused(undefined);
@@ -309,6 +397,16 @@ export function DeviceCountSheet({
 						})}
 					</Alert>
 				))}
+				{place && !untracked && (
+					<Button
+						variant="outline"
+						className="min-h-11 self-start"
+						disabled={off}
+						onPress={() => setScanning(true)}
+					>
+						{t('serials.scan')}
+					</Button>
+				)}
 				{devices.length > 0 && (
 					<>
 						<Ticks
@@ -324,7 +422,7 @@ export function DeviceCountSheet({
 													: 'count.deviceMissing'
 											),
 							}))}
-							ticked={ticked}
+							ticked={tickedKeys}
 							onToggle={toggle}
 						/>
 						<Alert status="info" variant="simple">
@@ -332,7 +430,7 @@ export function DeviceCountSheet({
 						</Alert>
 					</>
 				)}
-				{place && others.length > 0 && (
+				{place && !untracked && others.length > 0 && (
 					<Picker
 						label={t('count.deviceAdd')}
 						helperText={t('count.deviceAddHint')}

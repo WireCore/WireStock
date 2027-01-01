@@ -73,6 +73,10 @@ export type CountSheetProps = {
 	target: CountTarget;
 	onClose: () => void;
 	onSaved: (line: { name: string; placeId: string }) => void;
+	/// Devices are counted, which has a camera of its own: there is one at a time.
+	onDevices: () => void;
+	/// A code that one read.
+	onRead: (code: string) => void;
 };
 /// The place, which the sheet may change.
 export type AtPlace = {

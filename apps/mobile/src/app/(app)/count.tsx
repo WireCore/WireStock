@@ -111,6 +111,11 @@ function Count() {
 	const navigation = useNavigation();
 	// For the answer of a scan, which may come after a tap opened a sheet.
 	const sheetOpen = useRef(false);
+	/// The sheet of devices is open, which has a camera of its own.
+	const [devices, setDevices] = useState(false);
+	/// What was read for that sheet: it may still be in front of the camera.
+	const seen = useRef(new Set<string>()).current;
+	const last = useRef<string>(undefined);
 
 	useCountRefresh(spaceId);
 	useEffect(() => {
@@ -216,9 +221,20 @@ function Count() {
 		return true;
 	}
 
+	function closeTarget() {
+		setTarget(undefined);
+		if (!devices) return;
+		setDevices(false);
+		// The camera starts anew, and the guard has not seen them meanwhile.
+		if (last.current) seen.add(last.current);
+		setTimeout(() => seen.clear(), 3000);
+	}
+
 	function onCamera(code: string, source: Source) {
 		// The guard first: it has to see every report.
 		if (!guard(code) || target || unknown) return;
+		if (seen.has(code)) return;
+		last.current = code;
 		void scan(code, source);
 	}
 
@@ -277,6 +293,8 @@ function Count() {
 								onCode={(code) => scan(code, 'typed')}
 							/>
 						</View>
+					) : devices ? (
+						<View className="h-48" />
 					) : (
 						<Scanner compact onCode={onCamera} />
 					)}
@@ -496,9 +514,11 @@ function Count() {
 					stock={counts.stock}
 					locations={locations}
 					target={target}
-					onClose={() => setTarget(undefined)}
+					onDevices={() => setDevices(true)}
+					onRead={(code) => seen.add(code)}
+					onClose={closeTarget}
 					onSaved={({ name, placeId }) => {
-						setTarget(undefined);
+						closeTarget();
 						setLastPlace(placeId);
 						setSaved(`${t('count.counted')}: ${name}`);
 					}}
