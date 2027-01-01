@@ -70,6 +70,7 @@ export function ArticleScan({
 					<CodeEntry
 						busy={busy}
 						many
+						action="scan.lookup"
 						onCode={(code) => scan(code, 'typed')}
 					/>
 				</View>

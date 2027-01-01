@@ -54,9 +54,10 @@ export function Picker({
 	// undefined: the sheet is closed.
 	const [search, setSearch] = useState<string>();
 	const found = search === undefined ? [] : items(search);
-	const close = (entered: boolean) => {
-		const typed = search?.trim();
-		if (typed && (entered || !value)) onTyped?.(typed);
+	/// `entered`: the text of the enter, which may be ahead of `search`.
+	const close = (entered?: string) => {
+		const typed = (entered ?? search)?.trim();
+		if (typed && (entered !== undefined || !value)) onTyped?.(typed);
 		setSearch(undefined);
 	};
 	return (
@@ -97,7 +98,7 @@ export function Picker({
 			{search !== undefined && (
 				<Sheet
 					open
-					onOpenChange={(open) => !open && close(false)}
+					onOpenChange={(open) => !open && close()}
 					title={label}
 					size="xl"
 					closeLabel={t('booking.close')}
@@ -116,8 +117,15 @@ export function Picker({
 							aria-label={placeholder}
 							placeholder={placeholder}
 							value={search}
-							onChangeText={setSearch}
-							onSubmitEditing={() => onTyped && close(true)}
+							// Reported after the enter it must not open the sheet again.
+							onChangeText={(text) =>
+								setSearch((now) =>
+									now === undefined ? now : text
+								)
+							}
+							onSubmitEditing={(e) =>
+								onTyped && close(e.nativeEvent.text)
+							}
 							maxLength={maxLength}
 							clearable
 							autoCorrect={false}

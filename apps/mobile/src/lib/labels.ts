@@ -11,7 +11,7 @@ import {
 	readableCopy,
 } from './copy';
 import { syncSpace } from './copySync';
-import { findDevice } from './devices';
+import { findDevice, splitCodes } from './devices';
 import { LOOKUP_MS } from './products';
 import { queryClient } from './queryClient';
 
@@ -117,6 +117,22 @@ export function readSerial(
 				}),
 			}
 		: { code };
+}
+
+/// Typed or pasted serial numbers, by the rules of a scan: a hand scanner types.
+export function typedSerials(
+	spaceId: string,
+	text: string,
+	own?: { name?: string; codes?: string[] }
+): { codes: string[]; problem?: string } {
+	const read = splitCodes(text).map((code) =>
+		readSerial(spaceId, code, 'typed', own)
+	);
+	const problem = read.find((r) => r.problem !== undefined)?.problem;
+	return {
+		codes: read.flatMap((r) => (r.problem === undefined ? [r.code] : [])),
+		...(problem && { problem }),
+	};
 }
 
 /// A message about a scan; `text` is ready to show.

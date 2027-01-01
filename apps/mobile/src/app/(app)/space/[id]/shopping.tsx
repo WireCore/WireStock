@@ -28,6 +28,7 @@ import { SpaceHeader } from '../../../../components/nav/SpaceHeader';
 import { CheckSheet } from '../../../../components/shopping/CheckSheet';
 import { t, useLocale } from '../../../../i18n';
 import { toQuantity } from '../../../../lib/booking';
+import { useEntry } from '../../../../lib/entry';
 import { useOnline } from '../../../../lib/network';
 import { UNITS, canCreate } from '../../../../lib/products';
 import { useQueue } from '../../../../lib/queue';
@@ -59,7 +60,8 @@ export default function ShoppingScreen() {
 	const list = useShopping(id);
 	const locations = useLocations(id).data ?? [];
 	const writable = canCreate(space);
-	const [name, setName] = useState('');
+	const entry = useEntry();
+	const name = entry.text;
 	const [quantity, setQuantity] = useState<number | null>(null);
 	const [unit, setUnit] = useState('');
 	const [touched, setTouched] = useState(false);
@@ -78,9 +80,12 @@ export default function ShoppingScreen() {
 	const q = toQuantity(quantity);
 	const quantityBad = quantity !== null && q === null;
 
-	function add() {
+	function add(raw: string) {
+		const name = entry.submit(raw);
+		// A second enter on the same text.
+		if (raw && !name) return;
 		setTouched(true);
-		if (!name.trim() || quantityBad) return;
+		if (!name.trim() || quantityBad) return entry.set(name);
 		try {
 			addItem(id, {
 				name: name.trim(),
@@ -88,10 +93,10 @@ export default function ShoppingScreen() {
 				...(unit && { unit }),
 			});
 		} catch {
+			entry.set(name);
 			return setFailed(true);
 		}
 		setFailed(false);
-		setName('');
 		setQuantity(null);
 		setUnit('');
 		setTouched(false);
@@ -117,10 +122,10 @@ export default function ShoppingScreen() {
 						>
 							<Input
 								value={name}
-								onChangeText={setName}
+								onChangeText={entry.change}
 								size="lg"
 								returnKeyType="done"
-								onSubmitEditing={add}
+								onSubmitEditing={(e) => add(e.nativeEvent.text)}
 							/>
 						</Field>
 						<View className="flex-row items-end gap-2">
@@ -164,7 +169,7 @@ export default function ShoppingScreen() {
 								label={t('shopping.add')}
 								variant="primary"
 								size="lg"
-								onPress={add}
+								onPress={() => add(name)}
 							/>
 						</View>
 						{/* Below the row, so the three controls stay aligned. */}

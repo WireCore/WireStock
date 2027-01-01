@@ -14,6 +14,7 @@ import {
 	readScan,
 	readSerial,
 	resolveLabel,
+	typedSerials,
 	type LabelledPlace,
 } from './labels';
 import { moveContainer, moveProblem } from './places';
@@ -197,6 +198,16 @@ describe('readSerial', () => {
 		expect(
 			readSerial('s1', `https://a.example/q/p/${CODE}`, 'qr').problem
 		).toBeTruthy();
+	});
+});
+
+describe('typedSerials', () => {
+	it('refuses the code of the article like a scan, the others stay', () => {
+		const own = { name: 'Bohrer', codes: ['4006381333931'] };
+		const typed = typedSerials('s9', 'SN-1\n4006381333931, SN-2', own);
+		expect(typed.codes).toEqual(['SN-1', 'SN-2']);
+		expect(typed.problem).toContain('Bohrer');
+		expect(typedSerials('s9', 'SN-1', own)).toEqual({ codes: ['SN-1'] });
 	});
 });
 

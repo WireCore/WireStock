@@ -13,8 +13,9 @@ import { View } from 'react-native';
 import { t } from '../../i18n';
 import { useCopy, type CopyProduct } from '../../lib/copy';
 import { syncSpace } from '../../lib/copySync';
-import { addSerials, splitCodes, takenSerials } from '../../lib/devices';
-import { readSerial, type Source } from '../../lib/labels';
+import { addSerials, takenSerials } from '../../lib/devices';
+import { useEntry } from '../../lib/entry';
+import { readSerial, typedSerials, type Source } from '../../lib/labels';
 import { asksSerials } from '../../lib/lots';
 import { useQueue } from '../../lib/queue';
 import { useSpace } from '../../lib/spaces';
@@ -46,7 +47,8 @@ export function useSerials(
 		now.current = list;
 		setCodes(list);
 	};
-	const [text, setText] = useState('');
+	const entry = useEntry();
+	const { text } = entry;
 	const [without, setWithout] = useState(initial === null);
 	/// Why the last one was not taken.
 	const [note, setNote] = useState<string>();
@@ -80,6 +82,22 @@ export function useSerials(
 		setNote(added.problem);
 		return added;
 	}
+	/// What was typed, also by a hand scanner. A paste without room stays.
+	function enter(raw: string) {
+		const typed = entry.submit(raw);
+		const { codes, problem } = typedSerials(
+			spaceId,
+			typed,
+			product ?? undefined
+		);
+		// A second enter on the same text says nothing new.
+		if (raw && !typed) return { list: now.current };
+		const added = add(codes);
+		if (added.full) entry.set(typed);
+		if (added.problem || !problem) return added;
+		setNote(problem);
+		return { ...added, problem };
+	}
 	return {
 		taken,
 		/// Whether closing would lose a number.
@@ -107,9 +125,9 @@ export function useSerials(
 		active: asked && !without,
 		codes,
 		text,
-		setText,
+		setText: entry.change,
 		note,
-		add,
+		enter,
 		remove: (code: string) => {
 			setNote(undefined);
 			keep(now.current.filter((c) => c !== code));
@@ -119,8 +137,7 @@ export function useSerials(
 		/// The list with what is still in the field; undefined when it cannot be
 		/// booked. `some`: an empty one will do for now.
 		take: (some = false): string[] | undefined => {
-			const { list, problem, full } = add(splitCodes(text));
-			if (!full) setText('');
+			const { list, problem } = enter(text);
 			if (problem) return undefined;
 			return (some && !list.length) ||
 				!problemOf(list, takenSerials(spaceId, productId!, list))
@@ -141,7 +158,7 @@ export function SerialFields({
 		setText,
 		note,
 		taken,
-		add,
+		enter,
 		scan,
 		remove,
 	},
@@ -156,12 +173,6 @@ export function SerialFields({
 		codes.length === 1
 			? t('serials.countOne')
 			: t('serials.count', { count: String(codes.length) });
-	function enter() {
-		if (!text.trim()) return;
-		// Also when it was not taken, which the note says with the number: a hand
-		// scanner types the next one right behind it. A paste without room stays.
-		if (!add(splitCodes(text)).full) setText('');
-	}
 	return (
 		<>
 			{!without && (
@@ -203,7 +214,12 @@ export function SerialFields({
 							autoCapitalize="none"
 							autoCorrect={false}
 							submitBehavior="submit"
-							onSubmitEditing={enter}
+							// Also when it is not taken the field is emptied, which the
+							// note says with the number: the next one comes right
+							// behind it.
+							onSubmitEditing={({ nativeEvent: { text } }) =>
+								text.trim() && enter(text)
+							}
 							size="lg"
 							mono
 						/>
@@ -212,7 +228,7 @@ export function SerialFields({
 						variant="outline"
 						className="min-h-11 self-start"
 						disabled={!text.trim()}
-						onPress={enter}
+						onPress={() => enter(text)}
 					>
 						{t('serials.add')}
 					</Button>
