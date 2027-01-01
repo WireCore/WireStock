@@ -120,15 +120,19 @@ type State = RowKey & {
 	/// Counted by hand since then, and by how much that changed it.
 	later: boolean;
 	laterDelta: Decimal;
+	/// Anything was booked there since then.
+	changed: boolean;
 };
 
 /// The stock at the places of a session with the bookings made since `since`.
+/// What closing one of the sessions `before` corrected is not one of them.
 async function stockSince(
 	tx: Tx,
 	spaceId: string,
 	locationIds: string[],
 	since: Date | undefined,
-	only?: Only
+	only?: Only,
+	before: string[] = []
 ) {
 	const stock = grouped(
 		await tx.stockItem.findMany({
@@ -154,17 +158,20 @@ async function stockSince(
 					occurredAt: true,
 					createdAt: true,
 					rowChanges: true,
+					countSessionId: true,
 				},
 			})
 		: [];
 	const changes = grouped(
-		movements.flatMap(({ productId, occurredAt, createdAt, rowChanges }) =>
-			((rowChanges ?? []) as RowChange[]).map((change) => ({
-				...change,
-				productId: productId!,
-				at: occurredAt < createdAt ? occurredAt : createdAt,
-			}))
-		),
+		movements
+			.filter((m) => !before.includes(m.countSessionId ?? ''))
+			.flatMap(({ productId, occurredAt, createdAt, rowChanges }) =>
+				((rowChanges ?? []) as RowChange[]).map((change) => ({
+					...change,
+					productId: productId!,
+					at: occurredAt < createdAt ? occurredAt : createdAt,
+				}))
+			),
 		placeKey
 	);
 	return {
@@ -195,11 +202,13 @@ async function stockSince(
 					expected: r.quantity,
 					later: false,
 					laterDelta: ZERO,
+					changed: false,
 				});
 			}
 			for (const change of changes.get(placeKey(line)) ?? []) {
 				const row = rows.get(rowKey(change));
 				if (!row || !at || change.at <= at) continue;
+				row.changed = true;
 				row.expected = row.expected.minus(change.delta);
 				if (change.set) {
 					row.later = true;
@@ -231,6 +240,7 @@ const newRow = (key: RowKey, serial = false): State => ({
 	expected: ZERO,
 	later: false,
 	laterDelta: ZERO,
+	changed: false,
 });
 
 const total = (values: Decimal[]) => values.reduce((a, b) => a.plus(b), ZERO);
@@ -861,9 +871,30 @@ export async function alreadyCounted(
 }
 
 /// Whether the count says something about the row.
-const covers = (count: CountEntry, change: RowChange) =>
+export const covers = (count: CountEntry, change: RowChange) =>
 	count.locationId === change.locationId &&
 	(!count.rows || namesRow(count.rows as CountedRow[], change));
+
+/// The rows at the place as somebody saw them who set one by hand at `at`. A
+/// count made before, but closed since, had already found what it corrected.
+export async function rowsSeen(tx: Tx, spaceId: string, place: Only, at: Date) {
+	const { productId, locationId } = place;
+	const counts = await tx.countEntry.groupBy({
+		by: ['sessionId'],
+		where: {
+			locationId,
+			product: { OR: [{ id: productId }, { mergedIntoId: productId }] },
+			session: { status: 'closed', closedAt: { gt: at } },
+		},
+		_max: { countedAt: true },
+	});
+	const before = counts
+		.filter((c) => c._max.countedAt! < at)
+		.map((c) => c.sessionId);
+	return (
+		await stockSince(tx, spaceId, [locationId], at, place, before)
+	).rowsAt(place, at);
+}
 
 /// The rows of the product at the place as they were at `at`.
 export const rowsSince = async (

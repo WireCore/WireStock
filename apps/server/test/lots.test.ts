@@ -4213,6 +4213,291 @@ describe('devices', () => {
 	});
 });
 
+describe('a count by hand that arrives late', () => {
+	type T = Awaited<ReturnType<typeof setup>>;
+	const rowOf = (t: T, locationId = t.shelf) =>
+		prisma.stockItem.findFirstOrThrow({
+			where: { locationId },
+			// The one of the batch first.
+			orderBy: { lotId: 'desc' },
+		});
+	/// Every row is what its movements add up to.
+	const sumsMatch = async () => {
+		const sums = new Map<string, number>();
+		for (const { rowChanges } of await prisma.movement.findMany())
+			for (const c of rowChanges as RowChange[]) {
+				const key = `${c.locationId} ${c.expiresOn} ${c.lotId ?? null}`;
+				sums.set(key, (sums.get(key) ?? 0) + Number(c.delta));
+			}
+		for (const r of await prisma.stockItem.findMany()) {
+			const day = r.expiresOn?.toISOString().slice(0, 10) ?? null;
+			expect(sums.get(`${r.locationId} ${day} ${r.lotId}`) ?? 0).toBe(
+				r.quantity.toNumber()
+			);
+		}
+	};
+	const quantity = async (t: T, locationId = t.shelf) =>
+		(await prisma.stockItem.findMany({ where: { locationId } })).reduce(
+			(n, r) => n + r.quantity.toNumber(),
+			0
+		);
+	const marked = () =>
+		prisma.stockItem.count({ where: { needsReview: true } });
+
+	const receive = (n: string) => (t: T, goods: object) =>
+		t.book('receive', n, { ...goods, occurredAt: at(-30) });
+	const consume = (n: string) => async (t: T) =>
+		t.book('consume', n, {
+			stockItemId: (await rowOf(t)).id,
+			occurredAt: at(-29),
+		});
+	const move = (n: string) => async (t: T) =>
+		t.book('move', n, {
+			stockItemId: (await rowOf(t)).id,
+			toLocationId: t.other,
+			occurredAt: at(-29),
+		});
+	const setTo = (n: string) => async (t: T) =>
+		t.book('adjust', n, {
+			stockItemId: (await rowOf(t)).id,
+			occurredAt: at(-20),
+		});
+	const counted = (n: string, sum: boolean) => async (t: T) => {
+		const id = await t.start();
+		const { lotId } = await rowOf(t);
+		await t.count(id, {
+			countedAt: at(-20),
+			...(sum
+				? { quantity: n }
+				: {
+						rows: [
+							{
+								lotId,
+								expiresOn: null,
+								openedOn: null,
+								quantity: n,
+							},
+						],
+					}),
+		});
+		await t.close(id);
+	};
+	type Step = (t: T, goods: object) => Promise<unknown>;
+
+	/// 3 are there; then what was booked since, what is left after a late
+	/// "empty" and after a late "2 are there", and how many rows are marked.
+	describe.each(['none', 'batch'])('%s', (tracking) => {
+		it.each<[string, Step[], [number, number], [number, number]]>([
+			['nothing since', [], [0, 0], [2, 0]],
+			['received', [receive('5')], [5, 0], [7, 0]],
+			['taken', [consume('1')], [0, 1], [1, 0]],
+			['moved', [move('1')], [0, 1], [1, 0]],
+			['in and out', [receive('5'), consume('4')], [1, 0], [3, 0]],
+			['set by hand', [receive('5'), setTo('7')], [7, 0], [7, 0]],
+			['set to what was there', [setTo('3')], [3, 0], [3, 0]],
+			['counted', [receive('5'), counted('5', false)], [5, 0], [5, 0]],
+			['counted as gone', [counted('0', false)], [0, 0], [0, 0]],
+			[
+				'counted as a sum',
+				[receive('5'), counted('6', true)],
+				[6, 0],
+				[6, 0],
+			],
+			['gone as a sum', [counted('0', true)], [0, 0], [0, 0]],
+		])('%s', async (_, steps, empty, two) => {
+			for (const [type, said, [left, marks]] of [
+				['empty', undefined, empty],
+				['adjust', '2', two],
+			] as const) {
+				await resetDb();
+				const t = await setup(tracking);
+				const goods = tracking === 'batch' ? { lotCode: 'L1' } : {};
+				await t.book('receive', '3', {
+					...goods,
+					occurredAt: at(-59),
+				});
+				const input = t.booking(type, said, {
+					stockItemId: (await rowOf(t)).id,
+					occurredAt: at(-40),
+				});
+				for (const step of steps) await step(t, goods);
+				const before = await quantity(t);
+				const there = await quantity(t, t.other);
+				// Sent twice, it counts once.
+				for (let i = 0; i < 2; i++) {
+					const { movement } = await ok<Booked>(t.owner, BOOK, {
+						input,
+					});
+					expect([type, await quantity(t)]).toEqual([type, left]);
+					expect([type, await marked()]).toEqual([type, marks]);
+					const own = await prisma.movement.findUniqueOrThrow({
+						where: { id: movement.id },
+					});
+					const back = await prisma.movement.findMany({
+						where: {
+							countSessionId: { not: null },
+							occurredAt: own.occurredAt,
+						},
+					});
+					expect(
+						back.reduce(
+							(n, m) => n + m.quantity!.toNumber(),
+							own.quantity!.toNumber()
+						)
+					).toBe(left - before);
+				}
+				expect(await quantity(t, t.other)).toBe(there);
+				await sumsMatch();
+			}
+		});
+
+		it.each([
+			['5', false],
+			['5', true],
+			['1', false],
+			['1', true],
+		])(
+			'made after a count of %s that is closed later (as a sum: %s)',
+			async (n, sum) => {
+				for (const [type, said, left] of [
+					['empty', undefined, 0],
+					['adjust', '2', 2],
+				] as const) {
+					await resetDb();
+					const t = await setup(tracking);
+					await t.book('receive', '3', {
+						...(tracking === 'batch' && { lotCode: 'L1' }),
+						occurredAt: at(-59),
+					});
+					// Made at -20, closed now.
+					await counted(n, sum)(t);
+					await t.book(type, said, {
+						stockItemId: (await rowOf(t)).id,
+						occurredAt: at(-10),
+					});
+					// A sum names no batch: what was too much lies beside it.
+					const beside = tracking === 'batch' && sum && n === '5';
+					expect([type, await quantity(t)]).toEqual([
+						type,
+						left + (beside ? 2 : 0),
+					]);
+					expect(await marked()).toBe(beside ? 1 : 0);
+					await sumsMatch();
+				}
+			}
+		);
+
+		it('without a row leaves one alone that came later', async () => {
+			const t = await setup(tracking);
+			const lot = (lotCode: string) =>
+				tracking === 'batch' ? { lotCode } : {};
+			await t.book('receive', '3', {
+				...lot('L1'),
+				expiresOn: FEB,
+				occurredAt: at(-59),
+			});
+			await t.book('receive', '5', { expiresOn: JAN });
+			const was = await prisma.stockItem.findFirstOrThrow({
+				where: { expiresOn: new Date(JAN) },
+			});
+			const { movement } = await t.book('empty', undefined, {
+				occurredAt: at(-40),
+			});
+			expect(movement.quantity).toBe('-3');
+			expect(movement.lot?.code ?? null).toBe(
+				tracking === 'batch' ? 'L1' : null
+			);
+			expect(await t.stock()).toEqual(['- 5']);
+			// Also its mark, where nobody named the batch.
+			expect(
+				await prisma.stockItem.findUniqueOrThrow({
+					where: { id: was.id },
+				})
+			).toMatchObject({ needsReview: was.needsReview });
+			expect(was.needsReview).toBe(tracking === 'batch');
+			await sumsMatch();
+		});
+
+		it.each([true, false])(
+			'two of them, the later one wins (in order: %s)',
+			async (inOrder) => {
+				const t = await setup(tracking);
+				const goods = tracking === 'batch' ? { lotCode: 'L1' } : {};
+				await t.book('receive', '3', {
+					...goods,
+					occurredAt: at(-59),
+				});
+				const stockItemId = (await rowOf(t)).id;
+				await t.book('receive', '5', goods);
+				const two = [
+					['empty', undefined, -40],
+					['adjust', '4', -30],
+				] as const;
+				for (const [type, said, minutes] of inOrder
+					? two
+					: two.toReversed())
+					await t.book(type, said, {
+						stockItemId,
+						occurredAt: at(minutes),
+					});
+				expect(await quantity(t)).toBe(9);
+				expect(await marked()).toBe(0);
+				await sumsMatch();
+			}
+		);
+	});
+
+	it('a device stays where the later booking says', async () => {
+		for (const [type, said] of [
+			['empty', undefined],
+			['adjust', '0'],
+			['adjust', '1'],
+		] as const)
+			for (const [steps, here, there] of [
+				[[], said === '1' ? ['A 1'] : [], []],
+				[['consume'], [], []],
+				[['move'], [], ['A 1']],
+				[['consume', 'receive'], ['A 1'], []],
+			] as [string[], string[], string[]][]) {
+				await resetDb();
+				const t = await setup('serial');
+				await t.book('receive', '1', {
+					lotCode: 'A',
+					occurredAt: at(-59),
+				});
+				const stockItemId = (await rowOf(t)).id;
+				const lotId = await t.lotId('A');
+				for (const step of steps)
+					await t.book(step, '1', {
+						...(step === 'receive' ? { lotCode: 'A' } : { lotId }),
+						...(step === 'move' && { toLocationId: t.other }),
+					});
+				await t.book(type, said, {
+					stockItemId,
+					occurredAt: at(-40),
+				});
+				expect([type, said, steps, await t.stock()]).toEqual([
+					type,
+					said,
+					steps,
+					here,
+				]);
+				expect(await t.stock(t.other)).toEqual(there);
+				expect(await marked()).toBe(0);
+				await sumsMatch();
+			}
+	});
+
+	it('"empty" leaves a device alone that came later', async () => {
+		const t = await setup('serial');
+		await t.book('receive', '1', { lotCode: 'A', occurredAt: at(-59) });
+		await t.book('receive', '1', { lotCode: 'B' });
+		await t.book('empty', undefined, { occurredAt: at(-40) });
+		expect(await t.stock()).toEqual(['B 1']);
+		await sumsMatch();
+	});
+});
+
 describe('for any order of bookings', () => {
 	it.each(['batch', 'serial'])(
 		'%s: every row is the sum of its movements, nothing gets lost',

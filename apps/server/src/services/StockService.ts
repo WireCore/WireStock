@@ -15,6 +15,7 @@ import {
 	closedLines,
 	type CountedRow,
 	countsSince,
+	covers,
 	dayDate,
 	dayText,
 	issuedLots,
@@ -25,6 +26,7 @@ import {
 	type RowChange,
 	rowKey,
 	type RowKey,
+	rowsSeen,
 	rowsSince,
 	unsettled,
 } from './CountState.js';
@@ -1572,6 +1574,53 @@ export async function bookIn(
 					},
 				});
 	const changes: RowChange[] = [];
+	const here = { productId: product.id, locationId: at.id };
+	const then =
+		input.occurredAt &&
+		!joined &&
+		(input.type === 'adjust' || input.type === 'empty')
+			? await rowsSeen(tx, spaceId, here, input.occurredAt)
+			: [];
+	/// Sets a row by hand. A late booking says what lay there then: what was
+	/// booked since stays.
+	const setRow = async (row: Row, quantity: Decimal) => {
+		const key = rowKey(changeOf(row, quantity));
+		const was = then.find((r) => rowKey(r) === key);
+		let by = quantity.minus(row.quantity);
+		if (!was?.changed) {
+			await change(tx, row, by, changes, product, true);
+			return by;
+		}
+		// Who set the row since, or what was done with the device, says more.
+		if (was.later || was.serial) {
+			by = new Decimal(0);
+			await change(tx, row, by, changes, product);
+			return by;
+		}
+		const left = row.quantity.minus(was.expected).plus(quantity);
+		by = Decimal.max(left, 0).minus(row.quantity);
+		await change(tx, row, by, changes, product, true);
+		const set = changes.at(-1)!;
+		// More was taken since than there was, and no count says what is left.
+		const short =
+			left.isNeg() &&
+			!(
+				await countsSince(
+					tx,
+					input.productId ?? product.id,
+					product.id,
+					input.occurredAt!,
+					[set],
+					['closed']
+				)
+			).some((c) => covers(c, set));
+		if (short || (row.needsReview && row.quantity.gt(0)))
+			await tx.stockItem.update({
+				where: { id: row.id },
+				data: { needsReview: true },
+			});
+		return by;
+	};
 	switch (input.type) {
 		case 'return':
 		case 'receive': {
@@ -1652,20 +1701,14 @@ export async function bookIn(
 						}));
 			({ expiresOn } = first);
 			assertDevices(product, q, first.lot);
-			// A late count of a joined row says nothing about the rest.
-			if (input.type === 'adjust') {
-				delta = joined
-					? new Decimal(0).minus(atMostLeft(first, joined.minus(q)))
-					: q.minus(first.quantity);
+			if (input.type === 'adjust' && !joined) {
+				delta = await setRow(first, q);
+				break;
 			}
-			await change(
-				tx,
-				first,
-				delta,
-				changes,
-				product,
-				input.type === 'adjust' && !joined
-			);
+			// A late count of a joined row says nothing about the rest.
+			if (joined && input.type === 'adjust')
+				delta = atMostLeft(first, joined.minus(q)).neg();
+			await change(tx, first, delta, changes, product);
 			break;
 		}
 		case 'empty': {
@@ -1675,10 +1718,15 @@ export async function bookIn(
 				? [picked]
 				: await rowsFrom(tx, source)) {
 				const row = found.id ? found : await rowFor(tx, found);
-				first ??= row;
-				const gone = joined ? atMostLeft(row, joined) : row.quantity;
-				delta = delta.minus(gone);
-				await change(tx, row, gone.neg(), changes, product, !joined);
+				let by: Decimal;
+				if (joined) {
+					by = atMostLeft(row, joined).neg();
+					await change(tx, row, by, changes, product);
+				} else by = await setRow(row, new Decimal(0));
+				delta = delta.plus(by);
+				// Goods that came later are not what was empty.
+				if (picked || !by.isZero() || row.quantity.isZero())
+					first ??= row;
 			}
 			break;
 		}
