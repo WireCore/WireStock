@@ -1277,7 +1277,7 @@
 		},
 		"missingTitle": "Ohne Charge oder Seriennummer eingelagert",
 		"missingText": "{name} wird verfolgt. Seriennummern lassen sich im Katalog beim Artikel nachtragen. Bei Chargen: diese Menge ausbuchen und mit Charge neu einlagern.",
-		"reviewText": "„{mark}“ steht an Mengen, die im Minus sind, ohne Charge oder Seriennummer gebucht wurden oder doppelt da sein können, weil eine Buchung verspätet ankam. Zähle diese Positionen nach, dann verschwindet der Hinweis.",
+		"reviewText": "„{mark}“ steht an Mengen, die im Minus sind, ohne Charge oder Seriennummer gebucht oder gezählt wurden oder doppelt da sein können, weil eine Buchung verspätet ankam. Zähle diese Positionen nach, dann verschwindet der Hinweis.",
 		"received": "Eingegangen",
 		"used": "Verbraucht",
 		"corrected": "Korrigiert",

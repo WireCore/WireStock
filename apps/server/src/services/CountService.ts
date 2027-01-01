@@ -18,6 +18,7 @@ import {
 	type KnownRow,
 	knownRows,
 	type Line,
+	namesRow,
 	OPEN_COUNT,
 	openLines,
 	rowKey,
@@ -821,7 +822,7 @@ export const closeCount = (
 				tx,
 				lines.flatMap((l) => l.rows.filter((r) => r.correction.gt(0)))
 			);
-			await clearMarks(tx, open, lines);
+			await setMarks(tx, open, lines);
 			if (doubled.length) {
 				await tx.stockItem.updateMany({
 					where: { OR: doubled, quantity: { gt: 0 } },
@@ -903,37 +904,58 @@ async function doubledLots(tx: Tx, session: Session, lines: Line[]) {
 }
 
 /// A counted row has nothing left to check, also where nothing was wrong; it has
-/// where closing only reports the amount.
-async function clearMarks(tx: Tx, session: Session, lines: Line[]) {
-	const marked = await tx.stockItem.findMany({
+/// where closing only reports the amount. An amount that names no batch or device
+/// (a sum, or that of an app that knows no lots) says nothing about them: marks
+/// stay, and where closing booked a difference it guessed which ones changed.
+async function setMarks(tx: Tx, session: Session, lines: Line[]) {
+	const byLine = new Map(
+		lines.map((l) => [`${l.locationId}:${l.productId}`, l])
+	);
+	const changed = lines.filter(
+		(l) => l.counted && l.rows.some((r) => !r.correction.isZero())
+	);
+	const items = await tx.stockItem.findMany({
 		where: {
 			spaceId: session.spaceId,
 			locationId: { in: session.places.map((p) => p.locationId) },
-			needsReview: true,
 			quantity: { gte: 0 },
+			OR: [
+				{ needsReview: true },
+				{ productId: { in: changed.map((l) => l.productId) } },
+			],
 		},
+		include: { product: { select: { tracking: true } } },
 	});
-	const counted = marked.filter((item) => {
-		const line = lines.find(
-			(l) =>
-				l.productId === item.productId &&
-				l.locationId === item.locationId
-		);
-		const key = rowKey({
-			expiresOn: dayText(item.expiresOn),
-			openedOn: dayText(item.openedOn),
-			lotId: item.lotId,
+	const marked: string[] = [];
+	const clear: string[] = [];
+	for (const item of items) {
+		const line = byLine.get(`${item.locationId}:${item.productId}`);
+		if (!line?.counted) continue;
+		const row = changeOf(item, item.quantity);
+		const counted = line.entries[0]?.rows as CountedRow[] | null;
+		const sums = counted?.filter((r) => r.allLots);
+		const unnamed =
+			(item.lotId || item.product.tracking !== 'none') &&
+			(!sums || namesRow(sums, row));
+		if (unnamed) {
+			const booked = line.rows.some(
+				(r) => !r.correction.isZero() && (!sums || namesRow(sums, r))
+			);
+			if (booked && item.quantity.gt(0)) marked.push(item.id);
+		} else if (
+			!counted ||
+			line.rows.some(
+				(r) => r.counted && !r.withheld && rowKey(r) === rowKey(row)
+			)
+		)
+			clear.push(item.id);
+	}
+	for (const [ids, needsReview] of [
+		[marked, true],
+		[clear, false],
+	] as const)
+		await tx.stockItem.updateMany({
+			where: { id: { in: ids } },
+			data: { needsReview },
 		});
-		return (
-			line?.counted &&
-			(!line.entries[0]?.rows ||
-				line.rows.some(
-					(r) => r.counted && !r.withheld && rowKey(r) === key
-				))
-		);
-	});
-	await tx.stockItem.updateMany({
-		where: { id: { in: counted.map((r) => r.id) } },
-		data: { needsReview: false },
-	});
 }

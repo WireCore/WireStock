@@ -937,6 +937,94 @@ describe('stock counts', () => {
 		expect(await t.stock()).toEqual(['L2 5']);
 	});
 
+	/// The rows at the shelf with their mark for review: "L1 4 !".
+	const marks = async (shelf: string) =>
+		(
+			await prisma.stockItem.findMany({
+				where: { locationId: shelf },
+				include: { lot: true },
+			})
+		)
+			.map(
+				(r) =>
+					`${r.lot?.code ?? '-'} ${r.quantity.toString()}${r.needsReview ? ' !' : ''}`
+			)
+			.sort();
+	// As the app and the web of 0.3.0 send them: a sum, or a date with all
+	// batches of it.
+	it.each([
+		['a sum', (quantity: string) => ({ quantity })],
+		[
+			'a date',
+			(quantity: string) => ({
+				rows: [{ expiresOn: JAN, openedOn: null, quantity }],
+			}),
+		],
+	])(
+		'%s of an older app that changes batches marks them for review',
+		async (_, amount) => {
+			const t = await setup();
+			for (const [lotCode, quantity] of [
+				['L1', '4'],
+				['L2', '6'],
+			] as const)
+				await t.book('receive', quantity, { lotCode, expiresOn: JAN });
+			const counted = async (quantity: string) => {
+				const id = await t.start();
+				await t.count(id, {
+					...amount(quantity),
+					expectedSeen: '10',
+				});
+				await t.close(id);
+				return marks(t.shelf);
+			};
+			// Right as it is.
+			expect(await counted('10')).toEqual(['L1 4', 'L2 6']);
+			// Surplus: nobody said which batch it is.
+			expect(await counted('12')).toEqual(['- 2 !', 'L1 4 !', 'L2 6 !']);
+			// The same again does not tell either.
+			expect(await counted('12')).toEqual(['- 2 !', 'L1 4 !', 'L2 6 !']);
+			// Shortage: which batch lacks is a guess.
+			for (const row of await counted('5'))
+				expect(row).toMatch(/ (0|[1-9]\d* !)$/);
+			const { _sum } = await prisma.stockItem.aggregate({
+				_sum: { quantity: true },
+			});
+			expect(_sum.quantity?.toNumber()).toBe(5);
+			// Batch by batch it is known.
+			const lots = await prisma.stockItem.findMany({
+				where: { quantity: { gt: 0 } },
+			});
+			const id = await t.start();
+			await t.count(id, {
+				rows: lots.map(({ lotId, quantity }) => ({
+					lotId,
+					expiresOn: JAN,
+					openedOn: null,
+					quantity: quantity.toString(),
+				})),
+			});
+			await t.close(id);
+			expect((await marks(t.shelf)).join()).not.toContain('!');
+			// Nothing is left to check where nothing lies.
+			expect((await counted('0')).join()).not.toContain('!');
+		}
+	);
+
+	it('as a sum marks devices, and nothing of untracked products', async () => {
+		const t = await setup('serial');
+		await t.book('receive', '3', { lotCodes: ['S1', 'S2', 'S3'] });
+		const tuna = await t.product('Thunfisch', { tracking: 'none' });
+		await t.book('receive', '3', { productId: tuna });
+		const id = await t.start();
+		await t.count(id, { quantity: '2' });
+		await t.count(id, { productId: tuna, quantity: '2' });
+		await t.close(id);
+		expect(
+			(await marks(t.shelf)).map((r) => r.replace(/S\d/, 'S')).sort()
+		).toEqual(['- 2', 'S 0', 'S 1 !', 'S 1 !']);
+	});
+
 	it('per batch, with the batch in the report', async () => {
 		const t = await setup();
 		await t.book('receive', '4', { lotCode: 'L1', expiresOn: JAN });
@@ -1342,6 +1430,9 @@ describe('stock counts', () => {
 
 	const toCheck = () =>
 		prisma.stockItem.count({ where: { needsReview: true } });
+	/// Without the marks a count as a sum leaves on batches.
+	const unmark = () =>
+		prisma.stockItem.updateMany({ data: { needsReview: false } });
 
 	/// `twoRows` with a count of all 8 that is not closed yet.
 	async function countedPile() {
@@ -1622,7 +1713,9 @@ describe('stock counts', () => {
 			expect(_sum.quantity?.toNumber()).toBe(
 				first ? (afterClosing ?? left) : left
 			);
-			expect(await toCheck()).toBe(first && unsure ? 1 : 0);
+			// Closed last, the count by dates books a difference: both rows.
+			const guessed = how === 'dates' && unsure ? 2 : 0;
+			expect(await toCheck()).toBe(first ? Number(!!unsure) : guessed);
 		}
 	);
 
@@ -1735,7 +1828,8 @@ describe('stock counts', () => {
 			['A 1', 'C 1'],
 			0,
 		],
-		['a sum', { quantity: '3' }, null, ['A 1', 'C 1'], 0],
+		// The surplus was booked: C stays to be checked.
+		['a sum', { quantity: '3' }, null, ['A 1', 'C 1'], 1],
 		// A and C, B was gone: the count found nothing wrong.
 		['a sum', { quantity: '2' }, null, ['A 1', 'C 1'], 1],
 		// Only A: B and C were gone, and only B was set.
@@ -2538,6 +2632,7 @@ describe('stock counts', () => {
 			const id = await t.start();
 			await t.count(id, { quantity: '7', countedAt: at(-30) });
 			await t.close(id);
+			await unmark();
 			const marks = async () =>
 				(
 					await prisma.stockItem.findMany({
@@ -2651,6 +2746,7 @@ describe('stock counts', () => {
 				const id = await t.start();
 				await t.count(id, { quantity: sum, countedAt: at(-30) });
 				await t.close(id);
+				await unmark();
 				const rows = await prisma.stockItem.findMany();
 				const rowOf = (lot: string | null) =>
 					rows.find((r) => r.lotId === lot)!.id;
@@ -2769,6 +2865,7 @@ describe('stock counts', () => {
 			const id = await t.start();
 			await t.count(id, { quantity: '9', countedAt: at(-30) });
 			await t.close(id);
+			await unmark();
 			expect(await t.stock()).toEqual(['- 5', 'L1 4']);
 			// Somebody saw 6 without a number: they stay, L2 is to be checked.
 			await set(null, '6');

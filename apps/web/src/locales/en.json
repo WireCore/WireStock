@@ -1277,7 +1277,7 @@
 		},
 		"missingTitle": "Stored without a batch or serial number",
 		"missingText": "{name} is tracked. Serial numbers can be added later at the product in the catalog. For batches: book this amount out and receive it again with its batch.",
-		"reviewText": "“{mark}” is on amounts that are below zero, were booked without a batch or serial number, or may be there twice because a booking arrived late. Count these items and the mark goes away.",
+		"reviewText": "“{mark}” is on amounts that are below zero, were booked or counted without a batch or serial number, or may be there twice because a booking arrived late. Count these items and the mark goes away.",
 		"received": "Received",
 		"used": "Used",
 		"corrected": "Corrected",
