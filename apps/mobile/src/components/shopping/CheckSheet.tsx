@@ -1,5 +1,5 @@
 import { newMovementId } from '@wirestock/client';
-import { Alert, Button, Field, Switch } from '@wirecore/wirelayer-native';
+import { Alert, Button, Switch } from '@wirecore/wirelayer-native';
 import { Sheet } from '../ui/Sheet';
 import { Check } from 'lucide-react-native';
 import { useState } from 'react';
@@ -9,7 +9,7 @@ import { inDays, unitInput, unitsOf } from '../../lib/booking';
 import { checkItem, type ShoppingRow } from '../../lib/shopping';
 import { useSpace } from '../../lib/spaces';
 import { AmountField, useAmount } from '../booking/AmountField';
-import { DateField } from '../booking/DateField';
+import { LotFields, useLot } from '../booking/LotFields';
 import { PlaceField, usePlace } from '../booking/PlaceField';
 
 type Location = { id: string; name: string; parent: { id: string } | null };
@@ -42,7 +42,10 @@ export function CheckSheet({
 			? inDays(row.product.shelfLifeDays)
 			: null
 	);
-	const [expiresOn, setExpiresOn] = useState(suggested);
+	const lot = useLot(spaceId, row.product, {
+		code: '',
+		expiresOn: suggested,
+	});
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 
@@ -51,7 +54,7 @@ export function CheckSheet({
 			if (receive) {
 				setTouched(true);
 				const { place } = receiving;
-				if (!amount || !place) return;
+				if (!amount || !place || lot.conflict) return;
 				checkItem(
 					spaceId,
 					row,
@@ -60,7 +63,12 @@ export function CheckSheet({
 						locationId: place.id,
 						quantity: amount.quantity,
 						...unitInput(unit),
-						...(expiresOn && { expiresOn }),
+						...(lot.entry.expiresOn && {
+							expiresOn: lot.entry.expiresOn,
+						}),
+						...(lot.input.lotCode && {
+							lotCode: lot.input.lotCode,
+						}),
 					},
 					{ id: place.id, name: place.name }
 				);
@@ -117,21 +125,11 @@ export function CheckSheet({
 							entry={receiving}
 							missing={touched}
 						/>
-						<Field
-							label={t('booking.bestBefore')}
-							helperText={
-								suggested && expiresOn === suggested
-									? t('booking.suggested')
-									: undefined
-							}
-						>
-							<DateField
-								label={t('booking.bestBefore')}
-								description={row.name}
-								value={expiresOn}
-								onChange={setExpiresOn}
-							/>
-						</Field>
+						<LotFields
+							lot={lot}
+							suggested={suggested}
+							description={row.name}
+						/>
 					</>
 				)}
 				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}

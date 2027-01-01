@@ -8,6 +8,7 @@ import type { Booking, Row, RowKey } from './booking';
 import { serverReady, serverUrl } from './config';
 import { productKey, settingKey } from './context';
 import {
+	copyLots,
 	copyProduct,
 	copySetting,
 	keptSpaces,
@@ -607,9 +608,39 @@ export const mayBeBooked = (spaceId: string): boolean =>
 			Math.abs(Date.now() - e.unanswered) < MAX_UNANSWERED_MS
 	);
 
+/// The start of the id of a row or batch that the server does not know yet.
+export const NEW = 'pending-';
+
+/// A count with the ids of batches that only waited here when it was made: their
+/// receipt went out before it, so the copy has them by now.
+/// shortcut: without a copy, or with the receipt refused, it is refused like a
+/// count of changed stock and has to be made again.
+function withKnownLots(spaceId: string, input: object) {
+	const { productId, rows } = input as {
+		productId: string;
+		rows?: { lotId?: string | null }[];
+	};
+	const idOf = (waiting: string) => {
+		const code = waiting.slice(NEW.length);
+		const [lot] = copyLots(spaceId, { productId, code });
+		if (!lot) throw new GqlError('VALIDATION', '', undefined, 'LOT_ROWS');
+		return lot.id;
+	};
+	return !rows
+		? input
+		: {
+				...input,
+				rows: rows.map((r) =>
+					r.lotId?.startsWith(NEW)
+						? { ...r, lotId: idOf(r.lotId) }
+						: r
+				),
+			};
+}
+
 /// The variables as they go out. The phone's clock at this attempt lets the
 /// server correct `occurredAt` and `countedAt`; it is not stored, a retry has another one.
-function outgoing({ mutation, variables, edit }: QueueEntry) {
+function outgoing({ spaceId, mutation, variables, edit }: QueueEntry) {
 	if (edit)
 		return {
 			...variables,
@@ -617,8 +648,9 @@ function outgoing({ mutation, variables, edit }: QueueEntry) {
 		};
 	const sentAt = new Date().toISOString();
 	const input = variables.input as { receive?: object };
-	if (mutation === 'book' || mutation === 'countLine')
-		return { input: { ...input, sentAt } };
+	if (mutation === 'countLine')
+		return { input: { ...withKnownLots(spaceId, input), sentAt } };
+	if (mutation === 'book') return { input: { ...input, sentAt } };
 	return mutation === 'checkShopping' && input.receive
 		? { input: { ...input, receive: { ...input.receive, sentAt } } }
 		: variables;

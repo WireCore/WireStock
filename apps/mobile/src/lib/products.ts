@@ -214,6 +214,7 @@ export const useCreateProduct = (
 			name: string;
 			baseUnit: string;
 			code: string;
+			tracking: 'none' | 'batch';
 			wcpdProductId: string | null;
 		}) => {
 			const file = copyDb();
@@ -224,6 +225,10 @@ export const useCreateProduct = (
 					baseUnit: input.baseUnit,
 					codes: input.code ? [input.code] : [],
 					wcpdProductId: input.wcpdProductId,
+					// Nothing for a server before 0.4.
+					...(input.tracking !== 'none' && {
+						tracking: input.tracking,
+					}),
 				},
 			});
 			store(file, spaceId, createProduct);

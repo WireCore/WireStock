@@ -301,9 +301,7 @@ export default function ScanMode() {
 										key={l.id}
 										spaceId={spaceId}
 										line={l}
-										expiry={
-											!!space?.modules.includes('expiry')
-										}
+										space={space}
 										onPress={() => setEditing(l.id)}
 									/>
 								))}

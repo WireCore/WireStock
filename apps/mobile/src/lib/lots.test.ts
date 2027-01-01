@@ -322,7 +322,7 @@ describe('a receipt with a batch', () => {
 		onlineManager.setOnline(true);
 		vi.stubGlobal('fetch', async (_url: string, init: RequestInit) =>
 			Response.json(
-				String(init.body).includes('AppBook')
+				(init.body as string).includes('AppBook')
 					? {
 							data: {
 								book: {

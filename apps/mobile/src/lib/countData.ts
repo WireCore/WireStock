@@ -25,6 +25,12 @@ export const countLineFragment = graphql(`
 		rows {
 			expiresOn
 			openedOn
+			lot {
+				id
+				code
+				kind
+				expiresOn
+			}
 			expected
 			counted
 		}
@@ -77,10 +83,14 @@ export const submitCountDocument = graphql(`
 
 /// An open stock count. Its lines are the counted ones: what is still open
 /// follows from the stock the app shows (`shownCount`).
-export type CountSession = ResultOf<
-	typeof countsDocument
->['countSessions'][number];
-export type CountLine = CountSession['lines'][number];
+export type CountSession = Omit<Session, 'lines'> & { lines: CountLine[] };
+type Session = ResultOf<typeof countsDocument>['countSessions'][number];
+type Line = Session['lines'][number];
+type LineRow = Line['rows'][number];
+export type CountLine = Omit<Line, 'rows'> & {
+	/// A count that an app before 0.4 stored tells of no batches.
+	rows: (Omit<LineRow, 'lot'> & Partial<Pick<LineRow, 'lot'>>)[];
+};
 
 let stored = 0;
 

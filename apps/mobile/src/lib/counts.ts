@@ -10,9 +10,16 @@ import { useMemo } from 'react';
 import { t, type TextKey } from '../i18n';
 import { gql, GqlError, gqlWithin } from './api';
 import { getAccount } from './auth';
-import { amountText, inBase, readAmount, unitInput, type Row } from './booking';
+import {
+	amountText,
+	inBase,
+	readAmount,
+	unitInput,
+	type LotName,
+	type Row,
+} from './booking';
 import { countsKey } from './context';
-import { copyProducts, fold, useCopy } from './copy';
+import { copyProducts, fold, useCopy, type CopyProduct } from './copy';
 import { syncSpace } from './copySync';
 import {
 	fetchCounts,
@@ -49,12 +56,50 @@ import { expiryOf } from './stock';
 /// A line as the app shows it; `waiting`: its count was not sent yet.
 export type ShownLine = CountLine & { waiting?: true };
 export type ShownCount = Omit<CountSession, 'lines'> & { lines: ShownLine[] };
-/// A best-before date and an opening day; both null: neither.
-export type RowKey = Pick<Row, 'expiresOn' | 'openedOn'>;
+/// A best-before date and an opening day; both null: neither. With a `lotId`
+/// (null: of no batch) only the rows of it, with `pile` all unopened goods of the
+/// batch together, whatever date they were booked with.
+export type RowKey = Pick<Row, 'expiresOn' | 'openedOn'> &
+	Partial<Pick<Row, 'lotId' | 'lot'>> & { pile?: true };
 
 const day = (date?: string | null) => date?.slice(0, 10) ?? null;
 export const rowKey = (r: Partial<RowKey>) =>
-	`${day(r.expiresOn) ?? ''}|${day(r.openedOn) ?? ''}`;
+	[
+		day(r.expiresOn) ?? '',
+		day(r.openedOn) ?? '',
+		// The id last: one that only waits here has the code in it.
+		...(r.lotId === undefined ? [] : [r.pile ? 'pile' : '', r.lotId ?? '']),
+	].join('|');
+
+/// How a row of the stock or of a line is counted when the batches are told
+/// apart.
+function inLot({
+	expiresOn,
+	openedOn,
+	lot,
+	lotId = lot?.id ?? null,
+}: Pick<Row, 'expiresOn' | 'openedOn'> & {
+	lotId?: string | null;
+	lot?: (LotName & { id?: string }) | null;
+}): RowKey & { lotId: string | null } {
+	return lot?.kind === 'batch' && !openedOn
+		? { expiresOn: null, openedOn: null, lotId, lot, pile: true }
+		: { expiresOn: day(expiresOn), openedOn: day(openedOn), lotId, lot };
+}
+
+/// Whether a product is counted by batch at a place: it is tracked by batch, or
+/// batches lie there. `must`: a sum would not say which was counted.
+export function countsByLot(
+	product: { tracking?: CopyProduct['tracking'] },
+	stock: Row[],
+	place: { productId: string; locationId: string },
+	line?: CountLine
+) {
+	const must = [...rowsAt(stock, place), ...(line?.rows ?? [])].some(
+		(r) => r.lot?.kind === 'batch'
+	);
+	return { must, byLot: must || product.tracking === 'batch' };
+}
 const placeKey = (l: { location: { id: string }; product: { id: string } }) =>
 	`${l.location.id}:${l.product.id}`;
 /// In thousandths, so no float error shows.
@@ -67,6 +112,7 @@ const stockRows = (rows: Row[]): CountLine['rows'] =>
 	rows.map((r) => ({
 		expiresOn: day(r.expiresOn),
 		openedOn: day(r.openedOn),
+		...(r.lot && r.lotId && { lot: { id: r.lotId, ...r.lot } }),
 		expected: r.quantity,
 		counted: null,
 	}));
@@ -216,43 +262,66 @@ export function lastCounted(
 
 /// The rows a product can be counted by at a place: what is in stock there now,
 /// what was counted before, and those something was typed for (by `rowKey`),
-/// which may be gone from the stock since.
+/// which may be gone from the stock since. With `lots`, the known batches of the
+/// product, by batch.
 export function rowsToCount(
 	stock: Row[],
 	place: { productId: string; locationId: string },
 	counted?: CountLine,
-	typed: string[] = []
+	typed: string[] = [],
+	lots?: (LotName & { id: string })[]
 ) {
-	const before = new Map(
-		counted?.rows
-			.filter((r) => r.counted != null)
-			.map((r) => [rowKey(r), r.counted!])
-	);
+	const keyOf = (r: Row | CountLine['rows'][number]) =>
+		rowKey(
+			lots ? inLot(r) : { expiresOn: r.expiresOn, openedOn: r.openedOn }
+		);
+	const before = new Map<string, number>();
+	for (const r of counted?.rows ?? [])
+		if (r.counted != null)
+			before.set(keyOf(r), sum([before.get(keyOf(r)) ?? 0, r.counted]));
 	const here = rowsAt(stock, place);
-	const known = new Set([...here.map(rowKey), ...before.keys()]);
+	const known = new Set([...here.map(keyOf), ...before.keys()]);
+	const names = new Map<string, LotName>([
+		...(lots ?? []).map((l) => [l.id, l] as const),
+		...[...here, ...(counted?.rows ?? [])].flatMap((r) => {
+			const { lotId, lot } = inLot(r);
+			return lotId && lot ? [[lotId, lot] as const] : [];
+		}),
+	]);
 	/// Without a date of its own, the dates its batches have.
 	const lotDates = (key: string) =>
 		[
 			...new Set(
 				here
-					.filter((r) => rowKey(r) === key && !r.expiresOn)
+					.filter((r) => keyOf(r) === key && !r.expiresOn)
 					.map((r) => day(expiryOf(r)))
 			),
 		].sort((a, b) => (a ?? '9').localeCompare(b ?? '9'));
 	const keys = new Set([...known, ...typed]);
 	const shown = (r: {
 		expiresOn: string | null;
+		lot?: LotName | null;
 		lotDates?: (string | null)[];
-	}) => r.expiresOn ?? r.lotDates?.[0] ?? '9';
+	}) => day(expiryOf(r)) ?? r.lotDates?.[0] ?? '9';
 	return (
 		[...keys]
 			.map((key) => {
-				const [expiresOn, openedOn] = key.split('|');
-				const dates = lotDates(key);
+				const [expiresOn, openedOn, pile, ...id] = key.split('|');
+				const lotId = id.join('|') || null;
+				const dates = lots ? [] : lotDates(key);
+				const was = before.get(key);
 				return {
 					expiresOn: expiresOn || null,
 					openedOn: openedOn || null,
-					counted: before.get(key) ?? null,
+					...(lots && {
+						lotId,
+						lot: (lotId && names.get(lotId)) || null,
+						...(pile && { pile: true as const }),
+						inStock: here.some(
+							(r) => keyOf(r) === key && Number(r.quantity) !== 0
+						),
+					}),
+					counted: was === undefined ? null : String(was),
 					...(!known.has(key) && { added: true }),
 					...(dates.some(Boolean) && { lotDates: dates }),
 				};
@@ -269,25 +338,51 @@ export function rowsToCount(
 /// What was typed for the rows (by `rowKey`). A count replaces the whole one
 /// before, so the rows counted then are needed again (`missing`): their old
 /// amounts may be wrong by now and are never sent as counted now. Neither is a
-/// date dropped that somebody added.
+/// date dropped that somebody added. `left`: what lies there by batch and was not
+/// counted; it stays as it is.
 export function typedRows<
-	R extends RowKey & { counted: string | null; added?: boolean },
+	R extends RowKey & {
+		counted: string | null;
+		added?: boolean;
+		inStock?: boolean;
+	},
 >(rows: R[], typed: ReadonlyMap<string, number | null>, unit?: Unit) {
 	const valueOf = (r: R) => typed.get(rowKey(r)) ?? null;
-	const filled = rows.filter((r) => valueOf(r) !== null);
+	const all = rows.filter((r) => valueOf(r) !== null);
+	// A row that only an earlier count found is taken back by leaving it out.
+	const real = all.filter(
+		(r) =>
+			!(
+				r.lotId &&
+				!r.pile &&
+				r.counted !== null &&
+				!r.inStock &&
+				valueOf(r) === 0
+			)
+	);
+	const filled = real.length ? real : all;
 	const missing = rows.filter(
 		(r) => (r.counted !== null || r.added) && valueOf(r) === null
 	);
 	const amounts = filled.flatMap((r) => {
 		const amount = readCount(valueOf(r), unit);
-		const { expiresOn, openedOn } = r;
+		const { expiresOn, openedOn, lotId, lot, pile } = r;
 		return amount
-			? [{ expiresOn, openedOn, quantity: amount.quantity }]
+			? [
+					{
+						expiresOn,
+						openedOn,
+						...(lotId !== undefined && { lotId, lot }),
+						...(pile && { pile }),
+						quantity: amount.quantity,
+					},
+				]
 			: [];
 	});
 	return {
 		rows: amounts,
 		missing,
+		left: rows.filter((r) => r.inStock && valueOf(r) === null),
 		valid:
 			amounts.length > 0 &&
 			amounts.length === filled.length &&
@@ -317,6 +412,24 @@ export type Counted = {
 	| { rows: (RowKey & { quantity: string })[]; quantity?: undefined }
 );
 
+/// A row as the server takes it: by its exact key, null included, a pile by its
+/// batch alone.
+const rowInput = ({
+	expiresOn,
+	openedOn,
+	lotId,
+	pile,
+	quantity,
+}: RowKey & { quantity: string }) =>
+	pile
+		? { lotId, unopenedOfLot: true, quantity }
+		: {
+				expiresOn,
+				openedOn,
+				...(lotId !== undefined && { lotId }),
+				quantity,
+			};
+
 /// Queues a count and sends it. What was expected is the stock at this moment
 /// (`stock` with the waiting bookings): a later booking does not change it. The
 /// same id again (a double tap) counts once.
@@ -325,19 +438,32 @@ export function countItem(c: Counted, stock: Row[], locale: string): void {
 	const countedAt = new Date().toISOString();
 	const base = (quantity: string) => inBase(quantity, unit?.factor);
 	const byRow = new Map(c.rows?.map((r) => [rowKey(r), base(r.quantity)]));
-	const rows = stockRows(
+	const byLot = c.rows?.some((r) => r.lotId !== undefined);
+	const keyOf = (r: CountLine['rows'][number]) =>
+		rowKey(
+			byLot ? inLot(r) : { expiresOn: r.expiresOn, openedOn: r.openedOn }
+		);
+	const rows: CountLine['rows'] = [];
+	for (const r of stockRows(
 		rowsAt(stock, { productId: product.id, locationId: location.id })
-	);
+	)) {
+		// A pile is one row, as it is counted.
+		const pile =
+			byLot && inLot(r).pile && rows.find((k) => keyOf(k) === keyOf(r));
+		if (pile) pile.expected = String(sum([pile.expected, r.expected]));
+		else rows.push(r);
+	}
 	for (const r of c.rows ?? [])
-		if (!rows.some((known) => rowKey(known) === rowKey(r)))
+		if (!rows.some((known) => keyOf(known) === rowKey(r)))
 			rows.push({
 				expiresOn: r.expiresOn,
 				openedOn: r.openedOn,
+				...(r.lot && r.lotId && { lot: { ...r.lot, id: r.lotId } }),
 				expected: '0',
 				counted: null,
 			});
 	const counted = rows.map((r) => {
-		const amount = byRow.get(rowKey(r));
+		const amount = byRow.get(keyOf(r));
 		return amount === undefined ? r : { ...r, counted: String(amount) };
 	});
 	// Rows nobody counted stay as they are.
@@ -361,7 +487,9 @@ export function countItem(c: Counted, stock: Row[], locale: string): void {
 				countId: c.countId,
 				productId: product.id,
 				locationId: location.id,
-				...(c.rows ? { rows: c.rows } : { quantity: c.quantity }),
+				...(c.rows
+					? { rows: c.rows.map(rowInput) }
+					: { quantity: c.quantity }),
 				...unitInput(unit),
 				countedAt,
 				expectedSeen: expected,
@@ -531,6 +659,9 @@ const REFUSALS = new Map<string | undefined, TextKey>([
 	['COUNT_PLACE', 'count.refused.place'],
 	['COUNT_MERGED', 'count.refused.merged'],
 	['PRODUCT_GONE', 'count.refused.gone'],
+	['LOT_ROWS', 'count.refused.lots'],
+	['LOT_DATE', 'count.refused.lots'],
+	['SERIAL_COUNT', 'count.refused.serial'],
 ]);
 
 export const countRefusal = (e: QueueEntry): TextKey | undefined =>

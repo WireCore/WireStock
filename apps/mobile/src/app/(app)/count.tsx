@@ -518,6 +518,7 @@ function NewProduct({
 	onClose: () => void;
 }) {
 	const create = useCreateProduct(spaceId);
+	const space = useSpace(spaceId).data;
 	return (
 		<Sheet
 			open
@@ -528,6 +529,7 @@ function NewProduct({
 		>
 			<View className="px-3 py-2">
 				<ProductForm
+					space={space}
 					initial={{
 						name: suggestion?.name ?? '',
 						baseUnit: UNITS[0],

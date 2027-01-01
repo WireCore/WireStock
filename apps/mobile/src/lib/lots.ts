@@ -1,7 +1,11 @@
-import { t } from '../i18n';
+import { formatShortExpiry } from '@wirestock/client';
+import { t, type Locale } from '../i18n';
 import { inTakingOrder, type LotName, type Row } from './booking';
 import type { CopyLot, CopyProduct } from './copy';
-import { NEW } from './shownStock';
+import { NEW } from './queue';
+import { expiryOf } from './stock';
+
+const day = (date: string) => date.slice(0, 10);
 
 type Tracked = { tracking?: CopyProduct['tracking'] };
 
@@ -19,6 +23,25 @@ export function lotLabel(row: {
 	return tracking && tracking !== 'none' ? t(`lot.without.${tracking}`) : '';
 }
 
+/// What tells the rows of a product at a place apart: "Charge L26-1207, geöffnet
+/// 02.01., abgelaufen 10.01.".
+export function rowText(row: Row, today: string, locale: Locale): string {
+	const date = (iso: string) => formatShortExpiry(iso, today, locale);
+	const until = expiryOf(row);
+	return (
+		[
+			lotLabel(row),
+			row.openedOn && t('stock.opened', { date: date(row.openedOn) }),
+			until &&
+				t(day(until) < today ? 'stock.expired' : 'stock.bestBefore', {
+					date: date(until),
+				}),
+		]
+			.filter(Boolean)
+			.join(', ') || t('booking.noDate')
+	);
+}
+
 /// Whether a receipt asks for a batch, and a withdrawal for which one.
 /// shortcut: devices are booked as before 0.4, without their numbers, until they
 /// have pages in the app.
@@ -26,8 +49,6 @@ export const asksLot = (
 	space: { modules: string[] } | null | undefined,
 	product: Tracked
 ) => !!space?.modules.includes('batches') && product.tracking === 'batch';
-
-const day = (date: string) => date.slice(0, 10);
 
 /// What was typed about the batch of a receipt. `before`: the date the field had
 /// until a known batch brought its own.

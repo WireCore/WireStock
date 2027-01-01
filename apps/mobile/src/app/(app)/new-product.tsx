@@ -42,6 +42,7 @@ export default function NewProduct() {
 					</Alert>
 				) : (
 					<ProductForm
+						space={space}
 						initial={{
 							name: name ?? '',
 							baseUnit: UNITS[0],

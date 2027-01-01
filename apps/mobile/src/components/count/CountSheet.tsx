@@ -7,17 +7,20 @@ import {
 import {
 	Alert,
 	Button,
+	Combobox,
 	Field,
 	NumberInput,
 	Text,
 	TreeSelect,
 } from '@wirecore/wirelayer-native';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { unitsOf, type Row } from '../../lib/booking';
+import { copyLots, useCopy } from '../../lib/copy';
 import {
 	countItem,
+	countsByLot,
 	lastCounted,
 	readCount,
 	rowKey,
@@ -27,9 +30,10 @@ import {
 	type ShownCount,
 	type ShownLine,
 } from '../../lib/counts';
+import { lotLabel, lotText } from '../../lib/lots';
 import { locationPath } from '../../lib/nav';
 import { useProduct } from '../../lib/products';
-import { loadedAt, locationTree } from '../../lib/stock';
+import { expiryOf, loadedAt, locationTree } from '../../lib/stock';
 import { AmountField, UnitField, useAmount } from '../booking/AmountField';
 import { DateField } from '../booking/DateField';
 import { Segments } from '../ui/Segments';
@@ -91,7 +95,27 @@ export function CountSheet({
 		stock.find((r) => r.location.id === placeId)?.location;
 	const [last] = line?.entries ?? [];
 	const wasByRow = !!line?.rows.some((r) => r.counted != null);
-	const [byRow, setByRow] = useState(wasByRow);
+	const byLotAt = (locationId = '') =>
+		countsByLot(
+			{ tracking: loaded?.tracking },
+			stock,
+			{ productId, locationId },
+			lineAt(locationId)
+		);
+	const { byLot, must } = byLotAt(placeId);
+	const [rowwise, setByRow] = useState(wasByRow || byLot);
+	// A sum would not say which batch was counted.
+	const byRow = must || rowwise;
+	const copied = useCopy(spaceId)?.version;
+	const lots = useMemo(
+		() =>
+			copied === undefined
+				? []
+				: copyLots(spaceId, { productId }).filter(
+						(l) => l.kind === 'batch'
+					),
+		[copied, spaceId, productId]
+	);
 	/// By `rowKey`; also the rows added for a date that is not in stock.
 	const [typed, setTyped] = useState<ReadonlyMap<string, number | null>>(
 		new Map()
@@ -110,6 +134,8 @@ export function CountSheet({
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [adding, setAdding] = useState<'open' | 'there'>();
+	/// Asked whether batches may stay uncounted.
+	const [asking, setAsking] = useState(false);
 	// Handed in meanwhile: the server would refuse it.
 	const off = count.status !== 'running';
 
@@ -117,18 +143,38 @@ export function CountSheet({
 		stock,
 		{ productId, locationId: placeId ?? '' },
 		line,
-		[...typed.keys()]
+		[...typed.keys()],
+		byLot ? lots : undefined
 	);
+	/// What can be counted although it does not lie here by the stock.
+	const others = byLot
+		? [
+				...lots.map((l) => ({
+					value: rowKey({ lotId: l.id, pile: true }),
+					label: lotText(l),
+				})),
+				{
+					value: rowKey({ lotId: null }),
+					label: t('lot.without.batch'),
+				},
+			].filter(({ value }) => !rows.some((r) => rowKey(r) === value))
+		: [];
 	const entered = typedRows(rows, typed, unit);
 	const hintOf = (counted: string | null) =>
 		counted !== null && lastCounted(counted, baseUnit, locale, unit);
 	const today = todayIso(new Date());
 	const rowText = ({
-		expiresOn,
+		lot,
+		lotId,
 		openedOn,
 		lotDates = [null],
-	}: RowKey & { lotDates?: (string | null)[] }) =>
-		[
+		...r
+	}: RowKey & { lotDates?: (string | null)[] }) => {
+		// Of a batch the date it has, a pile has no other.
+		const expiresOn = expiryOf({ ...r, lot });
+		return [
+			lotId !== undefined &&
+				lotLabel({ lot, product: { tracking: 'batch' } }),
 			expiresOn
 				? t('stock.bestBefore', {
 						date: formatShortExpiry(expiresOn, today, locale),
@@ -150,14 +196,20 @@ export function CountSheet({
 				t('stock.opened', {
 					date: formatShortExpiry(openedOn, today, locale),
 				}),
+			// Else it reads like another pack opened on that day.
+			openedOn && lot?.expiresOn && !r.expiresOn && t('count.undated'),
 		]
 			.filter(Boolean)
 			.join(', ');
+	};
 
 	const missing = (
 		[
 			['count.rowsMissing', entered.missing.filter((r) => !r.added)],
-			['count.addedMissing', entered.missing.filter((r) => r.added)],
+			[
+				byLot ? 'count.lotMissing' : 'count.addedMissing',
+				entered.missing.filter((r) => r.added),
+			],
 		] as const
 	)
 		.filter(([, of]) => of.length)
@@ -200,9 +252,11 @@ export function CountSheet({
 		setAdding(undefined);
 	}
 
-	function save() {
+	function save(without = false) {
 		setTouched(true);
 		if (off || !place || (byRow ? !entered.valid : !entry.amount)) return;
+		if (byRow && byLot && entered.left.length && !without)
+			return setAsking(true);
 		const counted = {
 			id,
 			spaceId,
@@ -241,7 +295,7 @@ export function CountSheet({
 					size="lg"
 					className="flex-1"
 					disabled={off}
-					onPress={save}
+					onPress={() => save()}
 				>
 					{t('count.save')}
 				</Button>
@@ -276,7 +330,8 @@ export function CountSheet({
 								setPlaceId(next ?? undefined);
 								// Other rows are there.
 								setTyped(new Map());
-								setByRow(false);
+								setByRow(byLotAt(next ?? undefined).byLot);
+								setAsking(false);
 								setAdding(undefined);
 							}}
 							placeholder={t('booking.location')}
@@ -293,19 +348,20 @@ export function CountSheet({
 						})}
 					</Alert>
 				)}
-				{(rows.length > 1 ||
-					byRow ||
-					(place && space.modules.includes('expiry'))) && (
-					<Segments
-						items={[
-							{ value: '', label: t('count.asSum') },
-							{ value: 'rows', label: t('count.byRow') },
-						]}
-						value={byRow ? 'rows' : ''}
-						onChange={(value) => setByRow(!!value)}
-						label={t('count.mode')}
-					/>
-				)}
+				{!must &&
+					(rows.length > 1 ||
+						byRow ||
+						(place && space.modules.includes('expiry'))) && (
+						<Segments
+							items={[
+								{ value: '', label: t('count.asSum') },
+								{ value: 'rows', label: t('count.byRow') },
+							]}
+							value={byRow ? 'rows' : ''}
+							onChange={(value) => setByRow(!!value)}
+							label={t('count.mode')}
+						/>
+					)}
 				{byRow ? (
 					<>
 						<UnitField entry={entry} baseUnit={baseUnit} />
@@ -333,7 +389,28 @@ export function CountSheet({
 								</Field>
 							);
 						})}
-						{space.modules.includes('expiry') &&
+						{byLot && place && others.length > 0 && (
+							<Field
+								label={t('count.addLot')}
+								helperText={t('count.addLotHint')}
+							>
+								<Combobox
+									items={others}
+									value={null}
+									onValueChange={(key) =>
+										key &&
+										setTyped((now) =>
+											new Map(now).set(key, null)
+										)
+									}
+									title={t('count.addLot')}
+									placeholder={t('lot.code')}
+									size="lg"
+								/>
+							</Field>
+						)}
+						{!byLot &&
+							space.modules.includes('expiry') &&
 							(adding ? (
 								<Field
 									label={t('count.otherDate')}
@@ -360,10 +437,30 @@ export function CountSheet({
 									{t('count.otherDate')}
 								</Button>
 							))}
-						<Text variant="muted">{t('count.rowsHelp')}</Text>
+						<Text variant="muted">
+							{t(byLot ? 'count.lotsHelp' : 'count.rowsHelp')}
+						</Text>
 						{touched && !entered.valid && (
 							<Alert status="danger" variant="simple">
 								{missing || t('count.rowsInvalid')}
+							</Alert>
+						)}
+						{asking && entered.valid && entered.left.length > 0 && (
+							<Alert
+								status="warn"
+								actions={
+									<Button
+										variant="outline"
+										className="min-h-11 self-start"
+										onPress={() => save(true)}
+									>
+										{t('count.without')}
+									</Button>
+								}
+							>
+								{t('count.lotsLeft', {
+									rows: entered.left.map(rowText).join('; '),
+								})}
 							</Alert>
 						)}
 					</>

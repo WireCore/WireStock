@@ -29,12 +29,14 @@ import {
 	presetPlace,
 	progressOf,
 	readCount,
+	rowKey,
 	rowsToCount,
 	scanToCount,
 	shownCount,
 	typedRows,
 	type Counted,
 } from './counts';
+import { lotLabel } from './lots';
 import { queryClient } from './queryClient';
 import { flush, mayBeBooked, queueState, retry } from './queue';
 import { stockOf } from './shownStock';
@@ -592,6 +594,7 @@ describe('a recount row by row', () => {
 		expect(typedRows(rows, new Map([['2027-03-01|', 4]]))).toEqual({
 			rows: [{ ...march, quantity: '4' }],
 			missing: [rows[0]],
+			left: [],
 			valid: false,
 		});
 		// Emptied again is not typed.
@@ -608,6 +611,7 @@ describe('a recount row by row', () => {
 				{ ...march, quantity: '4' },
 			],
 			missing: [],
+			left: [],
 			valid: true,
 		});
 	});
@@ -936,5 +940,196 @@ describe('a scan at the shelf', () => {
 		expect(await scan('https://example.com/x', 'barcode')).toMatchObject({
 			notice: { title: 'net.offline' },
 		});
+	});
+});
+
+describe('batches', () => {
+	const salmon = { id: 'p4', name: 'Lachs', baseUnit: 'kg' };
+	const at = { productId: 'p4', locationId: 'l1' };
+	const batch = (id: string, expiresOn: string | null) => ({
+		id,
+		productId: 'p4',
+		kind: 'batch' as const,
+		code: id.toUpperCase(),
+		expiresOn,
+	});
+	const of = (id: string, more: Partial<Changes['stockItems'][number]>) =>
+		row(id, 'p4', '1', more);
+	const lots = [batch('a', '2031-01-10'), batch('b', '2031-01-20')];
+	beforeEach(() =>
+		writePages('s1', [
+			page({
+				products: [
+					product('p4', 'Lachs', {
+						baseUnit: 'kg',
+						tracking: 'batch',
+					}),
+				],
+				lots,
+				stockItems: [
+					// One pile: booked before and after the batch had its date.
+					of('a1', { lotId: 'a', quantity: '4' }),
+					of('a2', {
+						lotId: 'a',
+						quantity: '2',
+						expiresOn: '2031-01-10',
+					}),
+					of('a3', {
+						lotId: 'a',
+						expiresOn: '2031-01-05',
+						openedOn: '2031-01-01',
+					}),
+					of('x', { quantity: '3' }),
+				],
+			}),
+		])
+	);
+	const pile = (id: string) => rowKey({ lotId: id, pile: true });
+	const here = () => stockOf('s1').filter((r) => r.product.id === 'p4');
+	const list = (counted?: CountLine, typed: string[] = []) =>
+		rowsToCount(here(), at, counted, typed, lots);
+	const save = (rows: Extract<Counted, { rows: object }>['rows']) =>
+		count({ product: salmon, quantity: undefined, rows });
+
+	it('the unopened goods of a batch are one pile, every other row its own', () => {
+		expect(
+			list().map((r) => [
+				lotLabel({ lot: r.lot, product: { tracking: 'batch' } }),
+				r.openedOn,
+				!!r.pile,
+			])
+		).toEqual([
+			['Charge A', '2031-01-01', false],
+			['Charge A', null, true],
+			['ohne Charge', null, false],
+		]);
+	});
+
+	it('sends each row by its exact key, a pile as one', () => {
+		const typed = new Map([
+			[rowKey(list()[0]!), 0],
+			[pile('a'), 5],
+			[rowKey({ lotId: null }), 3],
+			[pile('b'), 1],
+		]);
+		const rows = list(undefined, [...typed.keys()]);
+		expect(rows.at(-2)).toMatchObject({ lot: { code: 'B' }, added: true });
+		const entered = typedRows(rows, typed);
+		expect(entered).toMatchObject({ valid: true, left: [] });
+		save(entered.rows);
+		const input = queueState().pending[0]!.variables.input;
+		expect(input).toMatchObject({ expectedSeen: '10' });
+		expect((input as { rows: object }).rows).toEqual([
+			{
+				expiresOn: '2031-01-05',
+				openedOn: '2031-01-01',
+				lotId: 'a',
+				quantity: '0',
+			},
+			{ lotId: 'a', unopenedOfLot: true, quantity: '5' },
+			{ lotId: 'b', unopenedOfLot: true, quantity: '1' },
+			{ expiresOn: null, openedOn: null, lotId: null, quantity: '3' },
+		]);
+		const line = shown().lines.find((l) => l.product.id === 'p4')!;
+		expect(line).toMatchObject({ expected: '10', counted: '9' });
+		// The names stay while it waits.
+		expect(list(line).map((r) => [r.lot?.code, r.counted])).toEqual([
+			['A', '0'],
+			['A', '5'],
+			['B', '1'],
+			[undefined, '3'],
+		]);
+	});
+
+	it('names what was not counted, before it is saved without it', () => {
+		const entered = typedRows(list(), new Map([[pile('a'), 5]]));
+		expect(entered.valid).toBe(true);
+		expect(entered.left.map((r) => r.openedOn)).toEqual([
+			'2031-01-01',
+			null,
+		]);
+	});
+
+	it('a row only an earlier count found is taken back by leaving it out', () => {
+		const found = line('p4', '0', '2', {
+			rows: [
+				{
+					expiresOn: '2031-01-02',
+					openedOn: '2031-01-01',
+					lot: batch('b', '2031-01-20'),
+					expected: '0',
+					counted: '2',
+				},
+			],
+		});
+		const [opened] = list(found).filter((r) => r.lot?.code === 'B');
+		const typed = new Map([
+			[rowKey(opened!), 0],
+			[pile('a'), 6],
+		]);
+		expect(typedRows(list(found), typed)).toMatchObject({
+			valid: true,
+			rows: [{ lotId: 'a', quantity: '6' }],
+		});
+		// Alone it is the count.
+		typed.delete(pile('a'));
+		expect(typedRows(list(found), typed).rows).toHaveLength(1);
+	});
+
+	it('a batch that only waited here goes out with its own id', async () => {
+		const sent: { input: { rows?: { lotId: string }[] } }[] = [];
+		vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+			const { query, variables } = JSON.parse(init.body as string) as {
+				query: string;
+				variables: (typeof sent)[number];
+			};
+			if (query.includes('AppBook')) {
+				return Response.json({
+					data: {
+						book: {
+							stockItems: [
+								{
+									...of('n1', { lotId: 'n' }),
+									lot: {
+										kind: 'batch',
+										code: 'N|1',
+										expiresOn: null,
+									},
+									product: { ...salmon, tracking: 'batch' },
+									location: shelf,
+								},
+							],
+						},
+					},
+				});
+			}
+			if (query.includes('AppCountLine')) sent.push(variables);
+			return Response.json({
+				errors: [
+					{
+						extensions: { code: 'VALIDATION', reason: 'LOT_ROWS' },
+					},
+				],
+			});
+		});
+		book(
+			{
+				movementId: 'm9',
+				spaceId: 's1',
+				type: 'receive',
+				product: { ...salmon, tracking: 'batch' },
+				location: shelf,
+				quantity: '2',
+				lotCode: 'N|1',
+			},
+			'de'
+		);
+		const waiting = list().find((r) => r.lot?.code === 'N|1')!;
+		save(typedRows(list(), new Map([[rowKey(waiting), 2]])).rows);
+		await flush();
+		expect(sent[0]!.input.rows![0]!.lotId).toBe('n');
+		const [refused] = queueState().failed;
+		expect(t(countRefusal(refused!)!)).toContain('Charge');
+		expect(canResendCount(refused!)).toBe(false);
 	});
 });

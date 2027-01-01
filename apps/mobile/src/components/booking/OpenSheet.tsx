@@ -11,6 +11,7 @@ import {
 	type Row,
 } from '../../lib/booking';
 import type { CopyProduct } from '../../lib/copy';
+import { lotLabel } from '../../lib/lots';
 import { MAX_DAYS } from '../../lib/productEdit';
 import { useSpace } from '../../lib/spaces';
 import { expiryOf } from '../../lib/stock';
@@ -99,7 +100,9 @@ export function OpenSheet({
 			open
 			onOpenChange={(open) => !open && onClose()}
 			title={t('booking.open')}
-			description={`${product.name}, ${row.location.name}`}
+			description={[product.name, row.location.name, lotLabel(row)]
+				.filter(Boolean)
+				.join(', ')}
 			closeLabel={t('booking.close')}
 			footer={
 				<Button size="lg" className="flex-1" onPress={submit}>

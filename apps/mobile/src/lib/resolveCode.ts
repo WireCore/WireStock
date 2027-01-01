@@ -1,5 +1,5 @@
 import { GqlError } from './api';
-import { copyCode, readableCopy } from './copy';
+import { copyCode, readableCopy, type CopyProduct } from './copy';
 import { canCreate, lookupCode } from './products';
 import { t, type TextKey } from '../i18n';
 
@@ -12,6 +12,8 @@ export type Resolved =
 				baseUnit: string;
 				imageUrl?: string | null;
 				shelfLifeDays?: number | null;
+				/// Missing in a line an app before 0.4 stored.
+				tracking?: CopyProduct['tracking'];
 				units?: { id: string; name: string; factor: string }[];
 			};
 			/// Set when the code stands for a pack.

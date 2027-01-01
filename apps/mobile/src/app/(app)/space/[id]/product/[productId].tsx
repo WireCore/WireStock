@@ -6,7 +6,7 @@ import {
 	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
-import { unitContent } from '@wirestock/client';
+import { todayIso, unitContent } from '@wirestock/client';
 import { router, useLocalSearchParams } from 'expo-router';
 import { ChevronLeft, Pencil, Plus, ShoppingCart } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
@@ -31,6 +31,7 @@ import {
 	useQueue,
 } from '../../../../../lib/queue';
 import { isNew, useStock } from '../../../../../lib/shownStock';
+import { rowText } from '../../../../../lib/lots';
 import { markAlmostEmpty } from '../../../../../lib/shopping';
 import { canCreate, canEdit, useProduct } from '../../../../../lib/products';
 import {
@@ -72,6 +73,7 @@ export default function ProductScreen() {
 	const info = product.data ?? rows[0]?.product;
 	const writable = canCreate(space);
 	const shopping = space?.modules.includes('shopping');
+	const today = todayIso(new Date());
 	const units = product.data?.units ?? [];
 	const fields = useFields(id).data;
 	const custom =
@@ -238,7 +240,11 @@ export default function ProductScreen() {
 											onPress={() =>
 												setSheet({ kind, row })
 											}
-											accessibilityLabel={`${t(`booking.${kind}`)}: ${row.product.name}, ${row.location.name}`}
+											accessibilityLabel={`${t(`booking.${kind}`)}: ${[
+												row.product.name,
+												row.location.name,
+												rowText(row, today, locale),
+											].join(', ')}`}
 										>
 											{t(`booking.${kind}`)}
 										</Button>

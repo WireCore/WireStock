@@ -41,6 +41,9 @@ export type ScanLine = {
 	/// In `unit`, else in the base unit.
 	quantity: number;
 	expiresOn: string | null;
+	/// The batch. A scan does not count on a line with one: the next pack may be
+	/// of another.
+	lotCode?: string;
 	/// The unit the amount was counted in, when the product has another one since:
 	/// a person has to look at the amount.
 	changedFrom?: string;
@@ -139,11 +142,13 @@ export const removeLine = (spaceId: string, id: string) => {
 };
 
 /// `seen`: the amount the change was made from. What a late scan counted on top
-/// of it stays, in another unit as a line of its own.
+/// of it stays, in another unit or batch as a line of its own.
 export function changeLine(
 	spaceId: string,
 	id: string,
-	next: Partial<Pick<ScanLine, 'quantity' | 'unit' | 'expiresOn'>>,
+	next: Partial<
+		Pick<ScanLine, 'quantity' | 'unit' | 'expiresOn' | 'lotCode'>
+	>,
 	seen?: number
 ) {
 	const list = scanList(spaceId);
@@ -153,6 +158,7 @@ export function changeLine(
 			if (l.id !== id) return [l];
 			const late = Math.max(0, l.quantity - (seen ?? l.quantity));
 			const otherUnit = 'unit' in next && next.unit?.id !== l.unit?.id;
+			const otherLot = 'lotCode' in next && next.lotCode !== l.lotCode;
 			const changed = {
 				...l,
 				...next,
@@ -162,7 +168,7 @@ export function changeLine(
 				...('unit' in next && { changedFrom: undefined }),
 			};
 			if (!late) return [changed];
-			if (otherUnit)
+			if (otherUnit || otherLot)
 				return [{ ...l, id: newMovementId(), quantity: late }, changed];
 			const quantity =
 				Math.round((changed.quantity + late) * 1000) / 1000;
@@ -237,7 +243,10 @@ const countProduct = (
 ) =>
 	count(
 		spaceId,
-		(l) => l.product?.id === product.id && l.unit?.id === unit?.id,
+		(l) =>
+			l.product?.id === product.id &&
+			l.unit?.id === unit?.id &&
+			!l.lotCode,
 		{ code, product, unit, expiresOn: bestBefore(product) }
 	);
 
@@ -341,10 +350,22 @@ async function scanCode(
 	online: boolean,
 	mine: () => boolean
 ): Promise<ScanOutcome | null> {
-	const has = (l: ScanLine) => l.code === code && !l.gone;
-	const known = scanList(spaceId).lines.find(has);
-	if (known?.product)
-		return { kind: 'counted', line: count(spaceId, has, known) };
+	const same = (l: ScanLine) => l.code === code && !l.gone;
+	const has = (l: ScanLine) => same(l) && !l.lotCode;
+	const list = scanList(spaceId).lines;
+	const known = list.find(has) ?? list.find(same);
+	if (known?.product) {
+		const { product } = known;
+		return {
+			kind: 'counted',
+			line: count(spaceId, has, {
+				...known,
+				expiresOn: bestBefore(product),
+				lotCode: undefined,
+				changedFrom: undefined,
+			}),
+		};
+	}
 	const found = await resolveCode(spaceId, code, online);
 	if (!mine()) return null;
 	if (found.kind === 'product') {
@@ -511,6 +532,7 @@ function finish(spaceId: string, locale: string) {
 			quantity: readAmount(line.quantity, line.unit)!.quantity,
 			unit: line.unit,
 			expiresOn: line.expiresOn,
+			lotCode: line.lotCode,
 		})),
 		locale,
 		outgoing.occurredAt

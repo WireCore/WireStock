@@ -37,6 +37,15 @@ export function loadedAt(at: number, locale: Locale): string {
 			}).format(at);
 }
 
+/// A date without a time in full: "23.12.2026".
+export const dateText = (date: string, locale: Locale): string =>
+	new Intl.DateTimeFormat(locale, {
+		day: '2-digit',
+		month: '2-digit',
+		year: 'numeric',
+		timeZone: 'UTC',
+	}).format(new Date(date.slice(0, 10)));
+
 /// The best-before date of a row, as the server takes it: one booked before its
 /// batch had a date has only that of the batch. `expiresOn` alone is a part of
 /// the row's key, for bookings and counts.

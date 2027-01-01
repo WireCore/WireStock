@@ -13,12 +13,15 @@ import {
 	type BookingKind,
 	type Row,
 } from '../../lib/booking';
+import type { CopyProduct } from '../../lib/copy';
+import { lotLabel } from '../../lib/lots';
 import { locationRows } from '../../lib/nav';
 import { useSpace } from '../../lib/spaces';
 import { AmountField, useAmount } from './AmountField';
-import { DateField } from './DateField';
+import { LotFields, useLot } from './LotFields';
 import { NewPlace } from './NewPlace';
 import { PlaceField, usePlace } from './PlaceField';
+import { sourceOf, TakeFields, useTake } from './TakeFields';
 
 type Location = { id: string; name: string; parent: { id: string } | null };
 
@@ -41,6 +44,7 @@ export function BookingSheet({
 		baseUnit: string;
 		shelfLifeDays?: number | null;
 		units?: Unit[];
+		tracking?: CopyProduct['tracking'];
 	};
 	row?: Row;
 	/// The unit of a scanned pack.
@@ -60,7 +64,8 @@ export function BookingSheet({
 				? inDays(product.shelfLifeDays)
 				: null,
 	}));
-	const entry = useAmount(unitsOf(useSpace(spaceId).data, product), {
+	const space = useSpace(spaceId).data;
+	const entry = useAmount(unitsOf(space, product), {
 		unitId,
 	});
 	const receiving = usePlace(
@@ -69,7 +74,17 @@ export function BookingSheet({
 		kind === 'receive' ? product.id : undefined
 	);
 	const [toLocationId, setToLocationId] = useState<string | null>(null);
-	const [expiresOn, setExpiresOn] = useState<string | null>(suggested);
+	const lot = useLot(spaceId, kind === 'receive' ? product : null, {
+		code: '',
+		expiresOn: suggested,
+	});
+	// A row with a batch counts too, whatever the product is tracked by now.
+	const taking = useTake(
+		spaceId,
+		kind === 'consume' ? row : undefined,
+		!!space?.modules.includes('batches') &&
+			(product.tracking === 'batch' || row?.lot?.kind === 'batch')
+	);
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const targets = useMemo(() => locationRows(locations), [locations]);
@@ -85,12 +100,28 @@ export function BookingSheet({
 	const placeBad =
 		!location ||
 		(kind === 'move' && (!toLocation || toLocation.id === location.id));
+	const onHand = taking
+		? taking.take?.rows.reduce((sum, r) => sum + Number(r.quantity), 0)
+		: row && Number(row.quantity);
 	const amount =
-		row && formatQuantity(Number(row.quantity), product.baseUnit, locale);
+		onHand !== undefined
+			? formatQuantity(onHand, product.baseUnit, locale)
+			: undefined;
+	const change =
+		booked && location
+			? {
+					id: movementId,
+					type: kind,
+					product,
+					location,
+					quantity: String(booked.base),
+				}
+			: null;
 
 	function submit() {
 		setTouched(true);
-		if (quantityBad || placeBad) return;
+		if (quantityBad || placeBad || lot.conflict) return;
+		if (taking && !taking.take) return;
 		try {
 			book(
 				{
@@ -100,12 +131,12 @@ export function BookingSheet({
 					product,
 					location,
 					...(kind === 'move' && toLocation && { toLocation }),
-					row,
+					...(taking ? sourceOf(taking.take!) : { row }),
 					...(booked && {
 						quantity: booked.quantity,
 						unit: entry.unit,
 					}),
-					...(kind === 'receive' && { expiresOn }),
+					...(kind === 'receive' && lot.input),
 				},
 				locale
 			);
@@ -121,7 +152,16 @@ export function BookingSheet({
 			onOpenChange={(open) => !open && onClose()}
 			title={t(`booking.${kind}`)}
 			description={
-				row ? `${product.name}, ${row.location.name}` : product.name
+				row
+					? [
+							product.name,
+							row.location.name,
+							// With a choice the list says it.
+							!taking && lotLabel(row),
+						]
+							.filter(Boolean)
+							.join(', ')
+					: product.name
 			}
 			closeLabel={t('booking.close')}
 			footer={
@@ -229,21 +269,18 @@ export function BookingSheet({
 					</Field>
 				)}
 				{kind === 'receive' && (
-					<Field
-						label={t('booking.bestBefore')}
-						helperText={
-							suggested && expiresOn === suggested
-								? t('booking.suggested')
-								: undefined
-						}
-					>
-						<DateField
-							label={t('booking.bestBefore')}
-							description={product.name}
-							value={expiresOn}
-							onChange={setExpiresOn}
-						/>
-					</Field>
+					<LotFields
+						lot={lot}
+						suggested={suggested}
+						description={product.name}
+					/>
+				)}
+				{taking && (
+					<TakeFields
+						take={taking}
+						baseUnit={product.baseUnit}
+						change={change}
+					/>
 				)}
 				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			</View>

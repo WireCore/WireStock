@@ -361,6 +361,30 @@ export const en: Record<keyof typeof de, string> = {
 	'lot.serial': 'Serial number {code}',
 	'lot.without.batch': 'without a batch',
 	'lot.without.serial': 'without a serial number',
+	'lot.code': 'Batch',
+	'lot.codeHint': 'It is on the packaging, often after “L”.',
+	'lot.codeNone':
+		'It is on the packaging, often after “L”. Without a batch the amount is marked “check”.',
+	'lot.dateTaken': 'The date of batch {code}: {date}.',
+	'lot.dateDiffers':
+		'Batch {code} is already known with the date {date}. A batch has only one best-before date.',
+	'lot.dateTake': 'Use {date}',
+	'lot.takenFrom': 'Taken from',
+	'lot.left': '{amount} left after this',
+	'lot.empty': 'empty after this',
+	'lot.below': '{amount} after this',
+	'lot.forecast':
+		'Preview without a network. The server decides what is booked when this is sent.',
+	'lot.tooLittle':
+		'{amount} are missing here. The stock goes below zero and is marked for a check.',
+	'lot.chooseOther': 'Choose another batch',
+	'lot.choose': 'Take from',
+	'lot.oldest': 'Oldest first',
+	'lot.oldestHint': 'Opened packs first, then the earliest best-before date.',
+	'lot.onlyRow': 'only this item',
+	'lot.gone': 'What you chose is no longer here. Please choose again.',
+	'product.byBatch': 'Track by batch',
+	'product.byBatchText': 'Each receipt then asks for the batch.',
 	'booking.receive': 'Receive',
 	'booking.consume': 'Consume',
 	'booking.move': 'Move',
@@ -506,6 +530,20 @@ export const en: Record<keyof typeof de, string> = {
 		'The product was merged with another one after you counted it. Your amount is about only one of them and does not count. Count it again.',
 	'count.refused.gone':
 		'The product was deleted meanwhile. Your amount was not accepted.',
+	'count.refused.lots':
+		'The stock of this batch has changed meanwhile. The count was not saved. Please count this product again.',
+	'count.refused.serial':
+		'The product is tracked by serial number, each device counts for itself. Please count it in the web app.',
+	'count.addLot': 'Found another batch',
+	'count.addLotHint':
+		'Known batches only. Store a new one first, then count it.',
+	'count.lotsLeft':
+		'Not counted yet: {rows}. What you leave out stays as it is.',
+	'count.lotMissing': 'An added batch has no quantity yet: {rows}',
+	'count.without': 'Save without these',
+	'count.undated': 'booked without a date of its own',
+	'count.lotsHelp':
+		'Count each batch for itself. 0 means: none of it is there.',
 	'count.refused.notFound':
 		'The server does not find the product or the count, or you may no longer see it. Your amount was not accepted.',
 	'shopping.title': 'Shopping list',

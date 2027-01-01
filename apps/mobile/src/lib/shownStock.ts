@@ -22,6 +22,7 @@ import {
 	flush,
 	isMine,
 	mayBeBooked,
+	NEW,
 	queueState,
 	useQueue,
 	withEdits,
@@ -43,9 +44,6 @@ type Input = {
 	lotCode?: string;
 	lotId?: string;
 };
-
-/// The start of an id that the server does not know yet.
-export const NEW = 'pending-';
 
 /// The batch of a receipt: the known one, else one that only waits here.
 function lotOf(spaceId: string, productId: string, code: string, input: Input) {

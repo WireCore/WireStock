@@ -373,6 +373,30 @@ export const de = {
 	'lot.serial': 'Seriennummer {code}',
 	'lot.without.batch': 'ohne Charge',
 	'lot.without.serial': 'ohne Seriennummer',
+	'lot.code': 'Charge',
+	'lot.codeHint': 'Steht auf der Verpackung, oft hinter „L“.',
+	'lot.codeNone':
+		'Steht auf der Verpackung, oft hinter „L“. Ohne Charge wird die Menge mit „prüfen“ markiert.',
+	'lot.dateTaken': 'Das Datum der Charge {code}: {date}.',
+	'lot.dateDiffers':
+		'Die Charge {code} ist schon mit dem Datum {date} bekannt. Eine Charge hat nur ein Haltbarkeitsdatum.',
+	'lot.dateTake': '{date} übernehmen',
+	'lot.takenFrom': 'Wird entnommen aus',
+	'lot.left': 'danach noch {amount}',
+	'lot.empty': 'danach leer',
+	'lot.below': 'danach {amount}',
+	'lot.forecast':
+		'Vorschau ohne Netz. Was wirklich gebucht wird, entscheidet der Server beim Senden.',
+	'lot.tooLittle':
+		'Hier fehlen {amount}. Der Bestand geht ins Minus und wird zum Prüfen markiert.',
+	'lot.chooseOther': 'Andere Charge wählen',
+	'lot.choose': 'Entnehmen aus',
+	'lot.oldest': 'Älteste zuerst',
+	'lot.oldestHint': 'Geöffnetes zuerst, dann das früheste Haltbarkeitsdatum.',
+	'lot.onlyRow': 'nur diese Position',
+	'lot.gone': 'Was du gewählt hast, ist hier nicht mehr da. Bitte wähle neu.',
+	'product.byBatch': 'Nach Charge verfolgen',
+	'product.byBatchText': 'Beim Zugang wird dann die Charge gefragt.',
 	'booking.receive': 'Zugang',
 	'booking.consume': 'Verbrauch',
 	'booking.move': 'Umlagern',
@@ -520,6 +544,20 @@ export const de = {
 		'Der Artikel wurde nach deiner Zählung mit einem anderen zusammengeführt. Deine Menge meint nur einen von beiden und zählt nicht mit. Zähle ihn neu.',
 	'count.refused.gone':
 		'Der Artikel wurde inzwischen gelöscht. Deine Menge wurde nicht übernommen.',
+	'count.refused.lots':
+		'Der Bestand dieser Charge hat sich inzwischen geändert. Die Zählung wurde nicht gespeichert. Bitte zähle diesen Artikel noch einmal.',
+	'count.refused.serial':
+		'Der Artikel wird nach Seriennummer geführt, jedes Gerät zählt einzeln. Bitte zähle ihn in der Web-App.',
+	'count.addLot': 'Weitere Charge gefunden',
+	'count.addLotHint':
+		'Nur bekannte Chargen. Eine neue lagerst du zuerst ein, gezählt wird sie danach.',
+	'count.lotsLeft':
+		'Noch nicht gezählt: {rows}. Was du auslässt, bleibt, wie es ist.',
+	'count.lotMissing': 'Für eine zusätzliche Charge fehlt die Menge: {rows}',
+	'count.without': 'Ohne diese speichern',
+	'count.undated': 'ohne eigenes Datum gebucht',
+	'count.lotsHelp':
+		'Zähle jede Charge für sich. 0 heißt: Davon ist nichts da.',
 	'count.refused.notFound':
 		'Der Server findet den Artikel oder die Inventur nicht oder du darfst sie nicht mehr sehen. Deine Menge wurde nicht übernommen.',
 	'shopping.title': 'Einkaufsliste',

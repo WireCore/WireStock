@@ -570,3 +570,39 @@ describe('naming a line', () => {
 		]);
 	});
 });
+
+it('a line with a batch takes no further scans, the next pack may be of another', async () => {
+	setScanPlace('s1', shelf);
+	await scan('99');
+	const [first] = scanList('s1').lines;
+	await scan('99');
+	// The sheet opened with 1; what came since is of no known batch.
+	changeLine(
+		's1',
+		first!.id,
+		{ quantity: 1, expiresOn: '2031-01-10', lotCode: 'L1' },
+		1
+	);
+	expect(
+		scanList('s1').lines.map((l) => [l.lotCode, l.quantity, l.expiresOn])
+	).toEqual([
+		[undefined, 1, inDays(7)],
+		['L1', 1, '2031-01-10'],
+	]);
+	await scan('99');
+	expect(lines().map(([, , n]) => n)).toEqual([2, 1]);
+	changeLine('s1', scanList('s1').lines[0]!.id, { lotCode: 'L2' });
+	// All have one now, also without a network.
+	await scan('99', false);
+	expect(scanList('s1').lines).toMatchObject([
+		{ quantity: 1, code: '99', unit: box, expiresOn: inDays(7) },
+		{ quantity: 2, lotCode: 'L2' },
+		{ quantity: 1, lotCode: 'L1' },
+	]);
+	expect(scanList('s1').lines[0]!.lotCode).toBeUndefined();
+	expect(await book()).toBe(3);
+	const sent = [...queueState().pending, ...queueState().failed]
+		.slice(-3)
+		.map((e) => (e.variables.input as { lotCode?: string }).lotCode);
+	expect(sent).toEqual([undefined, 'L2', 'L1']);
+});

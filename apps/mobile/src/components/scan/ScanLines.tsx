@@ -1,17 +1,12 @@
 import { formatShortExpiry, todayIso } from '@wirestock/client';
-import {
-	Alert,
-	Button,
-	Field,
-	IconButton,
-	Text,
-} from '@wirecore/wirelayer-native';
+import { Alert, Button, IconButton, Text } from '@wirecore/wirelayer-native';
 import { Minus, Plus } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { unitsOf } from '../../lib/booking';
-import { UNITS, useCreateProduct } from '../../lib/products';
+import { asksLot, lotText } from '../../lib/lots';
+import { canEdit, UNITS, useCreateProduct } from '../../lib/products';
 import {
 	changeLine,
 	nameIfKnown,
@@ -22,7 +17,7 @@ import {
 	type ScanProduct,
 } from '../../lib/scanList';
 import { AmountField, useAmount } from '../booking/AmountField';
-import { DateField } from '../booking/DateField';
+import { LotFields, useLot } from '../booking/LotFields';
 import { Sheet } from '../ui/Sheet';
 import { ProductForm } from './ProductForm';
 
@@ -44,24 +39,26 @@ const todoOf = ({ product, gone, changedFrom }: ScanLine) =>
 export function LineRow({
 	spaceId,
 	line,
-	expiry,
+	space,
 	onPress,
 }: {
 	spaceId: string;
 	line: ScanLine;
-	/// The space has best-before dates.
-	expiry: boolean;
+	space: Space | null | undefined;
 	onPress: () => void;
 }) {
 	const locale = useLocale();
-	const { id, product, unit, quantity, expiresOn } = line;
+	const { id, product, unit, quantity, expiresOn, lotCode } = line;
 	const name = nameOf(line);
 	const todo = todoOf(line);
 	const detail =
 		todo ??
 		[
 			unit?.name ?? product!.baseUnit,
-			(expiry || expiresOn) &&
+			lotCode
+				? lotText({ kind: 'batch', code: lotCode })
+				: asksLot(space, product!) && t('lot.without.batch'),
+			(space?.modules.includes('expiry') || expiresOn) &&
 				(expiresOn
 					? t('stock.bestBefore', {
 							date: formatShortExpiry(
@@ -122,7 +119,9 @@ export function LineRow({
 	);
 }
 
-type Space = { modules: string[] };
+type Space = NonNullable<Parameters<typeof canEdit>[0]> & {
+	modules: string[];
+};
 
 /// Changes a line, or gives an unknown code its product; either way it can be
 /// removed.
@@ -183,7 +182,10 @@ function EditLine({
 		unitId: line.unit?.id,
 		initial: line.quantity,
 	});
-	const [expiresOn, setExpiresOn] = useState(line.expiresOn);
+	const lot = useLot(spaceId, product, {
+		code: line.lotCode ?? '',
+		expiresOn: line.expiresOn,
+	});
 	const [touched, setTouched] = useState(false);
 	// The answer to a scan may still count while the sheet is open.
 	const [seen] = useState(line.quantity);
@@ -209,14 +211,15 @@ function EditLine({
 							className="flex-1"
 							onPress={() => {
 								setTouched(true);
-								if (!entry.amount) return;
+								if (!entry.amount || lot.conflict) return;
 								changeLine(
 									spaceId,
 									line.id,
 									{
 										quantity: Number(entry.amount.quantity),
 										unit: entry.unit,
-										expiresOn,
+										expiresOn: lot.entry.expiresOn,
+										lotCode: lot.input.lotCode,
 									},
 									seen
 								);
@@ -252,14 +255,7 @@ function EditLine({
 							: undefined
 					}
 				/>
-				<Field label={t('booking.bestBefore')}>
-					<DateField
-						label={t('booking.bestBefore')}
-						description={product.name}
-						value={expiresOn}
-						onChange={setExpiresOn}
-					/>
-				</Field>
+				<LotFields lot={lot} description={product.name} />
 			</View>
 		</Sheet>
 	);
@@ -310,6 +306,7 @@ function NameLine({
 			<View className="gap-4 px-3 py-2">
 				{online ? (
 					<ProductForm
+						space={space}
 						initial={{
 							name: line.suggestion?.name ?? '',
 							baseUnit: UNITS[0],

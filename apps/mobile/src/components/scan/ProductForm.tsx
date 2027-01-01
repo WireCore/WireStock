@@ -4,29 +4,36 @@ import {
 	Field,
 	Input,
 	Select,
+	Switch,
 } from '@wirecore/wirelayer-native';
 import { useState } from 'react';
 import { View } from 'react-native';
 import { t } from '../../i18n';
 import { errorText } from '../../lib/resolveCode';
-import { UNITS } from '../../lib/products';
+import { canEdit, UNITS } from '../../lib/products';
 
 export type ProductDraft = {
 	name: string;
 	baseUnit: string;
 	code: string;
+	tracking: 'none' | 'batch';
 };
 
 /// Name (prefilled from the WCPD suggestion), unit and optional code; a
 /// scanned code without a suggestion says it is new to the product database.
 export function ProductForm({
+	space,
 	initial,
 	suggested,
 	busy,
 	error,
 	onSubmit,
 }: {
-	initial: ProductDraft;
+	space:
+		| (Parameters<typeof canEdit>[0] & { modules: string[] })
+		| null
+		| undefined;
+	initial: Omit<ProductDraft, 'tracking'>;
 	suggested: boolean;
 	busy: boolean;
 	error: unknown;
@@ -35,6 +42,7 @@ export function ProductForm({
 	const [name, setName] = useState(initial.name);
 	const [baseUnit, setBaseUnit] = useState(initial.baseUnit);
 	const [code, setCode] = useState(initial.code);
+	const [byBatch, setByBatch] = useState(false);
 	const [touched, setTouched] = useState(false);
 	const clean = name.trim();
 	return (
@@ -86,6 +94,16 @@ export function ProductForm({
 					style={{ fontVariant: ['no-contextual'] }}
 				/>
 			</Field>
+			{/* As on the server: only a manager sets it, in a space with the module. */}
+			{canEdit(space) && space?.modules.includes('batches') && (
+				<Switch
+					checked={byBatch}
+					onCheckedChange={setByBatch}
+					description={t('product.byBatchText')}
+				>
+					{t('product.byBatch')}
+				</Switch>
+			)}
 			{error != null && <Alert status="danger">{errorText(error)}</Alert>}
 			<Button
 				size="lg"
@@ -94,7 +112,12 @@ export function ProductForm({
 				onPress={() => {
 					setTouched(true);
 					if (clean)
-						onSubmit({ name: clean, baseUnit, code: code.trim() });
+						onSubmit({
+							name: clean,
+							baseUnit,
+							code: code.trim(),
+							tracking: byBatch ? 'batch' : 'none',
+						});
 				}}
 			>
 				{t('product.create')}

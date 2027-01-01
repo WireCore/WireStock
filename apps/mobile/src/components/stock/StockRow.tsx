@@ -3,16 +3,24 @@ import { Badge, Text } from '@wirecore/wirelayer-native';
 import { MapPin } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { t, useLocale } from '../../i18n';
+import type { LotName } from '../../lib/booking';
+import type { CopyProduct } from '../../lib/copy';
+import { lotLabel } from '../../lib/lots';
 import { expiryBadge, expiryOf } from '../../lib/stock';
 import { ListRow } from '../ui/ListRow';
 
 type Row = {
 	expiresOn?: string | null;
-	lot?: { expiresOn: string | null } | null;
+	lot?: LotName | null;
 	openedOn?: string | null;
 	quantity: string;
 	needsReview: boolean;
-	product: { name: string; baseUnit: string; imageUrl?: string | null };
+	product: {
+		name: string;
+		baseUnit: string;
+		imageUrl?: string | null;
+		tracking?: CopyProduct['tracking'];
+	};
 	location: { name: string };
 };
 
@@ -39,6 +47,7 @@ export function StockRow({
 		t('stock.opened', {
 			date: formatShortExpiry(row.openedOn, today, locale),
 		});
+	const lot = lotLabel(row);
 	const badge =
 		expiryDays === null
 			? null
@@ -52,6 +61,7 @@ export function StockRow({
 	const label = [
 		row.product.name,
 		row.location.name,
+		lot,
 		quantity,
 		opened,
 		badge?.text,
@@ -63,13 +73,20 @@ export function StockRow({
 		<ListRow
 			title={place ? row.location.name : row.product.name}
 			subtitle={
-				!place
-					? [row.location.name, opened].filter(Boolean).join(' · ')
-					: opened && (
+				!place ? (
+					[row.location.name, lot, opened].filter(Boolean).join(' · ')
+				) : (
+					<>
+						{!!lot && (
+							<Text className="text-sm text-muted">{lot}</Text>
+						)}
+						{opened && (
 							<Badge variant="info" className="mt-1 self-start">
 								{opened}
 							</Badge>
-						)
+						)}
+					</>
+				)
 			}
 			icon={place ? MapPin : undefined}
 			imageUrl={place ? undefined : row.product.imageUrl}
