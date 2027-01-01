@@ -9,7 +9,11 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { bearer, organization, twoFactor } from 'better-auth/plugins';
 import prisma from '../database.js';
 import { orgScope } from '../services/AccessAudit.js';
-import { CHAT_SCOPE, endChatClients } from '../services/ChatClientService.js';
+import {
+	CHAT_SCOPE,
+	CHAT_WRITE_SCOPE,
+	endChatClients,
+} from '../services/ChatClientService.js';
 import {
 	grantInvitation,
 	registrationScope,
@@ -81,7 +85,11 @@ const chatClients = () => [
 		resource: publicUrl('/mcp'),
 		loginPage: '/connect-chat',
 		consentPage: '/connect-chat',
-		scopes: [CHAT_SCOPE, 'offline_access'],
+		scopes: [
+			CHAT_SCOPE,
+			...(env.MCP_WRITE ? [CHAT_WRITE_SCOPE] : []),
+			'offline_access',
+		],
 		grantTypes: ['authorization_code', 'refresh_token'],
 		advertisedMetadata: { token_endpoint_auth_methods_supported: ['none'] },
 		disableJwtPlugin: true,

@@ -34,6 +34,8 @@ export type AddInput = {
 	quantity?: string | null;
 	note?: string | null;
 	unit?: string | null;
+	/// Not in the API: the chat client that adds it for the person.
+	clientName?: string;
 };
 
 const find = (id: string) => prisma.shoppingItem.findUnique({ where: { id } });
@@ -117,6 +119,7 @@ export async function add(ctx: Booker, input: AddInput) {
 				note: noteOf(input.note),
 				unit,
 				createdById: userId,
+				clientName: input.clientName,
 			},
 		});
 	try {

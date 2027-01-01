@@ -134,6 +134,8 @@ type Movement {
 	createdAt: DateTime!
 	"An adjust that corrects what this stock count found; one with an earlier occurredAt than the count takes back a late booking the count had already seen."
 	countSessionId: ID
+	"The chat client that booked for the person, as it called itself then: text from outside. Null for every other booking."
+	clientName: String
 	"Of an issue or a return: who had the device."
 	assignment: Assignment
 	"The delivery of an order this receipt belongs to; null for any other booking."

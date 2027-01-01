@@ -74,8 +74,8 @@ export type HistoryFilter = {
 };
 
 /// The bookings whose reference has the text: order, delivery note, supplier,
-/// project, batch or serial number, or who had the device. Only what the history
-/// shows with the booking: the name of a deleted account is not.
+/// project, batch or serial number, who had the device, or the chat client. Only
+/// what the history shows with the booking: the name of a deleted account is not.
 async function withReference(spaceId: string, text: string) {
 	const like = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
 	const { ownerUserId, organizationId } = ownerWhere(
@@ -87,6 +87,7 @@ async function withReference(spaceId: string, text: string) {
 			AND p.organizationId <=> ${organizationId ?? null} AND l.code LIKE ${like}`;
 	return Prisma.join(
 		[
+			sql`m.clientName LIKE ${like}`,
 			sql`m.projectId IN (SELECT id FROM Project WHERE name LIKE ${like} OR number LIKE ${like})`,
 			sql`m.receiptId IN (SELECT r.id FROM GoodsReceipt r JOIN PurchaseOrder o ON o.id = r.orderId
 				WHERE o.spaceId = ${spaceId} AND (o.number LIKE ${like}

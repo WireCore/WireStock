@@ -59,6 +59,8 @@ export function fetchClientMetadataResource(url: string | URL) {
 
 export const RESOURCE = `${env.PUBLIC_URL}/mcp`;
 export const SCOPE = 'stock:read offline_access';
+/// What a client asks for that follows the challenge of /mcp.
+export const WRITE_SCOPE = 'stock:read stock:write offline_access';
 
 /// `resetDb`, and the row better-auth writes once per process.
 export async function resetMcp() {
@@ -108,13 +110,15 @@ export function decide(
 	app: FastifyInstance,
 	cookie: string,
 	oauthQuery: string,
-	accept = true
+	accept = true,
+	/// What the page sends with the second choice ticked.
+	write?: unknown
 ) {
 	return app.inject({
 		method: 'POST',
 		url: '/api/auth/oauth2/consent',
 		headers: { cookie, origin: env.PUBLIC_URL },
-		payload: { accept, oauth_query: oauthQuery },
+		payload: { accept, oauth_query: oauthQuery, write },
 	});
 }
 
@@ -123,10 +127,11 @@ export async function codeFor(
 	app: FastifyInstance,
 	cookie: string,
 	challenge: string,
-	over: Record<string, string | undefined> = {}
+	over: Record<string, string | undefined> = {},
+	write?: unknown
 ) {
 	const page = target(await authorize(app, cookie, challenge, over));
-	const res = await decide(app, cookie, page.search.slice(1));
+	const res = await decide(app, cookie, page.search.slice(1), true, write);
 	const code = new URL(
 		res.json<{ url: string }>().url,
 		env.PUBLIC_URL
@@ -188,10 +193,11 @@ export type Tokens = {
 export async function connectChat(
 	app: FastifyInstance,
 	cookie: string,
-	over: Record<string, string> = {}
+	over: Record<string, string> = {},
+	write?: unknown
 ): Promise<Tokens> {
 	const { verifier, challenge } = pkce();
-	const code = await codeFor(app, cookie, challenge, over);
+	const code = await codeFor(app, cookie, challenge, over, write);
 	const res = await exchange(app, code, verifier, over);
 	if (res.statusCode !== 200) {
 		throw new Error(`no tokens: ${res.statusCode} ${res.body}`);

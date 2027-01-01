@@ -913,6 +913,8 @@ model Movement {
   movedLocation   Location?          @relation("MovementMoved", fields: [movedLocationId], references: [id], onDelete: Cascade)
   expiresOn       DateTime?          @db.Date
   note            String?            @db.VarChar(1000)
+  /// The chat client that booked for the person, as it was called then.
+  clientName      String?            @db.VarChar(64)
   /// Set when booked in a unit: its name and the amount as entered.
   unitName        String?            @db.VarChar(32)
   unitQuantity    Decimal?           @db.Decimal(18, 3)
@@ -1017,6 +1019,8 @@ model ShoppingItem {
   /// `manual` also for automatic lines a person edited.
   source      ShoppingSource @default(manual)
   createdById String         @db.VarChar(64)
+  /// As `Movement.clientName`.
+  clientName  String?        @db.VarChar(64)
   createdAt   DateTime       @default(now())
   checkedAt   DateTime?
   checkedById String?        @db.VarChar(64)
@@ -1474,8 +1478,8 @@ model OauthClientAssertion {
   expiresAt DateTime
 }
 
-/// A tool call of a chat client: which and when, never what was asked. Kept
-/// 30 days.
+/// A tool call of a chat client: which and when, of a write also what
+/// (`CallDetails`), never what was asked of the stock. Kept 30 days.
 model ChatCall {
   id         BigInt   @id @default(autoincrement())
   userId     String
@@ -1483,6 +1487,7 @@ model ChatCall {
   /// At that time; stays when the client is disconnected.
   clientName String   @db.VarChar(255)
   tool       String   @db.VarChar(64)
+  details    Json?
   createdAt  DateTime @default(now())
 
   @@index([userId, createdAt])

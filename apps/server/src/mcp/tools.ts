@@ -117,6 +117,7 @@ export function toolsFor(user: User) {
 			return items.map((item) => ({
 				productId: item.productId,
 				product: item.product.name,
+				locationId: item.locationId,
 				location: pathOf(places, item.locationId).join(' / '),
 				quantity: Number(item.quantity),
 				unit: item.product.baseUnit,

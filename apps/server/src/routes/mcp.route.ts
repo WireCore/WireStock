@@ -5,11 +5,13 @@ import { assertRateLimit } from '../lib/rateLimits.js';
 import { handleMcp } from '../mcp/server.js';
 import {
 	CHAT_SCOPE,
+	CHAT_WRITE_SCOPE,
 	type ChatCaller,
 	chatClientsOf,
 	checkChatToken,
 	clientName,
 	revokeChatClient,
+	setChatWriting,
 } from '../services/ChatClientService.js';
 import { publicUrl } from '../services/InviteService.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
@@ -60,13 +62,22 @@ function askingQuery(query: string) {
 	params.set('prompt', 'consent');
 	params.delete('max_age');
 	if (!params.has('resource')) params.set('resource', publicUrl('/mcp'));
+	// A client that knows it from before can still connect, to read.
+	const scope = params.get('scope');
+	if (scope && !env.MCP_WRITE) params.set('scope', withoutWriting(scope));
 	return params;
 }
 
+const withoutWriting = (scope: string) =>
+	scope
+		.split(' ')
+		.filter((s) => s !== CHAT_WRITE_SCOPE)
+		.join(' ');
+
 const challenge = (error?: string) =>
-	`Bearer resource_metadata="${publicUrl('/.well-known/oauth-protected-resource/mcp')}", scope="${CHAT_SCOPE}"${
-		error ? `, error="${error}"` : ''
-	}`;
+	`Bearer resource_metadata="${publicUrl('/.well-known/oauth-protected-resource/mcp')}", scope="${CHAT_SCOPE}${
+		env.MCP_WRITE ? ` ${CHAT_WRITE_SCOPE}` : ''
+	}"${error ? `, error="${error}"` : ''}`;
 
 /// Programs send no Origin or their own; a page must come from HTTPS or this
 /// instance. No answer carries CORS headers, so no page reads one either.
@@ -175,24 +186,36 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 		);
 	});
 
-	app.post<{ Body: { accept?: unknown; oauth_query?: unknown } | null }>(
-		'/api/auth/oauth2/consent',
-		async (request, reply) => {
-			await requireWebSession(request);
-			const { accept, oauth_query } = request.body ?? {};
-			return relay(
-				reply,
-				await ask(request, '/api/auth/oauth2/consent', {
-					method: 'POST',
-					headers: { 'content-type': 'application/json' },
-					body: JSON.stringify({
-						accept: accept === true,
-						oauth_query,
+	app.post<{
+		Body: {
+			accept?: unknown;
+			oauth_query?: unknown;
+			write?: unknown;
+		} | null;
+	}>('/api/auth/oauth2/consent', async (request, reply) => {
+		await requireWebSession(request);
+		const { accept, oauth_query, write } = request.body ?? {};
+		// Writing is a choice of its own: nothing but a clear yes counts.
+		const asked =
+			typeof oauth_query === 'string'
+				? new URLSearchParams(oauth_query).get('scope')
+				: null;
+		const narrowed = accept === true && write !== true;
+		return relay(
+			reply,
+			await ask(request, '/api/auth/oauth2/consent', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					accept: accept === true,
+					oauth_query,
+					...(narrowed && {
+						scope: withoutWriting(asked ?? CHAT_SCOPE),
 					}),
-				})
-			);
-		}
-	);
+				}),
+			})
+		);
+	});
 
 	app.register((forms) => {
 		forms.addContentTypeParser(
@@ -299,6 +322,22 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 			const name = await clientName(request.query.client_id ?? '');
 			if (name === null) throw new HttpError(404, ErrorCodes.NOT_FOUND);
 			return { name };
+		}
+	);
+
+	/// Giving a right is like allowing the client: only in the web app.
+	app.patch<{ Params: { id: string }; Body: { write?: unknown } | null }>(
+		'/api/v1/chat-clients/:id',
+		async (request, reply) => {
+			const { user } = await requireWebSession(request);
+			const write = request.body?.write;
+			if (typeof write !== 'boolean' || (write && !env.MCP_WRITE)) {
+				throw new HttpError(400, ErrorCodes.VALIDATION);
+			}
+			if (!(await setChatWriting(user.id, request.params.id, write))) {
+				throw new HttpError(404, ErrorCodes.NOT_FOUND);
+			}
+			return reply.status(204).send();
 		}
 	);
 

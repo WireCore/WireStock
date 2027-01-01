@@ -156,6 +156,11 @@ export type BookingInput = {
 	occurredAt?: Date | null;
 	/// The clock of the device when it sent the booking.
 	sentAt?: Date | null;
+	/// Not in the API: the chat client that books for the person.
+	clientName?: string;
+	/// Not in the API: a consume or move that takes more than is there is refused
+	/// (NOT_ENOUGH), not booked as negative stock.
+	onlyInStock?: boolean;
 	/// Not in the API: the receipt of an order that books it.
 	receipt?: {
 		receiptId: string;
@@ -180,7 +185,8 @@ export function serverTime(at?: Date | null, sentAt?: Date | null) {
 	return new Date(Math.max(Date.now() - ago, 0));
 }
 
-const idTaken = () => invalid('Movement id already used for another booking');
+export const ID_TAKEN = 'Movement id already used for another booking';
+const idTaken = () => invalid(ID_TAKEN);
 
 /// The same id booked at the same time in another space.
 async function idUnique<T>(work: Promise<T>): Promise<T> {
@@ -1739,6 +1745,13 @@ export async function bookIn(
 					)
 				: [await withdrawal(tx, source, q, picked)];
 			for (const { row: found, take } of parts.flat()) {
+				// Devices have answers of their own (`assertSerials`).
+				if (
+					input.onlyInStock &&
+					found.lot?.kind !== 'serial' &&
+					take.gt(found.quantity)
+				)
+					invalid('More than is there', 'NOT_ENOUGH');
 				const row = found.id ? found : await rowFor(tx, found);
 				first ??= row;
 				if (to) {
@@ -1782,6 +1795,7 @@ export async function bookIn(
 			toLocationId: into ? at.id : (to?.id ?? null),
 			expiresOn,
 			note,
+			clientName: input.clientName,
 			...unit,
 			userId,
 			occurredAt: input.occurredAt ?? new Date(),

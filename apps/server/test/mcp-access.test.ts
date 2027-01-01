@@ -196,7 +196,11 @@ describe('the settings page', () => {
 			)
 		).not.toContain('geheimnis');
 		const max = await signUpAndSignIn(app, { email: 'max@example.com' });
-		expect(await list(max.cookie)).toEqual({ clients: [], calls: [] });
+		expect(await list(max.cookie)).toEqual({
+			canWrite: true,
+			clients: [],
+			calls: [],
+		});
 	});
 
 	it('revoking ends one client at once, only by its person', async () => {

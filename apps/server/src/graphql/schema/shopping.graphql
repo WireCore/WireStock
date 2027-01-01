@@ -25,6 +25,8 @@ type ShoppingItem {
 	"Automatic lines only: the minimum stock, if one is set."
 	minQuantity: Decimal
 	createdById: ID!
+	"The chat client that added it for the person, see Movement.clientName."
+	clientName: String
 	createdAt: DateTime!
 	checkedAt: DateTime
 	checkedById: ID

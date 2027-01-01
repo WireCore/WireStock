@@ -22,6 +22,9 @@ const LIMITS = {
 	wcpdImage: { max: 300, timeWindow: '1 minute' },
 	/// Calls of one chat client for one person.
 	chat: { max: 120, timeWindow: '1 minute' },
+	/// Bookings and shopping entries of one person through all chat clients, also
+	/// refused ones.
+	chatWrite: { max: 30, timeWindow: '1 minute' },
 	/// Questions to one person; each may fetch a client's description.
 	chatAsk: { max: 10, timeWindow: '1 minute' },
 	/// Callers nobody knows, per address: claude.ai's people share a few.

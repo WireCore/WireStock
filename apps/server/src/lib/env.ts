@@ -92,9 +92,11 @@ export const env = {
 	WEB_DIST: webDist,
 	/// `off` switches the hourly best-before digest off.
 	REMINDERS: process.env.REMINDERS !== 'off',
-	/// Read access for chat clients (`/mcp`) and the sign-in for them; `off`
+	/// Access for chat clients (`/mcp`) and the sign-in for them; `off`
 	/// switches both off, as does a plain http `PUBLIC_URL`.
 	MCP: process.env.MCP !== 'off' && chatPossible,
+	/// `off` leaves chat clients the read access only, whatever people allowed.
+	MCP_WRITE: process.env.MCP_WRITE !== 'off',
 	/// `on` sends push messages to the app through Expo; off by default.
 	EXPO_PUSH: process.env.EXPO_PUSH === 'on',
 	/// Of the Expo account; needed once it demands one for sending.

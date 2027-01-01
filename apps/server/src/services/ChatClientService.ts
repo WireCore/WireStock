@@ -1,14 +1,19 @@
 import { createHash } from 'node:crypto';
 import prisma from '../database.js';
-import type { Prisma } from '../generated/prisma/client.js';
+import type { MovementType, Prisma } from '../generated/prisma/client.js';
 import type { User } from '../graphql/context.js';
+import { env } from '../lib/env.js';
 import { publicUrl } from './InviteService.js';
 import { requiresTwoFactor } from './TwoFactorPolicyService.js';
 
 type Tx = Prisma.TransactionClient;
 
-/// The only right a chat client can get.
+/// What every chat client gets.
 export const CHAT_SCOPE = 'stock:read';
+/// Booking and the shopping list, only when the person says so. The stored
+/// permission (`OauthConsent.scopes`) decides, never what a token once got: so
+/// switching it in the settings works for tokens already issued.
+export const CHAT_WRITE_SCOPE = 'stock:write';
 const DAYS_KEPT = 30;
 
 /// How better-auth stores a token (`storeTokens: 'hashed'`).
@@ -23,8 +28,13 @@ const shown = (name: string | null) =>
 		.trim()
 		.slice(0, 60);
 
+const hostOf = (clientId: string) => URL.parse(clientId)?.host ?? '';
+
 const listOf = (json: string | null) =>
 	JSON.parse(json ?? '[]') as string[] | null;
+
+const allowsWriting = ({ scopes }: { scopes: string }) =>
+	listOf(scopes)?.includes(CHAT_WRITE_SCOPE) ?? false;
 
 /// The person and client behind an access token, read afresh on every call;
 /// null when the token no longer (or never) opens this instance.
@@ -45,23 +55,23 @@ export async function checkChatToken(token: string) {
 	}
 	// The permission is what `endChatClients` removes. A code exchanged only
 	// after that gives a token older than any later permission.
-	const consent = await prisma.oauthConsent.findFirst({
-		where: {
-			userId: row.user.id,
-			clientId: row.clientId,
-			createdAt: { lte: row.createdAt },
-		},
-		select: { id: true },
+	const consents = await prisma.oauthConsent.findMany({
+		where: { userId: row.user.id, clientId: row.clientId },
+		select: { id: true, scopes: true, createdAt: true },
 	});
-	return (
-		consent && {
-			user: row.user as User,
-			clientId: row.clientId,
-			clientName: shown(row.client.name),
-			consentId: consent.id,
-			scopes: listOf(row.scopes) ?? [],
-		}
-	);
+	const consent = consents.find((c) => c.createdAt <= row.createdAt);
+	return consent
+		? {
+				user: row.user as User,
+				clientId: row.clientId,
+				clientName:
+					shown(row.client.name) || hostOf(row.clientId).slice(0, 60),
+				consentId: consent.id,
+				scopes: listOf(row.scopes) ?? [],
+				// Two questions answered at once may leave two rows.
+				canWrite: env.MCP_WRITE && consents.every(allowsWriting),
+			}
+		: null;
 }
 
 export type ChatCaller = NonNullable<
@@ -81,14 +91,37 @@ export async function endChatClients(
 	await tx.oauthRefreshToken.deleteMany({ where });
 }
 
-/// Which tool a client called and when, never what it asked.
-export async function recordCall(caller: ChatCaller, tool: string) {
+/// What a write was about, for the person's list of calls: as far as it was known
+/// when it was refused.
+export type CallDetails = {
+	type?: MovementType;
+	product?: string;
+	quantity?: number;
+	unit?: string;
+	location?: string;
+	toLocation?: string;
+	/// The same call again: nothing more was booked.
+	repeated?: true;
+	/// It was on the list already.
+	exists?: true;
+	/// `READ_ONLY`: without the right to write. `FAILED`: an error in WireStock.
+	refused?: 'READ_ONLY' | 'REFUSED' | 'FAILED';
+};
+
+/// Which tool a client called and when, never what it asked of the stock; with
+/// `details` what it wrote.
+export async function recordCall(
+	caller: ChatCaller,
+	tool: string,
+	details?: CallDetails
+) {
 	const now = new Date();
 	await prisma.chatCall.create({
 		data: {
 			userId: caller.user.id,
 			clientName: caller.clientName,
 			tool,
+			details,
 			createdAt: now,
 		},
 	});
@@ -144,10 +177,13 @@ export async function chatClientsOf(userId: string) {
 		take: 20,
 	});
 	return {
+		/// Whether this instance lets chat clients write at all.
+		canWrite: env.MCP_WRITE,
 		clients: consents.map((c) => ({
 			id: c.id,
 			name: shown(c.client.name),
-			host: URL.parse(c.clientId)?.host ?? '',
+			host: hostOf(c.clientId),
+			write: allowsWriting(c),
 			createdAt: c.createdAt,
 			lastUsedAt: c.lastUsedAt,
 		})),
@@ -155,17 +191,51 @@ export async function chatClientsOf(userId: string) {
 			id: String(c.id),
 			tool: c.tool,
 			client: c.clientName,
+			details: c.details as CallDetails | null,
 			at: c.createdAt,
 		})),
 	};
 }
 
-/// Revokes one client of the person; false when it is none of theirs.
-export async function revokeChatClient(userId: string, consentId: string) {
-	const consent = await prisma.oauthConsent.findFirst({
-		where: { id: consentId, userId },
+const consentOf = (userId: string, id: string) =>
+	prisma.oauthConsent.findFirst({
+		where: { id, userId },
 		select: { clientId: true },
 	});
+
+/// Lets one client of the person write, or only read from now on; false when it
+/// is none of theirs.
+export async function setChatWriting(
+	userId: string,
+	consentId: string,
+	write: boolean
+) {
+	const consent = await consentOf(userId, consentId);
+	if (!consent) return false;
+	const where = { userId, clientId: consent.clientId };
+	await prisma.$transaction(async (tx) => {
+		for (const { id, scopes } of await tx.oauthConsent.findMany({
+			where,
+		})) {
+			const others = (listOf(scopes) ?? []).filter(
+				(s) => s !== CHAT_WRITE_SCOPE
+			);
+			await tx.oauthConsent.updateMany({
+				where: { id },
+				data: {
+					scopes: JSON.stringify(
+						write ? [...others, CHAT_WRITE_SCOPE] : others
+					),
+				},
+			});
+		}
+	});
+	return true;
+}
+
+/// Revokes one client of the person; false when it is none of theirs.
+export async function revokeChatClient(userId: string, consentId: string) {
+	const consent = await consentOf(userId, consentId);
 	if (!consent) return false;
 	await prisma.$transaction((tx) =>
 		endChatClients(tx, [userId], consent.clientId)

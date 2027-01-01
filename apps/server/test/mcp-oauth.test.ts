@@ -58,7 +58,7 @@ describe('discovery', () => {
 		const res = await rpc(app, undefined);
 		expect(res.statusCode).toBe(401);
 		expect(res.headers['www-authenticate']).toBe(
-			`Bearer resource_metadata="${env.PUBLIC_URL}/.well-known/oauth-protected-resource/mcp", scope="stock:read"`
+			`Bearer resource_metadata="${env.PUBLIC_URL}/.well-known/oauth-protected-resource/mcp", scope="stock:read stock:write"`
 		);
 	});
 
@@ -75,7 +75,7 @@ describe('discovery', () => {
 			expect(res.json()).toMatchObject({
 				resource: RESOURCE,
 				authorization_servers: [`${env.PUBLIC_URL}/api/auth`],
-				scopes_supported: ['stock:read'],
+				scopes_supported: ['stock:read', 'stock:write'],
 				bearer_methods_supported: ['header'],
 			});
 			expect(res.body).not.toContain('evil.example');
@@ -94,7 +94,7 @@ describe('discovery', () => {
 			code_challenge_methods_supported: ['S256'],
 			token_endpoint_auth_methods_supported: ['none'],
 			client_id_metadata_document_supported: true,
-			scopes_supported: ['stock:read', 'offline_access'],
+			scopes_supported: ['stock:read', 'stock:write', 'offline_access'],
 		});
 		// Nothing is advertised that is answered with 404.
 		expect(metadata).not.toHaveProperty('registration_endpoint');
@@ -237,7 +237,7 @@ describe('authorize', () => {
 			const { challenge } = pkce();
 			for (const [over, error] of [
 				[{ resource: 'https://other.example/mcp' }, 'invalid_target'],
-				[{ scope: 'stock:read stock:write' }, 'invalid_scope'],
+				[{ scope: 'stock:read stock:delete' }, 'invalid_scope'],
 				[{ scope: 'openid' }, 'invalid_scope'],
 				[{ code_challenge: undefined }, 'invalid_request'],
 				[{ code_challenge_method: 'plain' }, 'invalid_request'],
@@ -588,7 +588,7 @@ describe('/mcp accepts only its own tokens', () => {
 		const res = await rpc(app, access_token);
 		expect(res.statusCode).toBe(403);
 		expect(res.headers['www-authenticate']).toBe(
-			`Bearer resource_metadata="${env.PUBLIC_URL}/.well-known/oauth-protected-resource/mcp", scope="stock:read", error="insufficient_scope"`
+			`Bearer resource_metadata="${env.PUBLIC_URL}/.well-known/oauth-protected-resource/mcp", scope="stock:read stock:write", error="insufficient_scope"`
 		);
 	});
 

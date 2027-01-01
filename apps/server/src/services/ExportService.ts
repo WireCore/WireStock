@@ -298,6 +298,12 @@ const RECEIPT_HEADERS: Record<ExportLocale, string[]> = {
 	en: ['Order', 'Supplier', 'Delivery note'],
 };
 
+/// One more, once a chat client has booked there.
+const CLIENT_HEADER: Record<ExportLocale, string> = {
+	de: 'Chat-Client',
+	en: 'Chat client',
+};
+
 /// More of these, for those who may see prices; of `movements` once one has a
 /// price, of `projects` and `stock` with the module `valuation`.
 export const PRICE_HEADERS: Record<
@@ -517,6 +523,12 @@ export async function exportCsv(args: {
 			take: 1,
 		})) > 0;
 	const withReceipts = kind === 'movements' && (await hasReceipts(spaceId));
+	const withClients =
+		kind === 'movements' &&
+		(await prisma.movement.findFirst({
+			where: { spaceId, clientName: { not: null } },
+			select: { id: true },
+		})) !== null;
 	const withProjects =
 		(kind === 'movements' || kind === 'assignments') &&
 		(await isUsedIn(spaceId));
@@ -589,6 +601,8 @@ export async function exportCsv(args: {
 				...(withProjects
 					? [locale === 'de' ? 'Projekt' : 'Project']
 					: []),
+				// eslint-disable-next-line security/detect-object-injection -- closed union
+				...(withClients ? [CLIENT_HEADER[locale]] : []),
 				// eslint-disable-next-line security/detect-object-injection -- closed unions
 				...((priceColumns && PRICE_HEADERS[locale][kind]) || []),
 				...fieldTitles(
@@ -923,6 +937,7 @@ export async function exportCsv(args: {
 								]
 							: []),
 						...projectCell(m.project),
+						...(withClients ? [m.clientName] : []),
 						...(withPrices ? [f.num(m.unitPrice)] : []),
 					]);
 				}
