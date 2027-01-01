@@ -2,7 +2,6 @@ import { expect, it } from 'vitest';
 import {
 	forgetSpace,
 	groupSpaces,
-	insteadOf,
 	loadContext,
 	loadLastSpace,
 	saveContext,
@@ -27,15 +26,6 @@ it('a space that is gone is forgotten, another one stays', () => {
 	forgetSpace('a', 's1');
 	expect(loadLastSpace('a')).toBeNull();
 	expect(loadLastSpace('b')).toBe('s2');
-});
-
-it('only the lists of the server tell that a space is gone', () => {
-	const spaces = [{ id: 's2' }, { id: 's3' }];
-	expect(insteadOf('s1', { fresh: true, spaces })).toBe('s2');
-	expect(insteadOf('s1', { fresh: true, spaces: [] })).toBeNull();
-	expect(insteadOf('s3', { fresh: true, spaces })).toBeUndefined();
-	// Offline, still loading or failed: the kept lists may be older.
-	expect(insteadOf('s1', { fresh: false, spaces })).toBeUndefined();
 });
 
 it('remembered context per account falls back to personal', () => {

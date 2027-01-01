@@ -117,8 +117,8 @@ waiting bookings survive an app update that comes before the server's.
   Persönlich / organisation). Inside a space the header shows the space and
   the current place; tapping it opens the picker sheet "Bereich und Ort" to
   switch the space or filter the stock by a location.
-- The app opens the last space again (`insteadOf` in `src/lib/context.ts`). When the
-  server's lists come without it, it is forgotten and another one opens with a note, or
+- The app opens the last space again (`src/lib/lostSpace.ts`). When the
+  server says that this space is gone, it is forgotten and another one opens with a note, or
   the empty list; offline it stays. What waits for it is in the settings.
 - A bottom bar with "Bestand", "Scannen" (the accent-coloured centre action,
   opens the full-screen scanner) and "Einkauf" sits under the stock and the

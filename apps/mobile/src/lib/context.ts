@@ -46,18 +46,6 @@ export function forgetSpace(account: string, spaceId: string): void {
 		storage.removeItemSync(spaceKey(account));
 }
 
-/// Which space to open instead of one that the lists of the server do not have
-/// any more, null when there is none. Undefined: it is there, or nobody knows
-/// (`fresh` of `useAllSpaces`).
-export function insteadOf(
-	spaceId: string,
-	{ fresh, spaces }: { fresh: boolean; spaces: { id: string }[] }
-): string | null | undefined {
-	return fresh && !spaces.some((s) => s.id === spaceId)
-		? (spaces[0]?.id ?? null)
-		: undefined;
-}
-
 export const spacesKey = (choice: Choice) => [
 	'spaces',
 	choice.kind === 'organization' ? choice.id : null,

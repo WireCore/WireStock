@@ -5,7 +5,7 @@ import {
 	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
-import { router } from 'expo-router';
+import { router, useNavigation } from 'expo-router';
 import { ChevronRight, House } from 'lucide-react-native';
 import { useEffect, useRef } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
@@ -17,17 +17,13 @@ import { OfflineBanner } from '../../components/stock/OfflineBanner';
 import { ListRow } from '../../components/ui/ListRow';
 import { t, useLocale } from '../../i18n';
 import { useSession } from '../../lib/auth';
-import {
-	forgetSpace,
-	groupSpaces,
-	insteadOf,
-	loadLastSpace,
-} from '../../lib/context';
+import { groupSpaces, loadLastSpace } from '../../lib/context';
+import { watchSpace } from '../../lib/lostSpace';
 import { useMe } from '../../lib/me';
 import { spaceFlags } from '../../lib/nav';
 import { useOnline } from '../../lib/network';
 import { openedByTap } from '../../lib/push';
-import { useAllSpaces, useSpaces } from '../../lib/spaces';
+import { useSpaces } from '../../lib/spaces';
 
 /// Per launch: the remembered space opens once, or another one when it is gone;
 /// going back shows the list.
@@ -44,22 +40,23 @@ export default function Home() {
 	const spaces = useSpaces(context.choice);
 	const muted = useResolveClassNames('text-muted').color as string;
 
-	const all = useAllSpaces(!!account);
-	const last = account && loadLastSpace(account);
-	const instead = last ? insteadOf(last, all) : undefined;
-
+	const navigation = useNavigation();
 	const opened = useRef(false);
 	useEffect(() => {
+		const last = account && loadLastSpace(account);
 		if (reopened || openedByTap() || opened.current || !last) return;
-		if (instead !== undefined) {
+		if (!spaces.data) return;
+		const open = (path: `/space/${string}`) => {
 			opened.current = reopened = true;
-			forgetSpace(account, last);
-			if (instead) router.push(`/space/${instead}?gone=${last}`);
-		} else if (spaces.data?.some((s) => s.id === last)) {
-			opened.current = reopened = true;
-			router.push(`/space/${last}`);
-		}
-	}, [account, last, instead, spaces.data]);
+			router.push(path);
+		};
+		if (spaces.data.some((s) => s.id === last))
+			return open(`/space/${last}`);
+		return watchSpace(account, last, (instead) => {
+			if (instead && navigation.isFocused())
+				open(`/space/${instead}?gone=${last}`);
+		});
+	}, [account, navigation, spaces.data]);
 
 	return (
 		<View className="flex-1">

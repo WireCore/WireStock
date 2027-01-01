@@ -8,9 +8,10 @@ import { useCallback, useEffect } from 'react';
 import { View } from 'react-native';
 import { BottomBar } from '../../../../components/nav/BottomBar';
 import { useSession } from '../../../../lib/auth';
-import { forgetSpace, insteadOf } from '../../../../lib/context';
+import { useCopy } from '../../../../lib/copy';
 import { openedSpace } from '../../../../lib/copySync';
-import { useAllSpaces } from '../../../../lib/spaces';
+import { watchSpace } from '../../../../lib/lostSpace';
+import { useOnline } from '../../../../lib/network';
 
 // The stock is always below shopping and products, also after a direct link.
 export const unstable_settings = { anchor: 'index' };
@@ -21,15 +22,20 @@ export const unstable_settings = { anchor: 'index' };
 export default function SpaceLayout() {
 	const { id } = useLocalSearchParams<{ id: string }>();
 	const account = useSession()?.account ?? null;
-	const instead = insteadOf(id, useAllSpaces(!!account));
+	const online = useOnline();
+	// A sync drops the copy of a space that is gone: ask then, too.
+	const kept = !!useCopy(id);
 	useEffect(() => openedSpace(id), [id]);
 	useFocusEffect(
 		useCallback(() => {
-			if (!account || instead === undefined) return;
-			forgetSpace(account, id);
-			if (instead) router.replace(`/space/${instead}?gone=${id}`);
-			else router.dismissTo('/');
-		}, [account, id, instead])
+			if (!account || !online) return;
+			return watchSpace(account, id, (instead) =>
+				instead
+					? router.replace(`/space/${instead}?gone=${id}`)
+					: router.dismissTo('/')
+			);
+			// eslint-disable-next-line react-hooks/exhaustive-deps -- see `kept`
+		}, [account, id, online, kept])
 	);
 	return (
 		<View className="flex-1 bg-bg">
