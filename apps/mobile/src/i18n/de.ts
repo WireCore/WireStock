@@ -286,6 +286,9 @@ export const de = {
 	'fields.no': 'Nein',
 	'fields.removedChoice': '{name} (entfernt)',
 	'fields.missing': 'Pflichtfeld, noch ohne Wert',
+	'fields.required': 'Pflichtfeld',
+	'fields.numberUnclear':
+		'Unklar, was Tausender und was Nachkommastellen sind. Bitte so schreiben: {example}',
 	'fields.numberInvalid': 'Höchstens 12 Stellen vor und 3 nach dem Komma',
 	'fields.loadFailed':
 		'Die eigenen Felder konnten nicht geladen werden und lassen sich gerade nicht bearbeiten.',

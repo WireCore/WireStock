@@ -7,6 +7,7 @@ import {
 	Select,
 	Spinner,
 	Text,
+	Textarea,
 } from '@wirecore/wirelayer-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
@@ -18,9 +19,12 @@ import { t, useLocale } from '../../i18n';
 import type { CopyProduct, CustomField } from '../../lib/copy';
 import {
 	appliesTo,
+	fieldHint,
 	fieldOptions,
+	numberError,
 	readCustom,
 	savedValue,
+	textEdit,
 	useFields,
 } from '../../lib/customFields';
 import { useOnline } from '../../lib/network';
@@ -102,7 +106,7 @@ function EditFields({
 	noMinimum: boolean;
 	online: boolean;
 }) {
-	useLocale();
+	const locale = useLocale();
 	const bottom = useSafeAreaInsets().bottom;
 	// What the form started with, whatever a sync brings meanwhile.
 	const [shown] = useState(now);
@@ -128,7 +132,8 @@ function EditFields({
 		applying,
 		form.category,
 		product.customFields,
-		custom
+		custom,
+		locale
 	);
 	const tracks =
 		product.tracking !== 'none' ||
@@ -316,18 +321,20 @@ function CustomValue({
 		<Field
 			label={field.name}
 			required={field.required}
-			error={invalid ? t('fields.numberInvalid') : undefined}
-			helperText={
-				field.required && !value?.trim()
-					? t('fields.missing')
-					: undefined
-			}
+			error={invalid ? numberError(value ?? '', locale) : undefined}
+			helperText={fieldHint(field, value)}
 		>
 			{field.type === 'text' ? (
-				<Input
+				<Textarea
 					value={value ?? ''}
-					onChangeText={onChange}
+					onChangeText={(next) => onChange(textEdit(next, saved))}
 					maxLength={1000}
+					autoResize
+					minRows={1}
+					maxRows={6}
+					submitBehavior={
+						saved?.includes('\n') ? 'newline' : 'blurAndSubmit'
+					}
 					size="lg"
 				/>
 			) : field.type === 'number' ? (
@@ -349,7 +356,11 @@ function CustomValue({
 				/>
 			) : field.type === 'date' ? (
 				<DateField
-					label={field.name}
+					label={
+						field.required
+							? `${field.name}, ${t('fields.required')}`
+							: field.name
+					}
 					value={value}
 					onChange={onChange}
 				/>

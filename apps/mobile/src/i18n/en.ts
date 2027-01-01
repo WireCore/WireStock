@@ -276,6 +276,9 @@ export const en: Record<keyof typeof de, string> = {
 	'fields.no': 'No',
 	'fields.removedChoice': '{name} (removed)',
 	'fields.missing': 'Required, still without a value',
+	'fields.required': 'Required',
+	'fields.numberUnclear':
+		'It is not clear what are thousands and what are decimals. Please write it like this: {example}',
 	'fields.numberInvalid':
 		'At most 12 digits before and 3 after the decimal point',
 	'fields.loadFailed':

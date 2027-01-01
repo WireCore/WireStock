@@ -2,10 +2,14 @@ import { describe, expect, it, vi } from 'vitest';
 import {
 	appliesTo,
 	customText,
+	fieldHint,
 	fieldOptions,
+	numberError,
 	readCustom,
 	shownFields,
+	textEdit,
 } from './customFields';
+import { t, type Locale } from '../i18n';
 import type { CustomField } from './copy';
 
 vi.mock('react-native', () => ({ AppState: {} }));
@@ -97,8 +101,18 @@ describe('reading the form', () => {
 		field('hidden', 'text', { categories: ['Dosen'] }),
 		colour,
 	];
-	const read = (form: Record<string, string | null>, category = 'Kabel') =>
-		readCustom(fields, category, saved, new Map(Object.entries(form)));
+	const read = (
+		form: Record<string, string | null>,
+		category = 'Kabel',
+		locale: Locale = 'de'
+	) =>
+		readCustom(
+			fields,
+			category,
+			saved,
+			new Map(Object.entries(form)),
+			locale
+		);
 
 	it('only what was changed, as the server stores it', () => {
 		expect(read({})).toEqual({ values: {}, invalid: [] });
@@ -130,9 +144,7 @@ describe('reading the form', () => {
 	it('refuses a number the server would refuse, where it is shown', () => {
 		for (const size of ['1e3', '1234567890123', '1.2345'])
 			expect(read({ size })).toEqual({ values: {}, invalid: ['size'] });
-		expect(read({ size: '-123456789012.125' }).invalid).toEqual([]);
-		// Nothing is guessed.
-		expect(read({ size: '1.234,5' }).invalid).toEqual(['size']);
+		expect(read({ size: '-123456789012,125' }).invalid).toEqual([]);
 		expect(read({ size: '12 mm' }).invalid).toEqual(['size']);
 	});
 
@@ -145,7 +157,93 @@ describe('reading the form', () => {
 		expect(size('-0')).toBe('0');
 		const saved = [{ fieldId: 'size', value: '2.5' }];
 		expect(
-			readCustom(fields, '', saved, new Map([['size', '2,50']])).values
+			readCustom(fields, '', saved, new Map([['size', '2,50']]), 'de')
+				.values
 		).toEqual({});
 	});
+
+	const sizeIn = (locale: Locale, size: string) => {
+		const { values, invalid } = read({ size }, '', locale);
+		return invalid.length ? null : values['custom:size'];
+	};
+
+	it('a number typed as it is shown is the same number', () => {
+		for (const value of [
+			'0',
+			'7',
+			'-7',
+			'2.5',
+			'0.125',
+			'-0.125',
+			'1.234',
+			'999',
+			'1000',
+			'-1250',
+			'12500',
+			'12500.5',
+			'-1234567.125',
+			'123456789012',
+			'-123456789012.125',
+		])
+			for (const locale of ['de', 'en'] as const) {
+				const shown = customText(
+					field('size', 'number'),
+					value,
+					locale
+				);
+				expect([locale, shown, sizeIn(locale, shown)]).toEqual([
+					locale,
+					shown,
+					value,
+				]);
+				// Below zero also with the minus of typography.
+				expect(sizeIn(locale, shown.replace('-', '\u2212'))).toBe(
+					value
+				);
+			}
+	});
+
+	it('what may separate thousands never becomes a decimal point', () => {
+		expect(sizeIn('de', '12.500')).toBe('12500');
+		expect(sizeIn('en', '12,500')).toBe('12500');
+		expect(sizeIn('de', '12,500')).toBe('12.5');
+		expect(sizeIn('en', '12.500')).toBe('12.5');
+		// The other sign where it can only be the decimal one.
+		expect(sizeIn('de', '-12.50')).toBe('-12.5');
+		expect(sizeIn('en', '12,5')).toBe('12.5');
+		expect(sizeIn('de', '0.125')).toBe('0.125');
+		// Neither one nor the other: asked for, not guessed.
+		for (const [locale, text] of [
+			['de', '1234.500'],
+			['de', '1,234.5'],
+			['de', '012.500'],
+			['en', '1234,500'],
+			['en', '1.234,5'],
+		] as const) {
+			expect([text, sizeIn(locale, text)]).toEqual([text, null]);
+			expect(numberError(text, locale)).toBe(
+				t('fields.numberUnclear', {
+					example: locale === 'de' ? '1.234,5' : '1,234.5',
+				})
+			);
+		}
+		for (const text of ['1.23.4', '12.5000', '1,2,3', '12 mm', '1,']) {
+			expect([text, sizeIn('de', text)]).toEqual([text, null]);
+			expect(numberError(text, 'de')).toBe(t('fields.numberInvalid'));
+		}
+	});
+});
+
+it('says that a field is required, with a value too', () => {
+	const must = field('f', 'text', { required: true });
+	expect(fieldHint(must, 'x')).toBe('Pflichtfeld');
+	expect(fieldHint(must, ' ')).toBe('Pflichtfeld, noch ohne Wert');
+	expect(fieldHint(must, null)).toBe('Pflichtfeld, noch ohne Wert');
+	expect(fieldHint(field('f', 'text'), null)).toBeUndefined();
+});
+
+it('a text gets no line breaks, as on the web, and keeps those it has', () => {
+	expect(textEdit('eins\r\nzwei\n\n drei', null)).toBe('eins zwei drei');
+	expect(textEdit('eins\n', 'eins')).toBe('eins ');
+	expect(textEdit('a\nb\nc', 'a\nb')).toBe('a\nb\nc');
 });

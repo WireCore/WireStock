@@ -113,15 +113,60 @@ export const shownFields = (
 		}))
 		.filter(({ field, value }) => value !== null || field.required);
 
+/// What is under a field. In words, as screen readers do not read the star of
+/// the label.
+export const fieldHint = (
+	{ required }: Pick<CustomField, 'required'>,
+	value: string | null
+) =>
+	required
+		? t(value?.trim() ? 'fields.required' : 'fields.missing')
+		: undefined;
+
+/// The typed or pasted text: on one line, as the field of the web has it. Breaks
+/// the saved value has (the server keeps them) are not taken out.
+export const textEdit = (next: string, saved: string | null) =>
+	saved?.includes('\n') ? next : next.replace(/\s*[\r\n]\s*/g, ' ');
+
 /// Exact in every client, as the server takes it.
 // eslint-disable-next-line security/detect-unsafe-regex -- bounded, no nesting
 const NUMBER = /^-?\d{1,12}(\.\d{1,3})?$/;
+// eslint-disable-next-line security/detect-unsafe-regex -- three digits a step
+const GROUPED = /^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/;
 
-/// A typed number ("-1,5" or "-1.5") as the server stores it, or null.
-function readNumber(typed: string): string | null {
-	const text = typed.replace('\u2212', '-').replace(',', '.');
+/// "1.234,5" to "1,234.5" and back.
+const swap = (text: string) =>
+	text.replace(/[.,]/g, (sign) => (sign === ',' ? '.' : ','));
+/// A number as it is written in English, with or without groups, or null.
+function english(text: string): string | null {
+	const plain = GROUPED.test(text) ? text.replaceAll(',', '') : text;
 	// Not "-0".
-	return NUMBER.test(text) ? String(Number(text) + 0) : null;
+	return NUMBER.test(plain) ? String(Number(plain) + 0) : null;
+}
+const clean = (typed: string) => typed.trim().replace('\u2212', '-');
+
+/// A typed number as the server stores it, or null. It is read as the app shows
+/// it: "12.500" is 12500 in German and 12.5 in English. The other sign is taken
+/// where it cannot separate thousands ("12.5", "0.125").
+function readNumber(typed: string, locale: Locale): string | null {
+	const text = clean(typed);
+	const [own, other] =
+		locale === 'de' ? [swap(text), text] : [text, swap(text)];
+	return (
+		english(own) ??
+		(/^-?(\d+\.\d{1,2}|0\.\d{3})$/.test(other) ? english(other) : null)
+	);
+}
+
+/// Why a typed number is not taken.
+export function numberError(typed: string, locale: Locale): string {
+	const text = clean(typed);
+	// Right in the other language: nobody knows which one was meant.
+	return english(locale === 'de' ? text : swap(text))
+		? t('fields.numberUnclear', {
+				example: new Intl.NumberFormat(locale).format(1234.5),
+			})
+		: t('fields.numberInvalid');
 }
 
 /// The changed values of the form (by field id, null: cleared) as the API takes
@@ -132,7 +177,8 @@ export function readCustom(
 	fields: CustomField[],
 	category: string,
 	saved: CopyProduct['customFields'],
-	form: ReadonlyMap<string, string | null>
+	form: ReadonlyMap<string, string | null>,
+	locale: Locale
 ) {
 	const values: Partial<Record<CustomKey, Value>> = {};
 	const invalid: string[] = [];
@@ -140,7 +186,9 @@ export function readCustom(
 		if (!form.has(field.id) || !appliesTo(field, category)) continue;
 		const typed = form.get(field.id)?.normalize('NFC').trim() || null;
 		const value =
-			typed && field.type === 'number' ? readNumber(typed) : typed;
+			typed && field.type === 'number'
+				? readNumber(typed, locale)
+				: typed;
 		if (typed && !value) invalid.push(field.id);
 		else if (value !== savedValue(saved, field.id))
 			values[`custom:${field.id}`] = value;
