@@ -23,8 +23,8 @@ import { keepAndSync } from './copySync';
 import { countItem } from './counts';
 import { meQuery } from './me';
 import { saveProduct } from './products';
-import { clearCache, persistFor, queryClient } from './queryClient';
-import { queueState } from './queue';
+import { clearCache, PERSISTED, persistFor, queryClient } from './queryClient';
+import { enqueue, MUTATIONS, queueState } from './queue';
 import { addItem, checkItem, markAlmostEmpty } from './shopping';
 import {
 	expiryDaysQuery,
@@ -57,7 +57,11 @@ const schema = buildASTSchema(
 const isPrice = ({ fieldName, parentType }: GraphQLResolveInfo, type: string) =>
 	type === 'Price' ||
 	(type === 'Decimal' &&
-		/price|value|cost/i.test(parentType.name + fieldName));
+		// That one counts devices.
+		parentType.name !== 'DeviceList' &&
+		/price|value|cost|amount|(sum|total)$/i.test(
+			`${parentType.name}.${fieldName}`
+		));
 
 const VALUES: Record<string, unknown> = {
 	Int: 4,
@@ -170,6 +174,14 @@ it("no price is stored on the device, also not a manager's", async () => {
 	);
 	addItem('Space', { name: 'Brot' });
 	markAlmostEmpty('Space', product);
+	// As taking a mark back leaves it.
+	enqueue({
+		id: 'u1',
+		spaceId: 'Space',
+		mutation: 'removeShopping',
+		variables: { id: lines[0]!.id },
+		label: lines[0]!.name,
+	});
 	checkItem('Space', lines[0]!, {
 		movementId: 'm2',
 		locationId: location.id,
@@ -198,7 +210,13 @@ it("no price is stored on the device, also not a manager's", async () => {
 	expect(Object.entries(copy).filter(([, rows]) => !rows.length)).toEqual([
 		['thumb', []],
 	]);
-	expect(new Set(queueState().pending.map((e) => e.mutation)).size).toBe(7);
+	// Neither a query that is kept nor a mutation that can wait: a new one has
+	// to be asked for above.
+	const kept = queryClient.getQueryCache().getAll();
+	expect(new Set(kept.map((q) => q.queryKey[0]))).toEqual(PERSISTED);
+	expect(new Set(queueState().pending.map((e) => e.mutation))).toEqual(
+		new Set(Object.keys(MUTATIONS))
+	);
 	// The cache is written at most once a second.
 	await vi.waitFor(
 		() => expect(store.get('wirestock.cache')).toContain('ShoppingItem'),
@@ -206,11 +224,18 @@ it("no price is stored on the device, also not a manager's", async () => {
 	);
 	expect(JSON.stringify(stored())).not.toContain(PRICE);
 
-	// The test sees one: with a price in the query it would fail.
-	const { data } = await ask(
-		'{ changes(spaceId: "Space") { movements { unitPrice } } }'
-	);
-	queryClient.setQueryData(shoppingKey('Space'), data);
+	// The test sees one, also the sums of an order: with it in a query it would
+	// fail.
+	for (const query of [
+		'changes(spaceId: "Space") { movements { unitPrice } }',
+		'order(spaceId: "Space", id: "PurchaseOrder") { total }',
+		'order(spaceId: "Space", id: "PurchaseOrder") { lines { sum } }',
+	]) {
+		const { data, errors } = await ask(`{ ${query} }`);
+		expect(errors).toBeUndefined();
+		expect(JSON.stringify(data)).toContain(PRICE);
+		queryClient.setQueryData(shoppingKey('Space'), data);
+	}
 	await vi.waitFor(
 		() => expect(JSON.stringify(stored())).toContain(PRICE),
 		3000

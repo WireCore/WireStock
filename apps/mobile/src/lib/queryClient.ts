@@ -31,7 +31,13 @@ const persister = createAsyncStoragePersister({
 
 /// First query-key parts kept on the device. Stock, places and products are
 /// in the offline copy (`copy.ts`).
-const PERSISTED = new Set(['me', 'spaces', 'space', 'shopping', 'settings']);
+export const PERSISTED = new Set([
+	'me',
+	'spaces',
+	'space',
+	'shopping',
+	'settings',
+]);
 
 /// Whether a query is kept on the device.
 export const shouldPersist = (queryKey: readonly unknown[]): boolean =>

@@ -46,7 +46,7 @@ import {
 import { storage } from './storage';
 
 /// The mutations that can wait in the queue, by name.
-const MUTATIONS = {
+export const MUTATIONS = {
 	book: bookDocument,
 	addShopping: addShoppingDocument,
 	checkShopping: checkShoppingDocument,
