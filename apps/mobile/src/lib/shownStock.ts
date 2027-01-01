@@ -11,10 +11,10 @@ import {
 import type { StockFilter } from './context';
 import {
 	copyLocations,
-	copyLots,
 	copyMatches,
 	copyProduct,
 	copyStock,
+	lotFinder,
 	useCopy,
 } from './copy';
 import { syncSpace } from './copySync';
@@ -25,6 +25,7 @@ import {
 	NEW,
 	queueState,
 	useQueue,
+	waitingLotId,
 	withEdits,
 	type QueueEntry,
 	type QueueState,
@@ -45,16 +46,27 @@ type Input = {
 	lotId?: string;
 };
 
-/// The batch of a receipt: the known one, else one that only waits here.
-function lotOf(spaceId: string, productId: string, code: string, input: Input) {
-	const [known] = copyLots(spaceId, { productId, code });
-	const { id, ...lot } = known ?? {
-		id: `${NEW}${code.toLowerCase()}`,
-		code,
-		kind: 'batch' as const,
-		expiresOn: input.expiresOn ?? null,
-	};
-	return { lotId: id, lot };
+/// The receipts with their batches: the known one, else one that only waits here.
+function withLots(
+	spaceId: string,
+	changes: (StockChange & { lotCode?: string })[]
+): StockChange[] {
+	const coded = changes.filter((c) => c.lotCode);
+	if (!coded.length) return changes;
+	const find = lotFinder(
+		spaceId,
+		coded.map((c) => c.product.id)
+	);
+	return changes.map((c) => {
+		if (!c.lotCode) return c;
+		const { id, ...lot } = find(c.product.id, c.lotCode) ?? {
+			id: waitingLotId(c.lotCode),
+			code: c.lotCode,
+			kind: 'batch' as const,
+			expiresOn: c.expiresOn ?? null,
+		};
+		return { ...c, lotId: id, lot };
+	});
 }
 
 /// A row only a waiting booking made; the server does not know it yet.
@@ -62,7 +74,9 @@ export const isNew = (row: { id: string }) => row.id.startsWith(NEW);
 
 /// The change of the stock an entry stands for; null when it has none, or
 /// nothing is known about its product or place.
-function changeOf(entry: QueueEntry): StockChange | null {
+function changeOf(
+	entry: QueueEntry
+): (StockChange & { lotCode?: string }) | null {
 	const variables = entry.variables.input as
 		(Input & { receive?: Omit<Input, 'type'> }) | undefined;
 	const input: Input | undefined =
@@ -74,11 +88,10 @@ function changeOf(entry: QueueEntry): StockChange | null {
 	if (!input) return null;
 	const names = entry.names ?? namesOf(entry.spaceId, input);
 	if (!names) return null;
-	const { quantity, unitFactor, lotCode } = input;
+	const { quantity, unitFactor } = input;
 	return {
 		...input,
 		...names,
-		...(lotCode && lotOf(entry.spaceId, names.product.id, lotCode, input)),
 		id: entry.id,
 		...(quantity && { quantity: String(inBase(quantity, unitFactor)) }),
 	};
@@ -110,7 +123,7 @@ export function withWaiting(
 		.map(changeOf)
 		.filter((c) => c !== null);
 	const booked = changes.length
-		? inOrder(applyBookings(rows, changes))
+		? inOrder(applyBookings(rows, withLots(spaceId, changes)))
 		: rows;
 	const edits = queue.pending.filter((e) => e.mutation === 'updateProduct');
 	if (!edits.length) return booked;

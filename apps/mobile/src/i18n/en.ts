@@ -362,6 +362,12 @@ export const en: Record<keyof typeof de, string> = {
 	'lot.without.batch': 'without a batch',
 	'lot.without.serial': 'without a serial number',
 	'lot.code': 'Batch',
+	'lot.new': 'New batch “{code}”',
+	'lot.typeCode': 'Type in the batch.',
+	'lot.tooLittleOne':
+		'{amount} is missing here. The stock goes below zero and is marked for a check.',
+	'project.backTooMuchOne': 'At most {quantity} is still on the project.',
+	'lot.choosePlaceholder': 'Choose or type a batch',
 	'lot.codeHint': 'It is on the packaging, often after “L”.',
 	'lot.codeNone':
 		'It is on the packaging, often after “L”. Without a batch the amount is marked “check”.',

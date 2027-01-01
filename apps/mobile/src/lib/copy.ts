@@ -447,6 +447,11 @@ export const fold = (text: string) =>
 		.replace(/[\u0300-\u036f]/g, '')
 		.replace(/ß/g, 'ss');
 
+/// A batch or serial number as the server compares them: no case or width, but
+/// accents (utf8mb4_uca1400_as_ci).
+export const foldCode = (code: string) =>
+	code.trim().normalize('NFKC').toLowerCase().replace(/ς/g, 'σ');
+
 /// Inserts or replaces rows in one statement: one call into native code, not
 /// one per row.
 function put(
@@ -955,12 +960,42 @@ export const copyLocations = (spaceId: string): CopyLocation[] =>
 		}))
 		.sort((a, b) => a.name.localeCompare(b.name));
 
+/// The batches and devices of products, or of all, without what became of them.
+const lotNames = (spaceId: string, productIds?: string[]) =>
+	all<Omit<CopyLot, 'status'>>(
+		`SELECT id, productId, kind, code, expiresOn FROM lot
+		WHERE spaceId = ?1 AND (?2 IS NULL OR productId ${IDS.replace('?', '?2')})`,
+		spaceId,
+		productIds ? JSON.stringify(productIds) : null
+	);
+
+/// Finds the batches of these products by their code, as the server does; reads
+/// the copy once.
+export function lotFinder(spaceId: string, productIds: string[]) {
+	const keyOf = (productId: string, code: string) =>
+		`${productId}|${foldCode(code)}`;
+	const lots = new Map(
+		lotNames(spaceId, productIds).map((l) => [
+			keyOf(l.productId, l.code),
+			l,
+		])
+	);
+	return (productId: string, code: string) =>
+		lots.get(keyOf(productId, code));
+}
+
 /// The batches and devices of a space or product, or those with a code, by code.
 export const copyLots = (
 	spaceId: string,
 	{ productId, code }: { productId?: string; code?: string } = {}
-): CopyLot[] =>
-	all<CopyLot>(
+): CopyLot[] => {
+	const ids =
+		code === undefined
+			? null
+			: lotNames(spaceId, productId ? [productId] : undefined)
+					.filter((l) => foldCode(l.code) === foldCode(code))
+					.map((l) => l.id);
+	return all<CopyLot>(
 		`SELECT id, productId, kind, code, expiresOn, CASE
 			WHEN id IN (SELECT lotId FROM stock s
 				WHERE spaceId = ?1 AND CAST(quantity AS REAL) > 0) THEN 'available'
@@ -968,12 +1003,13 @@ export const copyLots = (
 				WHERE spaceId = ?1) THEN 'issued'
 			ELSE 'gone' END AS status
 		FROM lot WHERE spaceId = ?1
-			AND (?2 IS NULL OR productId = ?2) AND (?3 IS NULL OR code = ?3)
+			AND (?2 IS NULL OR productId = ?2) AND (?3 IS NULL OR id ${IDS.replace('?', '?3')})
 		ORDER BY code, id`,
 		spaceId,
 		productId ?? null,
-		code ?? null
+		ids && JSON.stringify(ids)
 	);
+};
 
 /// The custom fields of the catalog in their order.
 export const copyFields = (spaceId: string): CustomField[] =>

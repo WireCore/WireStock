@@ -219,7 +219,8 @@ false)`: at the start, when the app comes to the foreground, when the network
 
 - A batch or project the server refuses (`LOT_DATE`, `NOT_TRACKED`, `MODULE_OFF`,
   `PROJECT_CLOSED`, `PROJECT_GONE`, `NOT_ON_PROJECT`) has its own text and ways on in
-  `src/lib/refusals.ts`: send without it, take the date of the batch, or change it.
+  `src/lib/refusals.ts`: send without it, take the date of the batch, or change it. A
+  refused return can only be stored without the project, as a receipt.
   The entry keeps its id, time and amount (`retryAs`).
 
 ## Batches
@@ -228,7 +229,9 @@ false)`: at the start, when the app comes to the foreground, when the network
   date in the receive sheet, the scan mode and the check-off (`useLot` and `LotFields`).
   A known batch brings its date; another one is explained before sending where the
   copy knows the batch. Without a batch the amount is marked for review. A new batch
-  has a placeholder id (`pending-…`) until its receipt was answered.
+  has a placeholder id (`pending-…`, `waitingLotId`) until its receipt was answered; a
+  booking never names it. Codes are compared as the server does (`foldCode`): no case,
+  but accents.
 - Using shows "Wird entnommen aus" (`forecast` in `src/lib/booking.ts`): the shown stock
   in the order of the server, worked out anew with every amount. It is a forecast, the
   server's answer counts. The booking names no row for "Älteste zuerst", else the batch
@@ -360,7 +363,9 @@ false)`: at the start, when the app comes to the foreground, when the network
 - Batches are counted one by one, without a sum: the unopened goods of a batch as one
   amount (`unopenedOfLot`), opened packs and goods without a batch by their exact row.
   A batch that is not in stock there can be added if it is known. Batches left out are
-  named before saving and stay as they are (`countsByLot`, `rowsToCount`).
+  named before saving and stay as they are (`countsByLot`, `rowsToCount`). What was
+  typed for a batch that only waits goes on under its own id once the copy has it
+  (`withKnownLots`).
 - A recount starts with empty fields; the earlier amount is only a hint, since
   stock may have been booked in between. Row by row every row counted before is
   needed again, as the new count replaces the whole old one; rows nobody counted

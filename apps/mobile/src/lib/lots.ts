@@ -1,7 +1,7 @@
 import { formatShortExpiry } from '@wirestock/client';
 import { t, type Locale } from '../i18n';
 import { inTakingOrder, type LotName, type Row } from './booking';
-import type { CopyLot, CopyProduct } from './copy';
+import { fold, foldCode, type CopyLot, type CopyProduct } from './copy';
 import { NEW } from './queue';
 import { expiryOf } from './stock';
 
@@ -67,9 +67,35 @@ export const lotByCode = <L extends Pick<CopyLot, 'code'>>(
 	lots: L[],
 	code: string
 ): L | undefined => {
-	const clean = code.trim().toLowerCase();
-	return clean ? lots.find((l) => l.code.toLowerCase() === clean) : undefined;
+	const clean = foldCode(code);
+	return clean ? lots.find((l) => foldCode(l.code) === clean) : undefined;
 };
+
+/// What a batch can be chosen from: the one entered (`current`) and the known
+/// ones, or those `search` finds and what was typed as a new one.
+export function codeItems(
+	lots: Pick<CopyLot, 'code'>[],
+	search: string,
+	current: string
+): { value: string; label: string }[] {
+	const typed = search.trim();
+	const item = (code: string) => ({ value: code, label: code });
+	if (!typed)
+		return [
+			...(current ? [item(current)] : []),
+			...lots
+				.filter((l) => foldCode(l.code) !== foldCode(current))
+				.map((l) => item(l.code)),
+		];
+	return [
+		...(lotByCode(lots, typed)
+			? []
+			: [{ value: typed, label: t('lot.new', { code: typed }) }]),
+		...lots
+			.filter((l) => fold(l.code).includes(fold(typed)))
+			.map((l) => item(l.code)),
+	];
+}
 
 /// A batch has one date: a known one brings it, another code gives back what was
 /// there before.
@@ -130,8 +156,10 @@ export function takes(rows: Row[], own: Row, chosen: string): Take[] {
 		if (batch.length && !row.lotId!.startsWith(NEW))
 			add(lotKey(row), batch, { lotId: row.lotId! });
 		if (
-			!batch.length ||
-			(row.id === own.id && (batch.length > 1 || chosen === rowKey(own)))
+			!row.id.startsWith(NEW) &&
+			(!batch.length ||
+				(row.id === own.id &&
+					(batch.length > 1 || chosen === rowKey(own))))
 		)
 			add(rowKey(row), [row], { row });
 	}
@@ -139,11 +167,13 @@ export function takes(rows: Row[], own: Row, chosen: string): Take[] {
 }
 
 /// What is chosen when the withdrawal of a row was tapped: the oldest first when
-/// it is the one that goes first, else that one.
+/// it is the one that goes first, else that one. The server cannot be told about
+/// a row that only waits here.
 export function firstTake(rows: Row[], own: Row): string {
 	const first = inTakingOrder(rows).find((r) => Number(r.quantity) > 0);
-	if (first?.id === own.id) return 'oldest';
-	return isBatch(own) && !rows.some((r) => r !== own && r.lotId === own.lotId)
+	if (first?.id === own.id || own.id.startsWith(NEW)) return 'oldest';
+	return isBatch(own) &&
+		!rows.some((r) => r.id !== own.id && r.lotId === own.lotId)
 		? lotKey(own)
 		: rowKey(own);
 }

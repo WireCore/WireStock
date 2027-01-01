@@ -34,6 +34,7 @@ import {
 	scanToCount,
 	shownCount,
 	typedRows,
+	withKnownLots,
 	type Counted,
 } from './counts';
 import { lotLabel } from './lots';
@@ -1074,6 +1075,69 @@ describe('batches', () => {
 		// Alone it is the count.
 		typed.delete(pile('a'));
 		expect(typedRows(list(found), typed).rows).toHaveLength(1);
+	});
+
+	it('what was typed for a waiting batch stays with it when it is sent', () => {
+		const waiting = rowKey({ lotId: 'pending-kühl|1', pile: true });
+		const known = [...lots, { ...batch('k', null), code: 'KÜHL|1' }];
+		const typed = new Map([
+			[waiting, 2],
+			[pile('a'), 5],
+		]);
+		// Not known yet, and its receipt is gone: still named by its code.
+		expect(withKnownLots(typed, lots)).toEqual(typed);
+		expect(list(undefined, [waiting]).at(-1)).toMatchObject({
+			added: true,
+			lot: { code: 'kühl|1' },
+		});
+		const moved = withKnownLots(typed, known);
+		expect([...moved]).toEqual([
+			[pile('k'), 2],
+			[pile('a'), 5],
+		]);
+		const rows = rowsToCount(
+			here(),
+			at,
+			undefined,
+			[...moved.keys()],
+			known
+		);
+		expect(rows.at(-1)!.lot?.code).toBe('KÜHL|1');
+		expect(typedRows(rows, moved).rows).toMatchObject([
+			{ lotId: 'a', quantity: '5' },
+			{ lotId: 'k', quantity: '2' },
+		]);
+		// Typed for the sent one as well: one row, with the later amount.
+		expect([
+			...withKnownLots(new Map([...typed, [pile('k'), 7]]), known),
+		]).toEqual([
+			[pile('k'), 7],
+			[pile('a'), 5],
+		]);
+		// An empty field of it does not take the amount away.
+		expect(
+			withKnownLots(new Map([...typed, [pile('k'), null]]), known).get(
+				pile('k')
+			)
+		).toBe(2);
+	});
+
+	it('a waiting count of a batch sent meanwhile is counted again in one row', () => {
+		const counted = line('p4', '0', '2', {
+			rows: [
+				{
+					expiresOn: null,
+					openedOn: null,
+					lot: { ...batch('pending-b', null), code: 'b' },
+					expected: '0',
+					counted: '2',
+				},
+			],
+		});
+		expect(
+			list(counted, [pile('b')]).filter((r) => r.lot?.code === 'B')
+		).toMatchObject([{ lotId: 'b', counted: '2' }]);
+		expect(list(counted, [pile('b')])).toHaveLength(4);
 	});
 
 	it('a batch that only waited here goes out with its own id', async () => {

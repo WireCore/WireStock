@@ -64,11 +64,19 @@ export function refusalOf(
 		label: t('refused.withoutLot'),
 		change: (e) => withPatch(e, { lotCode: undefined }, { lot: undefined }),
 	};
-	const withoutProject: Way = {
-		label: t('refused.withoutProject'),
-		change: (e) =>
-			withPatch(e, { projectId: undefined }, { project: undefined }),
-	};
+	// A return names what it was taken as, a receipt must not.
+	const back = b.type === 'receive';
+	const withoutProject: Way = back
+		? { label: t('refused.storeWithout'), change: asReceipt }
+		: {
+				label: t('refused.withoutProject'),
+				change: (e) =>
+					withPatch(
+						e,
+						{ projectId: undefined },
+						{ project: undefined }
+					),
+			};
 	switch (reason) {
 		case 'LOT_DATE':
 			return {
@@ -123,13 +131,14 @@ export function refusalOf(
 						: 'refused.projectGone'
 				),
 				ways: [withoutProject],
-				edit: 'project',
+				// Material is brought back from the project it is on.
+				...(!back && { edit: 'project' as const }),
 				again: reason === 'PROJECT_CLOSED',
 			};
 		case 'NOT_ON_PROJECT':
 			return {
 				text: t('refused.notOnProject'),
-				ways: [{ label: t('refused.storeWithout'), change: asReceipt }],
+				ways: [withoutProject],
 				again: true,
 			};
 		default:

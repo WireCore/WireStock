@@ -374,6 +374,12 @@ export const de = {
 	'lot.without.batch': 'ohne Charge',
 	'lot.without.serial': 'ohne Seriennummer',
 	'lot.code': 'Charge',
+	'lot.new': 'Neue Charge „{code}“',
+	'lot.typeCode': 'Tippe die Charge ein.',
+	'lot.tooLittleOne':
+		'Hier fehlt {amount}. Der Bestand geht ins Minus und wird zum Prüfen markiert.',
+	'project.backTooMuchOne': 'Höchstens {quantity} ist noch auf dem Projekt.',
+	'lot.choosePlaceholder': 'Charge wählen oder eintippen',
 	'lot.codeHint': 'Steht auf der Verpackung, oft hinter „L“.',
 	'lot.codeNone':
 		'Steht auf der Verpackung, oft hinter „L“. Ohne Charge wird die Menge mit „prüfen“ markiert.',

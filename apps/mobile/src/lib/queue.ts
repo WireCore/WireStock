@@ -8,7 +8,8 @@ import type { Booking, Row, RowKey } from './booking';
 import { serverReady, serverUrl } from './config';
 import { productKey, projectKey, settingKey } from './context';
 import {
-	copyLots,
+	foldCode,
+	lotFinder,
 	copyProduct,
 	copySetting,
 	keptSpaces,
@@ -623,19 +624,21 @@ export const mayBeBooked = (spaceId: string): boolean =>
 
 /// The start of the id of a row or batch that the server does not know yet.
 export const NEW = 'pending-';
+/// The id of a batch until its receipt is sent.
+export const waitingLotId = (code: string) => `${NEW}${foldCode(code)}`;
 
 /// A count with the ids of batches that only waited here when it was made: their
 /// receipt went out before it, so the copy has them by now.
 /// shortcut: without a copy, or with the receipt refused, it is refused like a
 /// count of changed stock and has to be made again.
-function withKnownLots(spaceId: string, input: object) {
+function withSentLots(spaceId: string, input: object) {
 	const { productId, rows } = input as {
 		productId: string;
 		rows?: { lotId?: string | null }[];
 	};
+	const find = lotFinder(spaceId, [productId]);
 	const idOf = (waiting: string) => {
-		const code = waiting.slice(NEW.length);
-		const [lot] = copyLots(spaceId, { productId, code });
+		const lot = find(productId, waiting.slice(NEW.length));
 		if (!lot) throw new GqlError('VALIDATION', '', undefined, 'LOT_ROWS');
 		return lot.id;
 	};
@@ -662,7 +665,7 @@ function outgoing({ spaceId, mutation, variables, edit }: QueueEntry) {
 	const sentAt = new Date().toISOString();
 	const input = variables.input as { receive?: object };
 	if (mutation === 'countLine')
-		return { input: { ...withKnownLots(spaceId, input), sentAt } };
+		return { input: { ...withSentLots(spaceId, input), sentAt } };
 	if (mutation === 'book') return { input: { ...input, sentAt } };
 	return mutation === 'checkShopping' && input.receive
 		? { input: { ...input, receive: { ...input.receive, sentAt } } }

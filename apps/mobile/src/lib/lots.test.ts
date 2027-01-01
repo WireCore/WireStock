@@ -25,6 +25,8 @@ import {
 	asksLot,
 	dateConflict,
 	firstTake,
+	codeItems,
+	lotByCode,
 	lotLabel,
 	takes,
 	withCode,
@@ -218,6 +220,41 @@ describe('what a withdrawal takes', () => {
 		expect(shown.find((r) => r.id === 'b1')!.quantity).toBe('-0.5');
 	});
 
+	it('never offers a row that only waits here: the server does not know it', () => {
+		const received = (movementId: string, more: Partial<Booking>) =>
+			book(
+				booking({
+					movementId,
+					location: { id: 'l3', name: 'l3' },
+					...more,
+				}),
+				'de'
+			);
+		received('m1', { expiresOn: '2031-01-01' });
+		received('m2', { lotCode: 'NEU' });
+		// A known batch that is new at this place.
+		received('m3', { lotCode: 'A' });
+		const rows = stockOf('s1').filter((r) => r.location.id === 'l3');
+		expect(rows).toHaveLength(3);
+		for (const own of rows) {
+			const first = firstTake(rows, own);
+			for (const chosen of [first, `row:${own.id}`])
+				expect(takes(rows, own, chosen).map((o) => o.source)).toEqual([
+					{},
+					{ lotId: 'a' },
+				]);
+			expect(takes(rows, own, first).some((o) => o.key === first)).toBe(
+				true
+			);
+		}
+	});
+
+	it('the only row of a batch is the batch, also when it was read again', () => {
+		const read = () => stockOf('s1').filter((r) => r.location.id === 'l1');
+		const own = read().find((r) => r.id === 'a1')!;
+		expect(firstTake(read(), own)).toBe('lot:a');
+	});
+
 	it('offers each batch, the rows without one and the tapped row', () => {
 		const rows = stockOf('s1').filter((r) => r.location.id === 'l1');
 		const by = (id: string) => rows.find((r) => r.id === id)!;
@@ -299,6 +336,39 @@ describe('a receipt with a batch', () => {
 		expect(
 			dateConflict({ code: 'A', expiresOn: null }, known())
 		).toBeUndefined();
+	});
+
+	it('codes are the same as for the server: no case, but accents', () => {
+		const lots = [{ code: 'KÜHL-1' }, { code: 'Ａ②' }, { code: 'ΟΔΟΣ' }];
+		expect(lotByCode(lots, ' kühl-1 ')).toBe(lots[0]);
+		expect(lotByCode(lots, 'ku\u0308hl-1')).toBe(lots[0]);
+		expect(lotByCode(lots, 'KUHL-1')).toBeUndefined();
+		expect(lotByCode(lots, 'a2')).toBe(lots[1]);
+		expect(lotByCode(lots, 'οδοσ')).toBe(lots[2]);
+		// The same batch while it waits, and when the copy knows it.
+		for (const [i, lotCode] of ['Öl-1', 'ÖL-1', 'öl-1'].entries())
+			book(booking({ movementId: `m${i}`, lotCode }), 'de');
+		const shown = () => stockOf('s1').filter((r) => r.lot?.code === 'Öl-1');
+		expect(shown()).toMatchObject([{ quantity: '3' }]);
+		writePages('s1', [
+			page({ lots: [{ ...lot('o', null), code: 'Öl-1' }] }),
+		]);
+		expect(shown()).toMatchObject([{ quantity: '3', lotId: 'o' }]);
+		expect(copyLots('s1', { code: 'öL-1' })).toMatchObject([{ id: 'o' }]);
+	});
+
+	it('offers the known batches and the typed one as a new one', () => {
+		const list = (search: string, current = '') =>
+			codeItems([{ code: 'L-1' }, { code: 'ÖL-2' }], search, current).map(
+				(i) => i.label
+			);
+		expect(list('')).toEqual(['L-1', 'ÖL-2']);
+		expect(list('öl')).toEqual(['Neue Charge „öl“', 'ÖL-2']);
+		// Known already, whatever the case.
+		expect(list(' l-1 ')).toEqual(['L-1']);
+		// The field shows what was entered before.
+		expect(list('', 'L-9')).toEqual(['L-9', 'L-1', 'ÖL-2']);
+		expect(list('', 'l-1')).toEqual(['l-1', 'ÖL-2']);
 	});
 
 	it('shows at once under its batch, a known one in its row', () => {

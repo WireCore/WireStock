@@ -36,6 +36,23 @@ const project = (id: string, status: 'planned' | 'running' | 'closed') => ({
 /// What the server answers a booking: its refusal, or the rows.
 let refuse: Record<string, unknown> | null;
 let sent: Record<string, unknown>[];
+/// What the server's StockService wants of a booking with a batch or project
+/// (`bookStock`, `checked`).
+function isAccepted(input: Record<string, unknown>) {
+	const { type, projectId, lotId, lotCode, stockItemId, openedOn } = input;
+	const receive = type === 'receive';
+	const back = receive && !!projectId;
+	return (
+		(lotId == null || lotCode == null) &&
+		(receive || lotCode == null) &&
+		(!receive || stockItemId == null) &&
+		(projectId == null ||
+			(projectId && type === 'consume') ||
+			(back && input.productId && lotCode == null)) &&
+		(back || input.takenFromSpaceId == null) &&
+		(openedOn == null || type === 'open' || back)
+	);
+}
 const answer = async (_url: string, init: RequestInit) => {
 	const { query, variables } = JSON.parse(init.body as string) as {
 		query: string;
@@ -43,7 +60,10 @@ const answer = async (_url: string, init: RequestInit) => {
 	};
 	if (/AppBook|AppCheckShopping/.test(query)) {
 		sent.push(variables.input);
-		if (!refuse)
+		const booked: Record<string, unknown> = variables.input.receive
+			? { type: 'receive', ...variables.input.receive }
+			: variables.input;
+		if (!refuse && isAccepted(booked))
 			return Response.json({
 				data: {
 					book: { stockItems: [] },
@@ -189,6 +209,7 @@ describe('what the server refused', () => {
 			expect(ways(e)).toEqual(['Ohne Charge senden']);
 			retryAs(e.id, refusalOf(e, 'de')!.ways[0]!.change);
 			await flush();
+			expect(queueState().failed).toEqual([]);
 			expect(sent.at(-1)).toMatchObject({ quantity: '5' });
 			expect(sent.at(-1)).not.toHaveProperty('lotCode');
 		}
@@ -208,28 +229,36 @@ describe('what the server refused', () => {
 				queueState().pending[0]?.names ?? { project: undefined }
 			).not.toMatchObject({ project: site });
 			await flush();
+			expect(queueState().failed).toEqual([]);
 			expect(sent.at(-1)).toMatchObject({ lotId: 'a', quantity: '5' });
 			expect(sent.at(-1)).not.toHaveProperty('projectId');
 		}
 	);
 
-	it('too much brought back: into the stock without the project', async () => {
-		const e = await refused(
-			{ type: 'receive', ...returnOf(part), project: site },
-			{ reason: 'NOT_ON_PROJECT' }
-		);
-		retryAs(e.id, refusalOf(e, 'de')!.ways[0]!.change);
-		await flush();
-		const last = sent.at(-1)!;
-		expect(last).toMatchObject({ lotCode: 'A', quantity: '5' });
-		for (const key of [
-			'projectId',
-			'takenFromSpaceId',
-			'openedOn',
-			'lotId',
-		])
-			expect(last).not.toHaveProperty(key);
-	});
+	it.each(['NOT_ON_PROJECT', 'PROJECT_GONE', 'PROJECT_CLOSED', 'MODULE_OFF'])(
+		'%s for a return: into the stock without the project',
+		async (reason) => {
+			const e = await refused(
+				{ type: 'receive', ...returnOf(part), project: site },
+				{ reason }
+			);
+			expect(ways(e)).toEqual(['Ohne Projekt einlagern']);
+			// It is not on any other project.
+			expect(refusalOf(e, 'de')!.edit).toBeUndefined();
+			retryAs(e.id, refusalOf(e, 'de')!.ways[0]!.change);
+			await flush();
+			expect(queueState()).toMatchObject({ pending: [], failed: [] });
+			const last = sent.at(-1)!;
+			expect(last).toMatchObject({ lotCode: 'A', quantity: '5' });
+			for (const key of [
+				'projectId',
+				'takenFromSpaceId',
+				'openedOn',
+				'lotId',
+			])
+				expect(last).not.toHaveProperty(key);
+		}
+	);
 
 	it('a receipt from the shopping list too', async () => {
 		refuse = { code: 'VALIDATION', reason: 'NOT_TRACKED' };

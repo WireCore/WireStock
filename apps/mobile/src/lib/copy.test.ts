@@ -1751,8 +1751,28 @@ it('5,000 products with 10,000 rows of a batch each', async () => {
 		time('lots of a product', () => copyLots('s1', { productId: 'p4999' }))
 	).toHaveLength(2);
 	expect(time('all lots', () => copyLots('s1'))).toHaveLength(10_000);
+	onlineManager.setOnline(false);
+	products.slice(0, 50).forEach((product, i) =>
+		book(
+			{
+				movementId: `w${i}`,
+				spaceId: 's1',
+				type: 'receive',
+				product,
+				location: { id: 'l1', name: 'l1' },
+				quantity: '1',
+				lotCode: i % 2 ? `l-${2 * i}` : `NEU-${i}`,
+			},
+			'de'
+		)
+	);
+	expect(
+		time('waiting', () => stockOf('s1', { productId: 'p1' }))
+	).toHaveLength(3);
 	expect(times.get('write')).toBeLessThan(5000);
 	expect(times.get('search')).toBeLessThan(1000);
+	// Waiting receipts must not each go through all batches.
+	expect(times.get('waiting')).toBeLessThan(100);
 	// Reading them must not go through the stock once per batch.
 	expect(times.get('all lots')).toBeLessThan(1000);
 });

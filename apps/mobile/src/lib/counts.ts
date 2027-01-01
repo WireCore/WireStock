@@ -43,8 +43,10 @@ import {
 	enqueue,
 	flush,
 	isMine,
+	NEW,
 	queueState,
 	useQueue,
+	waitingLotId,
 	type QueueEntry,
 	type QueueState,
 } from './queue';
@@ -70,6 +72,36 @@ export const rowKey = (r: Partial<RowKey>) =>
 		// The id last: one that only waits here has the code in it.
 		...(r.lotId === undefined ? [] : [r.pile ? 'pile' : '', r.lotId ?? '']),
 	].join('|');
+
+type Lots = (LotName & { id: string })[];
+/// The key of a batch that only waited here with the batch's own id, once the
+/// copy knows it.
+function knownKey(key: string, lots: Lots): string {
+	const at = key.indexOf(NEW);
+	const lot =
+		at >= 0 && lots.find((l) => waitingLotId(l.code) === key.slice(at));
+	return lot ? key.slice(0, at) + lot.id : key;
+}
+
+/// What was typed (by `rowKey`), under the batches the copy knows by now. Typed
+/// for a batch before and after that, the later amount counts.
+export function withKnownLots(
+	typed: ReadonlyMap<string, number | null>,
+	lots: Lots
+): ReadonlyMap<string, number | null> {
+	const moved = new Map<string, number | null>();
+	for (const [key, value] of typed) {
+		const known = knownKey(key, lots);
+		// Under its own id it can only have been typed later.
+		moved.set(
+			known,
+			(key === known ? value : typed.get(known)) ??
+				moved.get(known) ??
+				value
+		);
+	}
+	return moved;
+}
 
 /// How a row of the stock or of a line is counted when the batches are told
 /// apart.
@@ -269,12 +301,12 @@ export function rowsToCount(
 	place: { productId: string; locationId: string },
 	counted?: CountLine,
 	typed: string[] = [],
-	lots?: (LotName & { id: string })[]
+	lots?: Lots
 ) {
 	const keyOf = (r: Row | CountLine['rows'][number]) =>
-		rowKey(
-			lots ? inLot(r) : { expiresOn: r.expiresOn, openedOn: r.openedOn }
-		);
+		lots
+			? knownKey(rowKey(inLot(r)), lots)
+			: rowKey({ expiresOn: r.expiresOn, openedOn: r.openedOn });
 	const before = new Map<string, number>();
 	for (const r of counted?.rows ?? [])
 		if (r.counted != null)
@@ -288,6 +320,11 @@ export function rowsToCount(
 			return lotId && lot ? [[lotId, lot] as const] : [];
 		}),
 	]);
+	/// Its receipt was refused or discarded: the code is all that is left.
+	const waiting = (id: string): LotName | null =>
+		id.startsWith(NEW)
+			? { kind: 'batch', code: id.slice(NEW.length), expiresOn: null }
+			: null;
 	/// Without a date of its own, the dates its batches have.
 	const lotDates = (key: string) =>
 		[
@@ -315,7 +352,9 @@ export function rowsToCount(
 					openedOn: openedOn || null,
 					...(lots && {
 						lotId,
-						lot: (lotId && names.get(lotId)) || null,
+						lot:
+							(lotId && (names.get(lotId) ?? waiting(lotId))) ||
+							null,
 						...(pile && { pile: true as const }),
 						inStock: here.some(
 							(r) => keyOf(r) === key && Number(r.quantity) !== 0
