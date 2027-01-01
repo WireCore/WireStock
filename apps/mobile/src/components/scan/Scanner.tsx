@@ -11,10 +11,13 @@ import type { Source } from '../../lib/labels';
 /// a code is still there.
 export function Scanner({
 	compact,
+	plain,
 	onCode,
 }: {
 	/// A strip above a list instead of the free height.
 	compact?: boolean;
+	/// Without the hint below.
+	plain?: boolean;
 	onCode: (code: string, source: Source) => void;
 }) {
 	const [permission, request] = useCameraPermissions();
@@ -81,7 +84,7 @@ export function Scanner({
 					/>
 				</View>
 			</View>
-			{!compact && (
+			{!compact && !plain && (
 				<Text className="px-4 py-3 text-center">{t('scan.hint')}</Text>
 			)}
 		</View>

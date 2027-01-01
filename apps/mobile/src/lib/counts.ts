@@ -42,7 +42,9 @@ import {
 	targetNotice,
 	type Notice,
 	type Source,
+	readSerial,
 } from './labels';
+import { findDevice } from './devices';
 import { byCode } from './lots';
 import { canCreate } from './products';
 import { queryClient } from './queryClient';
@@ -54,6 +56,7 @@ import {
 	NEW,
 	queueState,
 	useQueue,
+	waitingCode,
 	waitingLotId,
 	type QueueEntry,
 	type QueueState,
@@ -86,8 +89,9 @@ type Lots = (LotName & { id: string })[];
 /// copy knows it.
 function knownKey(key: string, lots: Lots): string {
 	const at = key.indexOf(NEW);
-	const lot =
-		at >= 0 && lots.find((l) => waitingLotId(l.code) === key.slice(at));
+	// All are of one product.
+	const code = at >= 0 && waitingCode(key.slice(at));
+	const lot = code !== false && lots.find((l) => foldCode(l.code) === code);
 	return lot ? key.slice(0, at) + lot.id : key;
 }
 
@@ -331,7 +335,7 @@ export function rowsToCount(
 	/// Its receipt was refused or discarded: the code is all that is left.
 	const waiting = (id: string): LotName | null =>
 		id.startsWith(NEW)
-			? { kind: 'batch', code: id.slice(NEW.length), expiresOn: null }
+			? { kind: 'batch', code: waitingCode(id), expiresOn: null }
 			: null;
 	/// Without a date of its own, the dates its batches have.
 	const lotDates = (key: string) =>
@@ -387,7 +391,10 @@ type Seen = { key: string; lot?: LotName | null }[];
 type CountRow = ReturnType<typeof rowsToCount>[number];
 /// Stays the same when a batch that only waited here gets its own id.
 export const fieldKey = (r: RowKey) =>
-	rowKey(r.lot && r.lotId ? { ...r, lotId: waitingLotId(r.lot.code) } : r);
+	// Within one product.
+	rowKey(
+		r.lot && r.lotId ? { ...r, lotId: waitingLotId('', r.lot.code) } : r
+	);
 
 /// With the rows that are new; the same list when there are none.
 export function seenRows(rows: CountRow[], seen: Seen): Seen {
@@ -500,10 +507,10 @@ export function devicesToCount(
 	const device = ({ id, code }: Device) => {
 		const key = foldCode(code);
 		const known = devices.get(key);
-		// The later id: that of the server.
 		const next: CountDevice = {
 			...(known ?? { key, rows: [] }),
-			id,
+			// That of the server, once it has one.
+			id: known && id.startsWith(NEW) ? known.id : id,
 			code,
 		};
 		devices.set(key, next);
@@ -528,11 +535,48 @@ export function devicesToCount(
 			lotId: id,
 			lot,
 		};
-		if (!d.rows.some((r) => rowKey(r) === rowKey(key)))
+		// Not by the id: one counted before may still have the one it waited with.
+		const dates = (r: RowKey) => `${day(r.expiresOn)}|${day(r.openedOn)}`;
+		if (!d.rows.some((r) => dates(r) === dates(key)))
 			d.rows = [...d.rows, key];
 		if (counted !== null) d.found ||= Number(counted) > 0;
 	}
 	return [...devices.values()].sort(byCode);
+}
+
+/// What became of ticked devices while the sheet was open: those the place has
+/// no more, and those somebody has by now. Nothing of it is left out silently.
+export function lostTicks(
+	ticked: ReadonlyMap<string, Device>,
+	devices: CountDevice[],
+	holderOf: (device: Device) => string | undefined
+): { moved: Device[]; issued: (Device & { name: string })[] } {
+	const here = new Set(devices.map((d) => d.key));
+	const moved: Device[] = [];
+	const issued: (Device & { name: string })[] = [];
+	for (const [key, device] of ticked) {
+		const name = holderOf(device);
+		if (name !== undefined) issued.push({ ...device, name });
+		else if (!here.has(key)) moved.push(device);
+	}
+	return { moved, issued };
+}
+
+/// A scan while the devices of a product are counted.
+export function readDevice(
+	spaceId: string,
+	{ id }: { id: string },
+	raw: string,
+	source: Source
+):
+	| { device: Device; problem?: undefined }
+	| { device?: undefined; problem: string } {
+	const read = readSerial(spaceId, raw, source);
+	if (read.problem !== undefined) return { problem: read.problem };
+	const found = findDevice(spaceId, read.code, id);
+	return found
+		? { device: { id: found.id, code: found.code } }
+		: { problem: t('count.deviceNotKnown', { code: read.code }) };
 }
 
 /// What the ticks (by `key`) say of each row: a device is one piece, where it
@@ -545,7 +589,11 @@ export const deviceRows = (
 	devices.flatMap(({ id, code, key, rows }) => {
 		const quantity = ticked.has(key) ? '1' : '0';
 		if (rows.length)
-			return rows.map((r, i) => ({ ...r, quantity: i ? '0' : quantity }));
+			return rows.map((r, i) => ({
+				...r,
+				lotId: id,
+				quantity: i ? '0' : quantity,
+			}));
 		return ticked.has(key)
 			? [
 					{

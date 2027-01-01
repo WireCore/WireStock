@@ -296,7 +296,7 @@ function countDevice(
 	const known = list.lines.find(
 		(l) => l.product?.id === product.id && l.serials && !l.unit && !l.gone
 	);
-	const { list: serials, problem } = addSerials(known?.serials ?? [], code);
+	const { list: serials, problem } = addSerials(known?.serials ?? [], [code]);
 	if (problem) return notice({ text: problem });
 	const line: ScanLine = {
 		id: newMovementId(),

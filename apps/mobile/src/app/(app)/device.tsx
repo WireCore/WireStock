@@ -142,9 +142,6 @@ export default function DeviceScreen() {
 					</Pressable>
 				)}
 				<QueueStatus spaceId={spaceId} />
-				{device?.waiting && (
-					<Alert status="info">{t('device.waiting')}</Alert>
-				)}
 				{facts.some(([, value]) => value) && (
 					<View className="rounded-[14px] border border-line px-4">
 						{facts.map(

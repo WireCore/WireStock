@@ -25,6 +25,8 @@ import {
 	deviceRows,
 	devicesToCount,
 	goodsToCount,
+	lostTicks,
+	readDevice,
 	countRefusal,
 	inPlace,
 	seenRows,
@@ -1085,7 +1087,10 @@ describe('batches', () => {
 	});
 
 	it('what was typed for a waiting batch stays with it when it is sent', () => {
-		const waiting = rowKey({ lotId: 'pending-kühl|1', pile: true });
+		const waiting = rowKey({
+			lotId: waitingLotId('p2', 'kühl|1'),
+			pile: true,
+		});
 		const known = [...lots, { ...batch('k', null), code: 'KÜHL|1' }];
 		const typed = new Map([
 			[waiting, 2],
@@ -1130,7 +1135,10 @@ describe('batches', () => {
 	});
 
 	it('rows stay where they are while the sheet is open', () => {
-		const waiting = rowKey({ lotId: 'pending-neu', pile: true });
+		const waiting = rowKey({
+			lotId: waitingLotId('p2', 'neu'),
+			pile: true,
+		});
 		const before = list(undefined, [waiting]);
 		// As the receipt had it, before it was refused.
 		before.at(-1)!.lot!.code = 'NEU';
@@ -1168,7 +1176,7 @@ describe('batches', () => {
 				{
 					expiresOn: null,
 					openedOn: null,
-					lot: { ...batch('pending-b', null), code: 'b' },
+					lot: { ...batch(waitingLotId('p2', 'b'), null), code: 'b' },
 					expected: '0',
 					counted: '2',
 				},
@@ -1338,7 +1346,7 @@ describe('devices', () => {
 	});
 
 	it('keep their place and tick when the receipt is sent meanwhile', () => {
-		const waiting = [{ id: waitingLotId('D3'), code: 'D3' }];
+		const waiting = [{ id: waitingLotId('p5', 'D3'), code: 'D3' }];
 		const before = devicesToCount(here(), at, undefined, waiting);
 		const after = devicesToCount(here(), at, undefined, [
 			...waiting,
@@ -1369,5 +1377,43 @@ describe('devices', () => {
 			countOfDevices(devices, new Set(), goods, new Map([[bare, n]]));
 		expect(count(null)!.map((r) => r.quantity)).toEqual(['0', '0']);
 		expect(count(2)!.at(-1)).toMatchObject({ lotId: null, quantity: '2' });
+	});
+
+	it('one counted while its receipt waited is sent once after that', () => {
+		// The count before still has the id it waited with.
+		const line = before([
+			{
+				...counted('d2', '2031-01-01', '1'),
+				lot: { ...number('d2'), id: waitingLotId('p5', 'D2') },
+			},
+		]);
+		const devices = devicesToCount(here(), at, line);
+		expect(
+			deviceRows(devices, new Set(['d2', 'd10'])).map((r) => r.lotId)
+		).toEqual(['d2', 'd10']);
+	});
+
+	it('ticked ones that left the place are named, and those somebody has', () => {
+		const ticked = new Map(
+			['d2', 'd3', 'd10'].map((id) => [
+				id,
+				{ id, code: id.toUpperCase() },
+			])
+		);
+		const holder = ({ id }: { id: string }) =>
+			id === 'd10' ? 'Kim' : undefined;
+		expect(lostTicks(ticked, devicesToCount(here(), at), holder)).toEqual({
+			moved: [{ id: 'd3', code: 'D3' }],
+			issued: [{ id: 'd10', code: 'D10', name: 'Kim' }],
+		});
+		expect(
+			lostTicks(new Map(), devicesToCount(here(), at), holder)
+		).toEqual({ moved: [], issued: [] });
+	});
+
+	it('the next one is read by its number, of this article only', () => {
+		const read = (code: string) => readDevice('s1', drill, code, 'qr');
+		expect(read('d3').device).toEqual({ id: 'd3', code: 'D3' });
+		expect(read('D99').problem).toContain('D99');
 	});
 });

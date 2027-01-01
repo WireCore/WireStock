@@ -89,7 +89,12 @@ export function refusalOf(
 	const b = bookingOf(entry);
 	if (!b || entry.lastError?.code !== 'VALIDATION') return undefined;
 	const { reason, expiresOn } = entry.lastError;
-	const numbers = b.lotCodes ?? entry.names?.devices?.map((d) => d.code);
+	const { devices, lot } = entry.names ?? {};
+	const numbers =
+		b.lotCodes ??
+		devices?.map((d) => d.code) ??
+		// What comes back from a project.
+		(lot?.kind === 'serial' ? [lot.code] : undefined);
 	if (numbers) {
 		const refusal = numbersRefusal(entry, numbers, locale);
 		if (refusal) return refusal;
@@ -190,11 +195,12 @@ export function refusalOf(
 
 /// A return as a receipt of its own: it names a batch by its code, which brings
 /// the date; the one it had goes along for when the batch is refused too. A
-/// device comes back without its number and is marked.
+/// device keeps its number, so that one that is back already is refused.
 function asReceipt(e: QueueEntry): QueueEntry {
 	const lot = e.names?.lot;
 	const date = bookingOf(e)?.expiresOn ?? lot?.expiresOn ?? undefined;
 	const batch = lot?.kind === 'batch';
+	const serial = lot?.kind === 'serial';
 	return withPatch(
 		e,
 		{
@@ -202,8 +208,9 @@ function asReceipt(e: QueueEntry): QueueEntry {
 			takenFromSpaceId: undefined,
 			openedOn: undefined,
 			lotId: undefined,
-			expiresOn: batch ? undefined : date,
+			expiresOn: batch || serial ? undefined : date,
 			...(batch && { lotCode: lot.code }),
+			...(serial && { lotCodes: [lot.code] }),
 		},
 		{
 			project: undefined,
@@ -287,8 +294,9 @@ function numbersRefusal(
 						]
 					: [],
 			again: true,
-			...(numbers.length === 1 &&
-				e.names?.devices && { device: e.names.devices[0]!.id }),
+			...(numbers.length === 1 && {
+				device: e.names?.devices?.[0]?.id ?? bookingOf(e)!.lotId,
+			}),
 		};
 	const withoutNumbers: Way = {
 		label: t('refused.withoutSerials'),

@@ -11,6 +11,7 @@ import { getAccount } from './auth';
 import type { Booking, ProjectName } from './booking';
 import { projectKey } from './context';
 import { copyProjects, useCopy, type CopyProject } from './copy';
+import { syncSpace } from './copySync';
 import { storage } from './storage';
 
 /// The most the server gives at once.
@@ -111,7 +112,8 @@ export const PROJECT_BADGE = {
 /// The planned and running projects, the newest first, from the copy when there
 /// is one; undefined until they are known.
 export function useProjects(spaceId: string, search = '', enabled = true) {
-	const version = useCopy(spaceId)?.version;
+	const copy = useCopy(spaceId);
+	const version = copy?.version;
 	const local = useMemo(
 		() =>
 			version === undefined
@@ -134,7 +136,12 @@ export function useProjects(spaceId: string, search = '', enabled = true) {
 		enabled: enabled && !local,
 		placeholderData: keepPreviousData,
 	});
-	return { data: local ?? query.data, isError: !local && query.isError };
+	return {
+		data: local ?? query.data,
+		isError: !local && query.isError,
+		isRefetching: copy ? copy.syncing : query.isRefetching,
+		refetch: () => void (copy ? syncSpace(spaceId) : query.refetch()),
+	};
 }
 
 /// A project: from the copy, a closed one from the server.

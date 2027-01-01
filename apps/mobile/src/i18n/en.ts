@@ -458,7 +458,7 @@ export const en: Record<keyof typeof de, string> = {
 	'refused.serialElsewhere':
 		'In another space: {codes}. This is only possible there.',
 	'refused.deviceUnsent':
-		'The server does not know {codes} yet. Send the receipt first.',
+		'The server does not know {codes} yet. Send the receipt first. If that was sent already, discard this booking and make it again.',
 	'refused.serialsOff':
 		'Serial numbers are switched off in this space. New ones cannot be created.',
 	'refused.notSerial':
@@ -515,8 +515,6 @@ export const en: Record<keyof typeof de, string> = {
 	'device.noteHint': 'For example damage',
 	'device.backTo': 'Back to',
 	'device.placeGone': 'The old location was deleted. Choose another one.',
-	'device.waiting':
-		'Not sent yet. What is really booked is up to the server.',
 	'device.goneText':
 		'The device is not in stock here. If it is in front of you, receive it again with the same serial number.',
 	'device.goneOffline':
@@ -550,7 +548,6 @@ export const en: Record<keyof typeof de, string> = {
 	'serials.title': 'Serial numbers',
 	'serials.help': 'Scan or type one number per device.',
 	'serials.scan': 'Scan with the camera',
-	'serials.stop': 'Close camera',
 	'serials.type': 'Type a serial number',
 	'serials.add': 'Add',
 	'serials.count': '{count} devices',
@@ -559,7 +556,8 @@ export const en: Record<keyof typeof de, string> = {
 	'serials.missing': 'Please enter at least one serial number.',
 	'serials.twice': 'Already on the list: {codes}.',
 	'serials.tooMany': 'At most {max} serial numbers at once.',
-	'serials.tooLong': 'A serial number has at most {max} characters.',
+	'serials.tooLong':
+		'Too long for a serial number (at most {max} characters): {codes}',
 	'serials.inStock':
 		'Already in stock: {codes}. Take them off the list, or nothing is booked.',
 	'serials.issued':
@@ -572,6 +570,20 @@ export const en: Record<keyof typeof de, string> = {
 	'serials.off':
 		'Serial numbers are switched off in this space. Only known numbers are possible.',
 	'serials.ofCount': '{count} of {all} serial numbers, please complete',
+	'serials.isInStock': 'already in stock',
+	'serials.isIssued': 'handed out',
+	'serials.unsaved': 'The serial numbers you entered will be lost.',
+	'serials.onlyThese': 'Receive only {count}',
+	'sheet.stay': 'Keep editing',
+	'scan.done': 'Done',
+	'count.unsaved': 'What you ticked or entered will be lost.',
+	'count.devicesMoved':
+		'No longer here by the stock: {codes}. Check the list and save again.',
+	'count.devicesNone':
+		'No device was counted. The product is saved with 0 here.',
+	'count.devicesZero': 'Save with 0',
+	'count.devicesOff':
+		'The product is no longer tracked by serial number. Its devices can only be counted once the tracking is switched on again for the product.',
 	'devices.title': 'Devices',
 	'devices.search': 'Search serial number',
 	'devices.none': 'Please tick at least one device.',
@@ -591,6 +603,8 @@ export const en: Record<keyof typeof de, string> = {
 	'count.deviceAdd': 'Found another device',
 	'count.deviceAddHint': 'Only known devices. Receive a new one first.',
 	'count.deviceUnknown': 'No known device matches.',
+	'count.deviceNotKnown':
+		'{code} is no known device of this product. Receive a new one first.',
 	'count.deviceIssued':
 		'{code} is handed out to {name}. Book the return first.',
 	'count.deviceElsewhere':

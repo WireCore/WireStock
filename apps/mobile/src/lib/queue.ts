@@ -25,9 +25,11 @@ import {
 	type CopyProduct,
 } from './copy';
 import {
+	deviceDocument,
 	issueDeviceDocument,
 	returnDeviceDocument,
 	type Assignment,
+	type DeviceAnswer,
 } from './deviceData';
 import { countLineDocument, storeLine, type CountLine } from './countData';
 import {
@@ -651,8 +653,12 @@ export const mayBeBooked = (spaceId: string): boolean =>
 
 /// The start of the id of a row or batch that the server does not know yet.
 export const NEW = 'pending-';
-/// The id of a batch until its receipt is sent.
-export const waitingLotId = (code: string) => `${NEW}${foldCode(code)}`;
+/// The id of a batch or device until its receipt is sent. A code is one of its
+/// product: another may have the same.
+export const waitingLotId = (productId: string, code: string) =>
+	`${NEW}${productId}/${foldCode(code)}`;
+/// The code in such an id.
+export const waitingCode = (id: string) => id.slice(id.indexOf('/') + 1);
 
 /// An input with the ids of batches and devices that only waited here when it was
 /// made: their receipt went out before it, so the copy has them by now.
@@ -679,7 +685,7 @@ function withSentLots(
 	const find = lotFinder(spaceId, [productId]);
 	const idOf = (id: string) => {
 		if (!waits(id)) return id;
-		const lot = find(productId, id.slice(NEW.length));
+		const lot = find(productId, waitingCode(id));
 		if (!lot)
 			throw new GqlError(
 				'VALIDATION',
@@ -768,9 +774,35 @@ function storeRows(spaceId: string, rows: Row[]) {
 	}
 }
 
+/// A device that came back as the server has it: a late return may have left it
+/// nowhere, which its answer does not say. No answer: the return waits on and is
+/// sent again, which books once. Null: the server cannot tell, a sync will.
+async function deviceNow(
+	spaceId: string,
+	{ lot }: Assignment,
+	signal: AbortSignal
+) {
+	try {
+		return (await gql(deviceDocument, { spaceId, lotId: lot.id }, signal))
+			.device;
+	} catch (error) {
+		if (
+			error instanceof GqlError &&
+			error.code !== 'A-AUTH' &&
+			error.code !== 'RATE_LIMIT'
+		)
+			return null;
+		throw error;
+	}
+}
+
 /// Puts a device that went out or came back into the shown lists: out of its row,
-/// or off the list. Where it lies now comes with the next sync.
-function storeAssignment(spaceId: string, a: Assignment) {
+/// or off the list and where it lies `now`.
+function storeAssignment(
+	spaceId: string,
+	a: Assignment,
+	now?: DeviceAnswer['device'] | null
+) {
 	const { lot, product, returnedAt } = a;
 	writeRows(
 		spaceId,
@@ -792,6 +824,11 @@ function storeAssignment(spaceId: string, a: Assignment) {
 				...(returnedAt ? [] : [a]),
 			]
 	);
+	if (now?.stockItem?.spaceId === spaceId)
+		storeRows(spaceId, [now.stockItem]);
+	// Handed out again since.
+	if (now?.assignment?.spaceId === spaceId && !now.assignment.returnedAt)
+		storeAssignment(spaceId, now.assignment);
 }
 
 /// Puts a product or a setting of an answer where the screens read it; a
@@ -996,17 +1033,25 @@ async function send(): Promise<boolean> {
 					}));
 					continue;
 				}
+				const { issueDevice, returnDevice } = answer as Partial<
+					ResultOf<typeof issueDeviceDocument> &
+						ResultOf<typeof returnDeviceDocument>
+				>;
+				const device =
+					returnDevice &&
+					(await deviceNow(
+						entry.spaceId,
+						returnDevice,
+						abort.signal
+					));
 				// Booked now or before (a replay): done either way. The rows and
 				// the entry change in one step, so the shown amount never jumps.
 				if (isMine(entry)) {
 					try {
 						storeRows(entry.spaceId, rowsAfter(answer));
-						const { issueDevice, returnDevice } = answer as Partial<
-							ResultOf<typeof issueDeviceDocument> &
-								ResultOf<typeof returnDeviceDocument>
-						>;
 						const moved = issueDevice ?? returnDevice;
-						if (moved) storeAssignment(entry.spaceId, moved);
+						if (moved)
+							storeAssignment(entry.spaceId, moved, device);
 					} catch {
 						// E.g. a full disk: the entry must go all the same.
 					}

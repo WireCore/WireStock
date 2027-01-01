@@ -472,7 +472,7 @@ export const de = {
 	'refused.serialElsewhere':
 		'In einem anderen Bereich: {codes}. Das geht nur dort.',
 	'refused.deviceUnsent':
-		'Der Server kennt {codes} noch nicht. Sende zuerst den Zugang.',
+		'Der Server kennt {codes} noch nicht. Sende zuerst den Zugang. Ist er schon gesendet, verwirf diese Buchung und mache sie neu.',
 	'refused.serialsOff':
 		'Seriennummern sind in diesem Bereich ausgeschaltet. Neue lassen sich nicht anlegen.',
 	'refused.notSerial':
@@ -530,8 +530,6 @@ export const de = {
 	'device.noteHint': 'Zum Beispiel Schäden',
 	'device.backTo': 'Zurück nach',
 	'device.placeGone': 'Der alte Ort ist gelöscht. Wähle einen anderen.',
-	'device.waiting':
-		'Noch nicht gesendet. Was wirklich gebucht wird, entscheidet der Server.',
 	'device.goneText':
 		'Das Gerät ist hier nicht im Bestand. Liegt es vor dir, lagere es mit derselben Seriennummer neu ein.',
 	'device.goneOffline':
@@ -566,7 +564,6 @@ export const de = {
 	'serials.title': 'Seriennummern',
 	'serials.help': 'Scanne oder tippe eine Nummer pro Gerät.',
 	'serials.scan': 'Mit der Kamera scannen',
-	'serials.stop': 'Kamera schließen',
 	'serials.type': 'Seriennummer eintippen',
 	'serials.add': 'Hinzufügen',
 	'serials.count': '{count} Geräte',
@@ -575,7 +572,8 @@ export const de = {
 	'serials.missing': 'Bitte mindestens eine Seriennummer eingeben.',
 	'serials.twice': 'Schon auf der Liste: {codes}.',
 	'serials.tooMany': 'Höchstens {max} Seriennummern auf einmal.',
-	'serials.tooLong': 'Eine Seriennummer hat höchstens {max} Zeichen.',
+	'serials.tooLong':
+		'Zu lang für eine Seriennummer (höchstens {max} Zeichen): {codes}',
 	'serials.inStock':
 		'Schon im Bestand: {codes}. Nimm sie von der Liste, sonst wird nichts gebucht.',
 	'serials.issued':
@@ -588,6 +586,20 @@ export const de = {
 	'serials.off':
 		'Seriennummern sind in diesem Bereich ausgeschaltet. Nur schon bekannte Nummern gehen.',
 	'serials.ofCount': '{count} von {all} Seriennummern, bitte ergänzen',
+	'serials.isInStock': 'schon im Bestand',
+	'serials.isIssued': 'ausgegeben',
+	'serials.unsaved': 'Die eingegebenen Seriennummern gehen verloren.',
+	'serials.onlyThese': 'Nur {count} einlagern',
+	'sheet.stay': 'Weiter bearbeiten',
+	'scan.done': 'Fertig',
+	'count.unsaved': 'Was du angekreuzt oder eingegeben hast, geht verloren.',
+	'count.devicesMoved':
+		'Laut Bestand nicht mehr hier: {codes}. Prüfe die Liste und speichere noch einmal.',
+	'count.devicesNone':
+		'Kein Gerät gezählt. Der Artikel wird hier mit 0 gespeichert.',
+	'count.devicesZero': 'Mit 0 speichern',
+	'count.devicesOff':
+		'Der Artikel wird nicht mehr nach Seriennummer verfolgt. Seine Geräte lassen sich erst wieder zählen, wenn die Verfolgung am Artikel eingeschaltet ist.',
 	'devices.title': 'Geräte',
 	'devices.search': 'Seriennummer suchen',
 	'devices.none': 'Bitte mindestens ein Gerät ankreuzen.',
@@ -608,6 +620,8 @@ export const de = {
 	'count.deviceAddHint':
 		'Nur bekannte Geräte. Ein neues lagerst du zuerst ein.',
 	'count.deviceUnknown': 'Kein bekanntes Gerät passt.',
+	'count.deviceNotKnown':
+		'{code} ist kein bekanntes Gerät dieses Artikels. Ein neues lagerst du zuerst ein.',
 	'count.deviceIssued':
 		'{code} ist ausgegeben an {name}. Buche zuerst die Rückgabe.',
 	'count.deviceElsewhere':

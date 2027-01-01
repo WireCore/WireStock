@@ -40,10 +40,16 @@ let sent: Record<string, unknown>[];
 /// (`bookStock`, `checked`).
 function isAccepted(input: Record<string, unknown>) {
 	const { type, projectId, lotId, lotCode, stockItemId, openedOn } = input;
+	const serials = input.lotCodes as string[] | undefined;
 	const receive = type === 'receive';
 	const back = receive && !!projectId;
 	return (
 		(lotId == null || lotCode == null) &&
+		(!serials ||
+			(receive &&
+				!back &&
+				lotId == null &&
+				Number(input.quantity) === serials.length)) &&
 		(receive || lotCode == null) &&
 		(!receive || stockItemId == null) &&
 		(projectId == null ||
@@ -288,18 +294,51 @@ describe('what the server refused', () => {
 		}
 	);
 
-	it('a returned device without its number keeps its date', async () => {
+	it('a returned device keeps its number: one that is back is refused', async () => {
+		const serial = {
+			...part,
+			quantity: '1',
+			lot: { ...part.lot, kind: 'serial' as const },
+		};
+		const e = await refused(
+			{
+				type: 'receive',
+				...returnOf(serial),
+				quantity: '1',
+				project: site,
+			},
+			{ reason: 'NOT_ON_PROJECT' }
+		);
+		refuse = {
+			code: 'VALIDATION',
+			reason: 'SERIAL_IN_STOCK',
+			codes: ['A'],
+		};
+		retryAs(e.id, refusalOf(e, 'de')!.ways[0]!.change);
+		await flush();
+		expect(sent.at(-1)).toMatchObject({ lotCodes: ['A'], quantity: '1' });
+		for (const key of ['lotId', 'projectId', 'takenFromSpaceId'])
+			expect(sent.at(-1)).not.toHaveProperty(key);
+		expect(refusalOf(queueState().failed[0]!, 'de')!.text).toContain(
+			'Schon im Bestand: A'
+		);
+	});
+
+	it('the return of a device that is in stock names it', async () => {
 		const serial = {
 			...part,
 			lot: { ...part.lot, kind: 'serial' as const },
 		};
 		const e = await refused(
-			{ type: 'receive', ...returnOf(serial), project: site },
-			{ reason: 'NOT_ON_PROJECT' }
+			{
+				type: 'receive',
+				...returnOf(serial),
+				quantity: '1',
+				project: site,
+			},
+			{ reason: 'SERIAL_ISSUED' }
 		);
-		retryAs(e.id, refusalOf(e, 'de')!.ways[0]!.change);
-		await flush();
-		expect(sent.at(-1)).toMatchObject({ expiresOn: '2031-01-10' });
+		expect(refusalOf(e, 'de')!.text).toContain('Ausgegeben: A');
 	});
 
 	it('a receipt from the shopping list too', async () => {

@@ -10,9 +10,11 @@ import {
 	copyProduct,
 	copyStock,
 	foldCode,
+	readableCopy,
 	useCopy,
 	type CopyAssignment,
 } from './copy';
+import { syncSpace } from './copySync';
 import {
 	assigneesQuery,
 	assignmentsDocument,
@@ -26,6 +28,7 @@ import {
 	NEW,
 	queueState,
 	useQueue,
+	waitingCode,
 	waitingLotId,
 	type QueueEntry,
 } from './queue';
@@ -118,11 +121,14 @@ const serialsOf = (e: QueueEntry) =>
 	input(e)?.lotCodes ?? input(e)?.receive?.lotCodes ?? [];
 
 /// The receipt of a number that waits to be sent.
-function receiptOf(spaceId: string, is: (code: string) => boolean) {
+function receiptOf(
+	spaceId: string,
+	is: (code: string, productId: string) => boolean
+) {
 	for (const e of mine(spaceId)) {
-		const code = serialsOf(e).find(is);
-		if (code !== undefined && e.names)
-			return { code, product: e.names.product };
+		const id = e.names?.product.id;
+		const code = id && serialsOf(e).find((c) => is(c, id));
+		if (code && e.names) return { code, product: e.names.product };
 	}
 	return null;
 }
@@ -136,7 +142,7 @@ function shown(
 	known: CopyAssignment[],
 	queue = queueState()
 ): ShownDevice {
-	const ids = new Set([lot.id, waitingLotId(lot.code)]);
+	const ids = new Set([lot.id, waitingLotId(product.id, lot.code)]);
 	const assignment = assignmentsOf(spaceId, known, queue).find((a) =>
 		ids.has(a.lot.id)
 	);
@@ -166,15 +172,19 @@ export function deviceOf(
 	lotId: string,
 	queue = queueState()
 ): ShownDevice | null {
-	const [lot] = lotId.startsWith(NEW)
-		? copyLots(spaceId, { code: lotId.slice(NEW.length) }).filter(
-				(l) => l.kind === 'serial'
-			)
-		: copyLots(spaceId, { id: lotId });
+	const waits = lotId.startsWith(NEW);
+	const [lot] = copyLots(
+		spaceId,
+		waits ? { code: waitingCode(lotId) } : { id: lotId }
+	).filter(
+		(l) =>
+			l.kind === 'serial' &&
+			(!waits || waitingLotId(l.productId, l.code) === lotId)
+	);
 	if (!lot) {
 		const receipt =
-			lotId.startsWith(NEW) &&
-			receiptOf(spaceId, (code) => waitingLotId(code) === lotId);
+			waits &&
+			receiptOf(spaceId, (code, id) => waitingLotId(id, code) === lotId);
 		if (!receipt) return null;
 		const { code, product } = receipt;
 		return shown(
@@ -187,7 +197,7 @@ export function deviceOf(
 		);
 	}
 	const product = copyProduct(spaceId, lot.productId);
-	if (!product || lot.kind !== 'serial') return null;
+	if (!product) return null;
 	return shown(
 		spaceId,
 		lot,
@@ -200,20 +210,43 @@ export function deviceOf(
 	);
 }
 
-/// The device with a number, as the copy or a waiting receipt has it. Products
-/// may share one: then the one that is here or out comes first.
+/// The device with a number, as the copy or a waiting receipt has it, of any or
+/// one article. Articles may share one: then the one that is here or out comes
+/// first. A copy that is still loading does not know where its devices are.
 export function findDevice(
 	spaceId: string,
-	code: string
+	code: string,
+	productId?: string
 ): (Device & { product: Row['product'] }) | null {
-	const ORDER = { available: 0, issued: 1, gone: 2 };
-	const [lot] = copyLots(spaceId, { code })
-		.filter((l) => l.kind === 'serial')
-		.sort((a, b) => ORDER[a.status] - ORDER[b.status]);
-	const product = lot && copyProduct(spaceId, lot.productId);
+	const known = readableCopy(spaceId)
+		? copyLots(spaceId, { code, productId })
+				.filter((l) => l.kind === 'serial')
+				.map(({ id, code, productId, status }) => ({
+					id,
+					code,
+					productId,
+					rank: ['available', 'issued', 'gone'].indexOf(status),
+				}))
+		: [];
+	const receipt = receiptOf(
+		spaceId,
+		(c, id) =>
+			foldCode(c) === foldCode(code) &&
+			(!productId || id === productId) &&
+			!known.some((l) => l.productId === id)
+	);
+	const [lot] = known.sort((a, b) => a.rank - b.rank);
+	const product =
+		lot &&
+		(!receipt || lot.rank < 2) &&
+		copyProduct(spaceId, lot.productId);
 	if (product) return { id: lot.id, code: lot.code, product };
-	const receipt = receiptOf(spaceId, (c) => foldCode(c) === foldCode(code));
-	return receipt && { ...receipt, id: waitingLotId(receipt.code) };
+	return (
+		receipt && {
+			...receipt,
+			id: waitingLotId(receipt.product.id, receipt.code),
+		}
+	);
 }
 
 /// Days since the return date in the time zone of the space, 0 while it is not
@@ -257,24 +290,24 @@ export function dueOf(
 }
 
 /// Several numbers in one paste or code: one per line or comma.
-const splitCodes = (text: string) =>
+export const splitCodes = (text: string) =>
 	text
 		.split(/[\r\n\t,;]+/)
 		.map((c) => c.trim())
 		.filter(Boolean);
 
-/// The list of a receipt with the numbers of a scan or a paste. `problem` says
-/// what was left out; the same list when nothing came.
+/// The list of a receipt with more numbers: one for a scan, whatever is in it.
+/// `problem` says what was left out; the same list when nothing came.
 export function addSerials(
 	list: string[],
-	text: string
+	more: string[]
 ): { list: string[]; problem?: string } {
 	const known = new Set(list.map(foldCode));
 	const added: string[] = [];
 	const twice: string[] = [];
-	let long = false;
-	for (const code of splitCodes(text)) {
-		if (code.length > MAX_CODE) long = true;
+	const long: string[] = [];
+	for (const code of more.map((c) => c.trim()).filter(Boolean)) {
+		if (code.length > MAX_CODE) long.push(code);
 		else if (known.has(foldCode(code))) twice.push(code);
 		else {
 			known.add(foldCode(code));
@@ -286,8 +319,11 @@ export function addSerials(
 			list,
 			problem: t('serials.tooMany', { max: String(MAX_SERIALS) }),
 		};
-	const problem = long
-		? t('serials.tooLong', { max: String(MAX_CODE) })
+	const problem = long.length
+		? t('serials.tooLong', {
+				codes: long.join(', '),
+				max: String(MAX_CODE),
+			})
 		: twice.length
 			? t('serials.twice', { codes: twice.join(', ') })
 			: undefined;
@@ -485,7 +521,12 @@ export function useAssignments(spaceId: string, enabled = true) {
 			version === undefined ? query.data : copyAssignments(spaceId);
 		return known && assignmentsOf(spaceId, known, queue);
 	}, [version, spaceId, query.data, queue]);
-	return { data, isError: !data && query.isError };
+	return {
+		data,
+		isError: !data && query.isError,
+		isRefetching: copy ? copy.syncing : query.isRefetching,
+		refetch: () => void (copy ? syncSpace(spaceId) : query.refetch()),
+	};
 }
 
 /// Who can get a device; undefined when it was never loaded.

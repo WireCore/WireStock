@@ -8,17 +8,17 @@ import {
 	Text,
 } from '@wirecore/wirelayer-native';
 import { X } from 'lucide-react-native';
-import { useMemo, useRef, useState } from 'react';
-import { Vibration, View } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { View } from 'react-native';
 import { t } from '../../i18n';
 import { useCopy, type CopyProduct } from '../../lib/copy';
-import { addSerials, takenSerials } from '../../lib/devices';
+import { syncSpace } from '../../lib/copySync';
+import { addSerials, splitCodes, takenSerials } from '../../lib/devices';
 import { readSerial, type Source } from '../../lib/labels';
 import { asksSerials } from '../../lib/lots';
 import { useQueue } from '../../lib/queue';
-import { codeGuard } from '../../lib/resolveCode';
 import { useSpace } from '../../lib/spaces';
-import { Scanner } from '../scan/Scanner';
+import { ScanView } from '../scan/ScanView';
 
 type Product = { id: string; tracking?: CopyProduct['tracking'] };
 
@@ -52,6 +52,11 @@ export function useSerials(
 		// eslint-disable-next-line react-hooks/exhaustive-deps -- read anew when the copy or what waits changed
 		[spaceId, productId, codes, version, queue]
 	);
+	// The copy may be old: then it corrects itself.
+	const refused = [...taken.inStock, ...taken.issued].join('\n');
+	useEffect(() => {
+		if (refused) void syncSpace(spaceId);
+	}, [refused, spaceId]);
 	const problemOf = (
 		list: string[],
 		{ inStock, issued }: ReturnType<typeof takenSerials>
@@ -63,14 +68,30 @@ export function useSerials(
 				: list.length
 					? undefined
 					: t('serials.missing');
-	function add(more: string) {
+	function add(more: string[]) {
 		const { list, problem } = addSerials(now.current, more);
 		keep(list);
 		setNote(problem);
 		return { list, problem };
 	}
 	return {
-		spaceId,
+		taken,
+		/// Whether closing would lose a number.
+		changed:
+			asked &&
+			(!!text.trim() || codes.join('\n') !== (initial ?? []).join('\n')),
+		/// One scan is one number. Says why it is not taken, or cannot stay.
+		scan: (raw: string, source: Source): string | undefined => {
+			const read = readSerial(spaceId, raw, source);
+			if (read.problem !== undefined) return read.problem;
+			return (
+				add([read.code]).problem ??
+				problemOf(
+					[read.code],
+					takenSerials(spaceId, productId!, [read.code])
+				)
+			);
+		},
 		/// Whether the product has numbers here.
 		asked,
 		off: asked && !!space && !on,
@@ -82,7 +103,6 @@ export function useSerials(
 		text,
 		setText,
 		note,
-		setNote,
 		add,
 		remove: (code: string) => {
 			setNote(undefined);
@@ -93,9 +113,9 @@ export function useSerials(
 		/// The list with what is still in the field; undefined when it cannot be
 		/// booked. `some`: an empty one will do for now.
 		take: (some = false): string[] | undefined => {
-			const { list, problem } = add(text);
-			if (problem) return undefined;
+			const { list, problem } = add(splitCodes(text));
 			setText('');
+			if (problem) return undefined;
 			return (some && !list.length) ||
 				!problemOf(list, takenSerials(spaceId, productId!, list))
 				? list
@@ -107,7 +127,6 @@ export function useSerials(
 /// Scans or types the numbers one after the other.
 export function SerialFields({
 	serials: {
-		spaceId,
 		off,
 		without,
 		setWithout,
@@ -115,29 +134,25 @@ export function SerialFields({
 		text,
 		setText,
 		note,
-		setNote,
+		taken,
 		add,
+		scan,
 		remove,
 	},
 }: {
 	serials: ReturnType<typeof useSerials>;
 }) {
 	const [scanning, setScanning] = useState(false);
-	const guard = useRef(codeGuard()).current;
-	function onCamera(raw: string, source: Source) {
-		if (!guard(raw)) return;
-		const read = readSerial(spaceId, raw, source);
-		const problem =
-			read.problem === undefined ? add(read.code).problem : read.problem;
-		setNote(problem);
-		// As in the scan mode: a refused one feels different.
-		Vibration.vibrate(problem ? [0, 60, 80, 60] : 60);
-	}
+	const count =
+		codes.length === 1
+			? t('serials.countOne')
+			: t('serials.count', { count: String(codes.length) });
 	function enter() {
 		if (!text.trim()) return;
-		const { list, problem } = add(text);
-		// Left to be corrected when nothing of it was taken.
-		if (!problem || list !== codes) setText('');
+		add(splitCodes(text));
+		// Also when it was not taken, which the note says with the number: a hand
+		// scanner types the next one right behind it.
+		setText('');
 	}
 	return (
 		<>
@@ -148,21 +163,24 @@ export function SerialFields({
 							{t('serials.title')}
 						</Text>
 						<Text variant="muted" accessibilityLiveRegion="polite">
-							{codes.length === 1
-								? t('serials.countOne')
-								: t('serials.count', {
-										count: String(codes.length),
-									})}
+							{count}
 						</Text>
 					</View>
 					{off && <Alert status="warn">{t('serials.off')}</Alert>}
-					{scanning && <Scanner compact onCode={onCamera} />}
+					{scanning && (
+						<ScanView
+							title={t('serials.title')}
+							status={count}
+							onCode={scan}
+							onClose={() => setScanning(false)}
+						/>
+					)}
 					<Button
 						variant="outline"
 						className="min-h-11 self-start"
-						onPress={() => setScanning(!scanning)}
+						onPress={() => setScanning(true)}
 					>
-						{t(scanning ? 'serials.stop' : 'serials.scan')}
+						{t('serials.scan')}
 					</Button>
 					<Field
 						label={t('serials.type')}
@@ -194,7 +212,19 @@ export function SerialFields({
 							key={code}
 							className="min-h-12 flex-row items-center gap-3 border-b border-line"
 						>
-							<Text className="flex-1 font-mono">{code}</Text>
+							<View className="flex-1">
+								<Text className="font-mono">{code}</Text>
+								{(taken.inStock.includes(code) ||
+									taken.issued.includes(code)) && (
+									<Text className="text-[13px] text-danger">
+										{t(
+											taken.issued.includes(code)
+												? 'serials.isIssued'
+												: 'serials.isInStock'
+										)}
+									</Text>
+								)}
+							</View>
 							<IconButton
 								icon={X}
 								label={t('serials.remove', { code })}

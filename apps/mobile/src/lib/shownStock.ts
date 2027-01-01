@@ -25,6 +25,7 @@ import {
 	NEW,
 	queueState,
 	useQueue,
+	waitingCode,
 	waitingLotId,
 	withEdits,
 	type QueueEntry,
@@ -55,7 +56,7 @@ type Change = StockChange & { lotCode?: string; serial?: true };
 function withLots(spaceId: string, changes: Change[]): StockChange[] {
 	const codeOf = (c: Change) =>
 		c.lotCode ??
-		(c.lotId?.startsWith(NEW) ? c.lotId.slice(NEW.length) : undefined);
+		(c.lotId?.startsWith(NEW) ? waitingCode(c.lotId) : undefined);
 	const coded = changes.filter((c) => codeOf(c) !== undefined);
 	if (!coded.length) return changes;
 	const find = lotFinder(
@@ -69,7 +70,7 @@ function withLots(spaceId: string, changes: Change[]): StockChange[] {
 		// Its receipt was sent since, or it still waits.
 		if (!c.lotCode) return known ? { ...c, lotId: known.id } : c;
 		const { id, ...lot } = known ?? {
-			id: waitingLotId(c.lotCode),
+			id: waitingLotId(c.product.id, c.lotCode),
 			code: c.lotCode,
 			kind: c.serial ? ('serial' as const) : ('batch' as const),
 			expiresOn: c.expiresOn ?? null,

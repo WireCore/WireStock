@@ -9,6 +9,7 @@ import {
 	keepSpace,
 	openCopy,
 	writePages,
+	writeRows,
 	type CopyProduct,
 } from './copy';
 import type { Changes } from './copySync';
@@ -25,6 +26,7 @@ import {
 	personItems,
 	returnDevice,
 	sameMember,
+	splitCodes,
 	takenSerials,
 } from './devices';
 import { discard, flush, queueState, retry, retryAs } from './queue';
@@ -117,6 +119,7 @@ type Input = {
 	movementId?: string;
 	assignmentId?: string;
 	lotId?: string;
+	productId?: string;
 	lotIds?: string[];
 	lotCodes?: string[];
 	personName?: string;
@@ -129,6 +132,8 @@ let sent: Sent[];
 /// What the next requests get, in order; null: they pass.
 let refusals: (Record<string, unknown> | 'no net' | null)[];
 let asked: string[];
+/// Where the server has device 2, null: nowhere; undefined: it cannot say.
+let lies: typeof hall | 'no net' | null | undefined;
 /// The id the server gives a received number.
 const idOf = (code: string) => `real-${code.toLowerCase()}`;
 const answer = async (_url: string, init: RequestInit) => {
@@ -139,6 +144,30 @@ const answer = async (_url: string, init: RequestInit) => {
 	const name = /(?:mutation|query) (\w+)/.exec(query)![1]!;
 	asked.push(name);
 	const { input } = variables;
+	if (name === 'AppDevice' && lies !== undefined) {
+		if (lies === 'no net') throw new TypeError('Network failed');
+		return Response.json({
+			data: {
+				device: {
+					status: lies ? 'available' : 'gone',
+					lot: { ...lot(2) },
+					product: drill,
+					stockItem: lies && {
+						...inStock(2),
+						id: 'new',
+						spaceId: 's1',
+						lotId: 'd2',
+						lot: { kind: 'serial', code: 'SN-2', expiresOn: null },
+						product: drill,
+						location: lies,
+						updatedAt: '2031-01-12T08:00:00.000Z',
+					},
+					assignment: null,
+				},
+				lotTrace: { steps: [] },
+			},
+		});
+	}
 	if (!input)
 		return Response.json({
 			errors: [{ message: 'no', extensions: { code: 'INTERNAL' } }],
@@ -178,7 +207,7 @@ const answer = async (_url: string, init: RequestInit) => {
 					...inStock(code),
 					lotId: idOf(code),
 					lot: { kind: 'serial', code, expiresOn: null },
-					product: drill,
+					product: { ...drill, id: input.productId },
 					location: hall,
 				})),
 			},
@@ -197,6 +226,7 @@ beforeEach(async () => {
 	sent = [];
 	refusals = [];
 	asked = [];
+	lies = undefined;
 	onlineManager.setOnline(true);
 	vi.stubGlobal('fetch', answer);
 	return () => {
@@ -673,6 +703,79 @@ describe('refused, each with a way on', () => {
 	});
 });
 
+describe('after the answer to a return, without a sync', () => {
+	it('the device lies where the server put it', async () => {
+		lies = van;
+		giveBack('b2', 'd2');
+		await flush();
+		expect(queueState().pending).toEqual([]);
+		expect(deviceOf('s1', 'd2')).toMatchObject({
+			status: 'available',
+			row: { location: van },
+			waiting: false,
+		});
+		expect(takenSerials('s1', 'p1', ['SN-2']).inStock).toEqual(['SN-2']);
+	});
+
+	it('or nowhere, when the server says so', async () => {
+		lies = null;
+		giveBack('b2', 'd2');
+		await flush();
+		expect(queueState().pending).toEqual([]);
+		expect(status('d2')).toBe('gone');
+	});
+
+	it('the network drops right then: it waits on, and is booked once', async () => {
+		lies = 'no net';
+		giveBack('b2', 'd2');
+		await flush();
+		expect(deviceOf('s1', 'd2')).toMatchObject({
+			status: 'available',
+			waiting: true,
+		});
+		lies = hall;
+		await flush();
+		const ids = sent
+			.filter((s) => s.name === 'AppReturnDevice')
+			.map((s) => s.input.movementId);
+		expect(ids).toEqual(['b2', 'b2']);
+		expect(queueState()).toMatchObject({ pending: [], failed: [] });
+		expect(deviceOf('s1', 'd2')).toMatchObject({
+			status: 'available',
+			waiting: false,
+		});
+	});
+});
+
+describe('two articles with the same number', () => {
+	const saw = { ...drill, id: 'p2', name: 'Säge', codes: [] };
+	const both = (serial: string) => {
+		writePages('s1', [page({ products: [drill, saw] })]);
+		noNet();
+		booking({ product: saw, serials: [serial] });
+		return stockOf('s1').find((r) => r.product.id === 'p2')!.lotId!;
+	};
+
+	it('the one that waits has its own page, and its own id when it is sent', async () => {
+		const waiting = both('SN-1');
+		expect(deviceOf('s1', waiting)).toMatchObject({
+			product: { name: 'Säge' },
+			waiting: true,
+		});
+		issue('i1', waiting);
+		expect(status('d1')).toBe('available');
+		await withNet();
+		expect(sent.at(-1)!.input.lotId).toBe('real-sn-1');
+	});
+
+	it('one that is gone does not lie where the other came in', () => {
+		const waiting = both('SN-3');
+		expect(status('d3')).toBe('gone');
+		// The one that is here comes first.
+		expect(findDevice('s1', 'SN-3')!.id).toBe(waiting);
+	});
+});
+
 it('after a late return the device is what the server says, also not in stock', async () => {
 	giveBack('b2', 'd2');
 	await flush();
@@ -721,6 +824,15 @@ describe('a scanned number', () => {
 		expect(findDevice('s1', 'SN-1')!.id).toBe('d1');
 	});
 
+	it('a copy that is still loading says nothing about it', async () => {
+		dropSpace('s1', false);
+		keepSpace('s1');
+		writeRows('s1', { products: [drill], lots: [lot(1)] });
+		expect(await resolveCode('s1', 'SN-1', false, never)).toEqual({
+			kind: 'offline',
+		});
+	});
+
 	it('unknown here is asked for, and offline it is not called unknown', async () => {
 		expect(await resolveCode('s1', 'SN-77', false, never)).toEqual({
 			kind: 'offline',
@@ -746,23 +858,25 @@ describe('a scanned number', () => {
 
 describe('the list of a receipt', () => {
 	it('takes one number after the other and names one that is there', () => {
-		const first = addSerials([], ' SN-8 ');
+		const first = addSerials([], [' SN-8 ']);
 		expect(first).toEqual({ list: ['SN-8'] });
-		const twice = addSerials(first.list, 'sn-8');
+		const twice = addSerials(first.list, ['sn-8']);
 		expect(twice.list).toEqual(['SN-8']);
 		expect(twice.problem).toContain('sn-8');
-		expect(addSerials(['SN-8'], 'SN-9\nSN-10, SN-8').list).toEqual([
-			'SN-8',
-			'SN-9',
-			'SN-10',
-		]);
+		expect(
+			addSerials(['SN-8'], splitCodes('SN-9\nSN-10, SN-8')).list
+		).toEqual(['SN-8', 'SN-9', 'SN-10']);
+	});
+
+	it('what the camera read is one number, whatever is in it', () => {
+		expect(addSerials([], ['X200;4711,B']).list).toEqual(['X200;4711,B']);
 	});
 
 	it('no more and no longer ones than the server takes', () => {
 		const many = Array.from({ length: 200 }, (_, i) => `N${i}`);
-		expect(addSerials(many, 'X').list).toBe(many);
-		expect(addSerials(many, 'X').problem).toContain('200');
-		expect(addSerials([], 'x'.repeat(65))).toMatchObject({
+		expect(addSerials(many, ['X']).list).toBe(many);
+		expect(addSerials(many, ['X']).problem).toContain('200');
+		expect(addSerials([], ['x'.repeat(65)])).toMatchObject({
 			list: [],
 			problem: anyText,
 		});
