@@ -1,0 +1,221 @@
+import { onlineManager } from '@tanstack/react-query';
+import { openDatabaseSync } from 'expo-sqlite';
+import {
+	buildASTSchema,
+	graphql,
+	isEnumType,
+	isListType,
+	isLeafType,
+	getNullableType,
+	parse,
+	type GraphQLOutputType,
+	type GraphQLResolveInfo,
+} from 'graphql';
+import { readdirSync, readFileSync } from 'node:fs';
+import { expect, it, vi } from 'vitest';
+import { gql } from './api';
+import { setAccount, setToken } from './auth';
+import { book } from './booking';
+import { confirmServer, setServerUrl } from './config';
+import { shoppingKey } from './context';
+import { copyProduct, copySetting, copyStock, openCopy } from './copy';
+import { keepAndSync } from './copySync';
+import { countItem } from './counts';
+import { meQuery } from './me';
+import { saveProduct } from './products';
+import { clearCache, persistFor, queryClient } from './queryClient';
+import { queueState } from './queue';
+import { addItem, checkItem, markAlmostEmpty } from './shopping';
+import {
+	expiryDaysQuery,
+	shoppingDocument,
+	spaceDocument,
+	spaceKey,
+	spacesQuery,
+} from './spaces';
+
+vi.mock('react-native', () => ({ AppState: {} }));
+
+const store = (globalThis as unknown as { deviceStore: Map<string, string> })
+	.deviceStore;
+
+// The schema of the server, whose every price is this one: as if the person
+// were a manager who may see them all.
+const PRICE = '98765.4321';
+const SDL = new URL('../../../server/src/graphql/schema/', import.meta.url);
+const schema = buildASTSchema(
+	parse(
+		// eslint-disable-next-line security/detect-non-literal-fs-filename -- a fixed folder
+		readdirSync(SDL)
+			.filter((file) => file.endsWith('.graphql'))
+			// eslint-disable-next-line security/detect-non-literal-fs-filename -- the files of it
+			.map((file) => readFileSync(new URL(file, SDL), 'utf8'))
+			.join('\n')
+	)
+);
+
+const isPrice = ({ fieldName, parentType }: GraphQLResolveInfo, type: string) =>
+	type === 'Price' ||
+	(type === 'Decimal' &&
+		/price|value|cost/i.test(parentType.name + fieldName));
+
+const VALUES: Record<string, unknown> = {
+	Int: 4,
+	Float: 4,
+	Decimal: '4',
+	DateTime: '2026-12-30T10:00:00.000Z',
+	Date: '2031-01-01',
+};
+
+/// One of everything: each field has a value and each list one entry.
+function answer(type: GraphQLOutputType, info: GraphQLResolveInfo): unknown {
+	const bare = getNullableType(type);
+	if (isListType(bare)) return [answer(bare.ofType, info)];
+	if (!isLeafType(bare)) return {};
+	if (isPrice(info, bare.name)) return PRICE;
+	if (isEnumType(bare)) return bare.getValues()[0]!.value;
+	// Else a sync would never end.
+	if (bare.name === 'Boolean')
+		return !['hasMore', 'reload'].includes(info.fieldName);
+	if (bare.name === 'ID')
+		return info.fieldName === 'id'
+			? info.parentType.name
+			: info.fieldName.replace(/^(.)(.*)Id$/, (_, a: string, b) =>
+					[a.toUpperCase(), b].join('')
+				);
+	return VALUES[bare.name] ?? info.fieldName;
+}
+
+const ask = (source: string, variableValues?: Record<string, unknown>) =>
+	graphql({
+		schema,
+		source,
+		variableValues,
+		fieldResolver: (_source, _args, _context, info) =>
+			answer(info.returnType, info),
+	});
+
+/// All that lies on the device: the tables of the copy and the kv-store with
+/// the query cache and the queue.
+function stored() {
+	const db = openDatabaseSync('wirestock-copy.db');
+	const tables = db.getAllSync<{ name: string }>(
+		"SELECT name FROM sqlite_master WHERE type = 'table'"
+	);
+	return {
+		copy: Object.fromEntries(
+			tables.map(({ name }) => [
+				name,
+				db.getAllSync(`SELECT * FROM ${name}`),
+			])
+		),
+		store: Object.fromEntries(store),
+	};
+}
+
+it("no price is stored on the device, also not a manager's", async () => {
+	setServerUrl('https://stock.example.com');
+	confirmServer('https://stock.example.com');
+	await setToken('t');
+	setAccount('a');
+	openCopy('a');
+	await persistFor('a');
+	vi.stubGlobal(
+		'fetch',
+		vi.fn<typeof globalThis.fetch>(async (_url, init) => {
+			const { query, variables } = JSON.parse(init!.body as string) as {
+				query: string;
+				variables?: Record<string, unknown>;
+			};
+			const result = await ask(query, variables);
+			expect(result.errors).toBeUndefined();
+			return Response.json(result);
+		})
+	);
+
+	// What the app loads and keeps.
+	await keepAndSync('Space');
+	await queryClient.fetchQuery(meQuery);
+	await queryClient.fetchQuery(spacesQuery({ kind: 'personal' }));
+	await queryClient.fetchQuery(expiryDaysQuery);
+	await queryClient.fetchQuery({
+		queryKey: spaceKey('Space'),
+		queryFn: async () => (await gql(spaceDocument, { id: 'Space' })).space,
+	});
+	const lines = await queryClient.fetchQuery({
+		queryKey: shoppingKey('Space'),
+		queryFn: async () =>
+			(await gql(shoppingDocument, { spaceId: 'Space' })).shoppingList,
+	});
+
+	// What waits in the queue, one of each kind.
+	onlineManager.setOnline(false);
+	vi.stubGlobal('fetch', async () => {
+		throw new TypeError('Network failed');
+	});
+	const [row] = copyStock('Space');
+	const product = copyProduct('Space', 'Product')!;
+	const { location } = row!;
+	book(
+		{
+			movementId: 'm1',
+			spaceId: 'Space',
+			type: 'consume',
+			product,
+			location,
+			row,
+			quantity: '1',
+		},
+		'de'
+	);
+	addItem('Space', { name: 'Brot' });
+	markAlmostEmpty('Space', product);
+	checkItem('Space', lines[0]!, {
+		movementId: 'm2',
+		locationId: location.id,
+		quantity: '1',
+	});
+	saveProduct(
+		'Space',
+		{ product, setting: copySetting('Space', 'Product') },
+		{ name: 'Neu', minQuantity: '7' }
+	);
+	countItem(
+		{
+			id: 'c1',
+			spaceId: 'Space',
+			countId: 'k1',
+			product,
+			location,
+			quantity: '3',
+		},
+		[row!],
+		'de'
+	);
+
+	const { copy } = stored();
+	// Nothing was forgotten: each table has its row.
+	expect(Object.entries(copy).filter(([, rows]) => !rows.length)).toEqual([
+		['thumb', []],
+	]);
+	expect(new Set(queueState().pending.map((e) => e.mutation)).size).toBe(7);
+	// The cache is written at most once a second.
+	await vi.waitFor(
+		() => expect(store.get('wirestock.cache')).toContain('ShoppingItem'),
+		3000
+	);
+	expect(JSON.stringify(stored())).not.toContain(PRICE);
+
+	// The test sees one: with a price in the query it would fail.
+	const { data } = await ask(
+		'{ changes(spaceId: "Space") { movements { unitPrice } } }'
+	);
+	queryClient.setQueryData(shoppingKey('Space'), data);
+	await vi.waitFor(
+		() => expect(JSON.stringify(stored())).toContain(PRICE),
+		3000
+	);
+	await clearCache();
+	vi.unstubAllGlobals();
+	onlineManager.setOnline(true);
+});

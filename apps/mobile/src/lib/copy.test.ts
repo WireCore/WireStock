@@ -1631,21 +1631,31 @@ describe('thumbnails', () => {
 	});
 });
 
-it('5,000 products and 10,000 rows', async () => {
+it('5,000 products with 10,000 rows of a batch each', async () => {
 	const words = ['Schraube', 'Dübel', 'Äpfel', 'Kabel', 'Lüsterklemme'];
 	const products = Array.from({ length: 5000 }, (_, i) =>
 		product(`p${i}`, `${words[i % 5]} ${i}`, {
 			manufacturer: 'Würth',
 			category: 'Lager',
 			codes: [String(4_000_000_000_000 + i)],
+			tracking: 'batch',
+			customFields: [{ fieldId: 'f1', value: String(i) }],
 		})
 	);
 	const stockItems = products.flatMap((p, i) =>
 		['l1', 'l2'].map((id) =>
-			row(`r${i}${id}`, p.id, '5', { location: { id } })
+			row(`r${i}${id}`, p.id, '5', {
+				location: { id },
+				lotId: `b${i}${id}`,
+			})
 		)
 	);
-	answers = [first({ products, stockItems }), page({ cursor: 'c2' })];
+	const lots = stockItems.map((r, i) =>
+		lot(r.lotId!, r.product.id, `L-${i}`, {
+			kind: 'batch',
+			expiresOn: '2031-05-01',
+		})
+	);
 	const times = new Map<string, number>();
 	const time = <T>(name: string, work: () => T): T => {
 		const start = performance.now();
@@ -1654,9 +1664,11 @@ it('5,000 products and 10,000 rows', async () => {
 		return result;
 	};
 	keepSpace('s1');
-	time('write', () => writePages('s1', [first({ products, stockItems })]));
+	time('write', () =>
+		writePages('s1', [first({ products, stockItems, lots })])
+	);
 	time('write again', () =>
-		writePages('s1', [first({ products, stockItems })])
+		writePages('s1', [first({ products, stockItems, lots })])
 	);
 	expect(time('read', () => stockOf('s1'))).toHaveLength(10_000);
 	expect(
@@ -1668,6 +1680,15 @@ it('5,000 products and 10,000 rows', async () => {
 	expect(
 		time('code', () => copyCode('s1', '4000000004999'))?.product.id
 	).toBe('p4999');
+	expect(time('lot', () => copyLots('s1', { code: 'l-9999' }))).toMatchObject(
+		[{ productId: 'p4999', status: 'available' }]
+	);
+	expect(
+		time('lots of a product', () => copyLots('s1', { productId: 'p4999' }))
+	).toHaveLength(2);
+	expect(time('all lots', () => copyLots('s1'))).toHaveLength(10_000);
 	expect(times.get('write')).toBeLessThan(5000);
 	expect(times.get('search')).toBeLessThan(1000);
+	// Reading them must not go through the stock once per batch.
+	expect(times.get('all lots')).toBeLessThan(1000);
 });

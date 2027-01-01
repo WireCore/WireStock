@@ -145,6 +145,8 @@ vi.mock('expo-file-system', () => {
 
 /// Test hook: the files on the fake device.
 (globalThis as { deviceFiles?: Map<string, number> }).deviceFiles = files;
+/// Test hook: what the fake kv-store holds.
+(globalThis as { deviceStore?: Map<string, string> }).deviceStore = kv;
 
 // A build of its own with an Expo project; tests change it with vi.spyOn.
 vi.mock('expo', () => ({ isRunningInExpoGo: () => false }));
