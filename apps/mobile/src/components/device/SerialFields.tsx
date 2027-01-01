@@ -34,6 +34,12 @@ export function useSerials(
 	const version = useCopy(spaceId)?.version;
 	const queue = useQueue();
 	const [codes, setCodes] = useState(initial ?? []);
+	// The camera may report two codes before the list is drawn anew.
+	const now = useRef(codes);
+	const keep = (list: string[]) => {
+		now.current = list;
+		setCodes(list);
+	};
 	const [text, setText] = useState('');
 	const [without, setWithout] = useState(initial === null);
 	/// Why the last one was not taken.
@@ -58,8 +64,8 @@ export function useSerials(
 					? undefined
 					: t('serials.missing');
 	function add(more: string) {
-		const { list, problem } = addSerials(codes, more);
-		setCodes(list);
+		const { list, problem } = addSerials(now.current, more);
+		keep(list);
 		setNote(problem);
 		return { list, problem };
 	}
@@ -80,7 +86,7 @@ export function useSerials(
 		add,
 		remove: (code: string) => {
 			setNote(undefined);
-			setCodes(codes.filter((c) => c !== code));
+			keep(now.current.filter((c) => c !== code));
 		},
 		/// Why it cannot be booked like this.
 		problem: note ?? problemOf(codes, taken),

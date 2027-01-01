@@ -80,6 +80,9 @@ export default function ScanMode() {
 	const asked = usePrompt() !== null;
 	const { pending, failed: refused } = ofSpace(spaceId, useQueue());
 	const guard = useRef(codeGuard()).current;
+	/// The code of a box whose serial number was just scanned in the sheet: it is
+	/// still in front of the camera, and no further piece.
+	const seen = useRef<{ code: string | null; until: number }>(undefined);
 	const success = useResolveClassNames('text-success').color as string;
 
 	useEffect(() => {
@@ -136,6 +139,8 @@ export default function ScanMode() {
 		// shortcut: the picker of an existing place does not tell that it is open,
 		// so scans count behind it; ignore them once WireLayer says so.
 		if (!guard(code) || editing || creating || asked || booking) return;
+		if (code === seen.current?.code && Date.now() < seen.current.until)
+			return;
 		void scan(code, source);
 	}
 
@@ -200,6 +205,9 @@ export default function ScanMode() {
 								onCode={(code) => scan(code, 'typed')}
 							/>
 						</View>
+					) : line?.product?.tracking === 'serial' ? (
+						// Android has one camera at a time: the sheet takes it.
+						<View className="h-48 bg-bg-2" />
 					) : (
 						<Scanner compact onCode={onCamera} />
 					)}
@@ -375,12 +383,16 @@ export default function ScanMode() {
 					space={space}
 					line={line}
 					online={online}
-					onClose={() =>
+					onClose={() => {
+						seen.current = {
+							code: line.code,
+							until: Date.now() + 3000,
+						};
 						// Not another one that was opened since.
 						setEditing((open) =>
 							open === line.id ? undefined : open
-						)
-					}
+						);
+					}}
 				/>
 			)}
 		</KeyboardAvoidingView>
