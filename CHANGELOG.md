@@ -263,6 +263,8 @@ See "Updating from 0.3.x" in `docs/self-hosting.md`.
 
 ### Fixed
 
+- App on Android: signing in again shortly after signing out opened the page of the
+  last sign-in, which could not connect the app.
 - A booking that arrives after a stock count was closed is no longer taken back
   where the count only reported its difference and booked nothing. What lies there
   is marked for review where nobody can tell. A device returned before such a count

@@ -34,7 +34,11 @@ async function connect(server: string): Promise<Outcome | null> {
 		.join('&');
 	const result = await WebBrowser.openAuthSessionAsync(
 		`${server}/connect-mobile?${query}`,
-		redirect
+		redirect,
+		// Android: through its proxy a tab left from the last sign-in only comes
+		// to the front, with the old page. In the recents, for a look at the
+		// authenticator app or the mails.
+		{ useProxyActivity: false, showInRecents: true }
 	);
 	if (result.type !== 'success')
 		return { status: 'info', text: t('connect.cancelled') };
