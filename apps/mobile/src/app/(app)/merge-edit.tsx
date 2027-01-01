@@ -14,8 +14,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { t, useLocale } from '../../i18n';
 import { gql } from '../../lib/api';
+import { useFields } from '../../lib/customFields';
 import {
-	FIELD_LABELS,
+	definitionOf,
+	fieldLabel,
 	lastChange,
 	productChangesDocument,
 	valueText,
@@ -36,6 +38,7 @@ export default function MergeEdit() {
 		productId: string;
 	}>();
 	const space = useSpace(spaceId).data;
+	const custom = useFields(spaceId).data;
 	// The product's own fields and those of the space, each with its revision.
 	const entries = conflictsOf(spaceId, productId, useQueue());
 	const fields = entries.flatMap((e) =>
@@ -90,6 +93,8 @@ export default function MergeEdit() {
 					fields.map((f) => {
 						const change = last.get(f.field);
 						const by = change?.person ?? t('merge.server');
+						const definition =
+							definitionOf(f.field, custom) ?? f.custom;
 						return (
 							<RadioGroup
 								key={f.key}
@@ -98,7 +103,7 @@ export default function MergeEdit() {
 										? t('product.minStockIn', {
 												space: space.name,
 											})
-										: t(FIELD_LABELS[f.field])
+										: fieldLabel(f, custom)
 								}
 								required
 								orientation="vertical"
@@ -116,7 +121,8 @@ export default function MergeEdit() {
 										f.field,
 										f.mine,
 										product.baseUnit,
-										locale
+										locale,
+										definition
 									)}
 									description={t('merge.mine')}
 								/>
@@ -127,7 +133,8 @@ export default function MergeEdit() {
 										f.field,
 										f.before,
 										product.baseUnit,
-										locale
+										locale,
+										definition
 									)}
 									description={
 										change

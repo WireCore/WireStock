@@ -10,9 +10,11 @@ import {
 	writePages,
 	writeRows,
 	type CopyProduct,
+	type CustomField,
 } from './copy';
 import { syncSpace, type Changes } from './copySync';
 import {
+	fieldLabel,
 	joinEdits,
 	lastChange,
 	readForm,
@@ -33,7 +35,9 @@ import {
 	mayBeBooked,
 	ofSpace,
 	queueState,
+	refusedField,
 	retry,
+	retryWithout,
 	unsentCount,
 	withEdits,
 } from './queue';
@@ -181,10 +185,12 @@ it('words values and names who changed the value that is shown', () => {
 				category: 'Frische',
 				shelfLifeDays: null,
 				openedLifeDays: null,
+				customFields: [{ fieldId: 'f1', value: 'rot' }],
 			},
 			fields: [
 				{ field: 'category', person: 'Paul', at: '2026-12-30' },
 				{ field: 'minQuantity', person: 'Eva', at: '2026-12-30' },
+				{ field: 'custom:f1', person: 'Ada', at: '2026-12-30' },
 			],
 		},
 		productSetting: { minQuantity: '2' },
@@ -192,6 +198,8 @@ it('words values and names who changed the value that is shown', () => {
 	const who = (field: Field, before: Value) =>
 		lastChange({ field, before }, changes)?.person;
 	expect(who('category', 'Frische')).toBe('Paul');
+	expect(who('custom:f1', 'rot')).toBe('Ada');
+	expect(who('custom:f1', 'blau')).toBeUndefined();
 	expect(who('minQuantity', '2.000')).toBe('Eva');
 	// Changed again since, not recorded, not loaded.
 	expect(who('category', 'Kühl')).toBeUndefined();
@@ -216,6 +224,8 @@ describe('the queue', () => {
 	let sent: Record<string, unknown>[];
 	let mode: 'ok' | 'down' | 'lost' | 'forbidden' | 'gone' | 'broken';
 	let kept: { id: string; name: string } | null | 'unknown';
+	/// The custom fields the server refuses, and why.
+	const refused = new Map<string, string>();
 	/// Runs before the next request is answered.
 	let before: (() => void) | undefined;
 
@@ -297,6 +307,7 @@ describe('the queue', () => {
 		mode = 'ok';
 		kept = 'unknown';
 		before = undefined;
+		refused.clear();
 		keepSpace('s1');
 		writePages('s1', [page()]);
 		vi.stubGlobal(
@@ -337,7 +348,32 @@ describe('the queue', () => {
 				const row = isProduct ? product : setting;
 				if (input.revision !== row.revision)
 					return refuse('CONFLICT', { ...row });
-				Object.assign(row, input, { revision: row.revision + 1 });
+				const { customFields, ...own } = input as {
+					customFields?: { fieldId: string; value: string | null }[];
+				};
+				const bad = customFields?.find((v) => refused.has(v.fieldId));
+				if (bad)
+					return reply({
+						errors: [
+							{
+								message: 'x',
+								extensions: {
+									code: 'VALIDATION',
+									reason: refused.get(bad.fieldId),
+									fieldId: bad.fieldId,
+								},
+							},
+						],
+					});
+				Object.assign(row, own, { revision: row.revision + 1 });
+				// As the server: what is not named stays.
+				for (const { fieldId, value } of customFields ?? [])
+					product.customFields = [
+						...product.customFields.filter(
+							(v) => v.fieldId !== fieldId
+						),
+						...(value === null ? [] : [{ fieldId, value }]),
+					];
 				if (mode === 'lost') throw new TypeError('Network failed');
 				return reply({
 					data: isProduct
@@ -381,6 +417,139 @@ describe('the queue', () => {
 	const fields = () =>
 		conflictsOf('s1', 'p1', queueState()).flatMap((e) => e.edit.fields);
 	const done = { pending: [], failed: [] };
+
+	describe('custom fields', () => {
+		const text = (id: string): CustomField => ({
+			id,
+			name: `Feld ${id}`,
+			type: 'text',
+			choices: [],
+			categories: [],
+			required: false,
+			position: 1,
+		});
+		const fields = [text('a'), text('b'), text('c')];
+		const give = (next: Partial<Record<Field, Value>>) =>
+			saveProduct('s1', { ...shown(), fields }, next);
+		const values = (row: CopyProduct) =>
+			Object.fromEntries(
+				row.customFields.map((v) => [v.fieldId, v.value])
+			);
+
+		beforeEach(() => {
+			product.customFields = [
+				{ fieldId: 'a', value: '1' },
+				{ fieldId: 'b', value: '2' },
+				{ fieldId: 'hidden', value: 'x' },
+			];
+			product.revision = 6;
+			writePages('s1', [page()]);
+		});
+
+		it('only what was changed goes out, and shows at once', async () => {
+			mode = 'down';
+			give({ 'custom:a': '9', 'custom:b': '2', 'custom:c': 'neu' });
+			await flush();
+			expect(values(shown().product)).toEqual({
+				a: '9',
+				b: '2',
+				c: 'neu',
+				hidden: 'x',
+			});
+			give({ 'custom:c': null, name: 'Quark' });
+			mode = 'ok';
+			await flush();
+			expect(sent.at(-1)).toEqual({
+				name: 'Quark',
+				customFields: [
+					{ fieldId: 'a', value: '9' },
+					// The server may have it from the attempt before.
+					{ fieldId: 'c', value: null },
+				],
+				revision: 6,
+			});
+			expect(values(product)).toEqual({ a: '9', b: '2', hidden: 'x' });
+			expect(values(copyProduct('s1', 'p1')!)).toEqual(values(product));
+			expect(unsentCount()).toBe(0);
+		});
+
+		it('another field changed there stays, the same one is asked about', async () => {
+			mode = 'down';
+			give({ 'custom:a': 'mein', 'custom:b': 'meins' });
+			await flush();
+			other({
+				customFields: [
+					{ fieldId: 'a', value: '1' },
+					{ fieldId: 'b', value: 'ihrs' },
+					{ fieldId: 'c', value: 'ihres' },
+				],
+			});
+			mode = 'ok';
+			await flush();
+			expect(sent.at(-1)).toEqual({
+				customFields: [{ fieldId: 'a', value: 'mein' }],
+				revision: 7,
+			});
+			expect(values(product)).toEqual({
+				a: 'mein',
+				b: 'ihrs',
+				c: 'ihres',
+			});
+			const [conflict] = conflictsOf('s1', 'p1', queueState());
+			expect(conflict!.edit.fields).toEqual([
+				{
+					field: 'custom:b',
+					before: 'ihrs',
+					mine: 'meins',
+					custom: text('b'),
+				},
+			]);
+			decide(conflict!.id, ['custom:b']);
+			await flush();
+			expect(values(product)).toMatchObject({ b: 'meins', c: 'ihres' });
+			expect(unsentCount()).toBe(0);
+		});
+
+		it.each(['FIELD_GONE', 'FIELD_VALUE'])(
+			'%s keeps the edit and the rest can go without the field',
+			async (reason) => {
+				refused.set('b', reason);
+				give({ name: 'Quark', 'custom:b': 'neu' });
+				await flush();
+				const [entry] = queueState().failed;
+				expect(refusedField(entry!)).toMatchObject({
+					field: 'custom:b',
+					mine: 'neu',
+					custom: text('b'),
+				});
+				retryWithout(entry!.id, 'custom:b');
+				await flush();
+				expect(product.name).toBe('Quark');
+				expect(values(product).b).toBe('2');
+				expect(unsentCount()).toBe(0);
+				// Nothing else in it: it just goes.
+				give({ 'custom:b': 'neu' });
+				await flush();
+				const sentBefore = sent.length;
+				retryWithout(queueState().failed[0]!.id, 'custom:b');
+				await flush();
+				expect(unsentCount()).toBe(0);
+				expect(sent).toHaveLength(sentBefore);
+			}
+		);
+
+		it('names the field also when its definition is gone', () => {
+			const edit: FieldEdit = {
+				...fe('custom:b', null, 'neu'),
+				custom: text('b'),
+			};
+			expect(fieldLabel(edit, [])).toBe('Feld b');
+			expect(
+				fieldLabel(edit, [{ ...text('b'), name: 'Umbenannt' }])
+			).toBe('Umbenannt');
+			expect(fieldLabel(fe('name', 'a', 'b'), [])).toBe('Name');
+		});
+	});
 
 	it('sends only what changed, null to clear', async () => {
 		edit({ name: 'Joghurt', category: null, shelfLifeDays: 21 });

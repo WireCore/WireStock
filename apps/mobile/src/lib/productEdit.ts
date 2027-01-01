@@ -2,6 +2,8 @@ import type { ResultOf } from '@graphql-typed-document-node/core';
 import { graphql } from '@wirestock/api-types';
 import { formatQuantity, parseQuantity } from '@wirestock/client';
 import { t, type Locale, type TextKey } from '../i18n';
+import type { CopyProduct, CustomField } from './copy';
+import { customText, savedValue } from './customFields';
 
 export const productDocument = graphql(`
 	query AppProduct($spaceId: ID!, $id: ID!) {
@@ -76,6 +78,10 @@ export const productChangesDocument = graphql(`
 				category
 				shelfLifeDays
 				openedLifeDays
+				customFields {
+					fieldId
+					value
+				}
 			}
 			fields {
 				field
@@ -93,9 +99,21 @@ type ProductChanges = ResultOf<typeof productChangesDocument>;
 
 export type CopySetting = ResultOf<typeof settingFragment>;
 
-export type Field =
+type OwnField =
 	'name' | 'category' | 'shelfLifeDays' | 'openedLifeDays' | 'minQuantity';
+/// A custom field by its id, as the change log names it.
+export type CustomKey = `custom:${string}`;
+export type Field = OwnField | CustomKey;
 export type Value = string | number | null;
+
+const isCustom = (field: Field): field is CustomKey =>
+	field.startsWith('custom:');
+const idOf = (field: CustomKey) => field.slice('custom:'.length);
+export const definitionOf = (
+	field: Field,
+	fields: CustomField[] | undefined
+): CustomField | undefined =>
+	fields?.find((f) => isCustom(field) && f.id === idOf(field));
 
 /// One changed field; what is not in the list was not touched, `mine: null`
 /// clears it.
@@ -106,6 +124,9 @@ export type FieldEdit = {
 	mine: Value;
 	/// Values that an attempt without an answer may have written.
 	sent?: Value[];
+	/// Of a custom field, as it was when it was edited: to name it when it is
+	/// gone.
+	custom?: CustomField;
 };
 
 /// An edit of a product or of its setting in the space.
@@ -118,13 +139,15 @@ export type ProductEdit = {
 };
 
 /// A product or a setting as the server has it.
-export type ServerValues = { revision: number } & Partial<Record<Field, Value>>;
+type Values = Partial<Record<OwnField, Value>> &
+	Partial<Pick<CopyProduct, 'customFields'>>;
+export type ServerValues = { revision: number } & Values;
 
-export const valueOf = (
-	row: Partial<Record<Field, Value>>,
-	field: Field
-	// eslint-disable-next-line security/detect-object-injection -- closed union
-): Value => row[field] ?? null;
+export const valueOf = (row: Values, field: Field): Value =>
+	isCustom(field)
+		? savedValue(row.customFields ?? [], idOf(field))
+		: // eslint-disable-next-line security/detect-object-injection -- closed union
+			(row[field] ?? null);
 
 /// Whether two values are the same; amounts by number ("2" and "2.000").
 export const sameValue = (field: Field, a: Value, b: Value): boolean =>
@@ -134,9 +157,41 @@ export const sameValue = (field: Field, a: Value, b: Value): boolean =>
 		b !== null &&
 		Number(a) === Number(b));
 
-/// The fields as the variables of the request, or over the values of a row.
-export const valuesOf = (fields: FieldEdit[]) =>
-	Object.fromEntries(fields.map((f) => [f.field, f.mine]));
+const customOf = (fields: FieldEdit[]) =>
+	fields.flatMap(({ field, mine }) =>
+		isCustom(field)
+			? [{ fieldId: idOf(field), value: mine as string | null }]
+			: []
+	);
+const ownOf = (fields: FieldEdit[]) =>
+	Object.fromEntries(
+		fields.filter((f) => !isCustom(f.field)).map((f) => [f.field, f.mine])
+	);
+
+/// The fields as the input of the request: of the custom ones only these, the
+/// server leaves the others as they are.
+export function inputOf(fields: FieldEdit[]) {
+	const customFields = customOf(fields);
+	return { ...ownOf(fields), ...(customFields.length && { customFields }) };
+}
+
+/// The fields over the values of a row.
+export function withValues<T extends object>(row: T, fields: FieldEdit[]): T {
+	const custom = customOf(fields);
+	const { customFields = [] } = row as Values;
+	return {
+		...row,
+		...ownOf(fields),
+		...(custom.length && {
+			customFields: [
+				...customFields.filter(
+					(v) => !custom.some((c) => c.fieldId === v.fieldId)
+				),
+				...custom.filter((c) => c.value !== null),
+			],
+		}),
+	};
+}
 
 /// A later edit joins one that waits. `unanswered`: the server may have the
 /// waiting one already. A field back at its first value goes, unless the server
@@ -171,7 +226,8 @@ export function settleEdits(edits: FieldEdit[][], server: ServerValues) {
 	const now = new Map<Field, Value>();
 	const conflicts = new Map<Field, FieldEdit>();
 	const left = edits.map((fields) =>
-		fields.flatMap(({ field, before, mine, sent = [] }): FieldEdit[] => {
+		fields.flatMap(({ sent = [], ...edit }): FieldEdit[] => {
+			const { field, before, mine } = edit;
 			const value = now.has(field)
 				? now.get(field)!
 				: valueOf(server, field);
@@ -180,17 +236,17 @@ export function settleEdits(edits: FieldEdit[][], server: ServerValues) {
 			// Also an edit whose answer got lost.
 			if (sameValue(field, value, mine)) return [];
 			if (![before, ...sent].some((v) => sameValue(field, v, value))) {
-				conflicts.set(field, { field, before: value, mine });
+				conflicts.set(field, { ...edit, before: value });
 				return [];
 			}
 			now.set(field, mine);
-			return [{ field, before: value, mine }];
+			return [{ ...edit, before: value }];
 		})
 	);
 	return { left, conflicts: [...conflicts.values()] };
 }
 
-export const FIELD_LABELS: Record<Field, TextKey> = {
+const FIELD_LABELS: Record<OwnField, TextKey> = {
 	name: 'product.name',
 	category: 'product.category',
 	shelfLifeDays: 'product.shelfLife',
@@ -198,14 +254,27 @@ export const FIELD_LABELS: Record<Field, TextKey> = {
 	minQuantity: 'product.minStock',
 };
 
-/// A value in words, e.g. "21 Tage".
+/// The name of an edited field; `fields` are the custom ones as far as known.
+export function fieldLabel(
+	{ field, custom }: FieldEdit,
+	fields: CustomField[] | undefined
+): string {
+	return isCustom(field)
+		? ((definitionOf(field, fields) ?? custom)?.name ?? t('fields.title'))
+		: // eslint-disable-next-line security/detect-object-injection -- closed union
+			t(FIELD_LABELS[field]);
+}
+
+/// A value in words, e.g. "21 Tage"; `custom` of a custom field.
 export function valueText(
 	field: Field,
 	value: Value,
 	baseUnit: string,
-	locale: Locale
+	locale: Locale,
+	custom?: CustomField
 ): string {
 	if (value === null) return t('product.noValue');
+	if (custom) return customText(custom, String(value), locale);
 	if (field === 'minQuantity')
 		return formatQuantity(Number(value), baseUnit, locale);
 	if (field === 'shelfLifeDays' || field === 'openedLifeDays')

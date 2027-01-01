@@ -9,11 +9,13 @@ import {
 	flush,
 	isConflict,
 	ofSpace,
+	refusedField,
 	retry,
+	retryWithout,
 	useQueue,
 	type QueueEntry,
 } from '../../lib/queue';
-import { FIELD_LABELS, valueText } from '../../lib/productEdit';
+import { fieldLabel, valueText } from '../../lib/productEdit';
 import { errorText } from '../../lib/resolveCode';
 
 /// Bookings of this space that wait to be sent, and those the server refused
@@ -49,12 +51,13 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 								</Text>
 								{e.edit?.fields.map((f) => (
 									<Text key={f.field} className="text-sm">
-										{t(FIELD_LABELS[f.field])}:{' '}
+										{fieldLabel(f, undefined)}:{' '}
 										{valueText(
 											f.field,
 											f.mine,
 											e.edit!.product.baseUnit,
-											locale
+											locale,
+											f.custom
 										)}
 									</Text>
 								))}
@@ -85,6 +88,14 @@ function reason(e: QueueEntry): string {
 	if (isConflict(e)) return t('merge.needed');
 	if (e.lastError?.code === 'UNIT')
 		return t('product.unitChanged', { unit: e.lastError.message });
+	const field = refusedField(e);
+	if (field)
+		return t(
+			e.lastError!.reason === 'FIELD_GONE'
+				? 'fields.gone'
+				: 'fields.refused',
+			{ name: fieldLabel(field, undefined) }
+		);
 	const refusal = countRefusal(e);
 	if (refusal) return t(refusal);
 	if (e.lastError?.reason === 'NOT_ENOUGH') return t('booking.notEnough');
@@ -103,6 +114,7 @@ function NextStep({ entry, spaceId }: { entry: QueueEntry; spaceId: string }) {
 		!canResendCount(entry)
 	)
 		return null;
+	const refused = refusedField(entry);
 	const [text, onPress] = isConflict(entry)
 		? [
 				t('merge.title'),
@@ -118,9 +130,10 @@ function NextStep({ entry, spaceId }: { entry: QueueEntry; spaceId: string }) {
 					() => router.push(`/space/${spaceId}/product/${kept.id}`),
 				]
 			: [
-					t('booking.retry'),
+					t(refused ? 'fields.without' : 'booking.retry'),
 					() => {
-						retry(id);
+						if (refused) retryWithout(id, refused.field);
+						else retry(id);
 						void flush();
 					},
 				];

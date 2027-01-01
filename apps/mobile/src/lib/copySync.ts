@@ -247,7 +247,14 @@ async function fetchPage(
 
 /// What the server's queries loaded of the space: the copy replaces it.
 function dropQueries(spaceId: string, ...more: string[]) {
-	for (const key of ['stock', 'locations', 'product', 'counts', ...more])
+	for (const key of [
+		'stock',
+		'locations',
+		'product',
+		'counts',
+		'customFields',
+		...more,
+	])
 		queryClient.removeQueries({ queryKey: [key, spaceId] });
 }
 

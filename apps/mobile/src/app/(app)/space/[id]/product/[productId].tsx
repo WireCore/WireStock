@@ -18,6 +18,11 @@ import { QueueStatus } from '../../../../../components/booking/QueueStatus';
 import { StockRow } from '../../../../../components/stock/StockRow';
 import { ImageTile } from '../../../../../components/ui/ListRow';
 import { t, useLocale } from '../../../../../i18n';
+import {
+	customText,
+	shownFields,
+	useFields,
+} from '../../../../../lib/customFields';
 import type { BookingKind, Row } from '../../../../../lib/booking';
 import {
 	canUndo,
@@ -68,6 +73,9 @@ export default function ProductScreen() {
 	const writable = canCreate(space);
 	const shopping = space?.modules.includes('shopping');
 	const units = product.data?.units ?? [];
+	const fields = useFields(id).data;
+	const custom =
+		fields && product.data ? shownFields(fields, product.data) : [];
 	const scanned = units.find((u) => u.id === unitId);
 	/// The mark that can be taken back for a few seconds.
 	const [mark, setMark] = useState<string>();
@@ -243,6 +251,29 @@ export default function ProductScreen() {
 						<EmptyState size="sm" title={t('product.noStock')} />
 					)}
 				</View>
+				{custom.length > 0 && (
+					<View className="gap-3 px-4">
+						<Text variant="label" role="heading">
+							{t('fields.title')}
+						</Text>
+						{custom.map(({ field, value }) => (
+							<View key={field.id} accessible className="gap-0.5">
+								<Text variant="muted" className="text-sm">
+									{field.name}
+								</Text>
+								{value === null ? (
+									<Text className="text-sm text-warn">
+										{t('fields.missing')}
+									</Text>
+								) : (
+									<Text>
+										{customText(field, value, locale)}
+									</Text>
+								)}
+							</View>
+						))}
+					</View>
+				)}
 			</ScrollView>
 			{mark && marked && (
 				<View className="absolute inset-x-4 bottom-4">

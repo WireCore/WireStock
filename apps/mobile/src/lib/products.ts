@@ -11,8 +11,10 @@ import {
 	useCopy,
 	writeRows,
 	type CopyProduct,
+	type CustomField,
 } from './copy';
 import {
+	definitionOf,
 	productDocument,
 	sameValue,
 	settingDocument,
@@ -144,7 +146,12 @@ export function useSetting(spaceId: string, id: string, enabled: boolean) {
 /// Nothing for a part without a change.
 export function saveProduct(
 	spaceId: string,
-	shown: { product: CopyProduct; setting?: ServerValues },
+	shown: {
+		product: CopyProduct;
+		setting?: ServerValues;
+		/// For the custom ones in `next`.
+		fields?: CustomField[];
+	},
 	next: Partial<Record<Field, Value>>
 ): void {
 	const part = (row: ServerValues, fields: Field[]) =>
@@ -153,7 +160,9 @@ export function saveProduct(
 			.map((field) => ({
 				field,
 				before: valueOf(row, field),
-				mine: valueOf(next, field),
+				// eslint-disable-next-line security/detect-object-injection -- a key of it
+				mine: next[field] ?? null,
+				custom: definitionOf(field, shown.fields),
 			}))
 			.filter((f) => !sameValue(f.field, f.before, f.mine));
 	const { product, setting } = shown;
@@ -173,7 +182,15 @@ export function saveProduct(
 	queue(
 		'updateProduct',
 		product.revision,
-		part(product, ['name', 'category', 'shelfLifeDays', 'openedLifeDays'])
+		part(product, [
+			'name',
+			'category',
+			'shelfLifeDays',
+			'openedLifeDays',
+			...(Object.keys(next) as Field[]).filter((f) =>
+				f.startsWith('custom:')
+			),
+		])
 	);
 	if (setting)
 		queue('setSetting', setting.revision, part(setting, ['minQuantity']));

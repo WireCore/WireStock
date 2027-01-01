@@ -18,6 +18,7 @@ import {
 import { syncSpace } from './copySync';
 import { countLineDocument, storeLine, type CountLine } from './countData';
 import {
+	inputOf,
 	joinEdits,
 	keptProductDocument,
 	productDocument,
@@ -26,7 +27,7 @@ import {
 	settleEdits,
 	updateProductDocument,
 	valueOf,
-	valuesOf,
+	withValues,
 	type CopySetting,
 	type Field,
 	type FieldEdit,
@@ -109,6 +110,8 @@ export type QueueEntry = {
 		message: string;
 		max?: number;
 		reason?: string;
+		/// The custom field a FIELD_GONE or FIELD_VALUE is about.
+		fieldId?: string;
 	};
 };
 
@@ -282,8 +285,7 @@ export const withEdits = <T extends object>(
 		(shown, e) =>
 			isMine(e) && edits(e, mutation, spaceId, productId)
 				? {
-						...shown,
-						...valuesOf(e.edit!.fields),
+						...withValues(shown, e.edit!.fields),
 						...(shown.revision !== undefined && {
 							revision: Math.min(
 								shown.revision,
@@ -442,6 +444,29 @@ export function retry(id: string): void {
 	}));
 }
 
+/// The custom field a refused edit failed on: it was deleted, or does not take
+/// the value any more.
+export const refusedField = ({
+	edit,
+	lastError,
+}: QueueEntry): FieldEdit | undefined =>
+	lastError?.reason === 'FIELD_GONE' || lastError?.reason === 'FIELD_VALUE'
+		? edit?.fields.find((f) => f.field === `custom:${lastError.fieldId}`)
+		: undefined;
+
+/// Sends a refused edit again without one of its fields.
+export function retryWithout(id: string, field: Field): void {
+	save(({ pending, failed }) => ({
+		pending,
+		failed: failed.flatMap((e) => {
+			if (e.id !== id || !e.edit) return [e];
+			const fields = e.edit.fields.filter((f) => f.field !== field);
+			return fields.length ? [{ ...e, edit: { ...e.edit, fields } }] : [];
+		}),
+	}));
+	retry(id);
+}
+
 /// Drops a refused entry; the shown stock does not have it any more.
 export function discard(id: string): void {
 	save(({ pending, failed }) => ({ pending, failed: without(failed, id) }));
@@ -586,7 +611,7 @@ function outgoing({ mutation, variables, edit }: QueueEntry) {
 	if (edit)
 		return {
 			...variables,
-			input: { ...valuesOf(edit.fields), revision: edit.revision },
+			input: { ...inputOf(edit.fields), revision: edit.revision },
 		};
 	const sentAt = new Date().toISOString();
 	const input = variables.input as { receive?: object };
@@ -886,6 +911,10 @@ async function send(): Promise<boolean> {
 						reason:
 							error instanceof GqlError
 								? error.reason
+								: undefined,
+						fieldId:
+							error instanceof GqlError
+								? error.fieldId
 								: undefined,
 					},
 				};

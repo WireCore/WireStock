@@ -705,8 +705,10 @@ export function writePages(
 	const changed =
 		replace ||
 		complete !== copy.complete ||
-		pages.some(({ modules: _, ...p }) =>
-			Object.values(p).some((v) => Array.isArray(v) && v.length)
+		pages.some((p) =>
+			Object.entries(p).some(
+				([key, v]) => key !== 'modules' && Array.isArray(v) && v.length
+			)
 		);
 	set(spaceId, {
 		...copy,

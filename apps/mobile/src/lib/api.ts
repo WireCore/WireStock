@@ -14,7 +14,9 @@ export class GqlError extends Error {
 		readonly reason?: string,
 		/// `extensions.limit` and `extensions.max` of a WC-LIM.
 		readonly limit?: string,
-		readonly max?: number
+		readonly max?: number,
+		/// `extensions.fieldId` of a FIELD_GONE or FIELD_VALUE.
+		readonly fieldId?: string
 	) {
 		super(message);
 	}
@@ -74,7 +76,8 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 			ext.current,
 			typeof ext.reason === 'string' ? ext.reason : undefined,
 			typeof ext.limit === 'string' ? ext.limit : undefined,
-			typeof ext.max === 'number' ? ext.max : undefined
+			typeof ext.max === 'number' ? ext.max : undefined,
+			typeof ext.fieldId === 'string' ? ext.fieldId : undefined
 		);
 	}
 }
