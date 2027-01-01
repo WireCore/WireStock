@@ -5,8 +5,9 @@ import { meQuery } from './me';
 import { queryClient } from './queryClient';
 import { spaceDocument, spacesQuery } from './spaces';
 
-/// A space the person has, its own ones first; null: none, or nobody can say.
-async function anotherSpace(): Promise<string | null> {
+/// A space the person has other than `lost`, which a list asked for earlier may
+/// still name; its own ones first. null: none, or nobody can say.
+async function anotherSpace(lost: string): Promise<string | null> {
 	try {
 		const { organizations } = await queryClient.fetchQuery(meQuery);
 		const choices: Choice[] = [
@@ -19,7 +20,7 @@ async function anotherSpace(): Promise<string | null> {
 		const lists = await Promise.all(
 			choices.map((c) => queryClient.fetchQuery(spacesQuery(c)))
 		);
-		return lists.flat()[0]?.id ?? null;
+		return lists.flat().find((s) => s.id !== lost)?.id ?? null;
 	} catch {
 		return null;
 	}
@@ -41,7 +42,7 @@ export function watchSpace(
 		// Not over the query client: it would join a question asked earlier.
 		const { space } = await gql(spaceDocument, { id: spaceId });
 		if (space !== null || !open) return;
-		const instead = await anotherSpace();
+		const instead = await anotherSpace(spaceId);
 		if (!open) return;
 		forgetSpace(account, spaceId);
 		leave(instead);

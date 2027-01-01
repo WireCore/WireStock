@@ -12,6 +12,8 @@ vi.mock('react-native', () => ({ AppState: {} }));
 /// The ids the server lists, private and of the organization.
 let own: string[];
 let org: string[];
+/// Deleted a moment ago: a list asked for before still has it.
+let deleted: string | undefined;
 let broken: string | undefined;
 /// Questions for a space that are not answered yet, by id.
 let held: Map<string, () => void> | undefined;
@@ -26,7 +28,7 @@ beforeEach(async () => {
 	asked.length = 0;
 	own = ['A'];
 	org = [];
-	broken = held = undefined;
+	broken = held = deleted = undefined;
 	vi.stubGlobal(
 		'fetch',
 		vi.fn<typeof globalThis.fetch>(async (_url, init) => {
@@ -55,7 +57,8 @@ beforeEach(async () => {
 				});
 			const id = variables!.id!;
 			asked.push(id);
-			const space = [...own, ...org].includes(id) ? { id } : null;
+			const space =
+				id !== deleted && [...own, ...org].includes(id) ? { id } : null;
 			if (held)
 				await new Promise<void>((done) => void held!.set(id, done));
 			return Response.json({ data: { space } });
@@ -147,4 +150,11 @@ it('an error says nothing; without the lists the start page opens', async () => 
 	await open('A');
 	expect(leave.mock.calls).toEqual([[null]]);
 	expect(loadLastSpace('a')).toBeNull();
+});
+
+it('never opens the lost space again because a list still has it', async () => {
+	own = ['A', 'B'];
+	deleted = 'A';
+	await open('A');
+	expect(leave.mock.calls).toEqual([['B']]);
 });
