@@ -695,13 +695,18 @@ describe('stock counts', () => {
 				lotIds: [await t.lotId(used!)],
 				occurredAt: at(-40),
 			});
-			// One more was counted than is known: somebody has to look.
+			// One more was counted than is known, and the sum did not say which
+			// device is there: somebody has to look.
 			expect(await t.stock()).toEqual(['- 1', `${stays} 1`]);
 			expect(
 				await prisma.stockItem.findMany({
 					where: { needsReview: true },
+					orderBy: { lotId: 'asc' },
 				})
-			).toMatchObject([{ lotId: null, locationId: t.shelf }]);
+			).toMatchObject([
+				{ lotId: null, locationId: t.shelf },
+				{ lotId: await t.lotId(stays!), locationId: t.shelf },
+			]);
 			expect(names(await t.devices())).toContain(`${gone} issued`);
 			await t.giveBack(out.id);
 			expect(await t.stock()).toEqual(

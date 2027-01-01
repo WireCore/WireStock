@@ -1299,17 +1299,15 @@ describe('our own file changes nothing', () => {
 type Web = {
 	inOrder: (rows: Row[]) => Row[];
 	nextBatch: (rows: Row[], from: number) => Row[];
-	withoutRefused: (
-		modes: ReadonlyMap<number, string>,
-		shown: Shown[]
-	) => Map<number, string>;
+	refusedOf: (shown: Shown[]) => Map<number, Shown>;
 	review: (
 		seen: Seen[],
 		rows: ReadonlyMap<number, Row>,
 		modes: ReadonlyMap<number, string>,
 		leftover: Preview['leftover'],
 		stays: ReadonlySet<number>,
-		needs: Preview['needs']
+		needs: Preview['needs'],
+		refused: ReadonlyMap<number, Shown>
 	) => Shown[];
 };
 type Shown = Seen & {
@@ -1330,13 +1328,16 @@ async function asShown(
 	keep = false,
 	size = 50
 ) {
-	const { inOrder, nextBatch, review, withoutRefused } = await webImports();
+	const { inOrder, nextBatch, refusedOf, review } = await webImports();
 	const sent = inOrder(file);
-	const look = async (as: ReadonlyMap<number, string>) => {
+	const look = async (refused: ReadonlyMap<number, Shown> = new Map()) => {
 		const seen = await t.preview(
 			sent.map((r) => ({
 				...r,
-				mode: as.get(r.line) === 'skip' ? 'skip' : null,
+				mode:
+					refused.has(r.line) || modes.get(r.line) === 'skip'
+						? 'skip'
+						: null,
 			}))
 		);
 		return review(
@@ -1345,16 +1346,17 @@ async function asShown(
 			modes,
 			seen.leftover,
 			new Set(keep ? sent.map((r) => r.line) : []),
-			seen.needs
+			seen.needs,
+			refused
 		);
 	};
-	let shown = await look(modes);
+	let shown = await look();
 	// "Start" asks again until the overview stays as it is.
 	const text = () => JSON.stringify(shown.map((r) => [r.reason, r.after]));
 	for (let before = '', n = 0; before !== text(); n++) {
 		expect(n).toBeLessThan(5);
 		before = text();
-		shown = await look(withoutRefused(modes, shown));
+		shown = await look(refusedOf(shown));
 	}
 	const taken = shown.filter(
 		(r) => r.action !== 'error' && r.mode !== 'skip'
