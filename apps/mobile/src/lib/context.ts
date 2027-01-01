@@ -73,6 +73,13 @@ export const countsKey = (spaceId: string) => ['counts', spaceId];
 /// The custom fields of the space's catalog.
 export const fieldsKey = (spaceId: string) => ['customFields', spaceId];
 
+/// The projects of a space: the lists, one of them, and what is on it.
+export const projectKey = (spaceId: string, ...of: string[]) => [
+	'project',
+	spaceId,
+	...of,
+];
+
 export const locationsKey = (spaceId: string) => ['locations', spaceId];
 
 /// Keyed by space: the product of another space never shows here.

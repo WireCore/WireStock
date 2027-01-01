@@ -27,6 +27,7 @@ export function useLot(
 	initial: LotEntry
 ) {
 	const [entry, setEntry] = useState(initial);
+	const [held, setHeld] = useState(!!initial.code);
 	const space = useSpace(spaceId).data;
 	const copied = useCopy(spaceId)?.version;
 	const id = product?.id;
@@ -40,11 +41,17 @@ export function useLot(
 		[copied, spaceId, id]
 	);
 	const code = entry.code.trim();
+	const on = !!product && asksLot(space, product);
 	return {
-		asked: (!!product && asksLot(space, product)) || !!code,
+		asked: on || held,
+		/// Asked before, while the module was on.
+		off: !!space && !on,
 		lots,
 		entry,
-		setEntry,
+		setEntry: (next: LotEntry) => {
+			setEntry(next);
+			if (next.code) setHeld(true);
+		},
 		/// The batch has another date: the server would refuse it.
 		conflict: dateConflict(entry, lots),
 		/// Of the booking.
@@ -56,7 +63,7 @@ export function useLot(
 }
 
 export function LotFields({
-	lot: { asked, lots, entry, setEntry, conflict },
+	lot: { asked, off, lots, entry, setEntry, conflict },
 	suggested,
 	description,
 }: {
@@ -75,7 +82,11 @@ export function LotFields({
 				<Field
 					label={t('lot.code')}
 					helperText={t(
-						entry.code.trim() ? 'lot.codeHint' : 'lot.codeNone'
+						off
+							? 'refused.lotsOff'
+							: entry.code.trim()
+								? 'lot.codeHint'
+								: 'lot.codeNone'
 					)}
 				>
 					<Autocomplete
@@ -99,7 +110,7 @@ export function LotFields({
 				}
 				helperText={
 					date
-						? t('lot.dateTaken', { code: known!.code, date })
+						? t('lot.dateTaken', { code: known.code, date })
 						: suggested && entry.expiresOn === suggested
 							? t('booking.suggested')
 							: undefined

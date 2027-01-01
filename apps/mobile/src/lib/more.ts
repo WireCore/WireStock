@@ -1,6 +1,7 @@
-import { ClipboardList, type LucideIcon } from 'lucide-react-native';
+import { ClipboardList, Hammer, type LucideIcon } from 'lucide-react-native';
 import { t, type TextKey } from '../i18n';
 import { useOpenCounts } from './counts';
+import { useProjects } from './projects';
 
 /// A page of a module under „Mehr“.
 export type MoreEntry = {
@@ -8,7 +9,7 @@ export type MoreEntry = {
 	label: TextKey;
 	icon: LucideIcon;
 	/// Opened with the `spaceId`.
-	pathname: '/counts';
+	pathname: '/counts' | '/projects';
 	/// A hook: the short state below the name, undefined while nothing is to be
 	/// told or known.
 	useStatus: (spaceId: string) => string | undefined;
@@ -28,6 +29,22 @@ export const MORE: readonly MoreEntry[] = [
 			if (!open.length) return t('count.none');
 			const running = open.filter((c) => c.status === 'running').length;
 			if (!running) return t('count.submitted');
+			return running === 1
+				? t('more.running')
+				: t('more.runningMany', { count: String(running) });
+		},
+	},
+	{
+		module: 'projects',
+		label: 'project.title',
+		icon: Hammer,
+		pathname: '/projects',
+		useStatus: (spaceId) => {
+			const running = useProjects(spaceId).data?.filter(
+				(p) => p.status === 'running'
+			).length;
+			if (running === undefined) return undefined;
+			if (!running) return t('project.none');
 			return running === 1
 				? t('more.running')
 				: t('more.runningMany', { count: String(running) });

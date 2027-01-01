@@ -1,5 +1,6 @@
 import { Alert, Button, Card, Text } from '@wirecore/wirelayer-native';
 import { router } from 'expo-router';
+import { useState } from 'react';
 import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { useSession } from '../../lib/auth';
@@ -11,12 +12,17 @@ import {
 	ofSpace,
 	refusedField,
 	retry,
+	retryAs,
 	retryWithout,
 	useQueue,
 	type QueueEntry,
 } from '../../lib/queue';
 import { fieldLabel, valueText } from '../../lib/productEdit';
+import { lotText } from '../../lib/lots';
+import { projectText } from '../../lib/projects';
+import { bookingOf, refusalOf } from '../../lib/refusals';
 import { errorText } from '../../lib/resolveCode';
+import { ChangeSheet } from './ChangeSheet';
 
 /// Bookings of this space that wait to be sent, and those the server refused
 /// („Prüfen“): send again with the same id, or discard. An edit in conflict
@@ -49,6 +55,11 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 								<Text className="font-sans-semibold">
 									{e.label}
 								</Text>
+								{!!detailOf(e) && (
+									<Text className="text-sm">
+										{detailOf(e)}
+									</Text>
+								)}
 								{e.edit?.fields.map((f) => (
 									<Text key={f.field} className="text-sm">
 										{fieldLabel(f, undefined)}:{' '}
@@ -62,7 +73,7 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 									</Text>
 								))}
 								<Text className="text-sm text-danger">
-									{reason(e)}
+									{refusalOf(e, locale)?.text ?? reason(e)}
 								</Text>
 								<View className="flex-row flex-wrap gap-2">
 									<NextStep entry={e} spaceId={spaceId} />
@@ -82,6 +93,25 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 			)}
 		</>
 	);
+}
+
+/// The batch and the project of a booking: "Charge A, Projekt Lindenhof".
+function detailOf(e: QueueEntry): string {
+	const b = bookingOf(e);
+	const lot =
+		e.names?.lot ??
+		e.names?.row?.lot ??
+		(b?.lotCode && { kind: 'batch' as const, code: b.lotCode });
+	const project = e.names?.project;
+	return [
+		lot && lotText(lot),
+		project &&
+			t(b?.type === 'receive' ? 'project.returned' : 'project.named', {
+				name: projectText(project),
+			}),
+	]
+		.filter(Boolean)
+		.join(', ');
 }
 
 function reason(e: QueueEntry): string {
@@ -108,6 +138,63 @@ function reason(e: QueueEntry): string {
 /// good.
 function NextStep({ entry, spaceId }: { entry: QueueEntry; spaceId: string }) {
 	const { id, kept, edit, label } = entry;
+	const locale = useLocale();
+	const [changing, setChanging] = useState(false);
+	const refusal = refusalOf(entry, locale);
+	if (refusal) {
+		const { ways, edit: what, again } = refusal;
+		const steps = [
+			...ways.map((way) => ({
+				text: way.label,
+				onPress: () => {
+					retryAs(id, way.change);
+					void flush();
+				},
+			})),
+			...(what
+				? [
+						{
+							text: t('refused.change'),
+							onPress: () => setChanging(true),
+						},
+					]
+				: []),
+			...(again
+				? [
+						{
+							text: t('booking.retry'),
+							onPress: () => {
+								retry(id);
+								void flush();
+							},
+						},
+					]
+				: []),
+		];
+		return (
+			<>
+				{steps.map(({ text, onPress }, i) => (
+					<Button
+						key={text}
+						className="h-11"
+						variant={i ? 'outline' : undefined}
+						onPress={onPress}
+						accessibilityLabel={`${text}: ${label}`}
+					>
+						{text}
+					</Button>
+				))}
+				{changing && what && (
+					<ChangeSheet
+						spaceId={spaceId}
+						entry={entry}
+						edit={what}
+						onClose={() => setChanging(false)}
+					/>
+				)}
+			</>
+		);
+	}
 	if (
 		kept === null ||
 		entry.lastError?.code === 'UNIT' ||

@@ -1,9 +1,7 @@
 import { formatQuantity, todayIso } from '@wirestock/client';
-import { Alert, Button, Field, Text } from '@wirecore/wirelayer-native';
-import { Check } from 'lucide-react-native';
+import { Alert, Button, Text } from '@wirecore/wirelayer-native';
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { useResolveClassNames } from 'uniwind';
+import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import {
 	forecast,
@@ -14,6 +12,7 @@ import {
 import { firstTake, rowText, takes, type Take } from '../../lib/lots';
 import { useOnline } from '../../lib/network';
 import { useStock } from '../../lib/shownStock';
+import { Choices } from '../ui/Choices';
 
 /// What a withdrawal takes from: the oldest first, or one batch. `on`: the
 /// product is withdrawn by batch; else it is the tapped row, as ever.
@@ -67,8 +66,6 @@ export function TakeFields({
 }) {
 	const locale = useLocale();
 	const online = useOnline();
-	const fg = useResolveClassNames('text-fg').color as string;
-	const line = useResolveClassNames('bg-line').backgroundColor as string;
 	const [choosing, setChoosing] = useState(false);
 	const today = todayIso(new Date());
 	const amount = (n: number) => formatQuantity(n, baseUnit, locale);
@@ -158,41 +155,15 @@ export function TakeFields({
 					</Button>
 				)
 			) : (
-				<Field label={t('lot.choose')}>
-					<View
-						accessibilityRole="radiogroup"
-						accessibilityLabel={t('lot.choose')}
-					>
-						{options.map((option) => {
-							const checked = option.key === chosen;
-							const { title, detail } = optionText(option);
-							return (
-								<Pressable
-									key={option.key}
-									onPress={() => choose(option.key)}
-									accessibilityRole="radio"
-									accessibilityState={{ checked }}
-									accessibilityLabel={`${title}, ${detail}`}
-									className="min-h-12 flex-row items-center gap-3 rounded-lg px-3 py-1.5"
-									// As a style, see BookingSheet.
-									style={{
-										backgroundColor: checked
-											? line
-											: undefined,
-									}}
-								>
-									<View className="flex-1">
-										<Text>{title}</Text>
-										<Text className="text-[13px] text-muted">
-											{detail}
-										</Text>
-									</View>
-									{checked && <Check size={18} color={fg} />}
-								</Pressable>
-							);
-						})}
-					</View>
-				</Field>
+				<Choices
+					label={t('lot.choose')}
+					items={options.map((o) => ({
+						key: o.key,
+						...optionText(o),
+					}))}
+					value={chosen}
+					onChange={choose}
+				/>
 			)}
 		</>
 	);

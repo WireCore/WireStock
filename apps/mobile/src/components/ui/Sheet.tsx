@@ -1,6 +1,13 @@
 import { Drawer, type DrawerProps } from '@wirecore/wirelayer-native';
+import { createContext, useContext, useEffect } from 'react';
 import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+/// Tells the page around how many sheets are open: one that has to close
+/// (`ModulePage`) waits, so that nothing typed is lost without a word.
+export const OpenSheets = createContext<((by: 1 | -1) => void) | undefined>(
+	undefined
+);
 
 /// WireLayer's Drawer, kept clear of the Android navigation bar: the app draws
 /// edge to edge and the bottom sheet has no inset of its own. The inset goes
@@ -8,6 +15,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 /// shortcut: Android only; on iOS the sheet keeps its 24pt bottom padding
 /// against the 34pt home indicator, check with the iOS build.
 export function Sheet({ footer, children, ...props }: DrawerProps) {
+	const count = useContext(OpenSheets);
+	const { open } = props;
+	useEffect(() => {
+		if (!open || !count) return;
+		count(1);
+		return () => count(-1);
+	}, [open, count]);
 	const inset = useSafeAreaInsets().bottom;
 	const bottom = Platform.OS === 'android' ? inset : 0;
 	if (!bottom)

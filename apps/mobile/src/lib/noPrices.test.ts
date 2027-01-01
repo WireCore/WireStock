@@ -6,10 +6,17 @@ import {
 	isEnumType,
 	isListType,
 	isLeafType,
+	getNamedType,
 	getNullableType,
 	parse,
 	type GraphQLOutputType,
 	type GraphQLResolveInfo,
+	TypeInfo,
+	validate,
+	visit,
+	visitWithTypeInfo,
+	specifiedRules,
+	NoUnusedFragmentsRule,
 } from 'graphql';
 import { readdirSync, readFileSync } from 'node:fs';
 import { expect, it, vi } from 'vitest';
@@ -18,7 +25,13 @@ import { setAccount, setToken } from './auth';
 import { book } from './booking';
 import { confirmServer, setServerUrl } from './config';
 import { shoppingKey } from './context';
-import { copyProduct, copySetting, copyStock, openCopy } from './copy';
+import {
+	copyProduct,
+	copyProjects,
+	copySetting,
+	copyStock,
+	openCopy,
+} from './copy';
 import { keepAndSync } from './copySync';
 import { countItem } from './counts';
 import { meQuery } from './me';
@@ -54,7 +67,13 @@ const schema = buildASTSchema(
 	)
 );
 
-const isPrice = ({ fieldName, parentType }: GraphQLResolveInfo, type: string) =>
+const isPrice = (
+	{
+		fieldName,
+		parentType,
+	}: { fieldName: string; parentType: { name: string } },
+	type: string
+) =>
 	type === 'Price' ||
 	(type === 'Decimal' &&
 		// That one counts devices.
@@ -98,6 +117,66 @@ const ask = (source: string, variableValues?: Record<string, unknown>) =>
 		fieldResolver: (_source, _args, _context, info) =>
 			answer(info.returnType, info),
 	});
+
+/// Every query and mutation of the app, also those whose answers are not kept.
+const SRC = new URL('../', import.meta.url);
+const documents = () =>
+	// eslint-disable-next-line security/detect-non-literal-fs-filename -- a fixed folder
+	(readdirSync(SRC, { recursive: true }) as string[])
+		.filter((file) => /\.tsx?$/.test(file) && !file.includes('.test.'))
+		.flatMap((file) => [
+			// eslint-disable-next-line security/detect-non-literal-fs-filename -- the files of it
+			...readFileSync(new URL(file, SRC), 'utf8').matchAll(
+				/graphql\(`([^`]*)`\)/g
+			),
+		])
+		.map(([, text]) => text!)
+		.join('\n');
+
+/// The price fields a document asks for.
+function pricesIn(source: string): string[] {
+	const document = parse(source);
+	expect(
+		validate(
+			schema,
+			document,
+			specifiedRules.filter((r) => r !== NoUnusedFragmentsRule)
+		)
+	).toEqual([]);
+	const found: string[] = [];
+	const info = new TypeInfo(schema);
+	visit(
+		document,
+		visitWithTypeInfo(info, {
+			Field: ({ name }) => {
+				const parentType = info.getParentType();
+				const type = info.getType();
+				if (!parentType || !type) return;
+				if (
+					isPrice(
+						{ fieldName: name.value, parentType },
+						getNamedType(type).name
+					)
+				)
+					found.push(`${parentType.name}.${name.value}`);
+			},
+		})
+	);
+	return found;
+}
+
+it('no query of the app asks for a price', () => {
+	const all = documents();
+	// The pages of the modules are in it.
+	for (const name of ['AppProjectMaterial', 'AppProjectParts', 'AppBook'])
+		expect(all).toContain(name);
+	expect(pricesIn(all)).toEqual([]);
+	expect(
+		pricesIn(
+			'{ projectMaterial(spaceId: "s", id: "j") { material { averagePrice value } } }'
+		)
+	).toHaveLength(2);
+});
 
 /// All that lies on the device: the tables of the copy and the kv-store with
 /// the query cache and the queue.
@@ -169,6 +248,22 @@ it("no price is stored on the device, also not a manager's", async () => {
 			location,
 			row,
 			quantity: '1',
+		},
+		'de'
+	);
+	// With a batch and a project.
+	book(
+		{
+			movementId: 'm3',
+			spaceId: 'Space',
+			type: 'receive',
+			product,
+			location,
+			quantity: '1',
+			lotId: row!.lotId!,
+			lot: row!.lot,
+			project: copyProjects('Space')[0],
+			takenFromSpaceId: 'Space',
 		},
 		'de'
 	);

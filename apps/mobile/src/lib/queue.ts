@@ -6,7 +6,7 @@ import { gql, GqlError } from './api';
 import { getAccount } from './auth';
 import type { Booking, Row, RowKey } from './booking';
 import { serverReady, serverUrl } from './config';
-import { productKey, settingKey } from './context';
+import { productKey, projectKey, settingKey } from './context';
 import {
 	copyLots,
 	copyProduct,
@@ -115,6 +115,8 @@ export type QueueEntry = {
 		reason?: string;
 		/// The custom field a FIELD_GONE or FIELD_VALUE is about.
 		fieldId?: string;
+		/// The date the batch of a LOT_DATE has.
+		expiresOn?: string;
 	};
 };
 
@@ -434,14 +436,25 @@ export function refreshConflicts(spaceId: string): void {
 }
 
 /// Sends a refused entry again, with the same id, after the others.
-export function retry(id: string): void {
+export const retry = (id: string): void => retryAs(id, (e) => e);
+
+/// The same with a change. What the server refused it did not store, so the same
+/// id may come with other content.
+export function retryAs(
+	id: string,
+	change: (entry: QueueEntry) => QueueEntry
+): void {
 	save(({ pending, failed }) => ({
 		pending: [
 			...pending,
 			// Five server errors again before it comes back here.
 			...failed
 				.filter((e) => e.id === id)
-				.map((e) => ({ ...e, serverErrors: 0, kept: undefined })),
+				.map((e) => ({
+					...change(e),
+					serverErrors: 0,
+					kept: undefined,
+				})),
 		],
 		failed: without(failed, id),
 	}));
@@ -963,6 +976,10 @@ async function send(): Promise<boolean> {
 							error instanceof GqlError
 								? error.fieldId
 								: undefined,
+						expiresOn:
+							error instanceof GqlError
+								? error.expiresOn
+								: undefined,
 					},
 				};
 				if (REJECTED.has(code) || serverErrors >= MAX_SERVER_ERRORS) {
@@ -998,6 +1015,10 @@ async function send(): Promise<boolean> {
 			// Only without a copy it is asked for.
 			void queryClient.invalidateQueries({
 				queryKey: ['stock', spaceId],
+			});
+			// What is on a project is never in the copy.
+			void queryClient.invalidateQueries({
+				queryKey: projectKey(spaceId),
 			});
 		}
 		if (changed.size) {

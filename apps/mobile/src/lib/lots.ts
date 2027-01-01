@@ -25,7 +25,11 @@ export function lotLabel(row: {
 
 /// What tells the rows of a product at a place apart: "Charge L26-1207, geöffnet
 /// 02.01., abgelaufen 10.01.".
-export function rowText(row: Row, today: string, locale: Locale): string {
+export function rowText(
+	row: Pick<Row, 'expiresOn' | 'openedOn' | 'lot'> & { product: Tracked },
+	today: string,
+	locale: Locale
+): string {
 	const date = (iso: string) => formatShortExpiry(iso, today, locale);
 	const until = expiryOf(row);
 	return (

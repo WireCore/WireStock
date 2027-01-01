@@ -10,7 +10,10 @@ import { activeModules, spacesQuery } from './spaces';
 import { EMPTY_PAGE } from './test-data';
 
 vi.mock('react-native', () => ({ AppState: {} }));
-vi.mock('lucide-react-native', () => ({ ClipboardList: 'icon' }));
+vi.mock('lucide-react-native', () => ({
+	ClipboardList: 'icon',
+	Hammer: 'icon',
+}));
 
 describe('which modules are on', () => {
 	beforeEach(async () => {
@@ -104,6 +107,13 @@ describe('the tab "Mehr"', () => {
 		).toEqual([]);
 		expect(shown({ ...business, modules: ['inventory'] })).toEqual([
 			'inventory',
+		]);
+		expect(shown({ ...business, modules: ['projects'] })).toEqual([
+			'projects',
+		]);
+		// A private space too: nowhere else is a way to them.
+		expect(shown({ mode: 'household', modules: ['projects'] })).toEqual([
+			'projects',
 		]);
 	});
 

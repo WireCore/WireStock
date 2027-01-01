@@ -73,6 +73,19 @@ export const fieldFragment = graphql(`
 	}
 `);
 
+export const projectFragment = graphql(`
+	fragment CopyProject on Project {
+		id
+		name
+		number
+		customer
+		note
+		status
+		revision
+		createdAt
+	}
+`);
+
 export const locationFragment = graphql(`
 	fragment CopyLocation on Location {
 		id
@@ -141,14 +154,7 @@ export const changesDocument = graphql(`
 			}
 			deletedCustomFieldIds
 			projects {
-				id
-				name
-				number
-				customer
-				note
-				status
-				revision
-				createdAt
+				...CopyProject
 			}
 			deletedProjectIds
 			assignments {

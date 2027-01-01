@@ -11,12 +11,15 @@ import {
 	inDays,
 	unitsOf,
 	type BookingKind,
+	type ProjectName,
 	type Row,
 } from '../../lib/booking';
 import type { CopyProduct } from '../../lib/copy';
 import { lotLabel } from '../../lib/lots';
 import { locationRows } from '../../lib/nav';
+import { rememberProject } from '../../lib/projects';
 import { useSpace } from '../../lib/spaces';
+import { ProjectField } from '../project/ProjectField';
 import { AmountField, useAmount } from './AmountField';
 import { LotFields, useLot } from './LotFields';
 import { NewPlace } from './NewPlace';
@@ -33,6 +36,7 @@ export function BookingSheet({
 	product,
 	row,
 	unitId,
+	project: forProject,
 	locations,
 	onClose,
 }: {
@@ -49,6 +53,8 @@ export function BookingSheet({
 	row?: Row;
 	/// The unit of a scanned pack.
 	unitId?: string;
+	/// The project the material is taken for, when it is opened from there.
+	project?: ProjectName;
 	locations: Location[];
 	onClose: () => void;
 }) {
@@ -85,6 +91,7 @@ export function BookingSheet({
 		!!space?.modules.includes('batches') &&
 			(product.tracking === 'batch' || row?.lot?.kind === 'batch')
 	);
+	const [project, setProject] = useState(forProject);
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const targets = useMemo(() => locationRows(locations), [locations]);
@@ -137,9 +144,11 @@ export function BookingSheet({
 						unit: entry.unit,
 					}),
 					...(kind === 'receive' && lot.input),
+					...(project && { project }),
 				},
 				locale
 			);
+			if (project) rememberProject(spaceId, project);
 			onClose();
 		} catch {
 			setFailed(true);
@@ -282,6 +291,14 @@ export function BookingSheet({
 						change={change}
 					/>
 				)}
+				{kind === 'consume' &&
+					(project || space?.modules.includes('projects')) && (
+						<ProjectField
+							spaceId={spaceId}
+							value={project}
+							onChange={setProject}
+						/>
+					)}
 				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			</View>
 		</Sheet>

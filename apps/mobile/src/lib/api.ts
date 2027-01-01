@@ -16,7 +16,9 @@ export class GqlError extends Error {
 		readonly limit?: string,
 		readonly max?: number,
 		/// `extensions.fieldId` of a FIELD_GONE or FIELD_VALUE.
-		readonly fieldId?: string
+		readonly fieldId?: string,
+		/// `extensions.expiresOn` of a LOT_DATE: the date the batch has.
+		readonly expiresOn?: string
 	) {
 		super(message);
 	}
@@ -77,7 +79,8 @@ export async function gql<TData, TVars extends Record<string, unknown>>(
 			typeof ext.reason === 'string' ? ext.reason : undefined,
 			typeof ext.limit === 'string' ? ext.limit : undefined,
 			typeof ext.max === 'number' ? ext.max : undefined,
-			typeof ext.fieldId === 'string' ? ext.fieldId : undefined
+			typeof ext.fieldId === 'string' ? ext.fieldId : undefined,
+			typeof ext.expiresOn === 'string' ? ext.expiresOn : undefined
 		);
 	}
 }
