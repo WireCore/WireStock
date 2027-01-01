@@ -398,21 +398,23 @@ export function writeToolsFor(caller: ChatCaller) {
 				'book_movement',
 				input.idempotencyKey
 			);
-			const before = await prisma.movement.findUnique({
-				where: { id: movementId },
-				include: StockService.movementInclude,
-			});
 			try {
-				const { movement } = await StockService.book(ctx, {
+				const { movement, repeated } = await StockService.book(ctx, {
 					movementId,
 					...(await prepared(input, told)),
 				});
-				if (before) told.repeated = true;
-				return { repeated: !!before, ...(await booked(movement)) };
+				if (repeated) told.repeated = true;
+				return { repeated, ...(await booked(movement)) };
 			} catch (error) {
 				const known = refusalOf(error);
+				const before =
+					known &&
+					(await prisma.movement.findUnique({
+						where: { id: movementId },
+						include: StockService.movementInclude,
+					}));
 				// Booked then, whatever has changed since.
-				if (before && known)
+				if (before)
 					throw new Refusal(
 						KEY_USED,
 						before.spaceId === spaceId
@@ -485,8 +487,8 @@ export function writeToolsFor(caller: ChatCaller) {
 				'add_to_shopping_list',
 				input.idempotencyKey
 			);
-			const before = await ShoppingService.findItem(id);
-			if (before) {
+			/// The answer to a call whose key has added `before`.
+			const again = (before: Line) => {
 				const differs =
 					before.spaceId !== spaceId ||
 					before.productId !== (product?.id ?? null) ||
@@ -509,7 +511,9 @@ export function writeToolsFor(caller: ChatCaller) {
 					);
 				told.repeated = true;
 				return { added: true, repeated: true, ...shown(before) };
-			}
+			};
+			const before = await ShoppingService.findItem(id);
+			if (before) return again(before);
 			// shortcut: looks before it adds, so two different calls at the same
 			// moment may both add, as two people in the web do.
 			const there = await prisma.shoppingItem.findFirst({
@@ -527,6 +531,8 @@ export function writeToolsFor(caller: ChatCaller) {
 				orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
 				include: { product: { select: { baseUnit: true } } },
 			});
+			// By the same call, a moment ago.
+			if (there?.id === id) return again(there);
 			if (there) {
 				told.exists = true;
 				return {
@@ -536,16 +542,23 @@ export function writeToolsFor(caller: ChatCaller) {
 					unit: there.product?.baseUnit ?? there.unit,
 				};
 			}
-			const line = await ShoppingService.add(ctx, {
-				id,
-				spaceId,
-				productId: product?.id,
-				name: product ? undefined : text,
-				quantity: amount,
-				unit,
-				clientName,
-			});
-			return { added: true, repeated: false, ...shown(line) };
+			try {
+				const line = await ShoppingService.add(ctx, {
+					id,
+					spaceId,
+					productId: product?.id,
+					name: product ? undefined : text,
+					quantity: amount,
+					unit,
+					clientName,
+					onlyNew: true,
+				});
+				return { added: true, repeated: false, ...shown(line) };
+			} catch (error) {
+				const winner = await ShoppingService.findItem(id);
+				if (winner) return again(winner);
+				throw error;
+			}
 		},
 	};
 }

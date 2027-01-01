@@ -1998,9 +1998,17 @@ export async function book(ctx: Booker, input: BookingInput, link?: Link) {
 		[input.spaceId, input.takenFromSpaceId ?? input.spaceId],
 		input.movementId,
 		payloadHash,
-		result,
-		async (tx) =>
-			result(tx, await bookIn(tx, userId, booking, payloadHash, link)),
+		async (tx, movement) => ({
+			...(await result(tx, movement)),
+			repeated: true,
+		}),
+		async (tx) => ({
+			...(await result(
+				tx,
+				await bookIn(tx, userId, booking, payloadHash, link)
+			)),
+			repeated: false,
+		}),
 		// A retry through a shopping line names the kept product after a merge,
 		// the stored booking the one it was merged from.
 		input.productId

@@ -36,6 +36,8 @@ export type AddInput = {
 	unit?: string | null;
 	/// Not in the API: the chat client that adds it for the person.
 	clientName?: string;
+	/// Not in the API: a known id is refused, not answered with its entry.
+	onlyNew?: boolean;
 };
 
 const find = (id: string) => prisma.shoppingItem.findUnique({ where: { id } });
@@ -145,7 +147,8 @@ export async function add(ctx: Booker, input: AddInput) {
 			error.code === 'P2002'
 		) {
 			const existing = await find(input.id);
-			if (existing?.spaceId === input.spaceId) return existing;
+			if (existing?.spaceId === input.spaceId && !input.onlyNew)
+				return existing;
 			invalid('Id already used');
 		}
 		throw error;

@@ -230,7 +230,7 @@ const WRITE_TOOLS: Record<WriteName, Tool & { destructive: boolean }> = {
 		title: 'Book a movement',
 		destructive: true,
 		description:
-			'Books goods in (receive), out because they were used (consume), or to another place of the space (move), in the name of the person. Ask the person before every call. The answer says what was booked; a refusal says why nothing was, and what there is to choose from. It cannot correct, count, delete, hand out or order: the person does that in WireStock.',
+			'Books goods in (receive), out because they were used (consume), or to another place of the space (move), in the name of the person. Ask the person before every call. Without a batch or date, consume and move also take goods whose best-before date is over, the earliest first: look at get_stock before, and say in your question what of it has expired. The answer says what was booked; a refusal says why nothing was, and what there is to choose from. It cannot correct, count, delete, hand out or order: the person does that in WireStock.',
 		inputSchema: z.object({
 			type: z.enum(['receive', 'consume', 'move']),
 			spaceId: id.describe('From list_spaces or get_stock'),
@@ -382,7 +382,15 @@ function failure(error: unknown, log: FastifyBaseLogger) {
 	return unexpected(error, log);
 }
 
-function unexpected(error: unknown, log: FastifyBaseLogger) {
+/// The error may have come after the change was stored.
+const MAYBE_DONE =
+	'Something went wrong in WireStock. The change may have been done all the same. Repeat this same call with the same idempotencyKey, never with a new one: it is not done twice, and the answer says what happened.';
+
+function unexpected(
+	error: unknown,
+	log: FastifyBaseLogger,
+	text = 'Something went wrong in WireStock. Try again later.'
+) {
 	const { name, stack } = error as Error;
 	log.error(
 		{
@@ -391,16 +399,16 @@ function unexpected(error: unknown, log: FastifyBaseLogger) {
 		},
 		'chat tool failed'
 	);
-	return failed('Something went wrong in WireStock. Try again later.');
+	return failed(text);
 }
 
 /// One server for one request, in the name of `caller`.
 function serverFor(
 	caller: ChatCaller,
-	request: FastifyRequest,
+	{ body, log }: FastifyRequest,
+	limited: unknown,
 	onRecorded: () => void
 ) {
-	const { log } = request;
 	const server = new McpServer(
 		{
 			name: 'wirestock',
@@ -431,7 +439,7 @@ function serverFor(
 		);
 	}
 	// Without the right they are not listed; a call is told why it is refused.
-	if (!caller.canWrite && !writeCalled(request.body)) return server;
+	if (!caller.canWrite && !writeCalled(body)) return server;
 	const write = writeToolsFor(caller);
 	for (const name of Object.keys(WRITE_TOOLS) as WriteName[]) {
 		// eslint-disable-next-line security/detect-object-injection -- own keys
@@ -452,7 +460,7 @@ function serverFor(
 				let result;
 				try {
 					if (!caller.canWrite) throw readOnly();
-					await assertRateLimit(request, 'chatWrite', caller.user.id);
+					if (limited) throw limited as Error;
 					result = answered(
 						// eslint-disable-next-line security/detect-object-injection -- own keys
 						await write[name](input as never, told)
@@ -462,7 +470,7 @@ function serverFor(
 					told.refused = refusal?.kind ?? 'FAILED';
 					result = refusal
 						? failed(refusal.message, refusal.candidates)
-						: unexpected(error, log);
+						: unexpected(error, log, MAYBE_DONE);
 				}
 				// What was booked is booked: its answer is not lost for this.
 				await recordCall(caller, name, told).catch((error: unknown) =>
@@ -493,8 +501,16 @@ export async function handleMcp(
 	request: FastifyRequest,
 	caller: ChatCaller
 ): Promise<Response> {
+	const write = writeCalled(request.body);
+	// Every call of a write tool counts, also one that never reaches the tool.
+	const limited: unknown =
+		write &&
+		(await assertRateLimit(request, 'chatWrite', caller.user.id).catch(
+			(error: unknown) => error
+		));
 	let recorded = false;
-	const server = () => serverFor(caller, request, () => (recorded = true));
+	const server = () =>
+		serverFor(caller, request, limited, () => (recorded = true));
 	const handler = createMcpHandler(server, {
 		responseMode: 'json',
 		// Nothing to subscribe to, and no stream that outlives a revocation.
@@ -516,7 +532,6 @@ export async function handleMcp(
 		}),
 		{ parsedBody: request.body }
 	);
-	const write = writeCalled(request.body);
 	// Older clients get a stream: the tool is done only when it ends.
 	if (write) await response.clone().text();
 	// Input that does not fit the schema never reaches the tool.

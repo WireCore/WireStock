@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import prisma from '../database.js';
-import type { MovementType, Prisma } from '../generated/prisma/client.js';
+import { type MovementType, Prisma } from '../generated/prisma/client.js';
 import type { User } from '../graphql/context.js';
 import { env } from '../lib/env.js';
 import { publicUrl } from './InviteService.js';
@@ -21,12 +21,17 @@ const hashOf = (token: string) =>
 	createHash('sha256').update(token).digest('base64url');
 
 /// A client names itself: short, and without invisible characters, which can
-/// turn the text around it.
-const shown = (name: string | null) =>
-	(name ?? '')
-		.replace(/\p{C}+/gu, ' ')
-		.trim()
-		.slice(0, 60);
+/// turn the text around it. Cut between characters, as people see them.
+function shown(name: string | null) {
+	const clean = (name ?? '').replace(/\p{C}+/gu, ' ').trim();
+	let cut = '';
+	for (const { segment } of characters.segment(clean)) {
+		if (cut.length + segment.length > 60) break;
+		cut += segment;
+	}
+	return cut;
+}
+const characters = new Intl.Segmenter();
 
 const hostOf = (clientId: string) => URL.parse(clientId)?.host ?? '';
 
@@ -171,11 +176,17 @@ export async function chatClientsOf(userId: string) {
 		include: { client: { select: { name: true } } },
 		orderBy: { createdAt: 'desc' },
 	});
-	const calls = await prisma.chatCall.findMany({
-		where: { userId, createdAt: { gt: daysAgo(now) } },
-		orderBy: { id: 'desc' },
-		take: 20,
-	});
+	// Each for itself: much reading must not push out what was changed or refused.
+	const last = (details: Prisma.ChatCallWhereInput['details']) =>
+		prisma.chatCall.findMany({
+			where: { userId, createdAt: { gt: daysAgo(now) }, details },
+			orderBy: { id: 'desc' },
+			take: 20,
+		});
+	const calls = [
+		...(await last({ equals: Prisma.DbNull })),
+		...(await last({ not: Prisma.DbNull })),
+	].sort((a, b) => Number(b.id - a.id));
 	return {
 		/// Whether this instance lets chat clients write at all.
 		canWrite: env.MCP_WRITE,

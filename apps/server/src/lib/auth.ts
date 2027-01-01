@@ -85,11 +85,9 @@ const chatClients = () => [
 		resource: publicUrl('/mcp'),
 		loginPage: '/connect-chat',
 		consentPage: '/connect-chat',
-		scopes: [
-			CHAT_SCOPE,
-			...(env.MCP_WRITE ? [CHAT_WRITE_SCOPE] : []),
-			'offline_access',
-		],
+		// Also with `MCP_WRITE=off`: else a client that has the right could not
+		// refresh any more. The routes hide it, and it counts for nothing then.
+		scopes: [CHAT_SCOPE, CHAT_WRITE_SCOPE, 'offline_access'],
 		grantTypes: ['authorization_code', 'refresh_token'],
 		advertisedMetadata: { token_endpoint_auth_methods_supported: ['none'] },
 		disableJwtPlugin: true,

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@better-auth/cimd/node', () => import('./helpers/mcp.js'));
@@ -429,6 +431,132 @@ describe('the right to write', () => {
 		).toContain('no such');
 	});
 
+	describe('is read again when the body has come', () => {
+		/// Sends the headers, waits for `meanwhile`, then sends the call.
+		async function held(
+			tool: string,
+			args: object,
+			meanwhile: () => Promise<unknown>
+		) {
+			if (!app.server.listening)
+				await app.listen({ host: '127.0.0.1', port: 0 });
+			const body = JSON.stringify({
+				jsonrpc: '2.0',
+				id: 1,
+				method: 'tools/call',
+				params: { name: tool, arguments: args },
+			});
+			const looked = vi.spyOn(prisma.oauthConsent, 'findMany');
+			const req = httpRequest({
+				host: '127.0.0.1',
+				port: (app.server.address() as AddressInfo).port,
+				path: '/mcp',
+				method: 'POST',
+				headers: {
+					accept: 'application/json, text/event-stream',
+					authorization: `Bearer ${owner.chat}`,
+					'content-type': 'application/json',
+					'content-length': Buffer.byteLength(body),
+				},
+			});
+			const answered = new Promise<{ status: number; body: string }>(
+				(resolve, reject) => {
+					req.on('error', reject);
+					req.on('response', (res) => {
+						let text = '';
+						res.on('data', (part) => (text += String(part)));
+						res.on('end', () =>
+							resolve({ status: res.statusCode!, body: text })
+						);
+					});
+				}
+			);
+			req.flushHeaders();
+			await vi.waitFor(() => expect(looked).toHaveBeenCalled());
+			looked.mockRestore();
+			// The first look has its answer before anything changes.
+			await new Promise((done) => setTimeout(done, 200));
+			await meanwhile();
+			req.end(body);
+			return answered;
+		}
+		const url = async () =>
+			`/api/v1/chat-clients/${(await settings(owner)).clients[0]!.id}`;
+		const revoke = async () =>
+			app.inject({
+				method: 'DELETE',
+				url: await url(),
+				headers: { cookie: owner.cookie, origin: env.PUBLIC_URL },
+			});
+
+		it('switched back', async () => {
+			const res = await held('book_movement', booking(), async () =>
+				allow((await settings(owner)).clients[0]!.id, false, {
+					cookie: owner.cookie,
+				})
+			);
+			expect(res.body).toContain('may only read');
+			await expectNothing();
+		});
+
+		it('revoked or expired, for reading too', async () => {
+			for (const meanwhile of [
+				() =>
+					prisma.oauthAccessToken.updateMany({
+						data: { expiresAt: new Date(Date.now() - 1000) },
+					}),
+				revoke,
+			])
+				for (const [tool, args] of [
+					['book_movement', booking()],
+					['list_spaces', {}],
+				] as const) {
+					({ access_token: owner.chat } = await connectChat(
+						app,
+						owner.cookie,
+						{ scope: WRITE_SCOPE },
+						true
+					));
+					const res = await held(tool, args, meanwhile);
+					expect([tool, res.status]).toEqual([tool, 401]);
+					expect(res.body).not.toContain('Zuhause');
+				}
+			await expectNothing();
+		});
+	});
+
+	it('calls without the right or with invalid input count for the limit, once each', async () => {
+		env.RATE_LIMITS = true;
+		try {
+			const { access_token: reading } = await connectChat(
+				app,
+				owner.cookie,
+				{
+					client_id: CLAUDE_CODE,
+					redirect_uri: 'http://localhost/callback',
+				}
+			);
+			for (let i = 0; i < 10; i++) {
+				await refused(reading, 'book_movement', booking());
+				await refused(owner.chat, 'book_movement', {});
+				await refused(
+					owner.chat,
+					'book_movement',
+					booking({ quantity: 999 })
+				);
+				if (i === 8)
+					expect(
+						await done(owner.chat, 'add_to_shopping_list', entry())
+					).toMatchObject({ added: true });
+			}
+			expect(
+				await refused(owner.chat, 'book_movement', booking())
+			).toContain('Too many');
+		} finally {
+			env.RATE_LIMITS = false;
+		}
+	});
+
 	it('the operator can switch writing off and leave reading on', async () => {
 		env.MCP_WRITE = false;
 		try {
@@ -612,6 +740,7 @@ describe('book_movement', () => {
 		]);
 		expect(a.total).toBe(0);
 		expect(b.total).toBe(0);
+		expect([a.repeated, b.repeated].sort()).toEqual([false, true]);
 		expect(await done(owner.chat, 'book_movement', input)).toMatchObject({
 			repeated: true,
 			quantity: 5,
@@ -1093,6 +1222,35 @@ describe('add_to_shopping_list', () => {
 		]);
 	});
 
+	it('the same key twice at once adds once, and the other is told so', async () => {
+		for (const other of [
+			{},
+			{ quantity: 9 },
+			{ productId: undefined, name: 'Kerzen', unit: undefined },
+		]) {
+			await prisma.shoppingItem.deleteMany();
+			const input = entry();
+			const results = await Promise.all([
+				call(owner.chat, 'add_to_shopping_list', input),
+				call(owner.chat, 'add_to_shopping_list', {
+					...input,
+					...other,
+				}),
+			]);
+			expect(await prisma.shoppingItem.count()).toBe(1);
+			const row = await prisma.shoppingItem.findFirstOrThrow();
+			const loser = results.find((r) => !r.structuredContent?.added);
+			if (Object.keys(other).length) {
+				expect(loser!.isError).toBe(true);
+				expect(loser!.content[0]!.text).toContain('already used');
+				expect(loser!.content[1]!.text).toContain(row.name);
+			} else
+				expect(
+					results.map((r) => r.structuredContent!.repeated).sort()
+				).toEqual([false, true]);
+		}
+	});
+
 	it('says what is there already and changes nothing', async () => {
 		await done(owner.chat, 'add_to_shopping_list', entry());
 		for (const over of [
@@ -1211,6 +1369,52 @@ describe('the trace', () => {
 			['get_stock', null],
 		]);
 		expect(JSON.stringify(calls)).not.toContain('geheimnis');
+	});
+
+	it('stays in the list however much is read afterwards', async () => {
+		await done(owner.chat, 'book_movement', booking());
+		await refused(owner.chat, 'book_movement', booking({ quantity: 99 }));
+		for (let i = 0; i < 25; i++) await done(owner.chat, 'list_spaces');
+		const tools = (await settings(owner)).calls.map((c) => c.tool);
+		expect(tools).toEqual([
+			...Array<string>(20).fill('list_spaces'),
+			'book_movement',
+			'book_movement',
+		]);
+	});
+
+	it('an error after the booking asks for the same key, which then answers', async () => {
+		const input = booking();
+		const broken = vi
+			.spyOn(prisma.stockItem, 'groupBy')
+			.mockRejectedValueOnce(new Error('gone'));
+		const text = await refused(owner.chat, 'book_movement', input);
+		broken.mockRestore();
+		expect(text).toContain('may have been done');
+		expect(text).toContain('same idempotencyKey');
+		expect(text).toContain('never with a new one');
+		expect(await done(owner.chat, 'book_movement', input)).toMatchObject({
+			repeated: true,
+			total: 3,
+		});
+		expect(await prisma.movement.count()).toBe(1);
+	});
+
+	it('a long name is not cut inside a character', async () => {
+		// 59 letters, then one that takes two places, or a flag that takes four.
+		for (const [end, shown] of [
+			['\u{1F600}', ''],
+			['\u{1F1E9}\u{1F1EA}', ''],
+			['e\u0301', ''],
+			['ab', 'a'],
+		]) {
+			await prisma.oauthClient.updateMany({
+				data: { name: `${'x'.repeat(59)}${end}` },
+			});
+			expect((await settings(owner)).clients[0]!.name).toBe(
+				`${'x'.repeat(59)}${shown}`
+			);
+		}
 	});
 
 	it('stays with the booking when the client goes, in history, search, file and list', async () => {

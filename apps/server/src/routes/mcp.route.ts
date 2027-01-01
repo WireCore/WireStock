@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { auth } from '../lib/auth.js';
 import { env } from '../lib/env.js';
 import { assertRateLimit } from '../lib/rateLimits.js';
@@ -62,9 +62,16 @@ function askingQuery(query: string) {
 	params.set('prompt', 'consent');
 	params.delete('max_age');
 	if (!params.has('resource')) params.set('resource', publicUrl('/mcp'));
-	// A client that knows it from before can still connect, to read.
-	const scope = params.get('scope');
-	if (scope && !env.MCP_WRITE) params.set('scope', withoutWriting(scope));
+	// A client that knows it from before can still connect, to read. Without a
+	// scope better-auth would fill in all it knows.
+	if (!env.MCP_WRITE) {
+		params.set(
+			'scope',
+			withoutWriting(
+				params.get('scope') ?? `${CHAT_SCOPE} offline_access`
+			)
+		);
+	}
 	return params;
 }
 
@@ -111,7 +118,37 @@ async function inTurn<T>(token: string, work: () => Promise<T>): Promise<T> {
 	}
 }
 
-const callers = new WeakMap<FastifyRequest, ChatCaller>();
+/// The caller with a valid token and the right to read; else null, answered.
+async function admitted(
+	request: FastifyRequest,
+	reply: FastifyReply
+): Promise<ChatCaller | null> {
+	const token = /^Bearer ([\w.~+/-]+=*)$/i.exec(
+		request.headers.authorization ?? ''
+	)?.[1];
+	const caller = token ? await checkChatToken(token) : null;
+	if (!caller) {
+		// Only these count: a stranger at a shared address must not lock out the
+		// known clients there.
+		await assertRateLimit(request, 'chatUnknown');
+		reply
+			.status(401)
+			.header(
+				'www-authenticate',
+				challenge(request.headers.authorization && 'invalid_token')
+			)
+			.send({ code: ErrorCodes.AUTH });
+		return null;
+	}
+	if (!caller.scopes.includes(CHAT_SCOPE)) {
+		reply
+			.status(403)
+			.header('www-authenticate', challenge('insufficient_scope'))
+			.send({ code: ErrorCodes.FORBIDDEN });
+		return null;
+	}
+	return caller;
+}
 
 /// Chat clients: discovery, sign-in, the MCP endpoint, and the settings page.
 export function registerMcpRoutes(app: FastifyInstance): void {
@@ -124,15 +161,20 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 			await assertRateLimit(request, 'chatUnknown');
 			const response = await ask(request, path, {});
 			const document = (await response.json()) as object;
-			return reply
-				.header('cache-control', 'public, max-age=300')
-				.send(
-					Object.fromEntries(
-						Object.entries(document).filter(
-							([key]) => !NOT_OFFERED.test(key)
-						)
-					)
-				);
+			return reply.header('cache-control', 'public, max-age=300').send(
+				Object.fromEntries(
+					Object.entries(document)
+						.filter(([key]) => !NOT_OFFERED.test(key))
+						.map(([key, value]) => [
+							key,
+							key === 'scopes_supported' && !env.MCP_WRITE
+								? (value as string[]).filter(
+										(s) => s !== CHAT_WRITE_SCOPE
+									)
+								: (value as unknown),
+						])
+				)
+			);
 		});
 	}
 
@@ -200,7 +242,7 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 			typeof oauth_query === 'string'
 				? new URLSearchParams(oauth_query).get('scope')
 				: null;
-		const narrowed = accept === true && write !== true;
+		const narrowed = accept === true && !(write === true && env.MCP_WRITE);
 		return relay(
 			reply,
 			await ask(request, '/api/auth/oauth2/consent', {
@@ -270,36 +312,13 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 					.status(403)
 					.send({ code: ErrorCodes.FORBIDDEN, reason: 'ORIGIN' });
 			}
-			const token = /^Bearer ([\w.~+/-]+=*)$/i.exec(
-				request.headers.authorization ?? ''
-			)?.[1];
-			const caller = token ? await checkChatToken(token) : null;
-			if (!caller) {
-				// Only these count: a stranger at a shared address must not
-				// lock out the known clients there.
-				await assertRateLimit(request, 'chatUnknown');
-				return reply
-					.status(401)
-					.header(
-						'www-authenticate',
-						challenge(
-							request.headers.authorization && 'invalid_token'
-						)
-					)
-					.send({ code: ErrorCodes.AUTH });
-			}
-			if (!caller.scopes.includes(CHAT_SCOPE)) {
-				return reply
-					.status(403)
-					.header('www-authenticate', challenge('insufficient_scope'))
-					.send({ code: ErrorCodes.FORBIDDEN });
-			}
+			const caller = await admitted(request, reply);
+			if (!caller) return reply;
 			await assertRateLimit(
 				request,
 				'chat',
 				`${caller.user.id} ${caller.clientId}`
 			);
-			callers.set(request, caller);
 		},
 		async handler(request, reply) {
 			reply.header('cache-control', 'no-store');
@@ -307,10 +326,11 @@ export function registerMcpRoutes(app: FastifyInstance): void {
 			if (Array.isArray(request.body)) {
 				throw new HttpError(400, ErrorCodes.VALIDATION, 'BATCH');
 			}
-			return relay(
-				reply,
-				await handleMcp(request, callers.get(request)!)
-			);
+			// Again: a client can hold the body back until the right, the permission
+			// or the token has ended.
+			const caller = await admitted(request, reply);
+			if (!caller) return reply;
+			return relay(reply, await handleMcp(request, caller));
 		},
 	});
 
