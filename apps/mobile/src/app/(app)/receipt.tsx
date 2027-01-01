@@ -206,18 +206,22 @@ export default function ReceiptScreen() {
 
 	const arrived = arrivedRows(draft, order);
 	const rests = restsOf(draft, order, locale);
+	// Not while the answer is still to come.
+	const waiting = !booking && !!draft.sent;
 	const again = draft.sent?.form === form;
 	const question = asking?.form === form ? asking : undefined;
+	const state = [
+		waiting && t('receipt.unsure'),
+		!online && t('receipt.offline'),
+	]
+		.filter(Boolean)
+		.join(' ');
 	const notice: SheetNotice | undefined =
 		said?.form === form
 			? said
-			: question
-				? { status: 'warn', text: question.text }
-				: !online
-					? { status: 'warn', text: t('receipt.offline') }
-					: draft.sent
-						? { status: 'warn', text: t('receipt.unsure') }
-						: undefined;
+			: question || state
+				? { status: 'warn', text: question?.text ?? state }
+				: undefined;
 	const line = order.lines.find((l) => l.id === target);
 
 	const say = (of: Draft, text: string, status: SheetNotice['status']) =>
@@ -315,6 +319,9 @@ export default function ReceiptScreen() {
 				say(of, t('receipt.storedText'), 'warn');
 			else if (error.lines && tellChanged(of, now)) return;
 			else if (error.reason === 'RECEIPT_OVER') askOver(of, now);
+			// An earlier try may still be booked.
+			else if (of.sent)
+				say(of, `${errorText(error)} ${t('receipt.unsure')}`, 'warn');
 			else
 				say(
 					of,
@@ -542,7 +549,7 @@ export default function ReceiptScreen() {
 						loading={booking}
 						onPress={() => void submit()}
 					>
-						{again
+						{waiting && again
 							? t('receipt.again')
 							: !arrived.length
 								? t('receipt.book')

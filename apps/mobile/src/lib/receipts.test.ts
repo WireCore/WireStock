@@ -10,12 +10,7 @@ import {
 import { GqlError } from './api';
 import { confirmServer, setServerUrl } from './config';
 import { ordersKey } from './context';
-import {
-	keepSpace,
-	openCopy,
-	writePages,
-	type CopyProduct,
-} from './copy';
+import { keepSpace, openCopy, writePages, type CopyProduct } from './copy';
 import type { Order, OrderLine } from './orders';
 import { queryClient } from './queryClient';
 import { queueState } from './queue';
