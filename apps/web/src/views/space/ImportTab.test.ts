@@ -404,6 +404,25 @@ it('marks a second count of the same stock until it is chosen otherwise', async 
 	expect((state.batches[0]!.rows as Sent[]).map((r) => r.line)).toEqual([2]);
 });
 
+it('checks again without the lines it refuses, and stops when that changes another one', async () => {
+	const { wrapper: w } = await open();
+	await choose(w, 'Name;Menge\nMilk;5\nMilk;1\nTea;2');
+	await next(w);
+	for (const i of [0, 1]) await all(w, 'import-mode').at(i)!.setValue('set');
+	state.more = { Tea: { stockNow: '9' } };
+	await click(w, 'import-start');
+	expect((state.previews[1]!.rows as Sent[]).map((r) => r.mode)).toEqual([
+		'skip',
+		'skip',
+		null,
+	]);
+	expect(has(w, 'import-changed')).toBe(true);
+	expect(state.batches).toHaveLength(0);
+	// The two are still refused, only the third one goes.
+	await click(w, 'import-start');
+	expect((state.batches[0]!.rows as Sent[]).map((r) => r.line)).toEqual([4]);
+});
+
 it('sends lines without a batch last, and shows all as in the file', async () => {
 	state.beside = {
 		needs: [

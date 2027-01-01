@@ -59,6 +59,7 @@
 		previewRows,
 		problemText,
 		review,
+		withoutRefused,
 		type ImportResult,
 		type ImportRow,
 		type Mode,
@@ -203,10 +204,10 @@
 			(mapping.value.includes('batch') ||
 				mapping.value.includes('serials')),
 	});
-	async function preview() {
+	async function preview(as: ReadonlyMap<number, Mode> = modes.value) {
 		const { importPreview } = await gql(importPreviewQuery, {
 			spaceId: space.id,
-			rows: previewRows(sent.value, modes.value),
+			rows: previewRows(sent.value, as),
 			...options(),
 		});
 		return importPreview;
@@ -312,9 +313,17 @@
 			)
 				return;
 			outdated.value = false;
-			const fresh = await preview();
-			const stale = changed(seen.value!, fresh);
+			const shownNow = () =>
+				JSON.stringify(
+					rows.value.map((r) => [r.reason, r.now, r.after])
+				);
+			const before = shownNow();
+			const fresh = await preview(
+				withoutRefused(modes.value, rows.value)
+			);
+			const differs = changed(seen.value!, fresh);
 			seen.value = fresh;
+			const stale = differs || shownNow() !== before;
 			outdated.value = stale;
 			if (stale) return;
 			const cells = lineCells();

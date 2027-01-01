@@ -12,7 +12,13 @@ const app = buildServer();
 beforeEach(resetDb);
 
 type Auth = { token: string; userId: string };
-type Row = { line: number } & Record<string, unknown>;
+type Row = {
+	line: number;
+	batch?: string;
+	serials?: string;
+	name?: string;
+	location?: string;
+} & Record<string, unknown>;
 type Seen = {
 	line: number;
 	action: string;
@@ -1288,6 +1294,407 @@ describe('our own file changes nothing', () => {
 			}
 		}
 	}, 600_000);
+});
+/// What the web does with a file, from its own code.
+type Web = {
+	inOrder: (rows: Row[]) => Row[];
+	nextBatch: (rows: Row[], from: number) => Row[];
+	withoutRefused: (
+		modes: ReadonlyMap<number, string>,
+		shown: Shown[]
+	) => Map<number, string>;
+	review: (
+		seen: Seen[],
+		rows: ReadonlyMap<number, Row>,
+		modes: ReadonlyMap<number, string>,
+		leftover: Preview['leftover'],
+		stays: ReadonlySet<number>,
+		needs: Preview['needs']
+	) => Shown[];
+};
+type Shown = Seen & {
+	row: Row;
+	mode: string;
+	now: number | null;
+	after: number | null;
+	leftover?: { serials: string[]; out: boolean };
+};
+const webImports = () => vi.importActual<Web>('../../web/src/lib/imports.ts');
+
+/// Imports a file as the web does: what the overview shows is what is booked.
+async function asShown(
+	t: Awaited<ReturnType<typeof setup>>,
+	file: Row[],
+	modes: Map<number, string>,
+	/// Whether the other devices of a place stay.
+	keep = false,
+	size = 50
+) {
+	const { inOrder, nextBatch, review, withoutRefused } = await webImports();
+	const sent = inOrder(file);
+	const look = async (as: ReadonlyMap<number, string>) => {
+		const seen = await t.preview(
+			sent.map((r) => ({
+				...r,
+				mode: as.get(r.line) === 'skip' ? 'skip' : null,
+			}))
+		);
+		return review(
+			seen.rows,
+			new Map(sent.map((r) => [r.line, r])),
+			modes,
+			seen.leftover,
+			new Set(keep ? sent.map((r) => r.line) : []),
+			seen.needs
+		);
+	};
+	let shown = await look(modes);
+	// "Start" asks again until the overview stays as it is.
+	const text = () => JSON.stringify(shown.map((r) => [r.reason, r.after]));
+	for (let before = '', n = 0; before !== text(); n++) {
+		expect(n).toBeLessThan(5);
+		before = text();
+		shown = await look(withoutRefused(modes, shown));
+	}
+	const taken = shown.filter(
+		(r) => r.action !== 'error' && r.mode !== 'skip'
+	);
+	const rows = taken.map(({ row, mode, leftover }) => ({
+		...row,
+		mode,
+		...(leftover?.out && { removes: leftover.serials }),
+	}));
+	const importId = randomUUID();
+	const done: Done[] = [];
+	while (done.length < rows.length)
+		done.push(
+			...(await t.run(
+				nextBatch(rows, done.length).slice(0, size),
+				{},
+				importId
+			))
+		);
+	expect(done.map((d) => [d.line, d.reason, Number(d.booked ?? 0)])).toEqual(
+		taken.map((r) => [
+			r.line,
+			null,
+			Math.round(((r.after ?? 0) - (r.now ?? 0)) * 1000) / 1000,
+		])
+	);
+	return shown;
+}
+
+describe('a file with changes books what the overview shows', () => {
+	const LATE = '2099-02-02';
+	const line = (line: number, quantity: string, more: object) => ({
+		line,
+		name: 'Kleber',
+		batch: 'L1',
+		quantity,
+		openedOn: '',
+		expiresOn: '',
+		...more,
+	});
+	/// A batch without a date, and packs of it with one of their own.
+	async function partly(openedOn: string | null) {
+		const t = await setup();
+		await rows(t, await t.product('Kleber', 'batch'), [
+			{ code: 'L1', quantity: 1, openedOn },
+			{ code: 'L1', quantity: 3, openedOn, expiresOn: LATE },
+		]);
+		return t;
+	}
+	it.each([
+		['opened', '2026-01-31'],
+		['unopened', null],
+	])('a receipt with the date of %s packs', async (_, day) => {
+		const openedOn = day ?? '';
+		const file = [
+			line(1, '1', { expiresOn: LATE }),
+			...(day ? [line(2, '3', { openedOn, expiresOn: LATE })] : []),
+			line(3, '1', { openedOn }),
+		];
+		for (const size of [50, 1]) {
+			await resetDb();
+			const t = await partly(day);
+			await asShown(
+				t,
+				file,
+				new Map(
+					file.map((r) => [r.line, r.line === 1 ? 'add' : 'set'])
+				),
+				false,
+				size
+			);
+			expect(
+				(await t.stock('Kleber')).reduce(
+					(sum, s) => sum + Number(s.split(' ')[1]),
+					0
+				)
+			).toBe(5);
+		}
+		// Also in an order the web does not send.
+		for (const order of [
+			[1, 0],
+			[file.length - 1, 0, 1],
+		]) {
+			await resetDb();
+			const t = await partly(day);
+			const before = await groups(t.spaceId);
+			const importId = randomUUID();
+			let booked = 0;
+			for (const i of order) {
+				const [done] = await t.run(
+					[{ ...file[i]!, mode: i ? 'set' : 'add' }],
+					{},
+					importId
+				);
+				booked += Number(done!.booked ?? 0);
+				if (i) expect(Number(done!.booked ?? 0)).toBe(0);
+			}
+			const sum = (all: Record<string, number>) =>
+				Object.values(all).reduce((a, b) => a + b, 0);
+			expect(booked).toBe(1);
+			expect(sum(await groups(t.spaceId))).toBe(sum(before) + 1);
+		}
+	});
+
+	it('a date of some packs stays theirs when a request before took them out', async () => {
+		const file = [
+			line(1, '0', { expiresOn: LATE }),
+			line(2, '1', { expiresOn: LATE }),
+			line(3, '1', {}),
+		];
+		const modes = new Map([
+			[1, 'set'],
+			[2, 'add'],
+			[3, 'set'],
+		]);
+		for (const size of [50, 1]) {
+			await resetDb();
+			const t = await partly(null);
+			await asShown(t, file, modes, false, size);
+			expect((await t.stock('Kleber')).sort()).toEqual(['L1 1', 'L1 1']);
+		}
+	});
+
+	it('a receipt with another date than the batch is an error of the overview', async () => {
+		const t = await setup();
+		await rows(t, await t.product('Kleber', 'batch'), [
+			{
+				code: 'L1',
+				lotDate: '2099-01-01',
+				quantity: 1,
+				expiresOn: LATE,
+			},
+		]);
+		const row = line(1, '1', { expiresOn: LATE });
+		expect((await t.preview([{ ...row, mode: null }])).rows).toMatchObject([
+			{ reason: null, addReason: 'LOT_DATE', setReason: null },
+		]);
+		expect(reasons(await t.preview([{ ...row, mode: 'add' }]))).toEqual([
+			'LOT_DATE expiresOn',
+		]);
+		await asShown(t, [row], new Map([[1, 'set']]));
+	});
+
+	it('a line that is refused does not count for the next one', async () => {
+		const t = await filled();
+		await prisma.product.updateMany({ data: { tracking: 'none' } });
+		const file = [line(1, '1', {}), line(2, '3', {})];
+		expect(
+			(await t.preview(file.map((r) => ({ ...r, mode: null })))).rows.map(
+				(r) => r.stockNow
+			)
+		).toEqual(['4', '4']);
+		const shown = await asShown(t, file, new Map([[2, 'set']]));
+		expect(shown).toMatchObject([
+			{ reason: 'NOT_TRACKED' },
+			{ now: 4, after: 3 },
+		]);
+	});
+
+	it.each([
+		[
+			'a receipt with the date of a pack',
+			[
+				line(1, '1', { openedOn: '2026-01-31', expiresOn: LATE }),
+				line(2, '2', { openedOn: '2026-01-31', expiresOn: LATE }),
+				line(3, '1', { expiresOn: LATE }),
+				line(4, '3', {}),
+			],
+			'set set add set',
+		],
+		[
+			'a pack with the date of a count',
+			[
+				line(1, '1', { expiresOn: LATE }),
+				line(2, '2', { expiresOn: LATE }),
+				line(3, '1', { openedOn: '2026-01-31', expiresOn: LATE }),
+				line(4, '3', { openedOn: '2026-01-31' }),
+			],
+			'set set add set',
+		],
+	])('without the lines that collide: %s', async (_, file, modes) => {
+		const t = await setup();
+		await rows(t, await t.product('Kleber', 'batch'), [
+			{ code: 'L1', quantity: 3 },
+			{ code: 'L1', quantity: 3, openedOn: '2026-01-31' },
+		]);
+		const shown = await asShown(
+			t,
+			file,
+			new Map(modes.split(' ').map((m, i) => [i + 1, m]))
+		);
+		expect(
+			shown.filter((r) => r.reason === 'SET_TWICE').map((r) => r.line)
+		).toEqual([1, 2]);
+	});
+
+	it('for any stock and choices', async () => {
+		for (let seed = 1; seed <= SEEDS; seed++) {
+			await resetDb();
+			const random = randomOf(seed);
+			const pick = <T>(all: T[]) =>
+				all[Math.floor(random() * all.length)]!;
+			const id = () => `${random()}`.slice(0, 36);
+			const t = await setup();
+			const places = [t.shelf, await t.place('Keller')];
+			// Half of them with little to choose from, so that lines meet.
+			const few = random() < 0.5;
+			const dates = few ? [null, LATE] : [null, null, '2099-01-01', LATE];
+			const days = [null, '2026-01-01', ...(few ? [] : ['2026-01-02'])];
+			for (const [i, kind] of (
+				['batch', 'batch', 'serial'] as const
+			).entries()) {
+				const product = await t.product(`Artikel ${i}`, kind);
+				const lotDates = [0, 1, 2].map(() =>
+					few ? null : pick(dates)
+				);
+				const seen = new Set<string>();
+				const all: Parameters<typeof rows>[2] = [];
+				for (let n = 0; n < 9; n++) {
+					const lot = kind === 'serial' ? n : few ? 0 : n % 3;
+					const loose = random() < 0.15;
+					const row = {
+						kind,
+						...(!loose && {
+							code: `${kind === 'serial' ? 'S' : 'N'}${lot}`,
+							lotDate:
+								kind === 'serial' ? pick(dates) : lotDates[lot],
+						}),
+						expiresOn: pick(dates),
+						openedOn: pick(days),
+						locationId: pick(places),
+					};
+					const key = JSON.stringify({ ...row, lotDate: null });
+					if (seen.has(key)) continue;
+					seen.add(key);
+					all.push({
+						...row,
+						quantity:
+							kind === 'serial' && !loose ? 1 : pick([1, 2, 5]),
+					});
+				}
+				await rows(t, product, all, id);
+				if (random() < 0.15)
+					await prisma.product.update({
+						where: { id: product },
+						data: { tracking: 'none' },
+					});
+			}
+			const change = (r: Row): Row => {
+				const number = r.serials ? 'serials' : 'batch';
+				switch (pick(['quantity', 'date', 'day', 'number', 'place'])) {
+					case 'quantity':
+						return {
+							...r,
+							quantity: r.serials ? '0' : pick(['0', '1', '4']),
+						};
+					case 'date':
+						return { ...r, expiresOn: pick(dates) ?? '' };
+					case 'day':
+						return { ...r, openedOn: pick(days) ?? '' };
+					case 'number':
+						return {
+							...r,
+							[number]: r.serials
+								? pick(['', 'S1', 'X1'])
+								: pick(['', few ? 'N0' : 'N1', 'X1']),
+						};
+					default:
+						return { ...r, location: pick(['Regal', 'Keller']) };
+				}
+			};
+			let file = (await exported(t)).flatMap((r) => {
+				if (random() < 0.15) return [];
+				const changed = random() < 0.35 ? change(r) : r;
+				return random() < 0.15 ? [changed, change(r)] : [changed];
+			});
+			for (const column of ['openedOn', 'expiresOn'])
+				if (random() < 0.15)
+					file = file.map((r) => ({ ...r, [column]: undefined }));
+			file = file
+				.map((r) => ({ r, at: random() }))
+				.sort((a, b) => a.at - b.at)
+				.map(({ r }, i) => ({ ...r, line: i + 2 }));
+			if (!file.length) continue;
+			const modes = new Map(
+				file.map((r) => [
+					r.line,
+					pick(['set', 'set', 'set', 'add', 'skip']),
+				])
+			);
+			/// Product, place and number, without the dates.
+			const sums = async () => {
+				const all = new Map<string, number>();
+				for (const [key, n] of Object.entries(
+					await groups(t.spaceId)
+				)) {
+					const of = key.split(' opened ')[0]!;
+					all.set(of, (all.get(of) ?? 0) + n);
+				}
+				return all;
+			};
+			const before = await sums();
+			const keep = random() < 0.5;
+			try {
+				const shown = await asShown(
+					t,
+					file,
+					modes,
+					keep,
+					pick([1, 2, 50])
+				);
+				const after = await sums();
+				const named = new Set(
+					shown
+						.filter(
+							(r) => r.action !== 'error' && r.mode !== 'skip'
+						)
+						.flatMap((r) =>
+							[
+								...(r.row.serials || r.row.batch || '-').split(
+									','
+								),
+								...(r.leftover?.out ? r.leftover.serials : []),
+							].map(
+								(code) =>
+									`${r.row.name} ${r.row.location} ${code}`
+							)
+						)
+				);
+				for (const key of new Set([...before.keys(), ...after.keys()]))
+					if (!named.has(key))
+						expect([key, after.get(key)]).toEqual([
+							key,
+							before.get(key),
+						]);
+			} catch (e) {
+				throw new Error(`seed ${seed}`, { cause: e });
+			}
+		}
+	}, 900_000);
 });
 /// More of them by hand: IMPORT_SEEDS=200.
 const SEEDS = Number(process.env.IMPORT_SEEDS ?? 5);

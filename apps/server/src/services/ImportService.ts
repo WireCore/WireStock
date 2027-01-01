@@ -1081,30 +1081,36 @@ function plan(s: State, row: ImportRow) {
 		lot.kind === 'batch' && place
 			? s.packs.get(batchAt(item.key, place.key))
 			: undefined;
-	const dated =
-		expiresOn &&
+	const apart =
+		!!expiresOn &&
 		!openedOn &&
 		!ofLot &&
-		!lot.known[0]?.dates.has(day(expiresOn))
+		!!lot.known[0]?.dates.has(day(expiresOn));
+	const dated =
+		expiresOn && !openedOn && !ofLot && !apart
 			? 'own'
 			: shownKey(expiresOn, ofLot);
 	const shown = row.expiresOn == null ? undefined : dated;
-	if (present && expiresOn)
-		for (const l of lot.known)
-			if (
-				l?.expiresOn &&
-				// As it is there already.
-				!(lot.kind === 'batch'
-					? opened !== undefined &&
-						amounts?.has(batchAt(item.key, place!.key, dated))
-					: l.at === place!.key &&
-						day(l.openedOn) === day(openedOn) &&
-						day(l.shown) === day(expiresOn)) &&
-				(openedOn
-					? expiresOn > l.expiresOn
-					: day(expiresOn) !== day(l.expiresOn))
-			)
-				fail('LOT_DATE', 'expiresOn');
+	const otherDate = lot.known.filter(
+		(l) =>
+			present &&
+			expiresOn &&
+			l?.expiresOn &&
+			(openedOn
+				? expiresOn > l.expiresOn
+				: day(expiresOn) !== day(l.expiresOn))
+	);
+	// What is there already can be counted.
+	for (const l of otherDate)
+		if (
+			!(lot.kind === 'batch'
+				? opened !== undefined &&
+					amounts?.has(batchAt(item.key, place!.key, dated))
+				: l!.at === place!.key &&
+					day(l!.openedOn) === day(openedOn) &&
+					day(l!.shown) === day(expiresOn))
+		)
+			fail('LOT_DATE', 'expiresOn');
 	const priceText = s.noPrices ? '' : text('price', 32);
 	const price = priceText
 		? amount(priceText, s.comma, 'PRICE', 'price', 4)
@@ -1144,7 +1150,9 @@ function plan(s: State, row: ImportRow) {
 			? { reason: 'SERIAL_IN_STOCK', field: 'serials' }
 			: lot.only === 'set'
 				? { reason: 'NOT_TRACKED', field: COLUMN_OF[lot.kind] }
-				: null;
+				: otherDate.length
+					? { reason: 'LOT_DATE', field: 'expiresOn' }
+					: null;
 	const lying = !lot.kind && entered ? s.lotted.get(here!) : undefined;
 	const columns = [...new Set(lying?.values())].map(
 		// eslint-disable-next-line security/detect-object-injection -- closed union
@@ -1230,6 +1238,8 @@ function plan(s: State, row: ImportRow) {
 	return {
 		lot,
 		opened,
+		/// As in `BookingInput`.
+		apart,
 		/// Undefined: the file has no such column.
 		until: row.expiresOn == null ? undefined : expiresOn,
 		need,
@@ -1293,7 +1303,7 @@ function tell(s: State, p: Plan, line: number) {
 }
 
 /// Carries a planned line over into the state.
-function commit(s: State, p: Plan, line: number) {
+function commit(s: State, p: Plan, { line, mode }: ImportRow) {
 	const { item } = p;
 	for (const place of p.fresh) put(s.places, pathKey(place.path), place);
 	if (p.isNew) {
@@ -1316,7 +1326,8 @@ function commit(s: State, p: Plan, line: number) {
 	item.defaultAt ??= p.defaultAt ?? null;
 	if (p.isNew) s.fresh.add(item.key);
 	if (p.lot.tracking) item.tracking = p.lot.tracking;
-	if (p.key && p.after) s.stock.set(p.key, p.after);
+	// Without a mode nobody knows yet what the line does to the stock.
+	if (p.key && p.after && mode) s.stock.set(p.key, p.after);
 	if (p.key && p.sets) count(s, p.key);
 	if (p.price && p.quantity?.gt(0) && !s.averages.has(item.key))
 		s.averages.set(item.key, p.price);
@@ -1347,10 +1358,9 @@ function commit(s: State, p: Plan, line: number) {
 	};
 	for (const code of p.lot.codes) {
 		const lot = at(code);
-		if (!gone && p.expiresOn && !lot.expiresOn) {
+		if (p.expiresOn && !lot.expiresOn) {
 			if (p.openedOn) lot.dates.add(day(p.expiresOn));
-			else if (!lot.dates.has(day(p.expiresOn)))
-				lot.expiresOn = p.expiresOn;
+			else if (!gone && !p.apart) lot.expiresOn = p.expiresOn;
 		}
 		if (lot.kind === 'batch') continue;
 		if (!gone) lot.at = p.place!.key;
@@ -1419,7 +1429,7 @@ export async function importPreview(
 				unchanged: false,
 			};
 		}
-		if (row.mode !== 'skip') commit(state, p, row.line);
+		if (row.mode !== 'skip') commit(state, p, row);
 		else tell(state, p, row.line);
 		plans.set(row.line, p);
 		const { hidden } = p.item;
@@ -1509,7 +1519,7 @@ export async function importPreview(
 	});
 	const told = apart.map((shown) => {
 		const p = plans.get(shown.line);
-		if (!p?.need || out.has(shown.line)) return shown;
+		if (!p?.need || (p.sets && out.has(shown.line))) return shown;
 		const { reason, field } = p.need;
 		const loose = !p.lot.kind;
 		const keys = loose ? (lotsBefore.get(p.here!) ?? []) : p.need.keys;
@@ -1650,6 +1660,7 @@ async function apply(
 					unitId: p.unit?.id,
 					expiresOn: p.expiresOn,
 					openedOn: p.openedOn,
+					apart: p.apart,
 					note: p.note,
 					...(mode !== 'set' &&
 						p.price && { unitPrice: p.price.toString() }),
@@ -1771,8 +1782,19 @@ export async function importRows(
 			for (const { fresh, told } of before) {
 				if (fresh) state.fresh.add(fresh);
 				if (told)
-					for (const k of JSON.parse(told) as string[])
+					for (const k of JSON.parse(told) as string[]) {
 						state.told.set(k, []);
+						// A date some of a batch had stays one of its own, also when
+						// those goods are gone since.
+						const [, item, code, shown] =
+							/^([^|]*)\|[^|]*\|lot:(.*)\|[^|]*\|(\d[^|]*)$/.exec(
+								k
+							) ?? [];
+						if (shown)
+							state.lots
+								.get(lotKey(item!, code!))
+								?.dates.add(shown);
+					}
 			}
 		}
 		const stored: Prisma.ImportLineCreateManyInput[] = [];
@@ -1829,7 +1851,7 @@ export async function importRows(
 				console.error('import line failed', e);
 				return { line, outcome: 'failed', reason: 'FAILED' };
 			}
-			commit(state, p, line);
+			commit(state, p, { ...row, mode: mode ?? 'add' });
 			const id = p.item.id!;
 			lines.locations += p.fresh.length;
 			if (!p.unchanged)

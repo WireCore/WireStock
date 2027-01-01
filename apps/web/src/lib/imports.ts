@@ -96,10 +96,11 @@ export const PAGE = 50;
 
 /// The order in which the lines are checked and booked: a count without a batch or
 /// number, or without the date of an opened pack, means what lies there besides, so
-/// the lines that name it go first.
+/// the lines that name it go first. Before them what may give a batch its date: an
+/// opened pack with the same date is the same then.
 export function inOrder(rows: readonly ImportRow[]): ImportRow[] {
 	const vague = (r: ImportRow) =>
-		!r.batch && !r.serials ? 2 : r.expiresOn ? 0 : 1;
+		!r.batch && !r.serials ? 3 : !r.expiresOn ? 2 : r.openedOn ? 1 : 0;
 	return [...rows].sort((a, b) => vague(a) - vague(b));
 }
 
@@ -350,6 +351,24 @@ export function download(name: string, content: string | Blob) {
 	link.click();
 	URL.revokeObjectURL(url);
 }
+
+/// The choices, and the lines the overview refuses left out: they are not sent, so
+/// the others must not count on them. A device in two lines stays an error.
+export const withoutRefused = (
+	modes: ReadonlyMap<number, Mode>,
+	shown: readonly ReviewRow[]
+) =>
+	new Map<number, Mode>([
+		...modes,
+		...shown
+			.filter(
+				(r) =>
+					r.open &&
+					r.action === 'error' &&
+					r.reason !== 'SERIAL_TWICE'
+			)
+			.map((r) => [r.line, 'skip'] as const),
+	]);
 
 /// What the server takes in one request (4 MiB), with room for the query.
 const MAX_REQUEST = 4_000_000;

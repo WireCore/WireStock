@@ -145,6 +145,9 @@ export type BookingInput = {
 	/// refuses it there. Absent when it counts a lot: opened or not, and an absent
 	/// `expiresOn` is any date.
 	openedOn?: Date | null;
+	/// Of the import: some of the batch has `expiresOn` already and the rest has no
+	/// date, so it is the date of these goods and not of the batch.
+	apart?: boolean;
 	note?: string | null;
 	/// Of a consume: what it is for. Of a receive: where it comes back from.
 	projectId?: string | null;
@@ -740,10 +743,12 @@ async function countLot(
 	{
 		expiresOn: named,
 		openedOn,
+		apart,
 		...source
 	}: Source & {
 		lot: Lot;
 		openedOn?: Date | null;
+		apart?: boolean;
 	},
 	quantity: Decimal,
 	set: (row: Row, delta: Decimal) => Promise<unknown>
@@ -764,19 +769,7 @@ async function countLot(
 	const shows = (r: Row, date: Date | null) =>
 		expiryOf(r)?.getTime() === date?.getTime();
 	let shown = named ?? lot.expiresOn;
-	// The first date a batch gets is that of all of it, unless some of it has
-	// this date already and the rest has none.
-	const apart =
-		!!named &&
-		!openedOn &&
-		!lot.expiresOn &&
-		!!(await tx.stockItem.findFirst({
-			where: {
-				lotId: lot.id,
-				expiresOn: named,
-				quantity: { not: 0 },
-			},
-		}));
+	// The first date a batch gets is that of all of it.
 	if (named && !openedOn && !lot.expiresOn && !apart) {
 		if (quantity.isZero()) shown = null;
 		else {
@@ -1584,7 +1577,10 @@ export async function bookIn(
 					...source,
 					// A device goes back into the row it came from.
 					expiresOn:
-						l && input.type === 'receive' && !isBack(input)
+						l &&
+						input.type === 'receive' &&
+						!isBack(input) &&
+						!input.apart
 							? await lotDate(tx, l, input)
 							: expiresOn,
 					openedOn: input.openedOn,
@@ -1623,7 +1619,12 @@ export async function bookIn(
 						input.lotCodes && !q.isZero() ? new Decimal(1) : q;
 					first = await countLot(
 						tx,
-						{ ...source, lot: l, openedOn: input.openedOn },
+						{
+							...source,
+							lot: l,
+							openedOn: input.openedOn,
+							apart: input.apart,
+						},
 						there,
 						(row, by) => {
 							delta = delta.plus(by);

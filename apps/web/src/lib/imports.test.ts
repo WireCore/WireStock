@@ -3,6 +3,7 @@ import {
 	BATCH,
 	changed,
 	inOrder,
+	withoutRefused,
 	nextBatch,
 	problemText,
 	review,
@@ -189,6 +190,25 @@ describe('review', () => {
 	});
 });
 
+it('leaves refused lines out of the check, but not a device in two lines', () => {
+	const shown = follow(
+		[
+			line(2, { addReason: 'LOT_DATE' }),
+			line(3),
+			line(4, { setReason: 'SERIAL_TWICE', stockKey: 'd' }),
+			line(5, { action: 'error', reason: 'QUANTITY', stockKey: null }),
+		],
+		[
+			[3, 'set'],
+			[4, 'set'],
+		]
+	);
+	expect([...withoutRefused(new Map([[3, 'set']]), shown)]).toEqual([
+		[3, 'set'],
+		[2, 'skip'],
+	]);
+});
+
 it('sends what names more first, else in the order of the file', () => {
 	const rows: ImportRow[] = [
 		{ line: 2, batch: '', serials: '' },
@@ -196,8 +216,20 @@ it('sends what names more first, else in the order of the file', () => {
 		{ line: 4, batch: 'L1', expiresOn: '01.02.2027' },
 		{ line: 5, serials: 'A1', expiresOn: '01.02.2027' },
 		{ line: 6, batch: '', expiresOn: '01.02.2027' },
+		{ line: 7, batch: 'L1', expiresOn: '01.02.2027', openedOn: '' },
 	];
-	expect(inOrder(rows).map((r) => r.line)).toEqual([4, 5, 3, 2, 6]);
+	rows.splice(
+		2,
+		0,
+		// May have the date the batch gets by line 4.
+		{
+			line: 8,
+			batch: 'L1',
+			expiresOn: '01.02.2027',
+			openedOn: '01.01.2026',
+		}
+	);
+	expect(inOrder(rows).map((r) => r.line)).toEqual([4, 5, 7, 8, 3, 2, 6]);
 });
 
 describe('nextBatch', () => {
