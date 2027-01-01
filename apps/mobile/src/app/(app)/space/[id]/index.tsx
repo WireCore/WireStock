@@ -8,7 +8,7 @@ import {
 	Spinner,
 	Text,
 } from '@wirecore/wirelayer-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import {
 	ClipboardList,
 	CloudOff,
@@ -17,7 +17,7 @@ import {
 	ScanBarcode,
 	Search,
 } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, SectionList, View } from 'react-native';
 import { QueueStatus } from '../../../../components/booking/QueueStatus';
 import { PlacePicker } from '../../../../components/nav/PlacePicker';
@@ -32,7 +32,7 @@ import { moreEntries } from '../../../../lib/more';
 import { locationPath } from '../../../../lib/nav';
 import { useOnline } from '../../../../lib/network';
 import { canCreate } from '../../../../lib/products';
-import { unsentCount } from '../../../../lib/queue';
+import { ofSpace, useQueue } from '../../../../lib/queue';
 import type { Row } from '../../../../lib/booking';
 import { useStock } from '../../../../lib/shownStock';
 import { stockEmptyKind, stockSections } from '../../../../lib/stock';
@@ -56,6 +56,11 @@ export default function SpaceScreen() {
 		placeId ?? null
 	);
 	const [picking, setPicking] = useState(false);
+	const { pending, failed } = ofSpace(gone ?? '', useQueue());
+	// The note is for the moment the space opens: not any more after another
+	// page or place.
+	const [told, setTold] = useState<string>();
+	useFocusEffect(useCallback(() => () => setTold(gone), [gone]));
 	const locations = useLocations(id).data;
 	const settingsDays = useExpiryDays().data ?? 3;
 	// Without the expiry module: one list, no expiry labels; while the space
@@ -144,11 +149,11 @@ export default function SpaceScreen() {
 						{!online && empty !== 'offline' && (
 							<OfflineBanner updatedAt={stock.updatedAt} />
 						)}
-						{gone && (
+						{gone && gone !== told && (
 							<Alert status="info">
 								{[
 									t('spaces.gone'),
-									unsentCount(gone) > 0 &&
+									pending.length + failed.length > 0 &&
 										t('spaces.goneWaiting'),
 								]
 									.filter(Boolean)
@@ -295,6 +300,7 @@ export default function SpaceScreen() {
 					locationId={locationId}
 					onLocation={(next) => {
 						setLocationId(next);
+						setTold(gone);
 						setPicking(false);
 					}}
 					onClose={() => setPicking(false)}
