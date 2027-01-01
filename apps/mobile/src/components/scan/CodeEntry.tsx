@@ -21,22 +21,26 @@ export function CodeEntry({
 	/// On the button.
 	action?: TextKey;
 }) {
-	const { text, change, submit, giveBack } = useEntry();
+	const { value, text, change, submit, take, giveBack } = useEntry();
 	// One that waited for its turn goes to the page as it is then.
 	const latest = useRef(onCode);
 	useEffect(() => void (latest.current = onCode));
 	const field = useRef<ComponentRef<typeof TextInput>>(null);
 	const turn = useRef<Promise<unknown>>(Promise.resolve());
-	async function enter(raw: string) {
-		const code = submit(raw);
+	async function enter(code: string) {
 		if (!code.trim()) return;
 		const look = () => latest.current(code);
 		const hit = busy === undefined ? look() : turn.current.then(look);
 		turn.current = hit.catch(() => undefined);
-		if ((await hit) || !giveBack(code) || !many) return;
-		// Selected, so that the next scan replaces it instead of joining it.
-		requestAnimationFrame(() =>
-			field.current?.setSelection(0, code.length)
+		if (await hit) return;
+		giveBack(
+			code,
+			// Selected, so that the next scan replaces it instead of joining it.
+			() =>
+				many &&
+				requestAnimationFrame(() =>
+					field.current?.setSelection(0, code.length)
+				)
 		);
 	}
 	return (
@@ -45,14 +49,16 @@ export function CodeEntry({
 				<Field label={t('scan.manual')}>
 					<Input
 						ref={field}
-						value={text}
+						value={value}
 						onChangeText={change}
 						placeholder={t('scan.manualHelp')}
 						autoCapitalize="none"
 						autoCorrect={false}
 						returnKeyType="search"
 						submitBehavior={many ? 'submit' : undefined}
-						onSubmitEditing={(e) => void enter(e.nativeEvent.text)}
+						onSubmitEditing={(e) =>
+							void enter(submit(e.nativeEvent.text))
+						}
 						size="lg"
 						mono
 						// JetBrains Mono's contextual ligatures draw "//" apart ("http: //").
@@ -65,7 +71,7 @@ export function CodeEntry({
 				size="lg"
 				loading={busy}
 				disabled={!text.trim()}
-				onPress={() => void enter(text)}
+				onPress={() => void enter(take())}
 			>
 				{t(action)}
 			</Button>

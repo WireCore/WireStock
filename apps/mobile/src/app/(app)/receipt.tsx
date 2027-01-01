@@ -202,13 +202,12 @@ export default function ReceiptScreen() {
 				spaceId={spaceId}
 				order={order}
 				late={
-					stored?.stored
-						? t('receipt.storedText')
-						: stored?.mixed
-							? t('receipt.mixedText')
-							: stored?.sent && stored.sent.form !== form
-								? t('receipt.storedText')
-								: undefined
+					stored?.mixed
+						? t('receipt.mixedText')
+						: stored?.stored ||
+							  (stored?.sent && stored.sent.form !== form)
+							? t('receipt.storedText')
+							: undefined
 				}
 			/>
 		);
@@ -355,7 +354,11 @@ export default function ReceiptScreen() {
 					'danger'
 				);
 			} else if (error.reason === 'RECEIPT_STORED')
-				say(of, t('receipt.storedText'), 'warn');
+				say(
+					of,
+					t(of.mixed ? 'receipt.mixedText' : 'receipt.storedText'),
+					'warn'
+				);
 			else if (error.lines && tellChanged(of, now)) return;
 			else if (error.reason === 'RECEIPT_OVER') askOver(of, now);
 			// An earlier try may still be booked.

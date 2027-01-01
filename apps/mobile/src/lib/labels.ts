@@ -93,6 +93,9 @@ export function readIn(spaceId: string, raw: string, source: Source): Reading {
 		: reading;
 }
 
+/// The article that serial numbers are for.
+type Article = { id?: string; name?: string; codes?: string[] };
+
 /// A scan for the list of serial numbers of a receipt: the code of the article,
 /// which is on the same box, and our own labels are none. `own`: the article, for
 /// when there is no copy.
@@ -100,15 +103,19 @@ export function readSerial(
 	spaceId: string,
 	raw: string,
 	source: Source,
-	own?: { name?: string; codes?: string[] }
+	own?: Article
 ): { code: string; problem?: undefined } | { problem: string } {
 	const { kind } = readScan(raw, source);
 	if (kind === 'label' || kind === 'foreign')
 		return { problem: t('serials.label') };
 	const code = raw.trim();
+	const found = readableCopy(spaceId) && copyCode(spaceId, code)?.product;
+	// The camera reads what else is on the box, a person means what they type.
 	const known = own?.codes?.includes(code.replace(/\s+/g, ''))
 		? own
-		: readableCopy(spaceId) && copyCode(spaceId, code)?.product;
+		: source !== 'typed' || found?.id === own?.id
+			? found
+			: undefined;
 	return known
 		? {
 				problem: t('serials.productCode', {
@@ -119,11 +126,12 @@ export function readSerial(
 		: { code };
 }
 
-/// Typed or pasted serial numbers, by the rules of a scan: a hand scanner types.
+/// Typed or pasted serial numbers. The codes of the article itself are refused, as a
+/// hand scanner types, too; that of another one may be a number.
 export function typedSerials(
 	spaceId: string,
 	text: string,
-	own?: { name?: string; codes?: string[] }
+	own?: Article
 ): { codes: string[]; problem?: string } {
 	const read = splitCodes(text).map((code) =>
 		readSerial(spaceId, code, 'typed', own)

@@ -80,12 +80,9 @@ export default function ShoppingScreen() {
 	const q = toQuantity(quantity);
 	const quantityBad = quantity !== null && q === null;
 
-	function add(raw: string) {
-		const name = entry.submit(raw);
-		// A second enter on the same text.
-		if (raw && !name) return;
+	function add(name: string) {
 		setTouched(true);
-		if (!name.trim() || quantityBad) return entry.set(name);
+		if (!name.trim() || quantityBad) return entry.giveBack(name);
 		try {
 			addItem(id, {
 				name: name.trim(),
@@ -93,7 +90,7 @@ export default function ShoppingScreen() {
 				...(unit && { unit }),
 			});
 		} catch {
-			entry.set(name);
+			entry.giveBack(name);
 			return setFailed(true);
 		}
 		setFailed(false);
@@ -121,11 +118,15 @@ export default function ShoppingScreen() {
 							}
 						>
 							<Input
-								value={name}
+								value={entry.value}
 								onChangeText={entry.change}
 								size="lg"
 								returnKeyType="done"
-								onSubmitEditing={(e) => add(e.nativeEvent.text)}
+								onSubmitEditing={({ nativeEvent }) => {
+									const name = entry.submit(nativeEvent.text);
+									// A second enter on the same text is nothing.
+									if (name || !nativeEvent.text) add(name);
+								}}
 							/>
 						</Field>
 						<View className="flex-row items-end gap-2">
@@ -169,7 +170,7 @@ export default function ShoppingScreen() {
 								label={t('shopping.add')}
 								variant="primary"
 								size="lg"
-								onPress={() => add(name)}
+								onPress={() => add(entry.take())}
 							/>
 						</View>
 						{/* Below the row, so the three controls stay aligned. */}

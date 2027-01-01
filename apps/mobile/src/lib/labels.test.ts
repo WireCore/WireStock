@@ -209,6 +209,18 @@ describe('typedSerials', () => {
 		expect(typed.problem).toContain('Bohrer');
 		expect(typedSerials('s9', 'SN-1', own)).toEqual({ codes: ['SN-1'] });
 	});
+
+	it('the code of another article is a number, one of a pack is not', () => {
+		keep('s1', {
+			products: [
+				product('p1', { codes: ['4711'] }),
+				product('p2', { codes: ['99', '9912'] }),
+			],
+		});
+		const typed = typedSerials('s1', '4711, 9912', { id: 'p2' });
+		expect(typed.codes).toEqual(['4711']);
+		expect(typed.problem).toContain('9912');
+	});
 });
 
 describe('resolveLabel', () => {

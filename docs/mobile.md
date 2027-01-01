@@ -256,13 +256,14 @@ false)`: at the start, when the app comes to the foreground, when the network
   twice on the list, in stock or handed out are named before sending, as the server
   takes all or none. "Ohne Seriennummer einlagern" books an amount that is marked for
   review. In the scan mode a line waits until each of its pieces has a number.
-- A field that takes one entry after the other uses `useEntry` (`src/lib/entry.ts`): the
-  entry is the text of the enter event, as a hand scanner is faster than the state of
-  React, and what stands behind it in a field not emptied yet is the next one.
-- One scan is one number, only typed or pasted text is split, by the same rules
-  (`typedSerials`). The field is emptied after each enter, also when the number was
-  refused, as a hand scanner types the next one right behind it. A number refused
-  because of the copy starts a sync.
+- A field that takes one entry after the other uses `useEntry` (`src/lib/entry.ts`), as a
+  hand scanner is faster than the app: what was entered stays in the field and is cut
+  off from the texts that follow, and the field is emptied once nothing came for 300 ms.
+  Nothing else may write into such a field.
+- One scan is one number, only typed or pasted text is split. Typed ones are refused
+  only for a code of the article itself (`typedSerials`). The field is emptied also when
+  the number was refused, as a hand scanner types the next one right behind it. A number
+  refused because of the copy starts a sync.
 - The camera for a sheet is a view of its own over the whole screen (`ScanView`):
   Android draws the preview beyond a frame inside of a sheet. There is one camera at a
   time, so the page below takes its own away meanwhile.

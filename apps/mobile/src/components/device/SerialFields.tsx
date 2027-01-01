@@ -13,7 +13,7 @@ import { View } from 'react-native';
 import { t } from '../../i18n';
 import { useCopy, type CopyProduct } from '../../lib/copy';
 import { syncSpace } from '../../lib/copySync';
-import { addSerials, takenSerials } from '../../lib/devices';
+import { addSerials, splitCodes, takenSerials } from '../../lib/devices';
 import { useEntry } from '../../lib/entry';
 import { readSerial, typedSerials, type Source } from '../../lib/labels';
 import { asksSerials } from '../../lib/lots';
@@ -82,18 +82,16 @@ export function useSerials(
 		setNote(added.problem);
 		return added;
 	}
-	/// What was typed, also by a hand scanner. A paste without room stays.
-	function enter(raw: string) {
-		const typed = entry.submit(raw);
+	/// What was typed, also by a hand scanner. A paste without room stays; a single
+	/// one does not, as the next scan would join it.
+	function enter(typed: string) {
 		const { codes, problem } = typedSerials(
 			spaceId,
 			typed,
 			product ?? undefined
 		);
-		// A second enter on the same text says nothing new.
-		if (raw && !typed) return { list: now.current };
 		const added = add(codes);
-		if (added.full) entry.set(typed);
+		if (added.full && splitCodes(typed).length > 1) entry.giveBack(typed);
 		if (added.problem || !problem) return added;
 		setNote(problem);
 		return { ...added, problem };
@@ -124,8 +122,7 @@ export function useSerials(
 		/// Whether the list is the amount.
 		active: asked && !without,
 		codes,
-		text,
-		setText: entry.change,
+		field: entry,
 		note,
 		enter,
 		remove: (code: string) => {
@@ -137,7 +134,7 @@ export function useSerials(
 		/// The list with what is still in the field; undefined when it cannot be
 		/// booked. `some`: an empty one will do for now.
 		take: (some = false): string[] | undefined => {
-			const { list, problem } = enter(text);
+			const { list, problem } = enter(entry.take());
 			if (problem) return undefined;
 			return (some && !list.length) ||
 				!problemOf(list, takenSerials(spaceId, productId!, list))
@@ -154,8 +151,7 @@ export function SerialFields({
 		without,
 		setWithout,
 		codes,
-		text,
-		setText,
+		field,
 		note,
 		taken,
 		enter,
@@ -209,17 +205,18 @@ export function SerialFields({
 						helperText={t('serials.help')}
 					>
 						<Input
-							value={text}
-							onChangeText={setText}
+							value={field.value}
+							onChangeText={field.change}
 							autoCapitalize="none"
 							autoCorrect={false}
 							submitBehavior="submit"
 							// Also when it is not taken the field is emptied, which the
 							// note says with the number: the next one comes right
 							// behind it.
-							onSubmitEditing={({ nativeEvent: { text } }) =>
-								text.trim() && enter(text)
-							}
+							onSubmitEditing={({ nativeEvent }) => {
+								const typed = field.submit(nativeEvent.text);
+								if (typed.trim()) enter(typed);
+							}}
 							size="lg"
 							mono
 						/>
@@ -227,8 +224,8 @@ export function SerialFields({
 					<Button
 						variant="outline"
 						className="min-h-11 self-start"
-						disabled={!text.trim()}
-						onPress={() => enter(text)}
+						disabled={!field.text.trim()}
+						onPress={() => enter(field.take())}
 					>
 						{t('serials.add')}
 					</Button>
