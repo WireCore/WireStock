@@ -411,8 +411,9 @@ const requestHash = (
 		]),
 	]);
 
-/// Idempotent on the id: a retry gives the order as it is, other content under
-/// it is refused with the order that is there (ORDER_STORED).
+/// Idempotent on the id: a retry gives the order as it is, with the module off,
+/// too. Other content under it is refused with the order that is there
+/// (ORDER_STORED).
 export async function createOrder(
 	by: Caller,
 	input: OrderFields & { id: string; supplierId: string; lines: LineInput[] },
@@ -424,7 +425,6 @@ export async function createOrder(
 	const note = noteOf(input.note);
 	const createHash = requestHash(by, input, order);
 	return underBookingLocks(spaceId, async (tx) => {
-		await assertModule(tx, spaceId, 'orders');
 		const stored = await tx.purchaseOrder.findUnique({
 			where: { id },
 			include: whole,
@@ -436,6 +436,7 @@ export async function createOrder(
 				invalid('Already saved', 'ORDER_STORED', named(stored));
 			return told(tx, stored, by);
 		}
+		await assertModule(tx, spaceId, 'orders');
 		await assertSupplier(tx, ownerKey, supplierId);
 		if (locationId) await liveLocation(tx, spaceId, locationId);
 		const lines = await lineRows(tx, by, input.lines, []);

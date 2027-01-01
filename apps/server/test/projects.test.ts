@@ -1093,6 +1093,29 @@ describe('projects', () => {
 			expect(reasonOf(await create(wrong))).toBe('VALIDATION');
 	});
 
+	it('are given again for the same request with the module off, too', async () => {
+		const t = await setup();
+		const member = await t.guest('member');
+		const input = { id: uuidv7(), name: 'Neubau', note: 'x' };
+		const create = (of: object = input, auth = member) =>
+			gql(auth, CREATE, { spaceId: t.spaceId, input: of });
+		const first = (await create()).data!.createProject;
+		expect(first).toMatchObject(input);
+		await prisma.space.updateMany({ data: { modules: [] } });
+		expect((await create()).data!.createProject).toEqual(first);
+		expect(reasonOf(await create({ ...input, id: uuidv7() }))).toBe(
+			'MODULE_OFF'
+		);
+		// Nobody else gets it, nor its creator without the rights.
+		expect(reasonOf(await create(input, t.owner))).toBe('PROJECT_STORED');
+		await prisma.spaceGrant.updateMany({
+			where: { userId: member.userId },
+			data: { role: 'viewer' },
+		});
+		expect(reasonOf(await create())).toBe('A-FORBIDDEN');
+		expect(await prisma.project.count()).toBe(1);
+	});
+
 	it('have a number of their own in the catalog', async () => {
 		const t = await setup();
 		const a = await t.project('A', { number: 'P-1' });

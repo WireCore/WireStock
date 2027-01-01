@@ -3,6 +3,7 @@ import * as ProjectService from '../../services/ProjectService.js';
 import type { Context } from '../context.js';
 import { requireUser, withHttpErrors } from '../errors.js';
 import {
+	assertCatalogRole,
 	assertProductRole,
 	readableSpaceIds,
 	showsValues,
@@ -193,7 +194,8 @@ export const projectResolvers = {
 			ctx: Context
 		) => {
 			const { id: userId } = await requireUser(ctx);
-			const ownerKey = await assertProjects(ctx, spaceId, 'member');
+			// The service checks the module: a retry is answered without it.
+			const ownerKey = await assertCatalogRole(ctx, spaceId, 'member');
 			return withHttpErrors(
 				ProjectService.createProject(
 					{ userId, spaceId },

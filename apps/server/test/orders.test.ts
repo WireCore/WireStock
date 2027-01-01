@@ -480,6 +480,30 @@ describe('the number', () => {
 		expect(taken.errors![0]!.extensions.order).toBeUndefined();
 	});
 
+	it('the same request again gives the order with the module off, too', async () => {
+		const t = await setup();
+		const nord = await t.supplier('Nord');
+		const lines = { [await t.product('Kabel')]: '3' };
+		const same = t.input(nord, lines);
+		const member = await t.guest('member');
+		const first = await t.create(same, { place: true, auth: member });
+		await prisma.space.updateMany({ data: { modules: [] } });
+		const again = (input: object, auth = member) =>
+			gql(auth, CREATE, { spaceId: t.spaceId, input, place: true });
+		expect((await again(same)).data!.createOrder).toEqual(first);
+		expect(reasonOf(await again(t.input(nord, lines)))).toBe('MODULE_OFF');
+		// Nobody else gets it, nor its creator without the rights.
+		const other = await again(same, t.owner);
+		expect(reasonOf(other)).toBe('VALIDATION');
+		expect(other.errors![0]!.extensions.order).toBeUndefined();
+		await prisma.spaceGrant.updateMany({
+			where: { userId: member.userId },
+			data: { role: 'viewer' },
+		});
+		expect(reasonOf(await again(same))).toBe('A-FORBIDDEN');
+		expect(await prisma.purchaseOrder.count()).toBe(1);
+	});
+
 	it('other content under the same id is refused and names the stored order', async () => {
 		const t = await setup();
 		const [nord, cable] = [

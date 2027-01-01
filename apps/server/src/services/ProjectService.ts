@@ -169,7 +169,8 @@ const recordProject = (
 		{ area: 'catalog', kind: 'project', id, name, ...change }
 	);
 
-/// Once per id: a retry with the same content gives the stored one.
+/// Once per id: a retry with the same content gives the stored one, with the
+/// module off, too.
 export async function createProject(
 	by: By,
 	ownerKey: OwnerKey,
@@ -185,7 +186,6 @@ export async function createProject(
 		note: data.note ?? null,
 	});
 	return inCatalog(ownerKey, async (tx) => {
-		await assertModule(tx, by.spaceId, 'projects');
 		const stored = await tx.project.findUnique({ where: { id } });
 		if (stored) {
 			const { ownerUserId, organizationId } = ownerWhere(ownerKey);
@@ -198,6 +198,7 @@ export async function createProject(
 				invalid('Already saved', 'PROJECT_STORED');
 			return stored;
 		}
+		await assertModule(tx, by.spaceId, 'projects');
 		if (data.number) await assertNumberFree(tx, ownerKey, data.number);
 		const project = await tx.project.create({
 			data: { ...data, ...ownerWhere(ownerKey), id, name, createHash },
