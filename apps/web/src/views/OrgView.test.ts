@@ -103,7 +103,7 @@ beforeEach(() => {
 	state.confirmed = true;
 	state.failRole = false;
 	state.spaces = [];
-	vi.clearAllMocks();
+	vi.resetAllMocks();
 });
 afterEach(() => {
 	document.body.innerHTML = '';

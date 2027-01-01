@@ -4,7 +4,7 @@ import { NumberInput } from '@wirecore/wirelayer-vue';
 import { createPinia } from 'pinia';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import type { TypedDocumentNode } from '@graphql-typed-document-node/core';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { i18n } from '../i18n';
 import { operationName } from '../lib/testGql';
 import { authClient } from '../lib/authClient';
@@ -33,6 +33,9 @@ vi.stubGlobal(
 	'fetch',
 	vi.fn(() => Promise.resolve(Response.json([])))
 );
+
+// Saving switches the language of the page.
+beforeEach(() => (i18n.global.locale.value = 'en'));
 
 async function mountView() {
 	const wrapper = mount(SettingsView, {

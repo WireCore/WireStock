@@ -33,7 +33,7 @@ const state = vi.hoisted(() => ({
 	beside: null as Record<string, unknown> | null,
 	more: null as Record<string, object> | null,
 	/// More of each line by its number, by the lines that are left out.
-	byLeftOut: null as Record<string, Record<number, object>> | null,
+	byLeftOut: null as Map<string, Record<number, object>> | null,
 	fail: 0,
 	down: false,
 	gate: null as Promise<void> | null,
@@ -100,7 +100,7 @@ vi.mock('../../lib/graphql', () => ({
 							kept: [],
 							unchanged: false,
 							...state.more?.[r.name ?? ''],
-							...state.byLeftOut?.[leftOut]?.[r.line],
+							...state.byLeftOut?.get(leftOut)?.[r.line],
 						};
 					}),
 				},
@@ -441,11 +441,11 @@ it('keeps refused lines out until another choice, and does not blame the stock',
 				{ stockKey, stockNow: stockKey === 'a' ? '5' : '0' },
 			])
 		);
-	state.byLeftOut = {
-		'': keys('a', 'b', 'a', 'b'),
-		'2,3,4,5': keys('a', 'b', 'a', 'c'),
-		'2,4': keys('a', 'b', 'c', 'd'),
-	};
+	state.byLeftOut = new Map([
+		['', keys('a', 'b', 'a', 'b')],
+		['2,3,4,5', keys('a', 'b', 'a', 'c')],
+		['2,4', keys('a', 'b', 'c', 'd')],
+	]);
 	const { wrapper: w } = await open();
 	await choose(w, 'Name;Menge\nGlue;4\nGlue;1\nGlue;6\nGlue;1\nTea;2');
 	await next(w);
