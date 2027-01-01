@@ -210,9 +210,9 @@ it('sends what names more first, else in the order of the file', () => {
 	const rows: ImportRow[] = [
 		{ line: 2, batch: '', serials: '' },
 		{ line: 3, batch: 'L1', expiresOn: '' },
-		{ line: 4, batch: 'L1', expiresOn: '01.02.2027' },
-		{ line: 5, serials: 'A1', expiresOn: '01.02.2027' },
-		{ line: 6, batch: '', expiresOn: '01.02.2027' },
+		{ line: 4, batch: 'L1', expiresOn: '01.02.2099' },
+		{ line: 5, serials: 'A1', expiresOn: '01.02.2099' },
+		{ line: 6, batch: '', expiresOn: '01.02.2099' },
 	];
 	expect(inOrder(rows).map((r) => r.line)).toEqual([4, 5, 3, 2, 6]);
 });

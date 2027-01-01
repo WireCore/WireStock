@@ -371,7 +371,7 @@ describe('shopping list', () => {
 			movementId: uuidv7(),
 			locationId: fridge,
 			quantity: '2',
-			expiresOn: '2027-01-31',
+			expiresOn: '2099-01-31',
 		};
 		const res = await gql(alice, CHECK, {
 			input: { id: item.id, receive },

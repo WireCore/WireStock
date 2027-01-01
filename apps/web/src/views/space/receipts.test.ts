@@ -402,7 +402,7 @@ it('a refused line says why, everything typed stays', async () => {
 		{
 			code: 'VALIDATION',
 			reason: 'LOT_DATE',
-			expiresOn: '2027-02-01',
+			expiresOn: '2099-02-01',
 			lineId: 'l-Fish',
 		},
 	];
@@ -411,7 +411,7 @@ it('a refused line says why, everything typed stays', async () => {
 		t('receipts.refused', { name: 'Fish' })
 	);
 	expect(all('receive-refusal')).toHaveLength(1);
-	expect(get('receive-line', 1).text()).toContain('02/01/2027');
+	expect(get('receive-line', 1).text()).toContain('02/01/2099');
 	await click('take-lot-date');
 	expect(has('receive-refusal')).toBe(false);
 	await submit();
@@ -419,7 +419,7 @@ it('a refused line says why, everything typed stays', async () => {
 	expect(second!.id).toBe(first!.id);
 	expect(second!.lines[1]).toMatchObject({
 		lotCode: 'L1',
-		expiresOn: '2027-02-01',
+		expiresOn: '2099-02-01',
 	});
 });
 

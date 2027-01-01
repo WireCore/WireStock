@@ -226,14 +226,14 @@ describe('stock', () => {
 			productName: 'Joghurt',
 			locationId: fridge,
 			quantity: '2',
-			expiresOn: '2027-01-10',
+			expiresOn: '2099-01-10',
 		};
 		const { movement } = await booked(alice, input);
 		await booked(alice, input);
-		await booked(alice, { ...input, expiresOn: '2027-01-20' });
+		await booked(alice, { ...input, expiresOn: '2099-01-20' });
 		expect(await quantities(movement.product!.id)).toEqual([
-			['2027-01-10', '4'],
-			['2027-01-20', '2'],
+			['2099-01-10', '4'],
+			['2099-01-20', '2'],
 		]);
 	});
 
@@ -249,8 +249,8 @@ describe('stock', () => {
 				expiresOn,
 			});
 		const { movement } = await receive('1', null);
-		await receive('2', '2027-01-20');
-		await receive('2', '2027-01-10');
+		await receive('2', '2099-01-20');
+		await receive('2', '2099-01-10');
 		const productId = movement.product!.id;
 		const consumed = await booked(alice, {
 			spaceId,
@@ -266,8 +266,8 @@ describe('stock', () => {
 		});
 		expect(await quantities(productId)).toEqual([
 			[null, '1'],
-			['2027-01-10', '0'],
-			['2027-01-20', '1'],
+			['2099-01-10', '0'],
+			['2099-01-20', '1'],
 		]);
 		// With a best-before date only that row.
 		await booked(alice, {
@@ -276,12 +276,12 @@ describe('stock', () => {
 			productId,
 			locationId: fridge,
 			quantity: '1',
-			expiresOn: '2027-01-20',
+			expiresOn: '2099-01-20',
 		});
 		expect(await quantities(productId)).toEqual([
 			[null, '1'],
-			['2027-01-10', '0'],
-			['2027-01-20', '0'],
+			['2099-01-10', '0'],
+			['2099-01-20', '0'],
 		]);
 	});
 
@@ -293,7 +293,7 @@ describe('stock', () => {
 			productName: 'Milch',
 			locationId: fridge,
 			quantity: '1',
-			expiresOn: '2027-01-10',
+			expiresOn: '2099-01-10',
 		});
 		const productId = movement.product!.id;
 		await booked(alice, {
@@ -302,7 +302,7 @@ describe('stock', () => {
 			productId,
 			locationId: fridge,
 			quantity: '1',
-			expiresOn: '2027-01-20',
+			expiresOn: '2099-01-20',
 		});
 		const { stockItems } = await booked(alice, {
 			spaceId,
@@ -312,11 +312,11 @@ describe('stock', () => {
 			quantity: '3.5',
 		});
 		expect(await quantities(productId)).toEqual([
-			['2027-01-10', '0'],
-			['2027-01-20', '-1.5'],
+			['2099-01-10', '0'],
+			['2099-01-20', '-1.5'],
 		]);
 		expect(
-			stockItems.find((i) => i.expiresOn === '2027-01-20')
+			stockItems.find((i) => i.expiresOn === '2099-01-20')
 		).toMatchObject({ quantity: '-1.5', needsReview: true });
 		// A count clears the review mark.
 		await booked(alice, {
@@ -325,7 +325,7 @@ describe('stock', () => {
 			productId,
 			locationId: fridge,
 			quantity: '0',
-			expiresOn: '2027-01-20',
+			expiresOn: '2099-01-20',
 		});
 		expect((await rows(productId)).map((r) => r.needsReview)).toEqual([
 			false,
@@ -381,7 +381,7 @@ describe('stock', () => {
 			productName: 'Milch',
 			locationId: fridge,
 			quantity: '5',
-			expiresOn: '2027-01-10',
+			expiresOn: '2099-01-10',
 		});
 		const productId = movement.product!.id;
 		const moved = await booked(alice, {
@@ -407,8 +407,8 @@ describe('stock', () => {
 				r.expiresOn?.toISOString().slice(0, 10),
 				r.quantity.toString(),
 			]);
-		expect(await where(fridge)).toEqual([['2027-01-10', '3']]);
-		expect(await where(kitchen)).toEqual([['2027-01-10', '2']]);
+		expect(await where(fridge)).toEqual([['2099-01-10', '3']]);
+		expect(await where(kitchen)).toEqual([['2099-01-10', '2']]);
 		expect(moved.stockItems.map((i) => i.quantity).sort()).toEqual([
 			'2',
 			'3',
@@ -449,8 +449,8 @@ describe('stock', () => {
 				quantity: '2',
 				expiresOn,
 			});
-		const { movement } = await receive('2027-01-10');
-		await receive('2027-01-20');
+		const { movement } = await receive('2099-01-10');
+		await receive('2099-01-20');
 		await receive(null);
 		await receive(null, kitchen);
 		const productId = movement.product!.id;
@@ -469,7 +469,7 @@ describe('stock', () => {
 		]);
 	});
 
-	/// Milch in the fridge: an undated row (2) and one of 2027-01-10 (2).
+	/// Milch in the fridge: an undated row (2) and one of 2099-01-10 (2).
 	async function twoRows() {
 		const base = await setup();
 		const receive = (expiresOn: string | null) =>
@@ -482,7 +482,7 @@ describe('stock', () => {
 				expiresOn,
 			});
 		const { movement, stockItems } = await receive(null);
-		await receive('2027-01-10');
+		await receive('2099-01-10');
 		return {
 			...base,
 			productId: movement.product!.id,
@@ -502,7 +502,7 @@ describe('stock', () => {
 		expect(emptied.movement.quantity).toBe('-2');
 		expect(await quantities(productId)).toEqual([
 			[null, '0'],
-			['2027-01-10', '2'],
+			['2099-01-10', '2'],
 		]);
 	});
 
@@ -519,7 +519,7 @@ describe('stock', () => {
 		});
 		expect(await quantities(productId)).toEqual([
 			[null, '-1'],
-			['2027-01-10', '2'],
+			['2099-01-10', '2'],
 		]);
 		expect((await rows(productId))[0]?.needsReview).toBe(true);
 		// Move and adjust act on that row too.
@@ -553,7 +553,7 @@ describe('stock', () => {
 		).toEqual(
 			expect.arrayContaining([
 				['fridge', null, '1'],
-				['fridge', '2027-01-10', '2'],
+				['fridge', '2099-01-10', '2'],
 				['kitchen', null, '1'],
 			])
 		);
@@ -576,7 +576,7 @@ describe('stock', () => {
 			{
 				locationId: fridge,
 				stockItemId: undated,
-				expiresOn: '2027-01-10',
+				expiresOn: '2099-01-10',
 			},
 		]) {
 			const res = await book(alice, {
@@ -845,7 +845,7 @@ describe('stock', () => {
 			'VALIDATION'
 		);
 		expect(
-			codeOf(await book(alice, { ...input, expiresOn: '2027-02-30' }))
+			codeOf(await book(alice, { ...input, expiresOn: '2099-02-30' }))
 		).toBe('VALIDATION');
 	});
 

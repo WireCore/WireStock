@@ -324,11 +324,11 @@ describe('withdrawing on a project', () => {
 		const drill = await t.product('Bohrer', { tracking: 'serial' });
 		await t.book('receive', glue, '4', {
 			lotCode: 'L1',
-			expiresOn: '2027-03-01',
+			expiresOn: '2099-03-01',
 		});
 		await t.book('receive', glue, '6', {
 			lotCode: 'L2',
-			expiresOn: '2027-06-01',
+			expiresOn: '2099-06-01',
 		});
 		await t.book('receive', drill, '3', { lotCodes: ['S1', 'S2', 'S3'] });
 		const { id } = await t.project('Neubau');
@@ -351,8 +351,8 @@ describe('withdrawing on a project', () => {
 				p.quantity,
 			])
 		).toEqual([
-			['L1', '2027-03-01', '4'],
-			['L2', '2027-06-01', '3'],
+			['L1', '2099-03-01', '4'],
+			['L2', '2099-06-01', '3'],
 		]);
 		expect(
 			(await t.partsOf(id, drill)).map((p) => p.lot?.code).sort()
@@ -545,11 +545,11 @@ describe('bringing back what is left over', () => {
 		const glue = await t.product('Kleber', { tracking: 'batch' });
 		await t.book('receive', glue, '4', {
 			lotCode: 'L1',
-			expiresOn: '2027-03-01',
+			expiresOn: '2099-03-01',
 		});
 		await t.book('receive', glue, '6', {
 			lotCode: 'L2',
-			expiresOn: '2027-06-01',
+			expiresOn: '2099-06-01',
 		});
 		const row = await prisma.stockItem.findFirstOrThrow({
 			where: { lot: { code: 'L1' } },
@@ -557,7 +557,7 @@ describe('bringing back what is left over', () => {
 		await t.book('open', glue, '1', {
 			stockItemId: row.id,
 			openedOn: '2026-01-05',
-			expiresOn: '2027-02-01',
+			expiresOn: '2099-02-01',
 		});
 		const { id } = await t.project('Neubau');
 		await t.book('consume', glue, '9', { projectId: id });
@@ -565,26 +565,26 @@ describe('bringing back what is left over', () => {
 		expect(
 			parts.map((p) => [p.lot?.code, p.expiresOn, p.openedOn, p.quantity])
 		).toEqual([
-			['L1', '2027-02-01', '2026-01-05', '1'],
-			['L1', '2027-03-01', null, '3'],
-			['L2', '2027-06-01', null, '5'],
+			['L1', '2099-02-01', '2026-01-05', '1'],
+			['L1', '2099-03-01', null, '3'],
+			['L2', '2099-06-01', null, '5'],
 		]);
 		for (const part of parts)
 			await t.book('receive', glue, '1', t.back(id, part));
 		expect(await t.stock(glue)).toMatchObject([
 			{
 				lot: 'L1',
-				expiresOn: '2027-02-01',
+				expiresOn: '2099-02-01',
 				openedOn: '2026-01-05',
 				quantity: '1',
 			},
-			{ lot: 'L1', expiresOn: '2027-03-01', quantity: '1' },
-			{ lot: 'L2', expiresOn: '2027-06-01', quantity: '2' },
+			{ lot: 'L1', expiresOn: '2099-03-01', quantity: '1' },
+			{ lot: 'L2', expiresOn: '2099-06-01', quantity: '2' },
 		]);
 		// Of the opened pack nothing is out any more, and of no other day.
 		for (const part of [
 			parts[0]!,
-			{ ...parts[1]!, expiresOn: '2027-04-01' },
+			{ ...parts[1]!, expiresOn: '2099-04-01' },
 			{ ...parts[1]!, lot: null },
 		])
 			expect(
@@ -813,7 +813,7 @@ describe('the material list', () => {
 		const glue = await t.product('Kleber', { tracking: 'batch' });
 		await t.book('receive', glue, '10', {
 			lotCode: 'L1',
-			expiresOn: '2027-03-01',
+			expiresOn: '2099-03-01',
 		});
 		const { id } = await t.project('Neubau');
 		await t.book('consume', glue, '5', { projectId: id });
@@ -839,7 +839,7 @@ describe('the material list', () => {
 		await removeSpace(t.owner, t.van.id);
 		expect((await t.materialOf(t.id)).material).toEqual([['Kleber', '3']]);
 		expect(await t.partsOf(t.id, t.glue)).toMatchObject([
-			{ quantity: '3', expiresOn: '2027-03-01', lot: { code: 'L1' } },
+			{ quantity: '3', expiresOn: '2099-03-01', lot: { code: 'L1' } },
 		]);
 		// The store never had it: no booking of its own, no stock.
 		expect(await inStore()).toEqual(before);

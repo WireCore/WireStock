@@ -354,7 +354,7 @@ describe('sync', () => {
 				stockItems: [
 					row('r1', 'p1', '2'),
 					row('r2', 'p2', '3'),
-					row('r3', 'p2', '4', { expiresOn: '2027-01-01' }),
+					row('r3', 'p2', '4', { expiresOn: '2099-01-01' }),
 				],
 			}),
 			page({
@@ -367,7 +367,7 @@ describe('sync', () => {
 					row('r2', 'p2', '0', { updatedAt: at(1) }),
 					row('r3', 'p1', '4', {
 						updatedAt: at(1),
-						expiresOn: '2027-01-01',
+						expiresOn: '2099-01-01',
 					}),
 				],
 			}),
@@ -1267,7 +1267,7 @@ describe('waiting bookings', () => {
 			first({
 				products: [product('p1', 'Milch'), product('p2', 'Zucker')],
 				stockItems: [
-					row('r1', 'p1', '2', { expiresOn: '2027-01-05' }),
+					row('r1', 'p1', '2', { expiresOn: '2099-01-05' }),
 					row('r2', 'p1', '2'),
 					row('r3', 'p2', '1'),
 				],
@@ -1287,15 +1287,15 @@ describe('waiting bookings', () => {
 				row: copyStock('s1')[0],
 				quantity: '1',
 				openedOn: '2026-12-30',
-				expiresOn: '2027-01-02',
+				expiresOn: '2099-01-02',
 			},
 			'de'
 		);
 		expect(
 			stockOf('s1').map((r) => [r.product.name, r.expiresOn, r.quantity])
 		).toEqual([
-			['Milch', '2027-01-02', '1'],
-			['Milch', '2027-01-05', '1'],
+			['Milch', '2099-01-02', '1'],
+			['Milch', '2099-01-05', '1'],
 			['Milch', null, '2'],
 			['Zucker', null, '1'],
 		]);
@@ -1457,8 +1457,8 @@ describe('waiting bookings', () => {
 			first({
 				products: [product('p1', 'Milch'), product('p2', 'Zucker')],
 				stockItems: [
-					row('r1', 'p1', '2', { expiresOn: '2027-01-01' }),
-					row('r2', 'p2', '1', { expiresOn: '2027-01-02' }),
+					row('r1', 'p1', '2', { expiresOn: '2099-01-01' }),
+					row('r2', 'p2', '1', { expiresOn: '2099-01-02' }),
 				],
 			}),
 		];
@@ -1486,7 +1486,7 @@ describe('waiting bookings', () => {
 		await flush();
 		const { spaces } = await load();
 		expect(spaces.map((s) => s.items)).toEqual([
-			[{ name: 'Zucker', expiresOn: '2027-01-02', quantity: 1 }],
+			[{ name: 'Zucker', expiresOn: '2099-01-02', quantity: 1 }],
 		]);
 	});
 
@@ -1594,7 +1594,7 @@ describe('waiting bookings', () => {
 	it('opening the last one: the opened row stays when the answer comes', async () => {
 		answers = [
 			first({
-				stockItems: [row('r1', 'p1', '1', { expiresOn: '2027-01-20' })],
+				stockItems: [row('r1', 'p1', '1', { expiresOn: '2099-01-20' })],
 			}),
 			page({ cursor: 'c2' }),
 		];
@@ -1613,14 +1613,14 @@ describe('waiting bookings', () => {
 				row: last,
 				quantity: '1',
 				openedOn: '2026-12-30',
-				expiresOn: '2027-01-02',
+				expiresOn: '2099-01-02',
 			},
 			'de'
 		);
 		await flush();
 		const rows = () =>
 			stockOf('s1').map((r) => [r.openedOn, r.expiresOn, r.quantity]);
-		const after = [['2026-12-30', '2027-01-02', '1']];
+		const after = [['2026-12-30', '2099-01-02', '1']];
 		expect(rows()).toEqual(after);
 		const seen: unknown[] = [];
 		const stop = subscribeQueue(() => seen.push(rows()));
@@ -1632,7 +1632,7 @@ describe('waiting bookings', () => {
 						...last,
 						id: 'r2',
 						openedOn: '2026-12-30',
-						expiresOn: '2027-01-02',
+						expiresOn: '2099-01-02',
 						updatedAt: at(1),
 					},
 				],

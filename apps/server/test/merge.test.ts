@@ -192,9 +192,9 @@ describe('merge', () => {
 	it('moves codes, stock, movements and fills only picture and opened days', async () => {
 		const t = await setup();
 		await t.book('receive', t.keep.id, '6');
-		await t.book('receive', t.keep.id, '2', { expiresOn: '2027-01-05' });
+		await t.book('receive', t.keep.id, '2', { expiresOn: '2099-01-05' });
 		const joined = await t.book('receive', t.drop.id, '1');
-		await t.book('receive', t.drop.id, '3', { expiresOn: '2027-02-01' });
+		await t.book('receive', t.drop.id, '3', { expiresOn: '2099-02-01' });
 
 		const preview = await ok(t.owner, PREVIEW, t.pair);
 		expect(preview).toEqual({
@@ -753,7 +753,7 @@ it('changes tell a guest what was merged', async () => {
 	await t.book('receive', t.keep.id, '1');
 	const joined = await t.book('receive', t.drop.id, '1');
 	const moved = await t.book('receive', t.drop.id, '2', {
-		expiresOn: '2027-02-01',
+		expiresOn: '2099-02-01',
 	});
 	await t.set(t.drop.id, '2');
 	type Changes = {
@@ -921,7 +921,7 @@ describe('moving several rows', () => {
 				productId: t.keep.id,
 				locationId: t.s.shelf,
 				quantity: 2,
-				expiresOn: new Date('2027-01-05'),
+				expiresOn: new Date('2099-01-05'),
 				openedOn: new Date('2026-12-20'),
 			},
 		});
@@ -944,7 +944,7 @@ describe('moving several rows', () => {
 				expect.objectContaining({
 					id: items[3]!.movementId,
 					quantity: '2',
-					expiresOn: '2027-01-05',
+					expiresOn: '2099-01-05',
 					fromLocation: { id: t.s.shelf },
 					toLocation: { id: cellar },
 				}),

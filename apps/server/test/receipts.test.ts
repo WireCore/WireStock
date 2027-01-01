@@ -552,7 +552,7 @@ describe('all or none', () => {
 			'another date of a batch',
 			'LOT_DATE',
 			{ tracking: 'batch' },
-			{ lotCode: 'A', expiresOn: '2027-02-02' },
+			{ lotCode: 'A', expiresOn: '2099-02-02' },
 		],
 		['a deleted product', 'PRODUCT_GONE', { deletedAt: new Date() }, {}],
 	])('%s: %s names the line', async (_, reason, more, entry) => {
@@ -570,7 +570,7 @@ describe('all or none', () => {
 					productId: other,
 					kind: serial ? 'serial' : 'batch',
 					code: serial ? 'S1' : 'A',
-					expiresOn: serial ? null : new Date('2027-01-01'),
+					expiresOn: serial ? null : new Date('2099-01-01'),
 				},
 			});
 			await prisma.stockItem.create({

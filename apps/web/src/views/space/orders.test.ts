@@ -546,7 +546,7 @@ describe('from the proposal', () => {
 		shopping = [shoppingItem('i1', 'Breaker')];
 		order = placed({
 			// Filled in by ordering.
-			deliveryOn: '2027-01-03',
+			deliveryOn: '2099-01-03',
 			lines: [line('Breaker', { quantity: '22' })],
 		});
 		await open('/s/s1/orders/new');
@@ -827,7 +827,7 @@ describe('a draft', () => {
 				current: {
 					revision: 5,
 					supplier: { id: 'a', name: 'Nord' },
-					deliveryOn: '2027-01-05',
+					deliveryOn: '2099-01-05',
 					locationId: 'h1',
 					note: 'Theirs',
 					lines: [
@@ -848,7 +848,7 @@ describe('a draft', () => {
 			t('orders.conflictTitle'),
 			'Nord',
 			'Breaker 99 pcs',
-			'01/05/2027',
+			'01/05/2099',
 			'Hall',
 			'Theirs',
 		])

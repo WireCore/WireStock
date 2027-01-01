@@ -670,7 +670,7 @@ describe('counting', () => {
 		expected = '1',
 		counted: string | null = null
 	) => ({
-		expiresOn: code === 'B' ? '2027-01-01' : null,
+		expiresOn: code === 'B' ? '2099-01-01' : null,
 		openedOn: null,
 		lot: code ? lotOf(code) : null,
 		expected,
@@ -734,7 +734,7 @@ describe('counting', () => {
 					{ lotId: 'lot-A', expiresOn: null, quantity: '1' },
 					{
 						lotId: 'lot-B',
-						expiresOn: '2027-01-01',
+						expiresOn: '2099-01-01',
 						openedOn: null,
 						quantity: '1',
 					},
@@ -871,7 +871,7 @@ describe('counting', () => {
 		await count(
 			countRow('A', '1', '1'),
 			countRow('B', '0'),
-			{ ...countRow(null, '0'), expiresOn: '2027-03-01' },
+			{ ...countRow(null, '0'), expiresOn: '2099-03-01' },
 			countRow(null, '2', '2')
 		);
 		await tick('A');
@@ -880,7 +880,7 @@ describe('counting', () => {
 		await click('count-save');
 		// The later goods first, then the later device.
 		expect(sent('CountLine')).toEqual([]);
-		expect(body.text()).toContain('03/01/2027');
+		expect(body.text()).toContain('03/01/2099');
 		await first!.setValue('4');
 		await click('count-save');
 		expect(text('count-missing')).toContain('1 not found: B.');
@@ -891,11 +891,11 @@ describe('counting', () => {
 					{ lotId: 'lot-A', quantity: '1' },
 					{
 						lotId: 'lot-B',
-						expiresOn: '2027-01-01',
+						expiresOn: '2099-01-01',
 						openedOn: null,
 						quantity: '0',
 					},
-					{ lotId: null, expiresOn: '2027-03-01', quantity: '4' },
+					{ lotId: null, expiresOn: '2099-03-01', quantity: '4' },
 					{ lotId: null, expiresOn: null, quantity: '2' },
 				],
 			},

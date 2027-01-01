@@ -554,9 +554,9 @@ describe('the right stock after closing', () => {
 
 	it('takes what a count by hand did for one of several rows off the sum', async () => {
 		const t = await setup();
-		await t.book('receive', '5', { expiresOn: '2027-01-01' });
+		await t.book('receive', '5', { expiresOn: '2099-01-01' });
 		const { stockItems } = await t.book('receive', '5', {
-			expiresOn: '2027-02-01',
+			expiresOn: '2099-02-01',
 		});
 		const { id } = await t.start();
 		await t.count(id, '7');
@@ -636,8 +636,8 @@ describe('the right stock after closing', () => {
 });
 
 describe('rows of a line', () => {
-	const jan = { expiresOn: '2027-01-01' };
-	const feb = { expiresOn: '2027-02-01' };
+	const jan = { expiresOn: '2099-01-01' };
+	const feb = { expiresOn: '2099-02-01' };
 	async function dated() {
 		const t = await setup();
 		await t.book('receive', '5', jan);
@@ -654,7 +654,7 @@ describe('rows of a line', () => {
 				{ ...jan, quantity: '5' },
 				{ ...feb, quantity: '4' },
 				// Found: a date the stock did not know.
-				{ expiresOn: '2027-03-01', quantity: '1' },
+				{ expiresOn: '2099-03-01', quantity: '1' },
 			],
 		});
 		expect(line).toMatchObject({
@@ -668,9 +668,9 @@ describe('rows of a line', () => {
 		await t.close(id);
 		const rows = (await t.get(id)).lines[0]!.rows;
 		expect(rows.map((r) => [r.expiresOn, r.expected, r.counted])).toEqual([
-			['2027-01-01', '5', '5'],
-			['2027-02-01', '5', '4'],
-			['2027-03-01', '0', '1'],
+			['2099-01-01', '5', '5'],
+			['2099-02-01', '5', '4'],
+			['2099-03-01', '0', '1'],
 			// Not counted, so not changed.
 			[null, '2', null],
 		]);
@@ -684,7 +684,7 @@ describe('rows of a line', () => {
 					r.quantity.toNumber(),
 				])
 			)
-		).toEqual({ '2027-02-01': 3, '2027-03-01': 1, '': 2 });
+		).toEqual({ '2099-02-01': 3, '2099-03-01': 1, '': 2 });
 	});
 
 	it('take what is missing in one from the other counted ones', async () => {
@@ -746,7 +746,7 @@ describe('rows of a line', () => {
 	it('opened packs keep their own amount', async () => {
 		const t = await dated();
 		const row = await prisma.stockItem.findFirstOrThrow({
-			where: { productId: t.screws, expiresOn: new Date('2027-01-01') },
+			where: { productId: t.screws, expiresOn: new Date('2099-01-01') },
 		});
 		await t.book('open', '1', { stockItemId: row.id });
 		const { id, lines } = await t.start();
@@ -888,7 +888,7 @@ describe('counting', () => {
 					rows: [
 						{ quantity: '999999999999999' },
 						{
-							expiresOn: '2027-01-01',
+							expiresOn: '2099-01-01',
 							quantity: '999999999999999',
 						},
 					],
@@ -1677,7 +1677,7 @@ describe('protocol', () => {
 	it('has places, people, every line and page numbers', async () => {
 		const t = await setup();
 		await t.book('receive', '1450');
-		await t.book('receive', '3', { expiresOn: '2027-01-01' });
+		await t.book('receive', '3', { expiresOn: '2099-01-01' });
 		const ids = await Promise.all(
 			Array.from({ length: 60 }, (_, i) => t.product(`Artikel ${i + 1}`))
 		);
@@ -1693,7 +1693,7 @@ describe('protocol', () => {
 		await t.count(id, undefined, {
 			rows: [
 				{ quantity: '1438' },
-				{ expiresOn: '2027-01-01', quantity: '3' },
+				{ expiresOn: '2099-01-01', quantity: '3' },
 			],
 		});
 		const load = async (query = '') => {
@@ -1728,7 +1728,7 @@ describe('protocol', () => {
 			'1.453 Stück',
 			'1.441 Stück',
 			'−12',
-			'01.01.2027',
+			'01.01.2099',
 			'nicht gezählt',
 			'Artikel 60',
 		])
@@ -1785,7 +1785,7 @@ it('the migration switches inventory on for business spaces only', async () => {
 
 it('books more corrections than fit into one statement', async () => {
 	const t = await setup();
-	const day = '2027-01-05';
+	const day = '2099-01-05';
 	const products = Array.from({ length: 1002 }, (_, i) => ({
 		id: randomUUID(),
 		ownerUserId: t.owner.userId,

@@ -59,7 +59,7 @@ describe('csv export', () => {
 				productId: product.id,
 				locationId: shelf.id,
 				quantity: '1.5',
-				expiresOn: new Date('2027-03-04'),
+				expiresOn: new Date('2099-03-04'),
 			},
 		});
 		const res = await get(
@@ -73,14 +73,14 @@ describe('csv export', () => {
 		const [head = '', row] = body.slice(1).split('\r\n');
 		expect(head.split(';')).toHaveLength(7);
 		expect(row).toBe(
-			'"Milk; fresh";Kitchen / Shelf;1,5;Stück;04.03.2027;;'
+			'"Milk; fresh";Kitchen / Shelf;1,5;Stück;04.03.2099;;'
 		);
 		const en = await get(
 			owner,
 			`/api/v1/spaces/${space.id}/export/stock.csv?locale=en`
 		);
 		expect(en.body.split('\r\n')[1]).toBe(
-			'Milk; fresh,Kitchen / Shelf,1.5,Stück,2027-03-04,,'
+			'Milk; fresh,Kitchen / Shelf,1.5,Stück,2099-03-04,,'
 		);
 	});
 
@@ -163,7 +163,7 @@ describe('csv export', () => {
 					locationId: shelf.id,
 					quantity: q,
 					expiresOn: new Date(
-						q === '-2' ? '2027-01-01' : '2027-01-02'
+						q === '-2' ? '2099-01-01' : '2099-01-02'
 					),
 				},
 			});
@@ -198,7 +198,7 @@ describe('csv export', () => {
 				quantity: '2',
 				toLocationId: shelf.id,
 				userId: owner.userId,
-				occurredAt: new Date('2027-01-02T10:30:00Z'),
+				occurredAt: new Date('2026-01-02T10:30:00Z'),
 				payloadHash: 'h',
 			},
 		});
@@ -209,7 +209,7 @@ describe('csv export', () => {
 		expect(res.body).toContain('Alice Tester');
 		expect(res.body).not.toContain('owner@example.com');
 		expect(res.body.split('\r\n')[1]).toBe(
-			'2027-01-02 11:30,Receipt,Tea,2,,Kitchen / Shelf,,Alice Tester,,,'
+			'2026-01-02 11:30,Receipt,Tea,2,,Kitchen / Shelf,,Alice Tester,,,'
 		);
 	});
 

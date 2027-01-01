@@ -115,7 +115,7 @@ const batch = (code: string) => ({
 	id: `lot-${code}`,
 	code,
 	kind: 'batch',
-	expiresOn: '2027-03-01',
+	expiresOn: '2099-03-01',
 });
 const row = (product: object, more: object = {}) => ({
 	id: 'r1',
@@ -664,10 +664,10 @@ describe('the return', () => {
 
 	it('offers the batches known, none chosen, and keeps their dates', async () => {
 		parts = [
-			part({ lot: batch('L1'), expiresOn: '2027-03-01', quantity: '3' }),
+			part({ lot: batch('L1'), expiresOn: '2099-03-01', quantity: '3' }),
 			part({
 				lot: batch('L2'),
-				expiresOn: '2027-03-01',
+				expiresOn: '2099-03-01',
 				openedOn: '2026-12-01',
 				quantity: '2',
 			}),
@@ -685,7 +685,7 @@ describe('the return', () => {
 		expect(inputs('Book')).toMatchObject([
 			{
 				lotId: 'lot-L2',
-				expiresOn: '2027-03-01',
+				expiresOn: '2099-03-01',
 				openedOn: '2026-12-01',
 				quantity: '2',
 			},

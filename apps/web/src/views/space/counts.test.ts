@@ -342,7 +342,7 @@ it('a unit changed after a count row by row stores nothing either', async () => 
 	expect(rowFields(wrapper)).toEqual(['', '']);
 });
 
-const DAY = '2027-01-05';
+const DAY = '2099-01-05';
 // As the WireLayer field reports it (jsdom typing does not reach Ark).
 async function pickDate(w: Page, date: string) {
 	w.findComponent(DatePicker as Component).vm.$emit(
@@ -362,7 +362,7 @@ it('counts a date that is not in stock', async () => {
 	await pickDate(wrapper, DAY);
 	expect(rowFields(wrapper)).toEqual(['']);
 	expect(wrapper.text()).toContain(i18n.global.t('counts.dateThere'));
-	await pickDate(wrapper, '2027-02-01');
+	await pickDate(wrapper, '2099-02-01');
 	expect(wrapper.text()).not.toContain(i18n.global.t('counts.dateThere'));
 	expect(rowFields(wrapper)).toEqual(['', '']);
 
@@ -373,14 +373,14 @@ it('counts a date that is not in stock', async () => {
 	await type(wrapper, 'count-row', '9');
 	expect(state.calls).toEqual([]);
 	expect(tidy(wrapper.text())).toContain(
-		'has no quantity yet (0 means there is nothing): Best before 02/01/2027'
+		'has no quantity yet (0 means there is nothing): Best before 02/01/2099'
 	);
 	await type(wrapper, 'count-row', '1', 1);
 	expect(input('CountLine').map((i) => i.rows)).toEqual([
 		[
 			{ expiresOn: DAY, openedOn: null, lotId: null, quantity: '9' },
 			{
-				expiresOn: '2027-02-01',
+				expiresOn: '2099-02-01',
 				openedOn: null,
 				lotId: null,
 				quantity: '1',
@@ -425,7 +425,7 @@ it('without best-before dates no other date is offered', async () => {
 it('counts each date for itself', async () => {
 	state.session.lines = [
 		line('1', 'Milk', {
-			rows: [row('4', null, '2027-01-05'), row('6')],
+			rows: [row('4', null, '2099-01-05'), row('6')],
 		}),
 	];
 	const { wrapper } = await open(CountView);
@@ -436,7 +436,7 @@ it('counts each date for itself', async () => {
 	expect(input('CountLine').map((i) => i.rows)).toEqual([
 		[
 			{
-				expiresOn: '2027-01-05',
+				expiresOn: '2099-01-05',
 				openedOn: null,
 				lotId: null,
 				quantity: '4',
@@ -444,7 +444,7 @@ it('counts each date for itself', async () => {
 		],
 		[
 			{
-				expiresOn: '2027-01-05',
+				expiresOn: '2099-01-05',
 				openedOn: null,
 				lotId: null,
 				quantity: '4',
@@ -746,7 +746,7 @@ it('names what was typed when somebody else submits', async () => {
 
 it('shows the count of somebody else also after switching the fields', async () => {
 	state.session.lines = [
-		line('1', 'Milk', { rows: [row('4', null, '2027-01-05'), row('6')] }),
+		line('1', 'Milk', { rows: [row('4', null, '2099-01-05'), row('6')] }),
 	];
 	const { wrapper } = await open(CountView);
 	await get(wrapper, 'count-single').trigger('click');
@@ -754,7 +754,7 @@ it('shows the count of somebody else also after switching the fields', async () 
 	state.session.lines = [
 		line('1', 'Milk', {
 			...counted('9', '-1', { entries: [entry('9', bob)] }),
-			rows: [row('4', '4', '2027-01-05'), row('6', '5')],
+			rows: [row('4', '4', '2099-01-05'), row('6', '5')],
 		}),
 	];
 	await queryClient.invalidateQueries({ queryKey: ['counts'] });
@@ -768,8 +768,8 @@ it('a recount row by row sends only what was entered for it, all rows of it', as
 		line('1', 'Milk', {
 			...counted('8', '0'),
 			rows: [
-				row('5', '5', '2027-01-05'),
-				row('3', '3', '2027-03-01'),
+				row('5', '5', '2099-01-05'),
+				row('3', '3', '2099-03-01'),
 				row('2'),
 			],
 		}),
@@ -784,7 +784,7 @@ it('a recount row by row sends only what was entered for it, all rows of it', as
 	await type(wrapper, 'count-row', '4', 1);
 	expect(input('CountLine')).toEqual([]);
 	expect(wrapper.get('[role="alert"]').text()).toContain(
-		'counted before: Best before 01/05/2027'
+		'counted before: Best before 01/05/2099'
 	);
 	// Not handed in without it.
 	await get(wrapper, 'count-submit').trigger('click');
@@ -794,13 +794,13 @@ it('a recount row by row sends only what was entered for it, all rows of it', as
 	expect(input('CountLine').map((i) => i.rows)).toEqual([
 		[
 			{
-				expiresOn: '2027-01-05',
+				expiresOn: '2099-01-05',
 				openedOn: null,
 				lotId: null,
 				quantity: '3',
 			},
 			{
-				expiresOn: '2027-03-01',
+				expiresOn: '2099-03-01',
 				openedOn: null,
 				lotId: null,
 				quantity: '4',
@@ -812,8 +812,8 @@ it('a recount row by row sends only what was entered for it, all rows of it', as
 		line('1', 'Milk', {
 			...counted('7', '-1', { entries: [entry('7')] }),
 			rows: [
-				row('5', '3', '2027-01-05'),
-				row('3', '4', '2027-03-01'),
+				row('5', '3', '2099-01-05'),
+				row('3', '4', '2099-03-01'),
 				row('2'),
 			],
 		}),
@@ -869,15 +869,15 @@ it('counts two batches of the same date each for itself', async () => {
 	// By row from the start: a sum would not say which batch.
 	expect(rowFields(wrapper)).toEqual(['', '', '']);
 	const text = tidy(wrapper.text());
-	expect(text).toContain('Batch A, Best before 01/05/2027');
-	expect(text).toContain('Batch B, Best before 01/05/2027');
+	expect(text).toContain('Batch A, Best before 01/05/2099');
+	expect(text).toContain('Batch B, Best before 01/05/2099');
 	expect(text).toContain('without a batch');
 
 	// What was left out is named before anything is stored.
 	await type(wrapper, 'count-row', '4');
 	expect(state.calls).toEqual([]);
 	const alert = tidy(wrapper.get('[role="alert"]').text());
-	expect(alert).toContain('Batch B, Best before 01/05/2027; without a batch');
+	expect(alert).toContain('Batch B, Best before 01/05/2099; without a batch');
 	await type(wrapper, 'count-row', '5', 1);
 	expect(state.calls).toEqual([]);
 	await get(wrapper, 'count-without').trigger('click');
@@ -888,7 +888,7 @@ it('counts two batches of the same date each for itself', async () => {
 it('an undated row shows the date of its batch', async () => {
 	state.session.lines = [salmon([lotRow(A, '4', { expiresOn: null })])];
 	const { wrapper } = await open(CountView);
-	expect(tidy(wrapper.text())).toContain('Batch A, Best before 01/05/2027');
+	expect(tidy(wrapper.text())).toContain('Batch A, Best before 01/05/2099');
 	await type(wrapper, 'count-row', '4');
 	expect(sent()).toEqual([[pile('4', 'lotA')]]);
 });
@@ -992,7 +992,7 @@ it('offers the opened packs that are there before another opening day', async ()
 	await flushPromises();
 	await get(wrapper, 'count-lot').setValue('lotA');
 	expect(tidy(wrapper.text())).toContain(
-		'Opened packs of it are listed above: Batch A, Best before 01/05/2027, opened 12/01/2026'
+		'Opened packs of it are listed above: Batch A, Best before 01/05/2099, opened 12/01/2026'
 	);
 	await addLot(wrapper, 'lotA', '2026-12-01');
 	expect(rowFields(wrapper)).toEqual(['']);
@@ -1054,7 +1054,7 @@ it('the check names the batch, also a single one', async () => {
 	];
 	const { wrapper } = await open(CountView);
 	expect(tidy(wrapper.get('tbody').text())).toContain(
-		'Batch A, Best before 01/05/2027: 4 pcs'
+		'Batch A, Best before 01/05/2099: 4 pcs'
 	);
 });
 
@@ -1125,7 +1125,7 @@ it('the pile is named once when left out, opened packs on their own', async () =
 	expect(rowFields(wrapper)).toEqual(['', '', '']);
 	await type(wrapper, 'count-row', '2', 2);
 	expect(tidy(wrapper.get('[role="alert"]').text())).toContain(
-		'Not counted yet: Batch A, Best before 01/05/2027, opened 12/01/2026; Batch A, Best before 01/05/2027. What'
+		'Not counted yet: Batch A, Best before 01/05/2099, opened 12/01/2026; Batch A, Best before 01/05/2099. What'
 	);
 	await type(wrapper, 'count-row', '1');
 	await type(wrapper, 'count-row', '8', 1);
@@ -1165,7 +1165,7 @@ it('the last count and the check show the pile as one', async () => {
 	await flushPromises();
 	const text = tidy(wrapper.get('tbody').text());
 	expect(text.match(/Batch A/g)).toHaveLength(1);
-	expect(text).toContain('Batch A, Best before 01/05/2027: 8 pcs');
+	expect(text).toContain('Batch A, Best before 01/05/2099: 8 pcs');
 	expect(text.match(/7 pcs/g)).toHaveLength(2);
 });
 
