@@ -44,6 +44,7 @@ import {
 import { errorKey, errorText, resolveCode, scanNotice } from './resolveCode';
 import { labelProduct, unitIn, type ScanProduct } from './scanList';
 import { useStock } from './shownStock';
+import { expiryOf } from './stock';
 
 /// A line as the app shows it; `waiting`: its count was not sent yet.
 export type ShownLine = CountLine & { waiting?: true };
@@ -227,27 +228,38 @@ export function rowsToCount(
 			.filter((r) => r.counted != null)
 			.map((r) => [rowKey(r), r.counted!])
 	);
-	const known = new Set([
-		...rowsAt(stock, place).map(rowKey),
-		...before.keys(),
-	]);
+	const here = rowsAt(stock, place);
+	const known = new Set([...here.map(rowKey), ...before.keys()]);
+	/// Without a date of its own, the dates its batches have.
+	const lotDates = (key: string) =>
+		[
+			...new Set(
+				here
+					.filter((r) => rowKey(r) === key && !r.expiresOn)
+					.map((r) => day(expiryOf(r)))
+			),
+		].sort((a, b) => (a ?? '9').localeCompare(b ?? '9'));
 	const keys = new Set([...known, ...typed]);
+	const shown = (r: { expiresOn: string | null; lotDates?: unknown[] }) =>
+		String(r.expiresOn ?? r.lotDates?.[0] ?? '9');
 	return (
 		[...keys]
 			.map((key) => {
 				const [expiresOn, openedOn] = key.split('|');
+				const dates = lotDates(key);
 				return {
 					expiresOn: expiresOn || null,
 					openedOn: openedOn || null,
 					counted: before.get(key) ?? null,
 					...(!known.has(key) && { added: true }),
+					...(dates.some(Boolean) && { lotDates: dates }),
 				};
 			})
 			// Opened ones first, then by date, as bookings take them.
 			.sort(
 				(a, b) =>
 					Number(!a.openedOn) - Number(!b.openedOn) ||
-					(a.expiresOn ?? '9').localeCompare(b.expiresOn ?? '9')
+					shown(a).localeCompare(shown(b))
 			)
 	);
 }

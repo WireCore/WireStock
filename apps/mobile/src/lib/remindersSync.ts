@@ -24,6 +24,7 @@ import {
 	type ReminderSpace,
 } from './reminders';
 import { stockOf } from './shownStock';
+import { expiryOf } from './stock';
 import {
 	activeModules,
 	expiryDaysQuery,
@@ -80,7 +81,7 @@ export async function load(): Promise<{
 			modules: space.modules,
 			items: stock.map((s) => ({
 				name: s.product.name,
-				expiresOn: s.expiresOn ?? null,
+				expiresOn: expiryOf(s),
 				quantity: Number(s.quantity),
 			})),
 		});

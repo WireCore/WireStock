@@ -3,11 +3,12 @@ import { Badge, Text } from '@wirecore/wirelayer-native';
 import { MapPin } from 'lucide-react-native';
 import type { ReactNode } from 'react';
 import { t, useLocale } from '../../i18n';
-import { expiryBadge } from '../../lib/stock';
+import { expiryBadge, expiryOf } from '../../lib/stock';
 import { ListRow } from '../ui/ListRow';
 
 type Row = {
 	expiresOn?: string | null;
+	lot?: { expiresOn: string | null } | null;
 	openedOn?: string | null;
 	quantity: string;
 	needsReview: boolean;
@@ -41,7 +42,7 @@ export function StockRow({
 	const badge =
 		expiryDays === null
 			? null
-			: expiryBadge(row.expiresOn, today, locale, expiryDays, !!opened);
+			: expiryBadge(expiryOf(row), today, locale, expiryDays, !!opened);
 	const quantity = formatQuantity(
 		Number(row.quantity),
 		row.product.baseUnit,

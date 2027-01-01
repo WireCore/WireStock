@@ -453,6 +453,7 @@ export const de = {
 	'count.rowsHelp':
 		'Was leer bleibt, gilt als nicht gezählt. 0 heißt: Es ist nichts da.',
 	'count.noDate': 'ohne MHD',
+	'count.lotDate': 'MHD der Charge {date}',
 	'count.invalid':
 		'Bitte eine Menge mit höchstens 3 Nachkommastellen eingeben. Auch 0 ist möglich.',
 	'count.rowsInvalid':

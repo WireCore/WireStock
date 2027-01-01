@@ -7,8 +7,9 @@ import {
 	type Unit,
 } from '@wirestock/client';
 import { t } from '../i18n';
-import { fold } from './copy';
+import { fold, type CopyLot } from './copy';
 import { enqueueAll, flush, type NewEntry } from './queue';
+import { expiryOf } from './stock';
 
 type Place = { id: string; name: string };
 type Product = {
@@ -29,6 +30,8 @@ export type Row = {
 	updatedAt: string;
 	/// The batch or device; null: of no known one.
 	lotId: string | null;
+	/// Of `lotId`. Its date is that of a row without one: `expiryOf`.
+	lot?: { kind: CopyLot['kind']; expiresOn: string | null } | null;
 	product: Product;
 	location: Place;
 };
@@ -57,7 +60,7 @@ export type Booking = {
 /// What tells a product's rows at a place apart. Without `lotId` (an entry of
 /// an app before 0.4) the dates decide alone.
 export type RowKey = Pick<Row, 'expiresOn' | 'openedOn'> &
-	Partial<Pick<Row, 'lotId'>>;
+	Partial<Pick<Row, 'lotId' | 'lot'>>;
 
 /// What a waiting booking does to the shown stock; the quantity is in base
 /// units.
@@ -190,7 +193,7 @@ function into(
 	rows: Row[],
 	b: StockChange,
 	location: Place,
-	{ expiresOn, openedOn, lotId }: RowKey,
+	{ expiresOn, openedOn, lotId, lot }: RowKey,
 	delta: number
 ): Row[] {
 	const match = isRow(b, location, { expiresOn, openedOn, lotId });
@@ -209,6 +212,7 @@ function into(
 			needsReview: false,
 			updatedAt: new Date().toISOString(),
 			lotId: lotId ?? null,
+			lot,
 			product: b.product,
 			location,
 		},
@@ -232,11 +236,13 @@ export function inOrder(rows: Row[]): Row[] {
 		(x, y) =>
 			compare(names.get(x.product.id)!, names.get(y.product.id)!) ||
 			compare(x.product.id, y.product.id) ||
-			compare(day(x.expiresOn) ?? '9999', day(y.expiresOn) ?? '9999') ||
+			compare(day(expiryOf(x)) ?? '9999', day(expiryOf(y)) ?? '9999') ||
 			compare(day(x.openedOn) ?? '9999', day(y.openedOn) ?? '9999') ||
 			compare(x.id, y.id)
 	);
 }
+
+const isDevice = (r: Row) => r.lot?.kind === 'serial';
 
 /// The rows a booking takes from, in the server's order (`bookIn` and `fefo`
 /// in StockService.ts): the named one, and the opened ones after it when an
@@ -252,14 +258,14 @@ function sources(rows: Row[], b: StockChange): Row[] {
 			(x, y) =>
 				Number(!x.openedOn) - Number(!y.openedOn) ||
 				// No date comes last.
-				(day(x.expiresOn) ?? '9999').localeCompare(
-					day(y.expiresOn) ?? '9999'
+				(day(expiryOf(x)) ?? '9999').localeCompare(
+					day(expiryOf(y)) ?? '9999'
 				) ||
 				(x.openedOn ?? '').localeCompare(y.openedOn ?? '')
 		);
 	if (!b.stockItemId)
 		return here.filter(
-			(r) => !b.expiresOn || day(r.expiresOn) === day(b.expiresOn)
+			(r) => !b.expiresOn || day(expiryOf(r)) === day(b.expiresOn)
 		);
 	// A row that was used up is not listed, one booked in since is the same.
 	const named =
@@ -274,7 +280,7 @@ function sources(rows: Row[], b: StockChange): Row[] {
 
 function booked(listed: Row[], b: StockChange): Row[] {
 	// The server still has a used up row, and takes it below zero.
-	const rows =
+	let rows =
 		b.row && !listed.some((r) => r.id === b.stockItemId)
 			? into(listed, b, b.location, b.row, 0)
 			: listed;
@@ -300,12 +306,34 @@ function booked(listed: Row[], b: StockChange): Row[] {
 	const parts = new Map<Row, number>();
 	let rest = q;
 	for (const row of from) {
-		const take = Math.min(rest, Math.max(milli(row.quantity), 0));
+		const most = Math.min(rest, Math.max(milli(row.quantity), 0));
+		// Devices only whole.
+		const take = isDevice(row) ? most - (most % 1000) : most;
 		if (take) parts.set(row, take);
 		rest -= take;
 	}
 	// More than there is: the named row, else the last one, goes negative.
-	const short = b.stockItemId ? first : from.at(-1)!;
+	let short = b.stockItemId ? first : from.at(-1)!;
+	// No device is there less than not at all: nobody said which one is missing,
+	// so it is taken from the goods without a number, as on the server.
+	if (rest && isDevice(short)) {
+		const [unnamed] = rows
+			.filter(
+				(r) =>
+					r.product.id === b.product.id &&
+					r.location.id === b.location.id &&
+					!r.lotId &&
+					!r.openedOn
+			)
+			.sort((x, y) =>
+				(x.expiresOn ?? '').localeCompare(y.expiresOn ?? '')
+			);
+		if (!unnamed) {
+			const key = { expiresOn: b.expiresOn ?? null, openedOn: null };
+			rows = into(rows, b, b.location, { ...key, lotId: null }, 0);
+		}
+		short = unnamed ?? rows.at(-1)!;
+	}
 	if (rest) parts.set(short, (parts.get(short) ?? 0) + rest);
 	const taken = rows.map((r) => {
 		const take = parts.get(r);
@@ -318,7 +346,8 @@ function booked(listed: Row[], b: StockChange): Row[] {
 		};
 	});
 	if (b.type === 'open') {
-		const { expiresOn, lotId } = first;
+		const { lotId, lot } = first;
+		const expiresOn = expiryOf(first);
 		const until = b.expiresOn;
 		const keeps = !until || (expiresOn && day(expiresOn)! < day(until)!);
 		return into(
@@ -329,6 +358,7 @@ function booked(listed: Row[], b: StockChange): Row[] {
 				expiresOn: keeps ? expiresOn : until,
 				openedOn: b.openedOn ?? null,
 				lotId,
+				lot,
 			},
 			q
 		);
@@ -377,6 +407,7 @@ function entryOf(b: Booking, occurredAt: string, locale: string): NewEntry {
 					expiresOn: b.row.expiresOn,
 					openedOn: b.row.openedOn,
 					lotId: b.row.lotId,
+					lot: b.row.lot,
 				},
 			}),
 		},

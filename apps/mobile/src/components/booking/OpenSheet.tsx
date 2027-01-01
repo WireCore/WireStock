@@ -13,6 +13,7 @@ import {
 import type { CopyProduct } from '../../lib/copy';
 import { MAX_DAYS } from '../../lib/productEdit';
 import { useSpace } from '../../lib/spaces';
+import { expiryOf } from '../../lib/stock';
 import { Sheet } from '../ui/Sheet';
 import { AmountField, useAmount } from './AmountField';
 import { DateField } from './DateField';
@@ -55,9 +56,9 @@ export function OpenSheet({
 			days >= 0 &&
 			days <= MAX_DAYS.openedLifeDays
 		);
-	const until = openedUntil(row.expiresOn, openedOn, daysBad ? null : days);
-	const kept =
-		days !== null && !!until && until === row.expiresOn?.slice(0, 10);
+	const own = expiryOf(row);
+	const until = openedUntil(own, openedOn, daysBad ? null : days);
+	const kept = days !== null && !!until && until === own?.slice(0, 10);
 	const tooMuch = !!amount && amount.base > onHand;
 	const dateText =
 		until &&

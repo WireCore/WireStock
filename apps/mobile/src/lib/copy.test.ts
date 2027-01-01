@@ -46,6 +46,7 @@ import { load } from './remindersSync';
 import { resolveCode } from './resolveCode';
 import { checkItem } from './shopping';
 import { stockOf } from './shownStock';
+import { expiryOf } from './stock';
 import { fillThumbs, thumbUri } from './thumbs';
 import { changesAnswer, EMPTY_PAGE } from './test-data';
 
@@ -1340,6 +1341,68 @@ describe('waiting bookings', () => {
 		expect(shown({ search: 'äpfel' })).toEqual([['Äpfel', '3']]);
 		expect(shown({ search: 'milch' })).toHaveLength(2);
 		expect(shown({ productId: 'p2' })).toEqual([['Äpfel', '3']]);
+	});
+
+	it('a row without a date has the one of its batch, for the order and the reminders', async () => {
+		answers = [
+			first({
+				products: [product('p1', 'Lack', { tracking: 'batch' })],
+				stockItems: [
+					row('r1', 'p1', '1'),
+					row('r2', 'p1', '1', { expiresOn: '2031-06-01' }),
+					row('r3', 'p1', '1', { lotId: 'b1' }),
+				],
+				lots: [
+					lot('b1', 'p1', 'L-1', {
+						kind: 'batch',
+						expiresOn: '2031-01-01',
+					}),
+				],
+			}),
+			// Only the batch changes.
+			page({
+				lots: [
+					lot('b1', 'p1', 'L-1', {
+						kind: 'batch',
+						expiresOn: '2031-08-01',
+					}),
+				],
+			}),
+		];
+		await keepAndSync('s1');
+		const shown = () =>
+			stockOf('s1').map((r) => [r.id, r.expiresOn, expiryOf(r)]);
+		expect(shown()).toEqual([
+			['r3', null, '2031-01-01'],
+			['r2', '2031-06-01', '2031-06-01'],
+			['r1', null, null],
+		]);
+		expect(copyStock('s1')[0]!.lot).toEqual({
+			kind: 'batch',
+			expiresOn: '2031-01-01',
+		});
+		await syncSpace('s1');
+		expect(shown().map(([id]) => id)).toEqual(['r2', 'r3', 'r1']);
+		other = ({ query }) => {
+			if (query.includes('AppMe')) return { me: { organizations: [] } };
+			if (query.includes('AppSpaces'))
+				return {
+					spaces: [
+						{
+							id: 's1',
+							modules: ['expiry'],
+							myRole: 'manager',
+							kind: 'personal',
+						},
+					],
+				};
+			if (query.includes('AppSettings'))
+				return { mySettings: { expiryDays: 7 } };
+			throw new Error(query);
+		};
+		expect((await load()).spaces[0]!.items.map((i) => i.expiresOn)).toEqual(
+			['2031-06-01', '2031-08-01', null]
+		);
 	});
 
 	it('reminders come from the copy, without what waits to be used up', async () => {

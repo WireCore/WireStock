@@ -181,7 +181,7 @@ export function useStock(
 			return stockOf(spaceId, { locationId, search, productId }, queue);
 		return (
 			query.data &&
-			withWaiting(query.data, spaceId, queue).filter(
+			withWaiting(inOrder(query.data), spaceId, queue).filter(
 				(r) =>
 					(!productId || r.product.id === productId) &&
 					// Nobody here knows whether a new row fits the filter.

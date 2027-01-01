@@ -5,6 +5,7 @@ import {
 	book,
 	bookingInput,
 	inDays,
+	inOrder,
 	openedUntil,
 	readAmount,
 	todayIn,
@@ -200,6 +201,137 @@ it('rows of batches stay apart, and what is moved or opened stays in its batch',
 		},
 	]);
 	expect(new Set(both.map((r) => r.id)).size).toBe(4);
+});
+
+it('a row without a date has the one of its batch, for the order and what is taken', () => {
+	const batch = (id: string, expiresOn: string | null): Row => ({
+		...row,
+		id,
+		expiresOn: null,
+		lotId: id,
+		lot: { kind: 'batch', expiresOn },
+	});
+	const late = { ...row, expiresOn: '2031-06-01' };
+	const rows = [batch('none', null), late, batch('early', '2031-01-01')];
+	expect(inOrder(rows).map((r) => r.id)).toEqual(['early', 'r1', 'none']);
+	const take: StockChange = {
+		...base,
+		id: 'm1',
+		type: 'consume',
+		location: fridge,
+		quantity: '3',
+	};
+	expect(applyBookings(rows, [take]).map((r) => [r.id, r.quantity])).toEqual([
+		['none', '2'],
+		['r1', '1'],
+	]);
+	// A named date is also that of the batch.
+	expect(
+		applyBookings(rows, [
+			{ ...take, quantity: '1', expiresOn: '2031-01-01' },
+		]).map((r) => r.quantity)
+	).toEqual(['2', '2', '1']);
+	// An opened amount keeps the date of the batch when that is earlier.
+	const open = (expiresOn: string | null) =>
+		applyBookings(rows, [
+			{
+				...take,
+				type: 'open',
+				stockItemId: 'early',
+				quantity: '1',
+				openedOn: '2030-12-20',
+				expiresOn,
+			},
+		]).at(-1)!;
+	expect(open(null).expiresOn).toBe('2031-01-01');
+	expect(open('2031-03-01').expiresOn).toBe('2031-01-01');
+	expect(open('2030-12-27').expiresOn).toBe('2030-12-27');
+	// What is moved keeps the date of its batch, and the key of its row.
+	const moved = applyBookings(rows, [
+		{
+			...take,
+			type: 'move',
+			stockItemId: 'early',
+			toLocation: cellar,
+			quantity: '1',
+		},
+	]).at(-1)!;
+	expect(moved).toMatchObject({
+		expiresOn: null,
+		lotId: 'early',
+		lot: { expiresOn: '2031-01-01' },
+	});
+});
+
+it('no device is there less than not at all: what is missing is of no number', () => {
+	const device = (id: string): Row => ({
+		...row,
+		id,
+		expiresOn: null,
+		quantity: '1',
+		lotId: id,
+		lot: { kind: 'serial', expiresOn: null },
+	});
+	const consume: StockChange = {
+		...base,
+		id: 'm1',
+		type: 'consume',
+		location: fridge,
+		stockItemId: 'd1',
+		quantity: '3',
+	};
+	const after = applyBookings([device('d1'), device('d2')], [consume]);
+	expect(after.map((r) => [r.lotId, r.quantity, r.needsReview])).toEqual([
+		['d2', '1', false],
+		[null, '-2', true],
+	]);
+	// The row without a number takes it, the one without a date first.
+	const none = { ...row, id: 'none', expiresOn: null, quantity: '1' };
+	expect(
+		applyBookings([device('d1'), row, none], [consume]).map((r) => [
+			r.id,
+			r.quantity,
+		])
+	).toEqual([
+		['r1', '2'],
+		['none', '-1'],
+	]);
+	// All of a place: every device there, then the same.
+	expect(
+		applyBookings(
+			[device('d1'), device('d2')],
+			[{ ...consume, stockItemId: undefined }]
+		).map((r) => [r.lotId, r.quantity])
+	).toEqual([[null, '-1']]);
+	// Moved: the missing one arrives without a number.
+	expect(
+		applyBookings(
+			[device('d1')],
+			[{ ...consume, type: 'move', toLocation: cellar, quantity: '2' }]
+		).map((r) => [r.location.id, r.lotId, r.quantity])
+	).toEqual([
+		['l1', null, '-1'],
+		['l2', 'd1', '1'],
+		['l2', null, '1'],
+	]);
+	// Gone meanwhile, but the booking knows that it was a device.
+	expect(
+		applyBookings(
+			[],
+			[
+				{
+					...consume,
+					quantity: '1',
+					row: {
+						expiresOn: null,
+						openedOn: null,
+						lotId: 'd1',
+						lot: { kind: 'serial', expiresOn: null },
+					},
+				},
+			]
+		).map((r) => [r.lotId, r.quantity])
+	).toEqual([[null, '-1']]);
 });
 
 it('a used up row is found again by its batch, one of 0.3.0 by its dates', () => {

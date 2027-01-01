@@ -2,7 +2,7 @@ import { onlineManager } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { t } from '../i18n';
 import { clearSession, setAccount, setToken } from './auth';
-import { book } from './booking';
+import { book, type Row } from './booking';
 import { confirmServer, setServerUrl } from './config';
 import { countsKey } from './context';
 import {
@@ -533,6 +533,49 @@ describe('amounts', () => {
 				.map((r) => r.expiresOn)
 		).toEqual(['2027-02-01']);
 	});
+});
+
+it('a row counted without a date says which one its batches have', () => {
+	const at = (
+		id: string,
+		expiresOn: string | null,
+		lot: string | null = null
+	): Row => ({
+		id,
+		expiresOn,
+		openedOn: null,
+		quantity: '1',
+		needsReview: false,
+		updatedAt: '2026-12-30T08:00:00.000Z',
+		lotId: lot && id,
+		lot: lot ? { kind: 'batch', expiresOn: lot } : null,
+		product: { id: 'p1', name: 'Lack', baseUnit: 'Dose' },
+		location: { id: 'l1', name: 'Regal' },
+	});
+	const place = { productId: 'p1', locationId: 'l1' };
+	expect(
+		rowsToCount([at('a', null, '2031-05-01'), at('b', '2031-06-01')], place)
+	).toEqual([
+		{
+			expiresOn: null,
+			openedOn: null,
+			counted: null,
+			lotDates: ['2031-05-01'],
+		},
+		{ expiresOn: '2031-06-01', openedOn: null, counted: null },
+	]);
+	// Rows of several batches are counted together here.
+	expect(
+		rowsToCount(
+			[
+				at('a', null, '2031-05-01'),
+				at('b', null, '2031-04-01'),
+				at('c', null, '2031-05-01'),
+				at('d', null),
+			],
+			place
+		)
+	).toMatchObject([{ lotDates: ['2031-04-01', '2031-05-01', null] }]);
 });
 
 describe('a recount row by row', () => {

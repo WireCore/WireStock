@@ -440,6 +440,7 @@ export const en: Record<keyof typeof de, string> = {
 	'count.rowsHelp':
 		'What stays empty is not counted. 0 means there is nothing.',
 	'count.noDate': 'no best-before date',
+	'count.lotDate': 'Best before of the batch {date}',
 	'count.invalid':
 		'Please enter an amount with at most 3 decimals. 0 is possible too.',
 	'count.rowsInvalid':

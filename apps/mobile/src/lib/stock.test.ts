@@ -3,6 +3,7 @@ import { setLocale } from '../i18n';
 import {
 	expiryBadge,
 	locationTree,
+	expiryOf,
 	stockEmptyKind,
 	stockSections,
 } from './stock';
@@ -64,6 +65,27 @@ it('stockSections: expired and soon first by date, the rest after', () => {
 	expect(sections.map((s) => [s.key, s.data.map((r) => r.id)])).toEqual([
 		['soon', ['expired', 'soon']],
 		['rest', ['later', 'none', 'edge']],
+	]);
+});
+
+it('a row without a date counts by the one of its batch', () => {
+	const rows = [
+		{ id: 'later', expiresOn: '2031-04-30' },
+		{ id: 'own', expiresOn: '2030-12-24' },
+		{ id: 'batch', expiresOn: null, lot: { expiresOn: '2030-12-23' } },
+		{ id: 'none', expiresOn: null, lot: { expiresOn: null } },
+	];
+	expect(rows.map(expiryOf)).toEqual([
+		'2031-04-30',
+		'2030-12-24',
+		'2030-12-23',
+		null,
+	]);
+	expect(
+		stockSections(rows, '2030-12-22', 3).map((s) => s.data.map((r) => r.id))
+	).toEqual([
+		['batch', 'own'],
+		['later', 'none'],
 	]);
 });
 

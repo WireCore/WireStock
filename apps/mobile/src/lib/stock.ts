@@ -37,6 +37,14 @@ export function loadedAt(at: number, locale: Locale): string {
 			}).format(at);
 }
 
+/// The best-before date of a row, as the server takes it: one booked before its
+/// batch had a date has only that of the batch. `expiresOn` alone is a part of
+/// the row's key, for bookings and counts.
+export const expiryOf = (row: {
+	expiresOn?: string | null;
+	lot?: { expiresOn: string | null } | null;
+}): string | null => row.expiresOn ?? row.lot?.expiresOn ?? null;
+
 /// The short expiry badge of a row ("MHD 23.12.", opened "bis 23.12."),
 /// coloured by state; null
 /// without a date.
@@ -63,7 +71,7 @@ export type StockSection<R> = { key: 'soon' | 'rest' | 'all'; data: R[] };
 /// The stock list's sections: expired and soon-expiring rows first ("Läuft
 /// bald ab", by date), then the rest; one section without the expiry module
 /// (`expiryDays` null) or when nothing expires soon. Empty sections are left out.
-export function stockSections<R extends { expiresOn?: string | null }>(
+export function stockSections<R extends Parameters<typeof expiryOf>[0]>(
 	rows: R[],
 	today: string,
 	expiryDays: number | null
@@ -74,10 +82,10 @@ export function stockSections<R extends { expiresOn?: string | null }>(
 		const state =
 			expiryDays === null
 				? null
-				: expiryState(r.expiresOn ?? null, today, expiryDays);
+				: expiryState(expiryOf(r), today, expiryDays);
 		(state === 'expired' || state === 'soon' ? soon : rest).push(r);
 	}
-	soon.sort((a, b) => a.expiresOn!.localeCompare(b.expiresOn!));
+	soon.sort((a, b) => expiryOf(a)!.localeCompare(expiryOf(b)!));
 	if (!soon.length) return rest.length ? [{ key: 'all', data: rest }] : [];
 	return [
 		{ key: 'soon', data: soon },

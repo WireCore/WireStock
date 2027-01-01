@@ -779,6 +779,8 @@ export function copyStock(
 		needsReview: number;
 		updatedAt: string;
 		lotId: string | null;
+		kind: CopyLot['kind'] | null;
+		lotExpiresOn: string | null;
 		productId: string;
 		name: string;
 		baseUnit: string;
@@ -787,15 +789,16 @@ export function copyStock(
 		location: string;
 	}>(
 		`SELECT s.id, s.expiresOn, s.openedOn, s.quantity, s.needsReview,
-			s.updatedAt, s.lotId, s.productId, p.name, p.baseUnit, p.imageUrl,
+			s.updatedAt, s.lotId, b.kind, b.expiresOn AS lotExpiresOn, s.productId, p.name, p.baseUnit, p.imageUrl,
 			s.locationId, l.name AS location
 		FROM stock s
 		JOIN product p ON p.spaceId = s.spaceId AND p.id = s.productId
 		JOIN location l ON l.spaceId = s.spaceId AND l.id = s.locationId
+		LEFT JOIN lot b ON b.spaceId = s.spaceId AND b.id = s.lotId
 		WHERE s.spaceId = ? AND ${NOT_ZERO}
 			${productId ? 'AND s.productId = ?' : ''}
 			${search.trim() ? `AND ${MATCHES}` : ''}
-		ORDER BY p.search, p.id, s.expiresOn IS NULL, s.expiresOn,
+		ORDER BY p.search, p.id, coalesce(s.expiresOn, b.expiresOn, '9999'),
 			s.openedOn IS NULL, s.openedOn, s.id`,
 		spaceId,
 		...(productId ? [productId] : []),
@@ -808,6 +811,7 @@ export function copyStock(
 		needsReview: !!r.needsReview,
 		updatedAt: r.updatedAt,
 		lotId: r.lotId,
+		lot: r.kind && { kind: r.kind, expiresOn: r.lotExpiresOn },
 		product: {
 			id: r.productId,
 			name: r.name,

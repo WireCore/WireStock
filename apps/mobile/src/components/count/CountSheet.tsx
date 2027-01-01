@@ -123,13 +123,29 @@ export function CountSheet({
 	const hintOf = (counted: string | null) =>
 		counted !== null && lastCounted(counted, baseUnit, locale, unit);
 	const today = todayIso(new Date());
-	const rowText = ({ expiresOn, openedOn }: RowKey) =>
+	const rowText = ({
+		expiresOn,
+		openedOn,
+		lotDates = [null],
+	}: RowKey & { lotDates?: (string | null)[] }) =>
 		[
 			expiresOn
 				? t('stock.bestBefore', {
 						date: formatShortExpiry(expiresOn, today, locale),
 					})
-				: t('count.noDate'),
+				: lotDates
+						.map((date) =>
+							date
+								? t('count.lotDate', {
+										date: formatShortExpiry(
+											date,
+											today,
+											locale
+										),
+									})
+								: t('count.noDate')
+						)
+						.join(' / '),
 			openedOn &&
 				t('stock.opened', {
 					date: formatShortExpiry(openedOn, today, locale),
@@ -172,7 +188,14 @@ export function CountSheet({
 	function addRow(expiresOn: string | null) {
 		if (!expiresOn) return;
 		const key = rowKey({ expiresOn });
-		if (rows.some((r) => rowKey(r) === key)) return setAdding('there');
+		if (
+			rows.some(
+				(r) =>
+					rowKey(r) === key ||
+					(!r.openedOn && r.lotDates?.includes(expiresOn))
+			)
+		)
+			return setAdding('there');
 		setTyped((now) => new Map(now).set(key, null));
 		setAdding(undefined);
 	}
