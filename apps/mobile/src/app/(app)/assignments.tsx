@@ -170,7 +170,7 @@ function Assignments() {
 					className="min-h-12 flex-row items-center justify-center gap-2 rounded-full bg-accent px-5 active:opacity-80"
 				>
 					<ScanBarcode size={20} color={onAccent} />
-					<Text className="font-sans-semibold text-base text-on-accent">
+					<Text className="shrink text-center font-sans-semibold text-base text-on-accent">
 						{t('out.scan')}
 					</Text>
 				</Pressable>
