@@ -85,6 +85,10 @@ mode) — and for working on it.
 - **Shopping list**: emptied products land on it; checking one off can book
   the purchase straight into stock.
 - **Best-before reminders** by e-mail and on the phone.
+- **For businesses, as modules each space switches on**: batches with tracing,
+  serial numbers, devices handed out to people, suppliers with orders and goods
+  receipts, material per project, and the stock value at average prices, which
+  only managers see.
 - **Photos and files** in S3-compatible storage.
 - **CSV export** of stock, movements and products, and **CSV import** of
   products and stock (up to 5,000 lines) with a preview and a choice per line:

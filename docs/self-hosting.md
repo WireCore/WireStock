@@ -280,6 +280,20 @@ old file, without any message.
 
 ### Updating from 0.3.x
 
+- **Make a database backup.** Going back to 0.3.x means restoring it: the
+  migrations cannot be undone.
+- **Update the server before the apps.** The app of 0.4.0 refuses an older
+  server. An app of 0.3.x keeps working with the new server, but it knows no
+  batches or serial numbers: what it receives or counts of such products is
+  marked for review.
+- The new modules (batches, serial numbers, suppliers and orders, projects,
+  issuing to people, valuation) are off until a manager switches them on in the
+  settings of a space. Purchase prices are only shown to managers of the space
+  and to owners and admins of its organization.
+- Ordering sends nothing to the supplier. WireStock offers the order as a PDF,
+  you send it yourself.
+- With WireCloud, a plan that has `limits.modules` must also name the modules
+  there were before, see [wirecloud.md](wirecloud.md#limits).
 - **People can let a chat client book** and write on the shopping list, each for
   their own account and clients. Clients connected before stay read-only until
   their person changes that in the settings. To rule it out for the whole

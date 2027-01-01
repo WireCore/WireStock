@@ -6,6 +6,21 @@ All notable changes to WireStock. The format follows
 
 ## [Unreleased]
 
+### Before you update
+
+- Make a database backup. Going back to 0.3.0 needs it: the migrations of this
+  version cannot be undone.
+- Update the server before the app: the app of this version needs a server of this
+  version. The app of 0.3.0 goes on working with it, but knows no batches and no
+  serial numbers; what it receives or counts there is marked "Bestand prüfen".
+- The new modules are off, in existing and in new spaces: batches, serial numbers,
+  suppliers and orders, projects, issuing to people and valuation.
+- WireCloud: a plan without `limits.modules` allows all modules. A plan that has the
+  list must also name the modules there were before (`expiry`, `shopping`,
+  `minStock`, `units`, `inventory`), or spaces lose them. See `docs/wirecloud.md`.
+
+See "Updating from 0.3.x" in `docs/self-hosting.md`.
+
 ### Added
 
 - WireCloud: the plan's `limits.modules` decides which modules a space can switch
@@ -230,7 +245,8 @@ All notable changes to WireStock. The format follows
   receipt asks for; `BookingInput` takes `lotCode`, `lotCodes` and `lotId`, stock
   rows, bookings, counts and `changes` carry the lot, and `withdrawalPlan` shows what a withdrawal would take from which batch.
   `lookupCode` finds serial numbers. A receipt without its number (older apps) is
-  accepted and marked for review. `apiRevision` is 4.
+  accepted and marked for review. So is a count that names no batch or device (a sum,
+  or dates without `lotId`) where closing it changes the stock. `apiRevision` is 4.
 - API: `CountRowInput.unopenedOfLot` counts all unopened goods of a batch at a
   location as one amount, in whatever rows they are booked.
 - Exports of stock and bookings get the columns batch and serial number once there

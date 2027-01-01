@@ -109,7 +109,10 @@ keys are ignored. At the limit a write answers `409 WC-LIM` with
 
 `limits.modules` is a list instead of a number: the modules the owner's spaces
 may switch on. **Missing means all**; an empty list means none; unknown names
-are ignored. The keys are:
+are ignored. A list has to name every module the plan contains, also those
+older than the list itself (`expiry`, `shopping`, `minStock`, `units` and
+`inventory`): what it leaves out stops working in the spaces of the plan. The
+keys are:
 
 | Module        | What it is                                            |
 | ------------- | ----------------------------------------------------- |
