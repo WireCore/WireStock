@@ -113,6 +113,7 @@ export function shownCount(
 				expected: String(sum(rows.map((r) => r.quantity))),
 				counted: null,
 				rows: stockRows(rows),
+				withheld: false,
 				entries: [],
 			})),
 		],
@@ -122,10 +123,12 @@ export function shownCount(
 export const differenceOf = (line: CountLine) =>
 	sum([line.counted ?? 0, -Number(line.expected ?? 0)]);
 
-/// Whether a counted line has anything to correct, in any of its rows.
+/// Whether a counted line has anything to correct, in any of its rows, or the
+/// stock still differs from it and closing does not book that (`withheld`).
 export const differs = (line: CountLine): boolean =>
 	line.counted != null &&
-	(differenceOf(line) !== 0 ||
+	(line.withheld ||
+		differenceOf(line) !== 0 ||
 		line.rows.some(
 			(r) => r.counted != null && Number(r.counted) !== Number(r.expected)
 		));
@@ -136,6 +139,7 @@ export const progressOf = ({ lines }: ShownCount) => ({
 	counted: lines.filter(isCounted).length,
 	total: lines.length,
 	differences: lines.filter(differs).length,
+	withheld: lines.filter((l) => l.withheld).length,
 });
 
 /// Who counted; the signed-in account has its own words.
@@ -362,6 +366,7 @@ export function countItem(c: Counted, stock: Row[], locale: string): void {
 			expected,
 			counted: total,
 			rows: counted,
+			withheld: false,
 			entries: [
 				{
 					id: c.id,

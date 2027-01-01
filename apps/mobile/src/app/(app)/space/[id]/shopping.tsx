@@ -200,12 +200,25 @@ export default function ShoppingScreen() {
 					<View>
 						{open.map((row) => {
 							const qty = amount(row, locale);
+							const via =
+								row.clientName &&
+								t('shopping.via', { client: row.clientName });
 							const content = (
 								<>
 									<View className="size-6 rounded-full border-[1.5px] border-line-strong" />
-									<Text className="flex-1 font-sans-semibold text-base">
-										{row.name}
-									</Text>
+									<View className="flex-1 py-1">
+										<Text className="font-sans-semibold text-base">
+											{row.name}
+										</Text>
+										{via && (
+											<Text
+												numberOfLines={1}
+												className="text-[13px] text-muted"
+											>
+												{via}
+											</Text>
+										)}
+									</View>
 									<Text className="text-[15px] text-muted tabular-nums">
 										{qty}
 									</Text>
@@ -213,9 +226,12 @@ export default function ShoppingScreen() {
 							);
 							const line =
 								'min-h-14 flex-row items-center gap-3.5 border-b border-line';
-							const label = [row.name, qty]
+							const label = [
+								[row.name, qty].filter(Boolean).join(' '),
+								via,
+							]
 								.filter(Boolean)
-								.join(' ');
+								.join(', ');
 							return writable ? (
 								<Pressable
 									key={row.id}

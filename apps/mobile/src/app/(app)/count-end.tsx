@@ -56,7 +56,7 @@ export default function CountEndScreen() {
 			/>
 		);
 
-	const { counted, differences } = progressOf(count);
+	const { counted, differences, withheld } = progressOf(count);
 	const waiting = count.lines.filter((l) => l.waiting).length;
 	const open = count.lines.filter((l) => !isCounted(l));
 	const sections = [
@@ -109,6 +109,16 @@ export default function CountEndScreen() {
 						>
 							{t('count.summaryText')}
 						</Alert>
+						{withheld > 0 && (
+							<Alert
+								status="warn"
+								title={t('count.withheld', {
+									count: String(withheld),
+								})}
+							>
+								{t('count.withheldText')}
+							</Alert>
+						)}
 						{waiting > 0 && (
 							<Alert
 								status="info"
@@ -173,6 +183,11 @@ export default function CountEndScreen() {
 									.filter(Boolean)
 									.join(' · ')}
 							</Text>
+							{item.withheld && (
+								<Text className="text-[13px] text-warn">
+									{t('count.withheldLine')}
+								</Text>
+							)}
 						</View>
 						{isCounted(item) && (
 							<Badge variant="warn">

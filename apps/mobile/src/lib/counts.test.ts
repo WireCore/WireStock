@@ -111,6 +111,7 @@ const line = (
 	expected,
 	counted,
 	rows: [{ expiresOn: null, openedOn: null, expected, counted: null }],
+	withheld: false,
 	entries: [
 		{
 			id: `e-${productId}`,
@@ -293,6 +294,27 @@ const consume = (quantity: string, movementId = `m${quantity}`) =>
 const later = (minutes: number) =>
 	vi.setSystemTime(Date.now() + minutes * 60_000);
 
+it('a line that closing does not book is listed among the differences', () => {
+	const count = {
+		id: 'k1',
+		name: 'x',
+		status: 'submitted' as const,
+		revision: 1,
+		locationIds: ['l1'],
+		lines: [
+			line('a', '2', '2'),
+			line('b', '2', '3'),
+			line('c', '2', '2', { withheld: true }),
+		],
+	};
+	expect(progressOf(count)).toEqual({
+		counted: 3,
+		total: 3,
+		differences: 2,
+		withheld: 1,
+	});
+});
+
 describe('the lines of a count', () => {
 	it('are what is in stock at its places and what was counted', () => {
 		expect(short()).toEqual([
@@ -312,6 +334,7 @@ describe('the lines of a count', () => {
 			counted: 2,
 			total: 3,
 			differences: 2,
+			withheld: 0,
 		});
 	});
 

@@ -453,7 +453,11 @@ export const en: Record<keyof typeof de, string> = {
 	'count.oneDifference': '1 difference',
 	'count.differences': '{count} differences',
 	'count.summaryText':
-		'A manager checks and books the differences in the web app.',
+		'A manager checks the differences and closes the stock count in the web app.',
+	'count.withheld': 'Count again: {count}',
+	'count.withheldText':
+		'The stock was changed by hand after the count and still differs. The stock count does not book that, or not all of it.',
+	'count.withheldLine': 'Not booked, or not all of it',
 	'count.nothing': 'Nothing counted yet.',
 	'count.difference': 'Expected {expected}, counted {counted}',
 	'count.differenceTitle': 'Differences',
@@ -502,6 +506,7 @@ export const en: Record<keyof typeof de, string> = {
 	'shopping.waiting': 'not sent yet',
 	'shopping.none': 'Nothing to buy',
 	'shopping.noneText': 'Add what is missing.',
+	'shopping.via': 'via {client}',
 	'shopping.checkOff': 'Check off',
 	'shopping.receive': 'Receive',
 	'shopping.receiveText': 'Book the goods into the stock right away.',

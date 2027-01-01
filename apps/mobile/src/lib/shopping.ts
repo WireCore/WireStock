@@ -13,6 +13,8 @@ export type ShoppingRow = {
 	/// Free-text lines only; a product line uses `product.baseUnit`.
 	unit?: string | null;
 	checkedAt?: string | null;
+	/// The chat client that added it for the person.
+	clientName?: string | null;
 	revision: number;
 	product?: {
 		id: string;

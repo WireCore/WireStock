@@ -21,6 +21,7 @@ export const countLineFragment = graphql(`
 		}
 		expected
 		counted
+		withheld
 		rows {
 			expiresOn
 			openedOn

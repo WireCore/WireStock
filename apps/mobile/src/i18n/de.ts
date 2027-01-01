@@ -466,7 +466,11 @@ export const de = {
 	'count.oneDifference': '1 Differenz',
 	'count.differences': '{count} Differenzen',
 	'count.summaryText':
-		'Ein Verwalter prüft und bucht die Differenzen in der Web-App.',
+		'Ein Verwalter prüft die Differenzen und schließt die Inventur in der Web-App ab.',
+	'count.withheld': 'Noch einmal zählen: {count}',
+	'count.withheldText':
+		'Der Bestand wurde nach der Zählung von Hand geändert und weicht weiter ab. Die Inventur bucht das nicht oder nicht ganz.',
+	'count.withheldLine': 'Wird nicht oder nicht ganz gebucht',
 	'count.nothing': 'Noch nichts gezählt.',
 	'count.difference': 'Soll {expected}, gezählt {counted}',
 	'count.differenceTitle': 'Differenzen',
@@ -515,6 +519,7 @@ export const de = {
 	'shopping.waiting': 'wird noch gesendet',
 	'shopping.none': 'Nichts zu kaufen',
 	'shopping.noneText': 'Trage ein, was fehlt.',
+	'shopping.via': 'über {client}',
 	'shopping.checkOff': 'Abhaken',
 	'shopping.receive': 'Einbuchen',
 	'shopping.receiveText': 'Die Ware gleich im Bestand verbuchen.',

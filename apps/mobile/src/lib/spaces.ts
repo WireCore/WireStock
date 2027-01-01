@@ -136,6 +136,7 @@ export const shoppingDocument = graphql(`
 			note
 			unit
 			checkedAt
+			clientName
 			revision
 			product {
 				id
