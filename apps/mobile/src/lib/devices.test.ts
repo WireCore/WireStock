@@ -17,6 +17,7 @@ import {
 	addSerials,
 	assignmentsOf,
 	deviceOf,
+	dueOf,
 	duePast,
 	findDevice,
 	issueDevice,
@@ -254,6 +255,18 @@ const pressed = (id: string, way: number) => {
 	retryAs(id, refusalOf(entry, 'de')!.ways.at(way)!.change);
 	return flush();
 };
+
+it('says since when a device is overdue, or until when it may stay', () => {
+	const of = (dueOn: string | null) =>
+		dueOf(dueOn, 'Europe/Berlin', 'de', new Date('2031-01-10T08:00:00Z'));
+	expect(of('2031-01-08')).toEqual({
+		late: true,
+		text: 'seit 2 Tagen fällig',
+	});
+	expect(of('2031-01-09').text).toBe('seit 1 Tag fällig');
+	expect(of('2031-01-10')).toEqual({ late: false, text: 'bis 10.01.2031' });
+	expect(of(null)).toEqual({ late: false, text: 'ohne Datum' });
+});
 
 describe('a device with what waits', () => {
 	it('is where the copy has it', () => {

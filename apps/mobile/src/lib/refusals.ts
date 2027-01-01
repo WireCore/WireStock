@@ -228,7 +228,7 @@ function without(e: QueueEntry, codes: string[], locale: Locale): QueueEntry {
 			// By place: the ids may be those that waited here.
 			...(b.lotIds && {
 				lotIds: b.lotIds.filter((_, i) =>
-					stays(e.names!.devices![i]!.code)
+					stays(e.names!.devices!.at(i)!.code)
 				),
 			}),
 		},

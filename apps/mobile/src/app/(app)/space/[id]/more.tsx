@@ -6,15 +6,15 @@ import { useResolveClassNames } from 'uniwind';
 import { SpaceHeader } from '../../../../components/nav/SpaceHeader';
 import { ListRow } from '../../../../components/ui/ListRow';
 import { t, useLocale } from '../../../../i18n';
-import { moreEntries, type MoreEntry } from '../../../../lib/more';
+import { useMoreEntries, type MoreEntry } from '../../../../lib/more';
 import { useSpace } from '../../../../lib/spaces';
 
-/// The pages of the modules that are on in the space.
+/// The pages of the modules that are on in the space, and of what is still out.
 export default function MoreScreen() {
 	useLocale();
 	const { id } = useLocalSearchParams<{ id: string }>();
 	const space = useSpace(id).data;
-	const entries = moreEntries(space);
+	const entries = useMoreEntries(id);
 	return (
 		<View className="flex-1">
 			<SpaceHeader title={t('nav.more')} />

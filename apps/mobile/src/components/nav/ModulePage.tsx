@@ -17,10 +17,13 @@ import { OpenSheets } from '../ui/Sheet';
 export function ModulePage({
 	spaceId,
 	module,
+	still,
 	children,
 }: {
 	spaceId: string;
 	module: string;
+	/// It has something to do with the module off.
+	still?: boolean;
 	children: ReactNode;
 }) {
 	useLocale();
@@ -31,7 +34,7 @@ export function ModulePage({
 		(by: 1 | -1) => setSheets((open) => open + by),
 		[]
 	);
-	if (!isOff(space, module) || sheets > 0)
+	if (!isOff(space, module) || still || sheets > 0)
 		return <OpenSheets value={count}>{children}</OpenSheets>;
 	const { label, icon } = MORE.find((e) => e.module === module)!;
 	return (

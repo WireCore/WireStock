@@ -11,6 +11,7 @@ import { useSpace } from '../../lib/spaces';
 import { AmountField, useAmount } from '../booking/AmountField';
 import { LotFields, useLot } from '../booking/LotFields';
 import { PlaceField, usePlace } from '../booking/PlaceField';
+import { SerialFields, useSerials } from '../device/SerialFields';
 
 type Location = { id: string; name: string; parent: { id: string } | null };
 
@@ -34,7 +35,14 @@ export function CheckSheet({
 		initial: Number(row.quantity ?? 1),
 		follows: row.quantity != null,
 	});
-	const { amount, unit } = entry;
+	const { unit } = entry;
+	const serials = useSerials(spaceId, row.product);
+	const amount =
+		// The server takes only whole devices.
+		row.product?.tracking === 'serial' &&
+		!Number.isInteger(entry.amount?.base)
+			? null
+			: entry.amount;
 	const receiving = usePlace(spaceId, locations, row.product?.id);
 	// As in the receive sheet: suggested from the product's shelf life.
 	const [suggested] = useState(() =>
@@ -53,26 +61,33 @@ export function CheckSheet({
 		? t('errors.generic')
 		: !receive || !touched
 			? undefined
-			: !amount
+			: !amount && !serials.active
 				? t('shopping.quantityInvalid')
 				: !receiving.place
 					? t('booking.locationMissing')
-					: lot.conflictText;
+					: (lot.conflictText ??
+						(serials.active ? serials.problem : undefined));
 
 	function submit() {
 		try {
 			if (receive) {
 				setTouched(true);
 				const { place } = receiving;
-				if (!amount || !place || lot.conflict) return;
+				if (!place || lot.conflict) return;
+				const lotCodes = serials.active ? serials.take() : undefined;
+				if (serials.active ? !lotCodes : !amount) return;
 				checkItem(
 					spaceId,
 					row,
 					{
 						movementId,
 						locationId: place.id,
-						quantity: amount.quantity,
-						...unitInput(unit),
+						...(lotCodes
+							? { quantity: String(lotCodes.length), lotCodes }
+							: {
+									quantity: amount!.quantity,
+									...unitInput(unit),
+								}),
 						...(lot.entry.expiresOn && {
 							expiresOn: lot.entry.expiresOn,
 						}),
@@ -119,17 +134,22 @@ export function CheckSheet({
 				</Switch>
 				{receive && (
 					<>
-						<AmountField
-							entry={entry}
-							baseUnit={
-								row.product?.baseUnit ?? row.unit ?? undefined
-							}
-							error={
-								touched && !amount
-									? t('shopping.quantityInvalid')
-									: undefined
-							}
-						/>
+						{!serials.active && (
+							<AmountField
+								entry={entry}
+								baseUnit={
+									row.product?.baseUnit ??
+									row.unit ??
+									undefined
+								}
+								error={
+									touched && !amount
+										? t('shopping.quantityInvalid')
+										: undefined
+								}
+							/>
+						)}
+						{serials.asked && <SerialFields serials={serials} />}
 						<PlaceField
 							spaceId={spaceId}
 							locations={locations}

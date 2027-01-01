@@ -5,19 +5,22 @@ import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { unitsOf } from '../../lib/booking';
-import { asksLot, lotText } from '../../lib/lots';
+import { asksLot, asksSerials, lotText } from '../../lib/lots';
 import { canEdit, UNITS, useCreateProduct } from '../../lib/products';
 import {
 	changeLine,
 	nameIfKnown,
 	nameLine,
+	piecesOf,
 	removeLine,
 	step,
+	wantsSerials,
 	type ScanLine,
 	type ScanProduct,
 } from '../../lib/scanList';
 import { AmountField, useAmount } from '../booking/AmountField';
 import { LotFields, useLot } from '../booking/LotFields';
+import { SerialFields, useSerials } from '../device/SerialFields';
 import { Sheet } from '../ui/Sheet';
 import { ProductForm } from './ProductForm';
 
@@ -25,14 +28,21 @@ const nameOf = ({ product, suggestion, code }: ScanLine) =>
 	product?.name ?? suggestion?.name ?? code ?? '';
 
 /// What a line needs before it can be booked, short enough for the list.
-const todoOf = ({ product, gone, changedFrom }: ScanLine) =>
-	!product
+const todoOf = (line: ScanLine) => {
+	const { product, gone, changedFrom, serials } = line;
+	return !product
 		? t('scanMode.needsName')
 		: gone
 			? t('scanMode.gone')
 			: changedFrom
 				? t('scanMode.changed', { unit: product.baseUnit })
-				: null;
+				: wantsSerials(line)
+					? t('serials.ofCount', {
+							count: String(serials!.length),
+							all: String(piecesOf(line)),
+						})
+					: null;
+};
 
 /// A line of the scan mode: its amount by one more or less, the rest behind the
 /// name.
@@ -48,7 +58,7 @@ export function LineRow({
 	onPress: () => void;
 }) {
 	const locale = useLocale();
-	const { id, product, unit, quantity, expiresOn, lotCode } = line;
+	const { id, product, unit, quantity, expiresOn, lotCode, serials } = line;
 	const name = nameOf(line);
 	const todo = todoOf(line);
 	const detail =
@@ -57,7 +67,11 @@ export function LineRow({
 			unit?.name ?? product!.baseUnit,
 			lotCode
 				? lotText({ kind: 'batch', code: lotCode })
-				: asksLot(space, product!) && t('lot.without.batch'),
+				: serials
+					? serials.join(', ')
+					: asksSerials(space, product!)
+						? t('lot.without.serial')
+						: asksLot(space, product!) && t('lot.without.batch'),
 			(space?.modules.includes('expiry') || expiresOn) &&
 				(expiresOn
 					? t('stock.bestBefore', {
@@ -102,7 +116,11 @@ export function LineRow({
 				label={t('scanMode.less', { name })}
 				variant="outline"
 				size="lg"
-				disabled={step(quantity, -1) === quantity}
+				disabled={
+					step(quantity, -1) === quantity ||
+					// Else there would be more numbers than pieces.
+					(!!serials?.length && piecesOf(line) <= serials.length)
+				}
 				onPress={() => by(-1)}
 			/>
 			<Text className="min-w-9 text-center font-sans-semibold text-[17px] tabular-nums">
@@ -186,14 +204,51 @@ function EditLine({
 		code: line.lotCode ?? '',
 		expiresOn: line.expiresOn,
 	});
+	const serials = useSerials(spaceId, product, line.serials ?? null);
+	const amount =
+		// The server takes only whole devices.
+		product.tracking === 'serial' && !Number.isInteger(entry.amount?.base)
+			? null
+			: entry.amount;
 	const [touched, setTouched] = useState(false);
 	// The answer to a scan may still count while the sheet is open.
 	const [seen] = useState(line.quantity);
 	const problem = !touched
 		? undefined
-		: !entry.amount
+		: !amount && !serials.active
 			? t('booking.quantityInvalid')
-			: lot.conflictText;
+			: (lot.conflictText ??
+				// Those that are missing can be entered later.
+				(serials.active && (serials.codes.length || serials.note)
+					? serials.problem
+					: undefined));
+	function apply() {
+		setTouched(true);
+		if (lot.conflict) return;
+		const codes = serials.active ? serials.take(true) : undefined;
+		if (serials.active ? !codes : !amount) return;
+		// The pieces that were scanned stay, more numbers make more.
+		const more = codes && codes.length > piecesOf(line);
+		changeLine(
+			spaceId,
+			line.id,
+			{
+				...(!codes
+					? {
+							quantity: Number(amount!.quantity),
+							unit: entry.unit,
+						}
+					: more
+						? { quantity: codes.length, unit: undefined }
+						: { quantity: line.quantity, unit: line.unit }),
+				expiresOn: lot.entry.expiresOn,
+				lotCode: lot.input.lotCode,
+				serials: codes,
+			},
+			seen
+		);
+		onClose();
+	}
 	return (
 		<Sheet
 			open
@@ -212,26 +267,7 @@ function EditLine({
 						{t('scanMode.remove')}
 					</Button>
 					{!line.gone && (
-						<Button
-							size="lg"
-							className="flex-1"
-							onPress={() => {
-								setTouched(true);
-								if (!entry.amount || lot.conflict) return;
-								changeLine(
-									spaceId,
-									line.id,
-									{
-										quantity: Number(entry.amount.quantity),
-										unit: entry.unit,
-										expiresOn: lot.entry.expiresOn,
-										lotCode: lot.input.lotCode,
-									},
-									seen
-								);
-								onClose();
-							}}
-						>
+						<Button size="lg" className="flex-1" onPress={apply}>
 							{t('booking.apply')}
 						</Button>
 					)}
@@ -252,15 +288,26 @@ function EditLine({
 						</Alert>
 					)
 				)}
-				<AmountField
-					entry={entry}
-					baseUnit={product.baseUnit}
-					error={
-						touched && !entry.amount
-							? t('booking.quantityInvalid')
-							: undefined
-					}
-				/>
+				{!serials.active && (
+					<AmountField
+						entry={entry}
+						baseUnit={product.baseUnit}
+						error={
+							touched && !amount
+								? t('booking.quantityInvalid')
+								: undefined
+						}
+					/>
+				)}
+				{serials.active && serials.codes.length < piecesOf(line) && (
+					<Text>
+						{t('serials.ofCount', {
+							count: String(serials.codes.length),
+							all: String(piecesOf(line)),
+						})}
+					</Text>
+				)}
+				{serials.asked && <SerialFields serials={serials} />}
 				<LotFields lot={lot} description={product.name} />
 			</View>
 		</Sheet>
@@ -283,7 +330,7 @@ function NameLine({
 	onClose: () => void;
 }) {
 	const create = useCreateProduct(spaceId, (product) => {
-		nameLine(spaceId, line.id, product);
+		nameLine(spaceId, line.id, product, undefined, space);
 		onClose();
 	});
 	// Once on opening: with a product the sheet shows its amount instead.

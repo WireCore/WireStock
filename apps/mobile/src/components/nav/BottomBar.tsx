@@ -11,7 +11,7 @@ import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 import { t, useLocale } from '../../i18n';
-import { moreEntries } from '../../lib/more';
+import { useMoreEntries } from '../../lib/more';
 import { openCountBadge } from '../../lib/nav';
 import { useShopping, useSpace } from '../../lib/spaces';
 
@@ -34,7 +34,7 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 	const pathname = usePathname();
 	const space = useSpace(spaceId).data;
 	const shopping = space?.modules.includes('shopping');
-	const more = moreEntries(space).length > 0;
+	const more = useMoreEntries(spaceId).length > 0;
 	const badge = openCountBadge(useShopping(spaceId, !!shopping).data ?? []);
 	const onShopping = pathname.endsWith('/shopping');
 	const onMore = pathname.endsWith('/more');

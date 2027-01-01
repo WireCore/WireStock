@@ -189,6 +189,13 @@ export default function ScanScreen() {
 			});
 			return true;
 		}
+		if (found.kind === 'device') {
+			router.replace({
+				pathname: '/device',
+				params: { spaceId, lotId: found.device.id },
+			});
+			return true;
+		}
 		const notice = scanNotice(found, space);
 		if (notice) return refuse({ ...notice, text: t(notice.text) });
 		router.replace({

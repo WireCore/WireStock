@@ -33,6 +33,7 @@ import {
 	scanInto,
 	setScanPlace,
 	useScanList,
+	wantsSerials,
 } from '../../lib/scanList';
 import { useLocations, useSpace } from '../../lib/spaces';
 
@@ -228,6 +229,25 @@ export default function ScanMode() {
 							<Alert
 								status="warn"
 								title={notice.title && t(notice.title)}
+								actions={
+									notice.device && (
+										<Button
+											variant="outline"
+											className="min-h-11 self-start"
+											onPress={() =>
+												router.push({
+													pathname: '/device',
+													params: {
+														spaceId,
+														lotId: notice.device!,
+													},
+												})
+											}
+										>
+											{t('device.open')}
+										</Button>
+									)
+								}
 							>
 								{notice.text}
 							</Alert>
@@ -324,7 +344,13 @@ export default function ScanMode() {
 										? 'booking.locationMissing'
 										: lines.some((l) => !l.product)
 											? 'scanMode.namesMissing'
-											: 'scanMode.looksMissing'
+											: lines.every(
+														(l) =>
+															isReady(l) ||
+															wantsSerials(l)
+												  )
+												? 'scanMode.serialsMissing'
+												: 'scanMode.looksMissing'
 								)}
 							</Alert>
 						)}

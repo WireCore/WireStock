@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
-import { t } from '../i18n';
+import { t, type Locale } from '../i18n';
 import { gql } from './api';
 import { todayIn, type Device, type Row } from './booking';
 import { assignmentsKey, deviceKey } from './context';
@@ -30,6 +30,7 @@ import {
 	type QueueEntry,
 } from './queue';
 import { withWaiting } from './shownStock';
+import { dateText } from './stock';
 
 export type Person = { userId: string | null; name: string };
 /// A device that is out. `waiting`: its hand-out was not sent yet.
@@ -234,6 +235,26 @@ export const duePast = (
 	timeZone?: string,
 	now = new Date()
 ) => overdueDays(dueOn, timeZone, now) > 0;
+
+/// "seit 3 Tagen fällig", "bis 12.01.2027" or "ohne Datum".
+export function dueOf(
+	dueOn: string | null,
+	timeZone: string | undefined,
+	locale: Locale,
+	now = new Date()
+): { late: boolean; text: string } {
+	const days = overdueDays(dueOn, timeZone, now);
+	return {
+		late: days > 0,
+		text: !dueOn
+			? t('device.noDue')
+			: days === 1
+				? t('device.overdueOne')
+				: days
+					? t('device.overdue', { count: String(days) })
+					: t('device.until', { date: dateText(dueOn, locale) }),
+	};
+}
 
 /// Several numbers in one paste or code: one per line or comma.
 const splitCodes = (text: string) =>

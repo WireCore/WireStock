@@ -41,6 +41,9 @@ import {
 } from '../../../../../lib/spaces';
 
 const ROW_ACTIONS = ['consume', 'open', 'move', 'empty'] as const;
+/// A device is one piece: it is not opened, and empty is a withdrawal.
+const DEVICE_ACTIONS = ['consume', 'move'] as const;
+const isDevice = (row: Row) => row.lot?.kind === 'serial';
 /// How long a mark as almost empty can be taken back.
 const UNDO_MS = 8000;
 /// The same with a screen reader, which has to get there first.
@@ -102,7 +105,10 @@ export default function ProductScreen() {
 	const [failed, setFailed] = useState(false);
 	const [sheet, setSheet] = useState<{ kind: BookingKind; row?: Row }>();
 	const canOpen = (row: Row) =>
-		expiryDays !== null && !row.openedOn && Number(row.quantity) > 0;
+		expiryDays !== null &&
+		!row.openedOn &&
+		!isDevice(row) &&
+		Number(row.quantity) > 0;
 	return (
 		<View className="flex-1">
 			<View
@@ -225,30 +231,47 @@ export default function ProductScreen() {
 							row={row}
 							expiryDays={expiryDays}
 							place
+							onPress={
+								isDevice(row) && row.lotId
+									? () =>
+											router.push({
+												pathname: '/device',
+												params: {
+													spaceId: id,
+													lotId: row.lotId,
+												},
+											})
+									: undefined
+							}
 						>
 							{writable && !isNew(row) && (
 								<View className="flex-row flex-wrap gap-2 px-4 pb-3">
-									{ROW_ACTIONS.filter(
-										(kind) =>
-											kind !== 'open' || canOpen(row)
-									).map((kind) => (
-										<Button
-											key={kind}
-											variant="outline"
-											// Four of them stand in two lines.
-											className={`h-11 grow px-2 ${canOpen(row) ? 'basis-[45%]' : 'basis-0'}`}
-											onPress={() =>
-												setSheet({ kind, row })
-											}
-											accessibilityLabel={`${t(`booking.${kind}`)}: ${[
-												row.product.name,
-												row.location.name,
-												rowText(row, today, locale),
-											].join(', ')}`}
-										>
-											{t(`booking.${kind}`)}
-										</Button>
-									))}
+									{(isDevice(row)
+										? DEVICE_ACTIONS
+										: ROW_ACTIONS
+									)
+										.filter(
+											(kind) =>
+												kind !== 'open' || canOpen(row)
+										)
+										.map((kind) => (
+											<Button
+												key={kind}
+												variant="outline"
+												// Four of them stand in two lines.
+												className={`h-11 grow px-2 ${canOpen(row) ? 'basis-[45%]' : 'basis-0'}`}
+												onPress={() =>
+													setSheet({ kind, row })
+												}
+												accessibilityLabel={`${t(`booking.${kind}`)}: ${[
+													row.product.name,
+													row.location.name,
+													rowText(row, today, locale),
+												].join(', ')}`}
+											>
+												{t(`booking.${kind}`)}
+											</Button>
+										))}
 								</View>
 							)}
 						</StockRow>

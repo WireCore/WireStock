@@ -588,7 +588,6 @@ export const de = {
 	'serials.off':
 		'Seriennummern sind in diesem Bereich ausgeschaltet. Nur schon bekannte Nummern gehen.',
 	'serials.ofCount': '{count} von {all} Seriennummern, bitte ergänzen',
-	'serials.edit': 'Seriennummern eingeben',
 	'devices.title': 'Geräte',
 	'devices.search': 'Seriennummer suchen',
 	'devices.none': 'Bitte mindestens ein Gerät ankreuzen.',
@@ -614,6 +613,8 @@ export const de = {
 	'count.deviceElsewhere':
 		'{code} liegt laut Bestand in {place}. Mit „Hierher umlagern“ stimmt der Bestand, sonst lässt die Inventur es aus.',
 	'count.deviceMove': 'Hierher umlagern',
+	'count.devicesMax':
+		'Hier sind mehr als {max} Zeilen. So viele lassen sich nicht auf einmal zählen.',
 	'count.deviceWhole':
 		'Bitte die Menge ohne Seriennummer als ganze Zahl eingeben, auch 0.',
 	'project.title': 'Projekte',
@@ -764,7 +765,7 @@ export const de = {
 	'count.refused.lots':
 		'Der Bestand dieser Charge hat sich inzwischen geändert. Die Zählung wurde nicht gespeichert. Bitte zähle diesen Artikel noch einmal.',
 	'count.refused.serial':
-		'Der Artikel wird nach Seriennummer geführt, jedes Gerät zählt einzeln. Bitte zähle ihn in der Web-App.',
+		'Der Artikel wird nicht mehr nach Seriennummer verfolgt, deshalb lassen sich seine Geräte nicht zählen. Schalte die Verfolgung am Artikel wieder ein oder verwirf die Zählung.',
 	'count.addLot': 'Weitere Charge gefunden',
 	'count.addLotHint':
 		'Nur bekannte Chargen. Eine neue lagerst du zuerst ein, gezählt wird sie danach.',

@@ -570,6 +570,9 @@ export const goodsToCount = (
 		(r) => r.lot?.kind !== 'serial'
 	);
 
+/// The most rows of one count the server takes.
+export const MAX_ROWS = 1000;
+
 /// The rows of a count of devices: the ticks, and the goods without a number.
 /// Null while an amount is missing or no whole number; goods nobody knows of
 /// need none.

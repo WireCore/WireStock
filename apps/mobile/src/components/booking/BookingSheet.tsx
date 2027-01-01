@@ -11,6 +11,7 @@ import {
 	inDays,
 	unitsOf,
 	type BookingKind,
+	type Device,
 	type ProjectName,
 	type Row,
 } from '../../lib/booking';
@@ -19,6 +20,8 @@ import { lotLabel } from '../../lib/lots';
 import { locationRows } from '../../lib/nav';
 import { rememberProject } from '../../lib/projects';
 import { useSpace } from '../../lib/spaces';
+import { DevicePick, useDevicePick } from '../device/DevicePick';
+import { SerialFields, useSerials } from '../device/SerialFields';
 import { ProjectField } from '../project/ProjectField';
 import { AmountField, useAmount } from './AmountField';
 import { LotFields, useLot } from './LotFields';
@@ -37,6 +40,8 @@ export function BookingSheet({
 	row,
 	unitId,
 	project: forProject,
+	device,
+	serials: numbers,
 	locations,
 	onClose,
 }: {
@@ -55,6 +60,10 @@ export function BookingSheet({
 	unitId?: string;
 	/// The project the material is taken for, when it is opened from there.
 	project?: ProjectName;
+	/// To move: this one, where else the devices of the row can be chosen.
+	device?: Device;
+	/// To receive: the number of a device that comes back.
+	serials?: string[];
 	locations: Location[];
 	onClose: () => void;
 }) {
@@ -88,9 +97,18 @@ export function BookingSheet({
 	const taking = useTake(
 		spaceId,
 		product.id,
-		kind === 'consume' ? row : undefined,
+		kind === 'consume' && row?.lot?.kind !== 'serial' ? row : undefined,
 		!!space?.modules.includes('batches') &&
 			(product.tracking === 'batch' || row?.lot?.kind === 'batch')
+	);
+	const serials = useSerials(
+		spaceId,
+		kind === 'receive' ? product : undefined,
+		numbers
+	);
+	const pick = useDevicePick(
+		spaceId,
+		(kind === 'consume' || kind === 'move') && !device ? row : undefined
 	);
 	const [project, setProject] = useState(forProject);
 	const [touched, setTouched] = useState(false);
@@ -101,8 +119,25 @@ export function BookingSheet({
 		const found = locations.find((l) => l.id === id);
 		return found && { id: found.id, name: found.name };
 	};
-	const booked = kind === 'empty' ? null : entry.amount;
-	const quantityBad = kind !== 'empty' && !booked;
+	// Of devices the number of them, which nobody types.
+	const pieces = device
+		? 1
+		: pick
+			? pick.count
+			: serials.active
+				? serials.codes.length
+				: null;
+	const booked =
+		kind === 'empty'
+			? null
+			: pieces === null
+				? entry.amount
+				: { quantity: String(pieces), base: pieces };
+	const quantityBad =
+		kind !== 'empty' &&
+		(!booked ||
+			// The server takes only whole devices.
+			(product.tracking === 'serial' && !Number.isInteger(booked.base)));
 	const location = row?.location ?? place(receiving.place?.id);
 	const toLocation = place(toLocationId);
 	const placeBad =
@@ -136,12 +171,17 @@ export function BookingSheet({
 					? t('booking.locationMissing')
 					: taking && !taking.take
 						? t('lot.gone')
-						: lot.conflictText;
+						: (lot.conflictText ??
+							(serials.active ? serials.problem : pick?.problem));
 
 	function submit() {
 		setTouched(true);
 		if (quantityBad || placeBad || lot.conflict) return;
 		if (taking && !taking.take) return;
+		const codes = serials.active ? serials.take() : undefined;
+		const devices = device ? [device] : pick?.take();
+		if ((serials.active && !codes) || (pick && !devices)) return;
+		const of = codes ?? devices;
 		try {
 			book(
 				{
@@ -151,11 +191,18 @@ export function BookingSheet({
 					product,
 					location,
 					...(kind === 'move' && toLocation && { toLocation }),
-					...(taking ? sourceOf(taking.take!) : { row }),
-					...(booked && {
-						quantity: booked.quantity,
-						unit: entry.unit,
-					}),
+					...(taking
+						? sourceOf(taking.take!)
+						: devices
+							? { devices }
+							: { row }),
+					...(of
+						? { quantity: String(of.length) }
+						: booked && {
+								quantity: booked.quantity,
+								unit: entry.unit,
+							}),
+					...(codes && { serials: codes }),
 					...(kind === 'receive' && lot.input),
 					...(project && { project }),
 				},
@@ -179,7 +226,7 @@ export function BookingSheet({
 							product.name,
 							row.location.name,
 							// With a choice the list says it.
-							!taking && lotLabel(row),
+							!taking && !pick && lotLabel(row),
 						]
 							.filter(Boolean)
 							.join(', ')
@@ -189,7 +236,7 @@ export function BookingSheet({
 			notice={problem ? { status: 'danger', text: problem } : undefined}
 			footer={
 				<Button size="lg" className="flex-1" onPress={submit}>
-					{booked && entry.units.length
+					{booked?.base && (entry.units.length || pieces !== null)
 						? t('booking.bookAmount', {
 								amount: formatQuantity(
 									booked.base,
@@ -208,7 +255,9 @@ export function BookingSheet({
 					<Text className="text-base leading-6">
 						{t('booking.emptyText', { amount: amount ?? '' })}
 					</Text>
-				) : (
+				) : pick ? (
+					<DevicePick pick={pick} />
+				) : serials.active || device ? null : (
 					<AmountField
 						entry={entry}
 						baseUnit={product.baseUnit}
@@ -224,6 +273,7 @@ export function BookingSheet({
 						}
 					/>
 				)}
+				{serials.asked && <SerialFields serials={serials} />}
 				{kind === 'receive' && (
 					<PlaceField
 						spaceId={spaceId}

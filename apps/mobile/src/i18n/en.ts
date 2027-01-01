@@ -572,7 +572,6 @@ export const en: Record<keyof typeof de, string> = {
 	'serials.off':
 		'Serial numbers are switched off in this space. Only known numbers are possible.',
 	'serials.ofCount': '{count} of {all} serial numbers, please complete',
-	'serials.edit': 'Enter serial numbers',
 	'devices.title': 'Devices',
 	'devices.search': 'Search serial number',
 	'devices.none': 'Please tick at least one device.',
@@ -597,6 +596,8 @@ export const en: Record<keyof typeof de, string> = {
 	'count.deviceElsewhere':
 		'According to the stock {code} is in {place}. "Move here" sets that right, else the count leaves it out.',
 	'count.deviceMove': 'Move here',
+	'count.devicesMax':
+		'There are more than {max} rows here. That many cannot be counted at once.',
 	'count.deviceWhole':
 		'Please enter the amount without a serial number as a whole number, also 0.',
 	'project.title': 'Projects',
@@ -746,7 +747,7 @@ export const en: Record<keyof typeof de, string> = {
 	'count.refused.lots':
 		'The stock of this batch has changed meanwhile. The count was not saved. Please count this product again.',
 	'count.refused.serial':
-		'The product is tracked by serial number, each device counts for itself. Please count it in the web app.',
+		'The product is no longer tracked by serial number, so its devices cannot be counted. Switch the tracking on again for the product, or discard the count.',
 	'count.addLot': 'Found another batch',
 	'count.addLotHint':
 		'Known batches only. Store a new one first, then count it.',
