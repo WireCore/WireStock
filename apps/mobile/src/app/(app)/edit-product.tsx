@@ -338,8 +338,7 @@ function CustomValue({
 					size="lg"
 				/>
 			) : field.type === 'number' ? (
-				// Not NumberInput: its keyboard has no minus (see
-				// WIRELAYER-LUECKEN.md).
+				// Not NumberInput: its keyboard has no minus.
 				<Input
 					value={
 						edited ??
