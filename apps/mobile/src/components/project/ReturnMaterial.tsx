@@ -192,14 +192,14 @@ function ReturnSheet({
 					<Button
 						variant="outline"
 						size="lg"
-						className="flex-1"
+						className="h-auto min-h-12 flex-1 py-2"
 						onPress={onBack}
 					>
 						{t('project.other')}
 					</Button>
 					<Button
 						size="lg"
-						className="flex-1"
+						className="h-auto min-h-12 flex-1 py-2"
 						disabled={!parts?.length}
 						onPress={submit}
 					>

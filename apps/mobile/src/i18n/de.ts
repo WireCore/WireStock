@@ -733,6 +733,16 @@ export const de = {
 	'receipt.lost': 'Angefangene Wareneingänge: {count}',
 	'receipt.lostText':
 		'Du hast Wareneingänge angefangen, die nicht sicher gebucht sind. Beim Abmelden werden deine Eingaben gelöscht.',
+	'receipt.serialsInStock': 'Schon im Bestand: {codes}.',
+	'receipt.serialsTwice':
+		'Steht auch in einer anderen Position dieses Artikels: {codes}.',
+	'receipt.serialsCount': 'Jedes Gerät braucht genau eine Seriennummer.',
+	'receipt.noBatch': 'ohne Charge, wird zum Prüfen markiert',
+	'receipt.noSerials': 'ohne Seriennummer, wird zum Prüfen markiert',
+	'receipt.mixedText':
+		'Gesendet wurden zwei verschiedene Fassungen, und gebucht ist eine davon. Welche, ist nicht sicher. Prüfe den Bestand.',
+	'receipt.discardUnsure':
+		'Es ist nicht sicher, ob dieser Eingang gebucht ist. Verwirfst du ihn, siehst du das nur noch im Bestand.',
 	'project.title': 'Projekte',
 	'project.one': 'Projekt',
 	'project.search': 'Projekt, Nummer oder Kunde suchen',

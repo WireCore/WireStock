@@ -71,7 +71,11 @@ export function ReturnSheet({
 			closeLabel={t('booking.close')}
 			notice={problem ? { status: 'danger', text: problem } : undefined}
 			footer={
-				<Button size="lg" className="flex-1" onPress={submit}>
+				<Button
+					size="lg"
+					className="h-auto min-h-12 flex-1 py-2"
+					onPress={submit}
+				>
 					{t('device.returnBook')}
 				</Button>
 			}

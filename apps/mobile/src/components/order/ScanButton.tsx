@@ -17,6 +17,7 @@ export function ScanButton({
 		<Button
 			variant="outline"
 			size="lg"
+			className="h-auto min-h-12 py-2"
 			block
 			onPress={() => onChange(false)}
 		>
@@ -27,7 +28,7 @@ export function ScanButton({
 		<Pressable
 			accessibilityRole="button"
 			onPress={() => onChange(true)}
-			className="min-h-12 flex-row items-center justify-center gap-2 rounded-full bg-accent px-5 active:opacity-80"
+			className="min-h-12 flex-row items-center justify-center gap-2 rounded-full bg-accent px-5 py-2 active:opacity-80"
 		>
 			<ScanBarcode size={20} color={onAccent} />
 			<Text className="font-sans-semibold text-base text-on-accent">

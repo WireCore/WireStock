@@ -76,6 +76,8 @@ export type Draft = {
 	sent?: { form: string; input: ReceiveInput };
 	/// Booked with other content than the form has now.
 	stored?: true;
+	/// Two different ones were sent without an answer: one of them may be booked.
+	mixed?: true;
 };
 
 type Space = { modules: string[] } | null | undefined;
@@ -189,14 +191,21 @@ export function newRow(line: OrderLine, now = new Date()): ReceiptRow {
 }
 
 /// The form with a row for each open line. Rows that are there stay as they are,
-/// whatever a later answer says; the same object when none is missing.
+/// whatever a later answer says; a line that is open again is added without an
+/// amount, as nobody looked at it. The same object when none is missing.
 export function withAllRows(draft: Draft, order: Order, now?: Date): Draft {
 	const known = new Set(draft.rows.map((r) => r.lineId));
 	const added = order.lines.filter((l) => Number(l.open) && !known.has(l.id));
 	return added.length
 		? {
 				...draft,
-				rows: [...draft.rows, ...added.map((l) => newRow(l, now))],
+				rows: [
+					...draft.rows,
+					...added.map((l) => ({
+						...newRow(l, now),
+						...(draft.rows.length && { quantity: null }),
+					})),
+				],
 			}
 		: draft;
 }
@@ -208,18 +217,21 @@ const hasPlace = (row: ReceiptRow, places: Places) =>
 /// The form with a changed or new row. Many lines go to one place: chosen for
 /// one, it is taken for all without any.
 export function withRow(draft: Draft, row: ReceiptRow, places: Places): Draft {
-	const rows = draft.rows.some((r) => r.lineId === row.lineId)
+	const before = draft.rows.find((r) => r.lineId === row.lineId);
+	const chosen = before && before.locationId !== row.locationId;
+	const rows = before
 		? draft.rows.map((r) => (r.lineId === row.lineId ? row : r))
 		: [...draft.rows, row];
 	return {
 		...draft,
-		rows: hasPlace(row, places)
-			? rows.map((r) =>
-					hasPlace(r, places)
-						? r
-						: { ...r, locationId: row.locationId }
-				)
-			: rows,
+		rows:
+			chosen && hasPlace(row, places)
+				? rows.map((r) =>
+						hasPlace(r, places)
+							? r
+							: { ...r, locationId: row.locationId }
+					)
+				: rows,
 	};
 }
 
@@ -309,22 +321,39 @@ export const seenBy = (draft: Draft, order: Order): Draft => ({
 	})),
 });
 
-/// What was typed, to compare; what was open is not typed.
+/// What was typed, to compare; what was open is not typed, and a line of which
+/// nothing came is not sent.
 export const formOf = ({ note, rows }: Draft): string =>
-	JSON.stringify([note.trim(), rows.map((r) => ({ ...r, open: undefined }))]);
+	JSON.stringify([
+		note.trim(),
+		rows
+			.filter((r) => r.quantity || r.serials?.length)
+			.map((r) => ({ ...r, open: undefined })),
+	]);
 
 /// The serial numbers of a row, when they make up its amount.
 export const serialsOf = (space: Space, line: OrderLine, row: ReceiptRow) =>
 	asksSerials(space, line) || row.serials?.length ? row.serials : null;
 
-/// Why a line cannot be sent like this.
+/// The serial numbers in the other lines of the same article.
+export const otherSerials = (
+	{ rows }: Draft,
+	{ lines }: Order,
+	{ id, productId }: OrderLine
+): string[] =>
+	lines
+		.filter((l) => l.productId === productId && l.id !== id)
+		.flatMap((l) => rows.find((r) => r.lineId === l.id)?.serials ?? []);
+
+/// Why a line cannot be sent like this. `others`: `otherSerials`.
 export function rowProblem(
 	spaceId: string,
 	space: Space,
 	line: OrderLine,
 	row: ReceiptRow,
 	places: Places,
-	locale: Locale
+	locale: Locale,
+	others: string[] = []
 ): string | undefined {
 	const base = baseOf(row, line);
 	if (base === null) return t('count.invalid');
@@ -343,6 +372,10 @@ export function rowProblem(
 				count: String(codes.length),
 				all: String(base),
 			});
+		const elsewhere = new Set(others.map(foldCode));
+		const twice = codes.filter((c) => elsewhere.has(foldCode(c)));
+		if (twice.length)
+			return t('receipt.serialsTwice', { codes: twice.join(', ') });
 		const { inStock, issued } = takenSerials(
 			spaceId,
 			line.productId,
@@ -433,7 +466,12 @@ export async function bookReceipt(
 ): Promise<Outcome> {
 	const owner = receiptKey();
 	const orderKey = ordersKey(spaceId, 'one', orderId);
-	editDraft(spaceId, { ...draft, sent: { form: formOf(draft), input } });
+	const form = formOf(draft);
+	editDraft(spaceId, {
+		...draft,
+		sent: { form, input },
+		...(draft.sent && draft.sent.form !== form && { mixed: true }),
+	});
 	try {
 		const { order } = (
 			await gqlWithin(TIMEOUT_MS, receiveOrderDocument, {
@@ -460,13 +498,15 @@ export async function bookReceipt(
 		const { reason, lines } = error;
 		if (reason === 'RECEIPT_STORED')
 			editDraft(spaceId, { ...draft, stored: true });
-		// With a reason the server looked and did not have it. Without one an
-		// earlier try may still be booked.
+		// With a reason the server looked and did not have it. Without one, or from
+		// the policy, which comes before, an earlier try may still be booked.
 		else
-			editDraft(spaceId, {
-				...draft,
-				sent: reason ? undefined : draft.sent,
-			});
+			editDraft(
+				spaceId,
+				reason && error.code === 'VALIDATION'
+					? { ...draft, sent: undefined, mixed: undefined }
+					: draft
+			);
 		if (lines) {
 			await queryClient.cancelQueries({ queryKey: orderKey });
 			const open = new Map(lines.map((l) => [l.lineId, l.open]));
@@ -556,7 +596,7 @@ export function refusalOfRow(
 			return {
 				text: t(
 					reason === 'SERIAL_IN_STOCK'
-						? 'refused.serialInStock'
+						? 'receipt.serialsInStock'
 						: reason === 'SERIAL_ISSUED'
 							? 'refused.serialIssued'
 							: 'refused.serialElsewhere',
@@ -578,6 +618,10 @@ export function refusalOfRow(
 						: [],
 			};
 		}
+		case 'WHOLE_NUMBER':
+			return { text: t('receipt.whole'), ways: [] };
+		case 'SERIAL_COUNT':
+			return { text: t('receipt.serialsCount'), ways: [] };
 		case 'PRODUCT_GONE':
 			return { text: t('receipt.gone'), ways: [] };
 		case 'LOCATION_GONE':

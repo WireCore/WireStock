@@ -199,7 +199,6 @@ export default function ScanMode() {
 					{typing ? (
 						<View className="px-4 pb-3">
 							<CodeEntry
-								busy={false}
 								many
 								onCode={(code) => scan(code, 'typed')}
 							/>
@@ -363,6 +362,7 @@ export default function ScanMode() {
 						)}
 						<Button
 							size="lg"
+							className="h-auto min-h-12 py-2"
 							block
 							disabled={!lines.length || looking > 0}
 							loading={booking}

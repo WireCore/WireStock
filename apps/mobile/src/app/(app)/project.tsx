@@ -203,6 +203,7 @@ function Project() {
 					{!closed && (
 						<Button
 							size="lg"
+							className="h-auto min-h-12 py-2"
 							block
 							onPress={() =>
 								setSheet({ kind: 'take', project: named })
@@ -215,6 +216,7 @@ function Project() {
 						<Button
 							variant="outline"
 							size="lg"
+							className="h-auto min-h-12 py-2"
 							block
 							disabled={!online}
 							onPress={() =>

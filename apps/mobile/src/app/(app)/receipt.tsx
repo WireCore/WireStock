@@ -42,6 +42,7 @@ import {
 	inputOf,
 	newRow,
 	openText,
+	otherSerials,
 	overLines,
 	refusalOfRow,
 	restsOf,
@@ -92,13 +93,18 @@ export default function ReceiptScreen() {
 	const order = query.dataUpdatedAt >= openedAt ? query.data : undefined;
 	const stored = useDrafts(spaceId).find((d) => d.orderId === orderId);
 	// One for the page and its retries, so that it is booked once.
-	const [id] = useState(() => stored?.id ?? newMovementId());
+	const [id, setId] = useState(() => stored?.id ?? newMovementId());
+	// Opened twice by a double tap: what the other page began is this one, too.
+	if (stored && stored.id !== id) setId(stored.id);
+	/// What the page began with: what was seen stays when the order changes.
+	const [first, setFirst] = useState<Draft>();
+	if (order && !first) setFirst(withAllRows(draftOf(id, order), order));
 	// What was sent stays as it is, also when a line is open again.
 	const draft =
 		order &&
 		(stored?.sent
 			? stored
-			: withAllRows(stored ?? draftOf(id, order), order));
+			: withAllRows(stored ?? first ?? draftOf(id, order), order));
 	const form = draft && formOf(draft);
 
 	const [wanted, setWanted] = useState(productId);
@@ -116,7 +122,8 @@ export default function ReceiptScreen() {
 	/// The form for which more than is open was asked about.
 	const [asking, setAsking] = useState<{ form: string; text: string }>();
 	const [refused, setRefused] = useState<GqlError>();
-	const [discarding, setDiscarding] = useState(false);
+	/// What was stored before the open sheet kept its serial numbers.
+	const [before, setBefore] = useState<{ draft?: Draft }>();
 
 	const placed = order?.status !== 'draft' && order?.status !== 'cancelled';
 	/// The line of an article, rather one of which something is open.
@@ -173,16 +180,13 @@ export default function ReceiptScreen() {
 								{t('net.reload')}
 							</Button>
 							{stored && gone && (
-								<Button
-									variant="outline"
-									size="lg"
-									onPress={() => {
+								<Discard
+									unsure={!!stored.sent}
+									onDiscard={() => {
 										dropDraft(spaceId, orderId);
 										router.back();
 									}}
-								>
-									{t('receipt.discard')}
-								</Button>
+								/>
 							)}
 						</>
 					) : (
@@ -197,9 +201,14 @@ export default function ReceiptScreen() {
 			<Done
 				spaceId={spaceId}
 				order={order}
-				changed={
-					!!stored?.stored ||
-					(!!stored?.sent && stored.sent.form !== form)
+				late={
+					stored?.stored
+						? t('receipt.storedText')
+						: stored?.mixed
+							? t('receipt.mixedText')
+							: stored?.sent && stored.sent.form !== form
+								? t('receipt.storedText')
+								: undefined
 				}
 			/>
 		);
@@ -210,19 +219,26 @@ export default function ReceiptScreen() {
 	const waiting = !booking && !!draft.sent;
 	const again = draft.sent?.form === form;
 	const question = asking?.form === form ? asking : undefined;
-	const state = [
-		waiting && t('receipt.unsure'),
-		!online && t('receipt.offline'),
-	]
-		.filter(Boolean)
-		.join(' ');
-	const notice: SheetNotice | undefined =
+	const found =
 		said?.form === form
 			? said
-			: question || state
-				? { status: 'warn', text: question?.text ?? state }
-				: undefined;
+			: question
+				? { status: 'warn' as const, text: question.text }
+				: waiting
+					? { status: 'warn' as const, text: t('receipt.unsure') }
+					: undefined;
+	// Also why the button is off.
+	const notice: SheetNotice | undefined = online
+		? found
+		: {
+				status: found?.status ?? 'warn',
+				text: [found?.text, t('receipt.offline')]
+					.filter(Boolean)
+					.join(' '),
+			};
 	const line = order.lines.find((l) => l.id === target);
+	const row =
+		line && (draft.rows.find((r) => r.lineId === line.id) ?? newRow(line));
 
 	const say = (of: Draft, text: string, status: SheetNotice['status']) =>
 		setSaid({ form: formOf(of), text, status });
@@ -230,10 +246,24 @@ export default function ReceiptScreen() {
 		if (refused?.lineId === row.lineId) setRefused(undefined);
 		editDraft(spaceId, withRow(draft, row, places));
 	};
-	const close = () => {
+	const leave = () => {
+		setBefore(undefined);
 		setTarget(undefined);
 		seen.close();
 	};
+	/// Without "Übernehmen": what the sheet kept goes, too.
+	const close = () => {
+		if (before?.draft) editDraft(spaceId, before.draft);
+		else if (before) dropDraft(spaceId, orderId);
+		leave();
+	};
+	/// Scanned numbers are not lost with a killed app.
+	function keepSerials(row: ReceiptRow, serials: string[] | null) {
+		if (!draft || JSON.stringify(serials) === JSON.stringify(row.serials))
+			return;
+		if (!before) setBefore({ draft: stored });
+		editDraft(spaceId, withRow(draft, { ...row, serials }, places));
+	}
 	/// Names what is open now; true when it was another amount before.
 	function tellChanged(of: Draft, now: Order): boolean {
 		const items = changedText(of, now, locale);
@@ -265,7 +295,16 @@ export default function ReceiptScreen() {
 			const wrong = order.lines.filter((l) => {
 				const row = draft.rows.find((r) => r.lineId === l.id);
 				return (
-					row && rowProblem(spaceId, space, l, row, places, locale)
+					row &&
+					rowProblem(
+						spaceId,
+						space,
+						l,
+						row,
+						places,
+						locale,
+						otherSerials(draft, order, l)
+					)
 				);
 			});
 			setChecked(wrong.length > 0);
@@ -341,6 +380,22 @@ export default function ReceiptScreen() {
 			setBooking(false);
 		}
 	}
+
+	// Not while it may be booked and can be sent again: another one would be a second
+	// receipt.
+	const discard =
+		stored && (!stored.sent || !placed || (space && !writable)) ? (
+			<Discard
+				unsure={!!stored.sent}
+				disabled={booking}
+				onDiscard={() => {
+					dropDraft(spaceId, orderId);
+					// Anew from what is open now.
+					setFirst(undefined);
+					setRefused(undefined);
+				}}
+			/>
+		) : undefined;
 
 	return (
 		<KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
@@ -429,6 +484,7 @@ export default function ReceiptScreen() {
 								: undefined
 						}
 						places={places}
+						others={otherSerials(draft, order, item)}
 						refusal={
 							refused?.lineId === item.id ? refused : undefined
 						}
@@ -473,55 +529,11 @@ export default function ReceiptScreen() {
 									{t('receipt.restsText')}
 								</Alert>
 							)}
-							{/* Not while it may be booked: another one would be a
-							second receipt. */}
-							{stored &&
-								(!stored.sent || !placed) &&
-								(discarding ? (
-									<Alert
-										status="warn"
-										actions={
-											<View className="flex-row flex-wrap gap-2">
-												<Button
-													variant="outline"
-													className="min-h-11"
-													onPress={() =>
-														setDiscarding(false)
-													}
-												>
-													{t('sheet.stay')}
-												</Button>
-												<Button
-													variant="outline"
-													className="min-h-11"
-													disabled={booking}
-													onPress={() => {
-														dropDraft(
-															spaceId,
-															orderId
-														);
-														setDiscarding(false);
-														setRefused(undefined);
-													}}
-												>
-													{t('booking.discard')}
-												</Button>
-											</View>
-										}
-									>
-										{t('receipt.discardAsk')}
-									</Alert>
-								) : (
-									<Button
-										variant="text"
-										className="min-h-11 self-start"
-										onPress={() => setDiscarding(true)}
-									>
-										{t('receipt.discard')}
-									</Button>
-								))}
+							{discard}
 						</View>
-					) : undefined
+					) : (
+						discard
+					)
 				}
 			/>
 			{writable && placed && (
@@ -535,6 +547,7 @@ export default function ReceiptScreen() {
 						<Button
 							variant="outline"
 							size="lg"
+							className="h-auto min-h-12 py-2"
 							block
 							disabled={!online}
 							onPress={() => void submit(true)}
@@ -544,6 +557,7 @@ export default function ReceiptScreen() {
 					)}
 					<Button
 						size="lg"
+						className="h-auto min-h-12 py-2"
 						block
 						disabled={!online}
 						loading={booking}
@@ -562,21 +576,19 @@ export default function ReceiptScreen() {
 					<ScanButton scanning={scanning} onChange={setScanning} />
 				</View>
 			)}
-			{line && writable && (
+			{line && row && writable && (
 				<LineSheet
 					key={line.id}
 					spaceId={spaceId}
 					line={line}
-					row={
-						draft.rows.find((r) => r.lineId === line.id) ??
-						newRow(line)
-					}
+					row={row}
 					places={places}
 					refusal={refused?.lineId === line.id ? refused : undefined}
 					onRead={(code) => seen.add(code)}
-					onApply={(row) => {
-						change(row);
-						close();
+					onSerials={(serials) => keepSerials(row, serials)}
+					onApply={(next) => {
+						change(next);
+						leave();
 					}}
 					onClose={close}
 				/>
@@ -585,22 +597,73 @@ export default function ReceiptScreen() {
 	);
 }
 
+/// Deletes what was typed, after a question.
+function Discard({
+	unsure,
+	disabled,
+	onDiscard,
+}: {
+	/// It was sent without an answer.
+	unsure: boolean;
+	disabled?: boolean;
+	onDiscard: () => void;
+}) {
+	const [asking, setAsking] = useState(false);
+	return asking ? (
+		<Alert
+			status="warn"
+			actions={
+				<View className="flex-row flex-wrap gap-2">
+					<Button
+						variant="outline"
+						className="min-h-11"
+						onPress={() => setAsking(false)}
+					>
+						{t('sheet.stay')}
+					</Button>
+					<Button
+						variant="outline"
+						className="min-h-11"
+						disabled={disabled}
+						onPress={() => {
+							setAsking(false);
+							onDiscard();
+						}}
+					>
+						{t('booking.discard')}
+					</Button>
+				</View>
+			}
+		>
+			{t(unsure ? 'receipt.discardUnsure' : 'receipt.discardAsk')}
+		</Alert>
+	) : (
+		<Button
+			variant="text"
+			className="min-h-11 self-start"
+			onPress={() => setAsking(true)}
+		>
+			{t('receipt.discard')}
+		</Button>
+	);
+}
+
 /// It is booked, whether the answer came or the order names it now. There is no
 /// form any more: a second press would be a second receipt.
 function Done({
 	spaceId,
 	order,
-	changed,
+	late,
 }: {
 	spaceId: string;
 	order: Order;
-	/// The form was changed after it was sent, and that was not booked.
-	changed: boolean;
+	/// What to know when the form was changed after it was sent.
+	late: string | undefined;
 }) {
 	const locale = useLocale();
 	const { bottom } = useSafeAreaInsets();
 	// What was typed goes now, and with it how this is known.
-	const [late] = useState(changed);
+	const [text] = useState(late);
 	useEffect(() => dropDraft(spaceId, order.id), [spaceId, order.id]);
 	const open = order.lines
 		.filter((l) => Number(l.open))
@@ -618,8 +681,8 @@ function Done({
 				<EmptyState
 					icon={Check}
 					headingLevel={2}
-					title={t(late ? 'receipt.stored' : 'receipt.done')}
-					description={late ? t('receipt.storedText') : undefined}
+					title={t(text ? 'receipt.stored' : 'receipt.done')}
+					description={text}
 				/>
 				{open.length ? (
 					<Alert
@@ -633,6 +696,7 @@ function Done({
 				)}
 				<Button
 					size="lg"
+					className="h-auto min-h-12 py-2"
 					block
 					onPress={() =>
 						router.dismissTo({
@@ -646,6 +710,7 @@ function Done({
 				<Button
 					variant="outline"
 					size="lg"
+					className="h-auto min-h-12 py-2"
 					block
 					onPress={() => router.dismissTo(`/space/${spaceId}`)}
 				>

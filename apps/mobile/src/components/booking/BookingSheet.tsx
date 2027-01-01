@@ -236,7 +236,11 @@ export function BookingSheet({
 			notice={problem ? { status: 'danger', text: problem } : undefined}
 			unsaved={serials.changed ? t('serials.unsaved') : undefined}
 			footer={
-				<Button size="lg" className="flex-1" onPress={submit}>
+				<Button
+					size="lg"
+					className="h-auto min-h-12 flex-1 py-2"
+					onPress={submit}
+				>
 					{booked?.base && (entry.units.length || pieces !== null)
 						? t('booking.bookAmount', {
 								amount: formatQuantity(

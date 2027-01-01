@@ -467,6 +467,7 @@ function Count() {
 						<Button
 							variant="outline"
 							size="lg"
+							className="h-auto min-h-12 py-2"
 							block
 							onPress={() => {
 								setScanning(undefined);

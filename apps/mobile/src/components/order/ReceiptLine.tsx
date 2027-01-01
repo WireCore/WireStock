@@ -6,12 +6,12 @@ import {
 	NumberInput,
 	Text,
 } from '@wirecore/wirelayer-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import type { GqlError } from '../../lib/api';
 import { readAmount } from '../../lib/booking';
-import { lotText } from '../../lib/lots';
+import { asksLot, asksSerials, lotText } from '../../lib/lots';
 import type { OrderLine } from '../../lib/orders';
 import {
 	baseOf,
@@ -46,6 +46,7 @@ export function LineRow({
 	line,
 	row,
 	places,
+	others,
 	refusal,
 	checked,
 	disabled,
@@ -58,6 +59,8 @@ export function LineRow({
 	/// None for a line of which nothing is open.
 	row: ReceiptRow | undefined;
 	places: Places;
+	/// The serial numbers in other lines of the article.
+	others: string[];
 	refusal: GqlError | undefined;
 	/// What is missing was asked for: it is marked as an error.
 	checked: boolean;
@@ -76,7 +79,7 @@ export function LineRow({
 		row && !line.gone
 			? refusal
 				? refusalOfRow(row, refusal, locale).text
-				: rowProblem(spaceId, space, line, row, places, locale)
+				: rowProblem(spaceId, space, line, row, places, locale, others)
 			: undefined;
 	const facts = [
 		open
@@ -98,17 +101,35 @@ export function LineRow({
 							base: formatQuantity(base, line.baseUnit, locale),
 						}),
 					place && t('receipt.toPlace', { place }),
-					row.lot.code.trim() &&
-						lotText({ kind: 'batch', code: row.lot.code.trim() }),
+					row.lot.code.trim()
+						? lotText({
+								kind: 'batch',
+								code: row.lot.code.trim(),
+							})
+						: asksLot(space, line) && t('receipt.noBatch'),
 					row.lot.expiresOn &&
 						t('stock.bestBefore', {
 							date: dateText(row.lot.expiresOn, locale),
 						}),
+					row.serials === null &&
+						asksSerials(space, line) &&
+						t('receipt.noSerials'),
 					codes?.length &&
-						t('serials.count', { count: String(codes.length) }),
+						(codes.length === 1
+							? t('serials.countOne')
+							: t('serials.count', {
+									count: String(codes.length),
+								})),
 				]
 			: [];
-	const texts = [facts, detail].map((list) =>
+	const unitChanged = line.stockUnit !== line.baseUnit &&
+		!line.gone && [
+			t('receipt.unitChanged', {
+				ordered: line.baseUnit,
+				stock: line.stockUnit,
+			}),
+		];
+	const texts = [facts, detail, unitChanged || []].map((list) =>
 		list.filter(Boolean).join(' · ')
 	);
 	const head = (
@@ -206,10 +227,11 @@ const readCame = ((value, unit) =>
 export function LineSheet({
 	spaceId,
 	line,
-	row,
+	row: shownRow,
 	places,
 	refusal,
 	onRead,
+	onSerials,
 	onApply,
 	onClose,
 }: {
@@ -221,10 +243,14 @@ export function LineSheet({
 	refusal: GqlError | undefined;
 	/// A code that the camera read for the sheet.
 	onRead: (code: string) => void;
+	/// The serial numbers so far, to be kept if the app is killed.
+	onSerials: (serials: string[] | null) => void;
 	onApply: (row: ReceiptRow) => void;
 	onClose: () => void;
 }) {
 	const locale = useLocale();
+	// As it was at the opening: what is kept meanwhile is not applied yet.
+	const [row] = useState(shownRow);
 	const unit = lineUnit(line);
 	const [before] = useState(() => baseOf(row, line) ?? row.quantity);
 	const entry = useAmount(unit ? [unit] : [], {
@@ -253,7 +279,7 @@ export function LineSheet({
 	const noPlace = !!amount?.base && !!places && !place;
 	const now: ReceiptRow = {
 		...row,
-		quantity: entry.value,
+		quantity: entry.value || null,
 		inUnit: !!entry.unit,
 		locationId,
 		lot: lot.entry,
@@ -264,7 +290,14 @@ export function LineSheet({
 			: row.serials,
 	};
 	const dirty =
-		serials.changed || JSON.stringify(now) !== JSON.stringify(row);
+		serials.changed ||
+		JSON.stringify(now) !==
+			JSON.stringify({ ...row, quantity: row.quantity || null });
+	useEffect(
+		() => onSerials(now.serials),
+		// eslint-disable-next-line react-hooks/exhaustive-deps -- only when they change: closing puts the old ones back
+		[serials.codes, serials.without]
+	);
 	const shown = refusal && refusalOfRow(now, refusal, locale);
 	const problem = !touched
 		? undefined

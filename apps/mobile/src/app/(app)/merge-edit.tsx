@@ -167,6 +167,7 @@ export default function MergeEdit() {
 				>
 					<Button
 						size="lg"
+						className="h-auto min-h-12 py-2"
 						block
 						disabled={open.some((f) => !choices.has(f.key))}
 						onPress={apply}

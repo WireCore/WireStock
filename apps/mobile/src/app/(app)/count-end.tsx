@@ -219,6 +219,7 @@ function CountEnd() {
 				{canCount(space, count) && (
 					<Button
 						size="lg"
+						className="h-auto min-h-12 py-2"
 						block
 						disabled={!online || !counted}
 						loading={submit.isPending}
@@ -230,6 +231,7 @@ function CountEnd() {
 				<Button
 					variant="outline"
 					size="lg"
+					className="h-auto min-h-12 py-2"
 					block
 					onPress={() => router.back()}
 				>

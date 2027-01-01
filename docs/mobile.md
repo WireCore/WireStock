@@ -256,9 +256,13 @@ false)`: at the start, when the app comes to the foreground, when the network
   twice on the list, in stock or handed out are named before sending, as the server
   takes all or none. "Ohne Seriennummer einlagern" books an amount that is marked for
   review. In the scan mode a line waits until each of its pieces has a number.
-- One scan is one number, only typed or pasted text is split. The field is emptied
-  after each enter, also when the number was refused, as a hand scanner types the next
-  one right behind it. A number refused because of the copy starts a sync.
+- A field that takes one entry after the other uses `useEntry` (`src/lib/entry.ts`): the
+  entry is the text of the enter event, as a hand scanner is faster than the state of
+  React, and what stands behind it in a field not emptied yet is the next one.
+- One scan is one number, only typed or pasted text is split, by the same rules
+  (`typedSerials`). The field is emptied after each enter, also when the number was
+  refused, as a hand scanner types the next one right behind it. A number refused
+  because of the copy starts a sync.
 - The camera for a sheet is a view of its own over the whole screen (`ScanView`):
   Android draws the preview beyond a frame inside of a sheet. There is one camera at a
   time, so the page below takes its own away meanwhile.
@@ -296,13 +300,19 @@ false)`: at the start, when the app comes to the foreground, when the network
   receipt is started, as the goods come all the same.
 - The receipt (`/receipt`, `src/lib/receipts.ts`) books all lines or none and never goes
   into the queue. The open amounts are filled in; 0 or an empty field did not come.
+- The amounts a person saw when the page opened stay until they change them. A line that
+  is open again meanwhile is added without an amount.
 - What was entered is on the phone from the first change on, per account, until it is
-  booked or discarded. Leaving the page asks nothing, signing out does.
+  booked or discarded. Leaving the page asks nothing, signing out does. The serial
+  numbers of an open line sheet are kept as they come; closing it without "Übernehmen"
+  puts the old ones back.
 - The id of a receipt is made when the form opens and stays over retries and a restart.
   The request is stored before it goes out. Without an answer the page says that it is
   not certain, and the same request is sent again, which books it once. If the order
   lists the receipt meanwhile, the page says it is booked. A form that was changed after
-  it was sent keeps the id: the server then says that the first one is booked.
+  it was sent keeps the id: the server then says that the first one is booked. After two
+  different ones without an answer the page says that it does not know which it is.
+  Only a refusal with the code `VALIDATION` and a reason proves that nothing was booked.
 - When somebody else booked meanwhile, the page names what is open now and needs another
   press. More than is open needs a button of its own that names the amounts.
 - A scan leads to the line and changes no amount, as in the web. On the list it opens the

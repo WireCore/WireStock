@@ -712,6 +712,15 @@ export const en: Record<keyof typeof de, string> = {
 	'receipt.lost': 'Goods receipts you started: {count}',
 	'receipt.lostText':
 		'You started goods receipts that are not certain to be booked. Signing out deletes your input.',
+	'receipt.serialsInStock': 'Already in stock: {codes}.',
+	'receipt.serialsTwice': 'Also in another line of this item: {codes}.',
+	'receipt.serialsCount': 'Each device needs exactly one serial number.',
+	'receipt.noBatch': 'without a batch, will be marked for review',
+	'receipt.noSerials': 'without serial numbers, will be marked for review',
+	'receipt.mixedText':
+		'Two different versions were sent, and one of them is booked. It is not certain which. Check the stock.',
+	'receipt.discardUnsure':
+		'It is not certain whether this receipt is booked. If you discard it, only the stock will tell you.',
 	'project.title': 'Projects',
 	'project.one': 'Project',
 	'project.search': 'Search project, number or customer',

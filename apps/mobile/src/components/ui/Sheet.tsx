@@ -68,14 +68,14 @@ export function Sheet({
 			<Button
 				variant="outline"
 				size="lg"
-				className="flex-1"
+				className="h-auto min-h-12 flex-1 py-2"
 				onPress={() => onOpenChange(false)}
 			>
 				{t('booking.discard')}
 			</Button>
 			<Button
 				size="lg"
-				className="flex-1"
+				className="h-auto min-h-12 flex-1 py-2"
 				onPress={() => setLeaving(false)}
 			>
 				{t('sheet.stay')}

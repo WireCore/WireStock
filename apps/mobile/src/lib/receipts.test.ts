@@ -28,6 +28,7 @@ import {
 	overLines,
 	draftsOf,
 	openText,
+	otherSerials,
 	refusalOfRow,
 	restsOf,
 	rowProblem,
@@ -193,7 +194,9 @@ describe('the form', () => {
 		]);
 		const now = withAllRows(draft, later);
 		expect(row(now, 'Dosen')).toEqual(row(draft, 'Dosen'));
-		expect(row(now, 'Neu').quantity).toBe(1);
+		// Nobody entered it: the next press must not take it along.
+		expect(row(now, 'Neu').quantity).toBeNull();
+		expect(formOf(now)).toBe(formOf(draft));
 		// The same object while nothing is added.
 		expect(withAllRows(draft, order())).toBe(draft);
 	});
@@ -240,9 +243,39 @@ describe('the form', () => {
 			'l2',
 		]);
 	});
+
+	it('an amount gives the other lines no place', () => {
+		const of = order([line('A'), line('B', { suggestedLocationId: null })]);
+		const draft = put(fresh(of), 'A', { quantity: 9 });
+		expect(row(draft, 'B').locationId).toBeNull();
+	});
 });
 
 describe('what is wrong with a line', () => {
+	it('a number that is in another line of the article', () => {
+		const of = order([
+			line('A', { productId: 'p', tracking: 'serial', open: '1' }),
+			line('B', { productId: 'p', tracking: 'serial', open: '1' }),
+			line('C', { productId: 'q', tracking: 'serial', open: '1' }),
+		]);
+		let draft = put(fresh(of), 'A', { serials: ['SN-1'] });
+		draft = put(draft, 'B', { serials: ['sn-1'] });
+		draft = put(draft, 'C', { serials: ['SN-1'] });
+		const problem = (at: number) =>
+			rowProblem(
+				's1',
+				space,
+				of.lines.at(at)!,
+				draft.rows.at(at)!,
+				places,
+				'de',
+				otherSerials(draft, of, of.lines.at(at)!)
+			);
+		expect(problem(0)).toContain('SN-1');
+		expect(problem(1)).toContain('sn-1');
+		expect(problem(2)).toBeUndefined();
+	});
+
 	const drill = line('Bohrer', {
 		open: '3',
 		quantity: '3',
@@ -430,9 +463,15 @@ describe('booking it once', () => {
 		expect(storedDraft('s1', 'o1')?.sent).toBeUndefined();
 		answer = () => refusal({ code: 'INTERNAL' });
 		await book(storedDraft('s1', 'o1')!);
-		answer = () => refusal({ code: 'RATE_LIMIT' });
-		await book(storedDraft('s1', 'o1')!);
-		expect(storedDraft('s1', 'o1')?.sent).toBeDefined();
+		for (const extensions of [
+			{ code: 'RATE_LIMIT' },
+			// The policy comes before the receipt is looked up.
+			{ code: 'WC-SUS', reason: 'SUSPENDED' },
+		]) {
+			answer = () => refusal(extensions);
+			await book(storedDraft('s1', 'o1')!);
+			expect(storedDraft('s1', 'o1')?.sent).toBeDefined();
+		}
 		// The server looked and did not have it.
 		answer = () => refusal({ code: 'VALIDATION', reason: 'LOCATION_GONE' });
 		await book(storedDraft('s1', 'o1')!);
@@ -447,6 +486,21 @@ describe('booking it once', () => {
 			refusal({ code: 'VALIDATION', reason: 'RECEIPT_STORED' });
 		expect(await book(other)).toMatchObject({ kind: 'refused' });
 		expect(storedDraft('s1', 'o1')).toMatchObject({ stored: true });
+	});
+
+	it('two different ones without an answer: nobody knows which is booked', async () => {
+		answer = () => refusal({ code: 'INTERNAL' });
+		await book(fresh());
+		await book(storedDraft('s1', 'o1')!);
+		expect(storedDraft('s1', 'o1')?.mixed).toBeUndefined();
+		await book(put(storedDraft('s1', 'o1')!, 'Dosen', { quantity: 8 }));
+		expect(storedDraft('s1', 'o1')?.mixed).toBe(true);
+		// The same again changes nothing about that.
+		await book(storedDraft('s1', 'o1')!);
+		expect(storedDraft('s1', 'o1')?.mixed).toBe(true);
+		answer = () => refusal({ code: 'VALIDATION', reason: 'LOCATION_GONE' });
+		await book(storedDraft('s1', 'o1')!);
+		expect(storedDraft('s1', 'o1')?.mixed).toBeUndefined();
 	});
 
 	it('an order asked for before does not bring the old amounts back', async () => {
@@ -577,6 +631,20 @@ describe('a refused line', () => {
 		expect(
 			refusalOfRow(batch, error(reason), 'de').ways[0]!.row.lot.code
 		).toBe('');
+	});
+
+	it('says once that nothing was booked, and what a device needs', () => {
+		const text = (extensions: Partial<GqlError>) =>
+			refusalOfRow(
+				row(fresh(), 'Dosen'),
+				Object.assign(new GqlError('VALIDATION', 'no'), extensions),
+				'de'
+			).text;
+		expect(text({ reason: 'SERIAL_IN_STOCK', codes: ['SN-1'] })).toBe(
+			'Schon im Bestand: SN-1.'
+		);
+		expect(text({ reason: 'WHOLE_NUMBER' })).toContain('ganze Zahl');
+		expect(text({ reason: 'SERIAL_COUNT' })).toContain('Seriennummer');
 	});
 
 	it('a deleted article or place, and what has no words of its own', () => {
