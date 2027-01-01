@@ -240,8 +240,10 @@ export function rowsToCount(
 			),
 		].sort((a, b) => (a ?? '9').localeCompare(b ?? '9'));
 	const keys = new Set([...known, ...typed]);
-	const shown = (r: { expiresOn: string | null; lotDates?: unknown[] }) =>
-		String(r.expiresOn ?? r.lotDates?.[0] ?? '9');
+	const shown = (r: {
+		expiresOn: string | null;
+		lotDates?: (string | null)[];
+	}) => r.expiresOn ?? r.lotDates?.[0] ?? '9';
 	return (
 		[...keys]
 			.map((key) => {
