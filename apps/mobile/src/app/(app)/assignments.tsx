@@ -8,7 +8,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { CloudOff, HandHelping, ScanBarcode } from 'lucide-react-native';
 import { useState } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 import { QueueStatus } from '../../components/booking/QueueStatus';
@@ -47,7 +47,7 @@ function Assignments() {
 	const account = useSession()?.account;
 	const space = useSpace(spaceId).data;
 	const [view, setView] = useState('all');
-	const { data, isError } = useAssignments(spaceId);
+	const { data, isError, isRefetching, refetch } = useAssignments(spaceId);
 	const mine = view === 'mine';
 	const shown =
 		data && mine ? data.filter((a) => a.person.userId === account) : data;
@@ -71,6 +71,12 @@ function Assignments() {
 				data={shown ?? []}
 				keyExtractor={(a) => a.id}
 				contentContainerStyle={{ flexGrow: 1, paddingBottom: 16 }}
+				refreshControl={
+					<RefreshControl
+						refreshing={isRefetching}
+						onRefresh={refetch}
+					/>
+				}
 				ListHeaderComponent={
 					<View className="gap-4 px-4">
 						{isOff(space, 'assignments') && (

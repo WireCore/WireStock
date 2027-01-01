@@ -256,6 +256,18 @@ false)`: at the start, when the app comes to the foreground, when the network
   twice on the list, in stock or handed out are named before sending, as the server
   takes all or none. "Ohne Seriennummer einlagern" books an amount that is marked for
   review. In the scan mode a line waits until each of its pieces has a number.
+- One scan is one number, only typed or pasted text is split. The field is emptied
+  after each enter, also when the number was refused, as a hand scanner types the next
+  one right behind it. A number refused because of the copy starts a sync.
+- The camera for a sheet is a view of its own over the whole screen (`ScanView`):
+  Android draws the preview beyond a frame inside of a sheet. There is one camera at a
+  time, so the page below takes its own away meanwhile.
+- A sheet with `unsaved` asks before back, X or a tap outside closes it.
+- A device that waits for its receipt has the id `pending-<product>/<number>`
+  (`waitingLotId`), as two products can have the same number.
+- After the answer to a return the queue asks for the device in the same step
+  (`deviceNow`), so the copy has it where the server put it. Without an answer to that
+  the return stays in the queue and is sent again, which books it once.
 - Using and moving name the devices (`lotIds`, at most 200), which are ticked
   (`useDevicePick`). Ticks go by the number, so they stay when a receipt that waited is
   sent and the device gets its own id. The queue puts that id in before it sends, and
@@ -263,6 +275,8 @@ false)`: at the start, when the app comes to the foreground, when the network
 - Counting ticks what is there (`DeviceCountSheet`); nothing is ticked before except the
   device that was scanned. Those not ticked are named before they count as missing. One
   that is handed out cannot be counted, one that lies elsewhere can be moved here.
+  Scanning in the sheet adds up. Ticked ones that left the place meanwhile are named and
+  need another press (`lostTicks`), and 0 is never saved without a question.
 - A hand-out has the id of its assignment, so a return can wait behind it. Sending a
   refused hand-out again takes its return along, behind it (`retryAs`). A free name
   that is also the name of a member is asked about, never changed by itself. The

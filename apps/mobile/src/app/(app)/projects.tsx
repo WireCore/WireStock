@@ -8,7 +8,7 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { CloudOff, Hammer } from 'lucide-react-native';
 import { useState } from 'react';
-import { FlatList, View } from 'react-native';
+import { FlatList, RefreshControl, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QueueStatus } from '../../components/booking/QueueStatus';
 import { ModulePage } from '../../components/nav/ModulePage';
@@ -37,7 +37,10 @@ function Projects() {
 	const { bottom } = useSafeAreaInsets();
 	const space = useSpace(spaceId).data;
 	const [search, setSearch] = useState('');
-	const { data, isError } = useProjects(spaceId, useDebounced(search));
+	const { data, isError, isRefetching, refetch } = useProjects(
+		spaceId,
+		useDebounced(search)
+	);
 	return (
 		<View className="flex-1">
 			<PageHeader title={t('project.title')} subtitle={space?.name} />
@@ -57,6 +60,12 @@ function Projects() {
 					flexGrow: 1,
 					paddingBottom: bottom + 16,
 				}}
+				refreshControl={
+					<RefreshControl
+						refreshing={isRefetching}
+						onRefresh={refetch}
+					/>
+				}
 				ListHeaderComponent={
 					<View className="gap-4 px-4">
 						<QueueStatus spaceId={spaceId} />
