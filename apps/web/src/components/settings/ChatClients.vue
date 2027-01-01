@@ -100,7 +100,7 @@
 			!write ||
 			(await confirm({
 				title: t('chatClients.writeTitle', { name }),
-				description: t('chatClients.writeText', { name }),
+				description: t('chatClients.writeText', { name, host: c.host }),
 				status: 'warn',
 				icon: PackagePlus,
 				confirmLabel: t('chatClients.writeConfirm'),

@@ -774,7 +774,7 @@
 		"newHint": "Enter this address as a connector in your chat client.",
 		"address": "Connector address",
 		"calls": "Last calls",
-		"callsHint": "For 30 days. WireStock does not store what was asked when reading, only what was changed or refused.",
+		"callsHint": "The last 20 queries and the last 20 changes, for 30 days. WireStock does not store what was asked when reading, only what was changed or refused.",
 		"noCalls": "No calls yet.",
 		"tool": "Tool",
 		"client": "Client",
@@ -782,7 +782,7 @@
 		"write": "Read and book",
 		"rightOf": "Rights of {name}",
 		"writeTitle": "Let {name} book?",
-		"writeText": "{name} may then receive, use and move goods and put entries on the shopping list in your name, wherever you may do so yourself. {name} is told to ask before every booking; WireStock cannot check that.",
+		"writeText": "The client comes from {host}. {name} may then receive, use and move goods and put entries on the shopping list in your name, wherever you may do so yourself. {name} is told to ask before every booking; WireStock cannot check that.",
 		"writeConfirm": "Allow booking",
 		"what": "What",
 		"done": {
@@ -796,7 +796,7 @@
 		"refused": {
 			"READ_ONLY": "Refused, may only read",
 			"REFUSED": "Refused",
-			"FAILED": "Failed"
+			"FAILED": "Error, possibly done all the same"
 		},
 		"kinds": {
 			"receive": "receiving",

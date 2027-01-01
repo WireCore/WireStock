@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils';
 import { VueQueryPlugin } from '@tanstack/vue-query';
 import { beforeEach, expect, it, vi } from 'vitest';
+import { confirm } from '@wirecore/wirelayer-vue';
 import { i18n } from '../../i18n';
 import ChatClients from './ChatClients.vue';
 
@@ -144,6 +145,22 @@ it('lets a client book only after a question, and ends it without one', async ()
 	]);
 });
 
+it('names the checked host before a client may book', async () => {
+	// Any client can call itself Claude.
+	answer = {
+		...connected,
+		clients: [
+			{ ...connected.clients[0], host: 'evil.example', write: false },
+		],
+	};
+	const wrapper = await mountList();
+	await rightOf(wrapper, 'c1').setValue('write');
+	await flushPromises();
+	expect(vi.mocked(confirm).mock.lastCall![0].description).toContain(
+		'evil.example'
+	);
+});
+
 it('offers no booking where the instance does not allow it', async () => {
 	answer = { ...connected, canWrite: false };
 	const wrapper = await mountList();
@@ -211,7 +228,7 @@ it('says what was booked, what was refused, and nothing about reading', async ()
 		'Repeated, booked only once: 2 liters <b>Milk</b> used, Fridge',
 		'Refused: use, 99 Milk',
 		'Refused, may only read',
-		'Failed',
+		'Error, possibly done all the same',
 		'4 liters Milk on the shopping list',
 		'Was on the shopping list already: Salt',
 		'–',

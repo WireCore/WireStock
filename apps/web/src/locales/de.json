@@ -774,7 +774,7 @@
 		"newHint": "Trage diese Adresse in deinem Chat-Client als Connector ein.",
 		"address": "Connector-Adresse",
 		"calls": "Letzte Aufrufe",
-		"callsHint": "30 Tage lang. Was beim Lesen gefragt wurde, speichert WireStock nicht, nur was geändert oder abgelehnt wurde.",
+		"callsHint": "Die letzten 20 Abfragen und die letzten 20 Änderungen, 30 Tage lang. Was beim Lesen gefragt wurde, speichert WireStock nicht, nur was geändert oder abgelehnt wurde.",
 		"noCalls": "Noch keine Aufrufe.",
 		"tool": "Werkzeug",
 		"client": "Client",
@@ -782,7 +782,7 @@
 		"write": "Lesen und buchen",
 		"rightOf": "Rechte von {name}",
 		"writeTitle": "{name} buchen lassen?",
-		"writeText": "{name} darf dann in deinem Namen einlagern, verbrauchen, umlagern und Einträge auf die Einkaufsliste setzen, überall wo du es selbst darfst. {name} soll vor jeder Buchung nachfragen; prüfen kann WireStock das nicht.",
+		"writeText": "Der Client kommt von {host}. {name} darf dann in deinem Namen einlagern, verbrauchen, umlagern und Einträge auf die Einkaufsliste setzen, überall wo du es selbst darfst. {name} soll vor jeder Buchung nachfragen; prüfen kann WireStock das nicht.",
 		"writeConfirm": "Buchen erlauben",
 		"what": "Was",
 		"done": {
@@ -796,7 +796,7 @@
 		"refused": {
 			"READ_ONLY": "Abgelehnt, darf nur lesen",
 			"REFUSED": "Abgelehnt",
-			"FAILED": "Fehlgeschlagen"
+			"FAILED": "Fehler, vielleicht trotzdem ausgeführt"
 		},
 		"kinds": {
 			"receive": "Zugang",
