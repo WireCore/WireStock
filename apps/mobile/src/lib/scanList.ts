@@ -5,6 +5,7 @@ import { GqlError, gqlWithin } from './api';
 import { scanKey } from './auth';
 import { bookAll, inDays, readAmount, unitsOf } from './booking';
 import { copyProduct, readableCopy } from './copy';
+import { addSerials } from './devices';
 import {
 	readIn,
 	readingNotice,
@@ -14,6 +15,7 @@ import {
 	type Notice,
 	type Source,
 } from './labels';
+import { asksSerials } from './lots';
 import { placesNow } from './places';
 import { keptProductDocument, productDocument } from './productEdit';
 import { LOOKUP_MS } from './products';
@@ -44,6 +46,9 @@ export type ScanLine = {
 	/// The batch. A scan does not count on a line with one: the next pack may be
 	/// of another.
 	lotCode?: string;
+	/// Of a product with serial numbers: those entered so far, one for each piece.
+	/// Without the list it goes without numbers.
+	serials?: string[];
 	/// The unit the amount was counted in, when the product has another one since:
 	/// a person has to look at the amount.
 	changedFrom?: string;
@@ -147,7 +152,10 @@ export function changeLine(
 	spaceId: string,
 	id: string,
 	next: Partial<
-		Pick<ScanLine, 'quantity' | 'unit' | 'expiresOn' | 'lotCode'>
+		Pick<
+			ScanLine,
+			'quantity' | 'unit' | 'expiresOn' | 'lotCode' | 'serials'
+		>
 	>,
 	seen?: number
 ) {
@@ -186,12 +194,19 @@ export const step = (quantity: number, by: 1 | -1): number => {
 const bestBefore = ({ shelfLifeDays }: ScanProduct) =>
 	shelfLifeDays == null ? null : inDays(shelfLifeDays);
 
+/// An empty list where the numbers are asked for.
+const serialsFor = (
+	space: { modules: string[] } | undefined,
+	p: ScanProduct
+) => (asksSerials(space, p) ? { serials: [] } : {});
+
 /// Gives an unknown code its product, in the unit the code stands for.
 export function nameLine(
 	spaceId: string,
 	id: string,
 	product: ScanProduct & { codes?: string[] },
-	unit?: Unit
+	unit?: Unit,
+	space?: { modules: string[] }
 ) {
 	const list = scanList(spaceId);
 	save(spaceId, {
@@ -209,6 +224,7 @@ export function nameLine(
 								: l.code,
 						suggestion: undefined,
 						expiresOn: bestBefore(product),
+						...serialsFor(space, product),
 					}
 				: l
 		),
@@ -237,6 +253,7 @@ function count(
 
 const countProduct = (
 	spaceId: string,
+	space: Space,
 	product: ScanProduct,
 	unit: Unit | undefined,
 	code: string | null
@@ -247,8 +264,57 @@ const countProduct = (
 			l.product?.id === product.id &&
 			l.unit?.id === unit?.id &&
 			!l.lotCode,
-		{ code, product, unit, expiresOn: bestBefore(product) }
+		{
+			code,
+			product,
+			unit,
+			expiresOn: bestBefore(product),
+			...serialsFor(space, product),
+		}
 	);
+
+/// The number of a device. One that is here or out is no receipt; one that is
+/// gone comes in again, for a piece that has no number yet or as one more.
+function countDevice(
+	spaceId: string,
+	{ device, status, product }: Extract<Resolved, { kind: 'device' }>
+): ScanOutcome {
+	const { id, code } = device;
+	if (status !== 'gone')
+		return notice({
+			text: t(
+				status === 'available'
+					? 'scanMode.inStock'
+					: status === 'issued'
+						? 'scanMode.issued'
+						: 'refused.serialElsewhere',
+				{ code, codes: code }
+			),
+			device: id,
+		});
+	const list = scanList(spaceId);
+	const known = list.lines.find(
+		(l) => l.product?.id === product.id && l.serials && !l.unit && !l.gone
+	);
+	const { list: serials, problem } = addSerials(known?.serials ?? [], code);
+	if (problem) return notice({ text: problem });
+	const line: ScanLine = {
+		id: newMovementId(),
+		code: null,
+		product,
+		expiresOn: bestBefore(product),
+		...known,
+		serials,
+		quantity: Math.max(serials.length, known?.quantity ?? 0),
+	};
+	save(spaceId, {
+		...list,
+		lines: known
+			? list.lines.map((l) => (l === known ? line : l))
+			: [line, ...list.lines],
+	});
+	return { kind: 'counted', line };
+}
 
 export type ScanOutcome =
 	| { kind: 'counted'; line: ScanLine }
@@ -292,6 +358,7 @@ export async function labelProduct(
 
 async function scanLabel(
 	spaceId: string,
+	space: Space,
 	label: Parameters<typeof resolveLabel>[1],
 	online: boolean,
 	mine: () => boolean
@@ -318,7 +385,13 @@ async function scanLabel(
 		? found
 		: {
 				kind: 'counted',
-				line: countProduct(spaceId, found.product, undefined, null),
+				line: countProduct(
+					spaceId,
+					space,
+					found.product,
+					undefined,
+					null
+				),
 			};
 }
 
@@ -340,16 +413,18 @@ export async function nameIfKnown(
 	const owner = scanKey();
 	const found = await resolveCode(spaceId, code, online).catch(() => null);
 	if (found?.kind === 'product' && owner && scanKey() === owner)
-		nameLine(spaceId, id, found.product, unitIn(space, found));
+		nameLine(spaceId, id, found.product, unitIn(space, found), space);
 }
 
 async function scanCode(
 	spaceId: string,
 	space: Space,
-	code: string,
+	raw: string,
 	online: boolean,
 	mine: () => boolean
 ): Promise<ScanOutcome | null> {
+	// As the server stores it; a serial number keeps its spaces.
+	const code = raw.replace(/\s+/g, '');
 	const same = (l: ScanLine) => l.code === code && !l.gone;
 	const has = (l: ScanLine) => same(l) && !l.lotCode;
 	const list = scanList(spaceId).lines;
@@ -366,18 +441,19 @@ async function scanCode(
 			}),
 		};
 	}
-	const found = await resolveCode(spaceId, code, online);
+	const found = await resolveCode(spaceId, raw, online);
 	if (!mine()) return null;
+	if (found.kind === 'device') return countDevice(spaceId, found);
 	if (found.kind === 'product') {
 		const { product } = found;
 		const unit = unitIn(space, found);
 		const unnamed = scanList(spaceId).lines.find(has);
 		// Somebody created it meanwhile.
 		if (unnamed && !unnamed.product)
-			nameLine(spaceId, unnamed.id, product, unit);
+			nameLine(spaceId, unnamed.id, product, unit, space);
 		return {
 			kind: 'counted',
-			line: countProduct(spaceId, product, unit, code),
+			line: countProduct(spaceId, space, product, unit, code),
 		};
 	}
 	// One without a name yet goes on counting, whatever the lookup says now.
@@ -424,11 +500,9 @@ export async function scanInto(
 	const reading = readIn(spaceId, content, source);
 	try {
 		if (reading.kind === 'label')
-			return await scanLabel(spaceId, reading.label, online, mine);
+			return await scanLabel(spaceId, space, reading.label, online, mine);
 		if (reading.kind !== 'code') return notice(readingNotice(reading));
-		// As the server stores it.
-		const code = reading.code.replace(/\s+/g, '');
-		return await scanCode(spaceId, space, code, online, mine);
+		return await scanCode(spaceId, space, reading.code, online, mine);
 	} catch (error) {
 		return notice({ text: errorText(error) });
 	}
@@ -510,11 +584,20 @@ export async function checkLines(
 		save(spaceId, { ...list, lines });
 }
 
+/// The pieces of a line in the base unit: each wants a serial number.
+export const piecesOf = ({ quantity, unit }: ScanLine): number =>
+	readAmount(quantity, unit)?.base ?? 0;
+
+/// Whether numbers are missing, or there are more than pieces.
+export const wantsSerials = (line: ScanLine): boolean =>
+	!!line.serials && line.serials.length !== piecesOf(line);
+
 /// Whether a line can be booked.
 export const isReady = (line: ScanLine): boolean =>
 	!!line.product &&
 	!line.gone &&
 	!line.changedFrom &&
+	!wantsSerials(line) &&
 	!!readAmount(line.quantity, line.unit);
 
 /// Queues the lines on their way, all or none. Done again it is the same
@@ -529,8 +612,16 @@ function finish(spaceId: string, locale: string) {
 			type: 'receive' as const,
 			product: line.product!,
 			location: outgoing.place,
-			quantity: readAmount(line.quantity, line.unit)!.quantity,
-			unit: line.unit,
+			...(line.serials
+				? {
+						serials: line.serials,
+						quantity: String(line.serials.length),
+					}
+				: {
+						quantity: readAmount(line.quantity, line.unit)!
+							.quantity,
+						unit: line.unit,
+					}),
 			expiresOn: line.expiresOn,
 			lotCode: line.lotCode,
 		})),

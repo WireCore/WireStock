@@ -44,25 +44,34 @@ type Input = {
 	openedOn?: string;
 	lotCode?: string;
 	lotId?: string;
+	lotCodes?: string[];
+	lotIds?: string[];
 };
+/// `lotCode`: of a receipt; `serial`: it is a serial number.
+type Change = StockChange & { lotCode?: string; serial?: true };
 
-/// The receipts with their batches: the known one, else one that only waits here.
-function withLots(
-	spaceId: string,
-	changes: (StockChange & { lotCode?: string })[]
-): StockChange[] {
-	const coded = changes.filter((c) => c.lotCode);
+/// The changes with their batches and devices: the known one, else one that only
+/// waits here.
+function withLots(spaceId: string, changes: Change[]): StockChange[] {
+	const codeOf = (c: Change) =>
+		c.lotCode ??
+		(c.lotId?.startsWith(NEW) ? c.lotId.slice(NEW.length) : undefined);
+	const coded = changes.filter((c) => codeOf(c) !== undefined);
 	if (!coded.length) return changes;
 	const find = lotFinder(
 		spaceId,
 		coded.map((c) => c.product.id)
 	);
 	return changes.map((c) => {
-		if (!c.lotCode) return c;
-		const { id, ...lot } = find(c.product.id, c.lotCode) ?? {
+		const code = codeOf(c);
+		if (code === undefined) return c;
+		const known = find(c.product.id, code);
+		// Its receipt was sent since, or it still waits.
+		if (!c.lotCode) return known ? { ...c, lotId: known.id } : c;
+		const { id, ...lot } = known ?? {
 			id: waitingLotId(c.lotCode),
 			code: c.lotCode,
-			kind: 'batch' as const,
+			kind: c.serial ? ('serial' as const) : ('batch' as const),
 			expiresOn: c.expiresOn ?? null,
 		};
 		return { ...c, lotId: id, lot };
@@ -72,29 +81,51 @@ function withLots(
 /// A row only a waiting booking made; the server does not know it yet.
 export const isNew = (row: { id: string }) => row.id.startsWith(NEW);
 
-/// The change of the stock an entry stands for; null when it has none, or
-/// nothing is known about its product or place.
-function changeOf(
-	entry: QueueEntry
-): (StockChange & { lotCode?: string }) | null {
+/// What an entry changes of the stock, each device for itself; empty when it
+/// changes nothing, or nothing is known about its product or place.
+function changesOf(entry: QueueEntry): Change[] {
+	const { id, mutation } = entry;
+	if (mutation === 'issueDevice' || mutation === 'returnDevice') {
+		const { product, location, lot, devices } = entry.names!;
+		return devices!.map((d) => ({
+			id,
+			// Out of its row, or into one.
+			type: mutation === 'issueDevice' ? 'consume' : 'receive',
+			product,
+			location,
+			lotId: d.id,
+			lot,
+			quantity: '1',
+		}));
+	}
 	const variables = entry.variables.input as
 		(Input & { receive?: Omit<Input, 'type'> }) | undefined;
 	const input: Input | undefined =
-		entry.mutation === 'book'
+		mutation === 'book'
 			? variables
-			: entry.mutation === 'checkShopping' && variables?.receive
+			: mutation === 'checkShopping' && variables?.receive
 				? { ...variables.receive, type: 'receive' }
 				: undefined;
-	if (!input) return null;
+	if (!input) return [];
 	const names = entry.names ?? namesOf(entry.spaceId, input);
-	if (!names) return null;
-	const { quantity, unitFactor } = input;
-	return {
-		...input,
-		...names,
-		id: entry.id,
-		...(quantity && { quantity: String(inBase(quantity, unitFactor)) }),
-	};
+	if (!names) return [];
+	const { quantity, unitFactor, lotCodes, lotIds, ...rest } = input;
+	const change = { ...rest, ...names, id };
+	if (lotCodes)
+		return lotCodes.map((lotCode) => ({
+			...change,
+			lotCode,
+			serial: true,
+			quantity: '1',
+		}));
+	if (lotIds)
+		return lotIds.map((lotId) => ({ ...change, lotId, quantity: '1' }));
+	return [
+		{
+			...change,
+			...(quantity && { quantity: String(inBase(quantity, unitFactor)) }),
+		},
+	];
 }
 
 /// The names of an entry that an app before 0.3 stored without them.
@@ -120,8 +151,7 @@ export function withWaiting(
 ): Row[] {
 	const changes = queue.pending
 		.filter((e) => e.spaceId === spaceId && isMine(e))
-		.map(changeOf)
-		.filter((c) => c !== null);
+		.flatMap(changesOf);
 	const booked = changes.length
 		? inOrder(applyBookings(rows, withLots(spaceId, changes)))
 		: rows;

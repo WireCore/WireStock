@@ -22,6 +22,8 @@ type Product = {
 };
 /// What is said of a batch or device.
 export type LotName = Pick<CopyLot, 'kind' | 'code' | 'expiresOn'>;
+/// A device by the id of its number.
+export type Device = { id: string; code: string };
 /// What a booking says of its project.
 export type ProjectName = { id: string; name: string; number: string | null };
 
@@ -68,6 +70,10 @@ export type Booking = {
 	lotId?: string;
 	/// What is known of that batch.
 	lot?: LotName | null;
+	/// For consume and move exactly these devices; the quantity is their number.
+	devices?: Device[];
+	/// Only for receive: a serial number for each piece.
+	serials?: string[];
 	/// What is taken is for it, what is received comes back from it.
 	project?: ProjectName;
 	/// Of what comes back: where it was taken from.
@@ -192,6 +198,8 @@ export function bookingInput(b: Booking, occurredAt: string) {
 				}),
 		...(b.lotCode && { lotCode: b.lotCode }),
 		...(b.lotId && { lotId: b.lotId }),
+		...(b.devices && { lotIds: b.devices.map((d) => d.id) }),
+		...(b.serials?.length && { lotCodes: b.serials }),
 		...(b.project && { projectId: b.project.id }),
 		...(b.takenFromSpaceId && { takenFromSpaceId: b.takenFromSpaceId }),
 		occurredAt,
@@ -291,14 +299,15 @@ function sources(rows: Row[], b: StockChange): Row[] {
 	const here = inTakingOrder(
 		rows.filter(
 			(r) =>
-				r.product.id === b.product.id && r.location.id === b.location.id
+				r.product.id === b.product.id &&
+				r.location.id === b.location.id &&
+				// Before sorting: there may be thousands of devices.
+				(b.stockItemId || !b.lotId || r.lotId === b.lotId)
 		)
 	);
 	if (!b.stockItemId)
 		return here.filter(
-			(r) =>
-				(!b.expiresOn || day(expiryOf(r)) === day(b.expiresOn)) &&
-				(!b.lotId || r.lotId === b.lotId)
+			(r) => !b.expiresOn || day(expiryOf(r)) === day(b.expiresOn)
 		);
 	// A row that was used up is not listed, one booked in since is the same.
 	const named =
@@ -473,6 +482,7 @@ function entryOf(b: Booking, occurredAt: string, locale: string): NewEntry {
 			location: b.location,
 			toLocation: b.toLocation,
 			...(b.lot && { lot: b.lot }),
+			...(b.devices && { devices: b.devices }),
 			...(b.project && { project: b.project }),
 			...(b.row && {
 				row: {

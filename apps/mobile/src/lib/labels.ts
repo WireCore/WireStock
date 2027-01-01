@@ -11,6 +11,7 @@ import {
 	readableCopy,
 } from './copy';
 import { syncSpace } from './copySync';
+import { findDevice } from './devices';
 import { LOOKUP_MS } from './products';
 import { queryClient } from './queryClient';
 
@@ -81,18 +82,47 @@ export function readScan(
 		: { kind: 'code', code: text };
 }
 
-/// `readScan`, but a text that is stored as the code of a product is that code.
+/// `readScan`, but a text that is stored as the code of a product or device is
+/// that code.
 export function readIn(spaceId: string, raw: string, source: Source): Reading {
 	const reading = readScan(raw, source);
 	return reading.kind === 'other' &&
 		readableCopy(spaceId) &&
-		copyCode(spaceId, raw)
+		(copyCode(spaceId, raw) || findDevice(spaceId, raw))
 		? { kind: 'code', code: raw.trim() }
 		: reading;
 }
 
+/// A scan for the list of serial numbers of a receipt: the code of the article,
+/// which is on the same box, and our own labels are none.
+export function readSerial(
+	spaceId: string,
+	raw: string,
+	source: Source
+): { code: string; problem?: undefined } | { problem: string } {
+	const { kind } = readScan(raw, source);
+	if (kind === 'label' || kind === 'foreign')
+		return { problem: t('serials.label') };
+	const code = raw.trim();
+	const known = readableCopy(spaceId) && copyCode(spaceId, code);
+	return known
+		? {
+				problem: t('serials.productCode', {
+					code,
+					name: known.product.name,
+				}),
+			}
+		: { code };
+}
+
 /// A message about a scan; `text` is ready to show.
-export type Notice = { title?: TextKey; text: string; toStock?: true };
+/// `device`: the one it is about, to be opened.
+export type Notice = {
+	title?: TextKey;
+	text: string;
+	toStock?: true;
+	device?: string;
+};
 
 /// What to say about a scan that is neither a code nor a label of this server.
 export const readingNotice = (

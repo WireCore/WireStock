@@ -37,6 +37,7 @@ export const PERSISTED = new Set([
 	'space',
 	'shopping',
 	'settings',
+	'assignees',
 ]);
 
 /// Whether a query is kept on the device.

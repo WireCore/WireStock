@@ -47,12 +47,20 @@ export function rowText(
 }
 
 /// Whether a receipt asks for a batch, and a withdrawal for which one.
-/// shortcut: devices are booked as before 0.4, without their numbers, until they
-/// have pages in the app.
 export const asksLot = (
 	space: { modules: string[] } | null | undefined,
 	product: Tracked
 ) => !!space?.modules.includes('batches') && product.tracking === 'batch';
+
+/// Serial numbers as people list them: SN-2 before SN-10.
+export const byCode = (a: { code: string }, b: { code: string }) =>
+	a.code.localeCompare(b.code, undefined, { numeric: true });
+
+/// Whether a receipt asks for a serial number for each piece.
+export const asksSerials = (
+	space: { modules: string[] } | null | undefined,
+	product: Tracked
+) => !!space?.modules.includes('serials') && product.tracking === 'serial';
 
 /// What was typed about the batch of a receipt. `before`: the date the field had
 /// until a known batch brought its own.

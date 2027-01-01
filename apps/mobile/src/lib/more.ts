@@ -1,7 +1,14 @@
-import { ClipboardList, Hammer, type LucideIcon } from 'lucide-react-native';
+import {
+	ClipboardList,
+	Hammer,
+	HandHelping,
+	type LucideIcon,
+} from 'lucide-react-native';
 import { t, type TextKey } from '../i18n';
 import { useOpenCounts } from './counts';
+import { overdueDays, useAssignments } from './devices';
 import { useProjects } from './projects';
+import { useSpace } from './spaces';
 
 /// A page of a module under „Mehr“.
 export type MoreEntry = {
@@ -9,7 +16,7 @@ export type MoreEntry = {
 	label: TextKey;
 	icon: LucideIcon;
 	/// Opened with the `spaceId`.
-	pathname: '/counts' | '/projects';
+	pathname: '/counts' | '/projects' | '/assignments';
 	/// A hook: the short state below the name, undefined while nothing is to be
 	/// told or known.
 	useStatus: (spaceId: string) => string | undefined;
@@ -50,6 +57,24 @@ export const MORE: readonly MoreEntry[] = [
 				: t('more.runningMany', { count: String(running) });
 		},
 	},
+	{
+		module: 'assignments',
+		label: 'out.title',
+		icon: HandHelping,
+		pathname: '/assignments',
+		useStatus: (spaceId) => {
+			const out = useAssignments(spaceId).data;
+			const timeZone = useSpace(spaceId).data?.timezone;
+			if (!out) return undefined;
+			if (!out.length) return t('out.none');
+			const overdue = out.filter(
+				(a) => overdueDays(a.dueOn, timeZone) > 0
+			).length;
+			return overdue
+				? t('out.overdue', { count: String(overdue) })
+				: t('out.count', { count: String(out.length) });
+		},
+	},
 ];
 
 /// Whether a module is switched off in a space; not while that is not known.
@@ -61,13 +86,25 @@ export const isOff = (
 
 /// What „Mehr“ lists in a space; without any the tab is not shown. A private
 /// space with stock counts alone looks as it always did: they are opened from
-/// the stock.
+/// the stock. `out`: devices are handed out, which come back also with the module
+/// off.
 export function moreEntries(
-	space: { mode: string; modules: string[] } | null | undefined
+	space: { mode: string; modules: string[] } | null | undefined,
+	out = false
 ): MoreEntry[] {
-	const entries = MORE.filter((e) => space?.modules.includes(e.module));
+	const entries = MORE.filter(
+		(e) =>
+			space?.modules.includes(e.module) ||
+			(out && e.module === 'assignments')
+	);
 	return space?.mode === 'household' &&
 		entries.every((e) => e.module === 'inventory')
 		? []
 		: entries;
+}
+
+/// `moreEntries` for screens.
+export function useMoreEntries(spaceId: string): MoreEntry[] {
+	const space = useSpace(spaceId).data;
+	return moreEntries(space, !!useAssignments(spaceId).data?.length);
 }

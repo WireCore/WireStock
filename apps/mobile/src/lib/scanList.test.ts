@@ -10,6 +10,7 @@ import {
 	changeLine,
 	checkLines,
 	finishBookings,
+	isReady,
 	nameIfKnown,
 	nameLine,
 	removeLine,
@@ -605,4 +606,109 @@ it('a line with a batch takes no further scans, the next pack may be of another'
 		.slice(-3)
 		.map((e) => (e.variables.input as { lotCode?: string }).lotCode);
 	expect(sent).toEqual([undefined, 'L2', 'L1']);
+});
+
+describe('devices', () => {
+	const drill = {
+		...milk,
+		id: 'p3',
+		name: 'Bohrmaschine',
+		baseUnit: 'Stück',
+		codes: ['33'],
+		units: [],
+		labelCode: null,
+		shelfLifeDays: null,
+		tracking: 'serial' as const,
+	};
+	const serial = { ...space, modules: ['serials'] };
+	const number = (id: string, code: string) => ({
+		id,
+		productId: 'p3',
+		kind: 'serial' as const,
+		code,
+		expiresOn: null,
+	});
+	const scan = (content: string, online = false) =>
+		scanInto('s1', serial, content, online, 'qr');
+	const [line] = [() => scanList('s1').lines[0]!];
+	beforeEach(() => {
+		keep({
+			products: [drill],
+			lots: [number('d1', 'SN 1'), number('d2', 'SN-2')],
+			stockItems: [
+				{
+					id: 'r1',
+					expiresOn: null,
+					openedOn: null,
+					quantity: '1',
+					needsReview: false,
+					updatedAt: '2031-01-10T08:00:00.000Z',
+					lotId: 'd1',
+					product: { id: 'p3' },
+					location: { id: 'l1' },
+				},
+			],
+		});
+		setScanPlace('s1', shelf);
+	});
+
+	it('wants a number for each scanned piece before it is booked', async () => {
+		await scan('33');
+		await scan('33');
+		expect(line()).toMatchObject({ quantity: 2, serials: [] });
+		expect(await book()).toBe(0);
+		changeLine('s1', line().id, { serials: ['A'] }, 2);
+		expect(isReady(line())).toBe(false);
+		changeLine('s1', line().id, { serials: ['A', 'B'] }, 2);
+		expect(await book()).toBe(1);
+		expect(queueState().pending.at(-1)!.variables.input).toMatchObject({
+			lotCodes: ['A', 'B'],
+			quantity: '2',
+		});
+	});
+
+	it('or goes without numbers when somebody says so', async () => {
+		await scan('33');
+		changeLine('s1', line().id, { serials: undefined }, 1);
+		expect(await book()).toBe(1);
+		expect(queueState().pending.at(-1)!.variables.input).not.toHaveProperty(
+			'lotCodes'
+		);
+	});
+
+	it('with the module off it is an amount as before', async () => {
+		await scanInto('s1', space, '33', false, 'qr');
+		expect(line().serials).toBeUndefined();
+		expect(isReady(line())).toBe(true);
+	});
+
+	it('the number of a device that is here is no receipt, it leads to the device', async () => {
+		expect(await scan('SN 1')).toMatchObject({
+			kind: 'notice',
+			notice: {
+				device: 'd1',
+				text: expect.stringContaining('SN 1') as string,
+			},
+		});
+		expect(scanList('s1').lines).toEqual([]);
+	});
+
+	it('that of one that is gone comes in again under its number, once', async () => {
+		await scan('sn-2');
+		expect(line()).toMatchObject({
+			product: { id: 'p3' },
+			quantity: 1,
+			serials: ['SN-2'],
+		});
+		expect(await scan('SN-2')).toMatchObject({ kind: 'notice' });
+		expect(line().serials).toEqual(['SN-2']);
+		// It fills a piece that was scanned by the code of the product.
+		keep({ lots: [number('d4', 'SN-4')] });
+		await scan('33');
+		await scan('SN-4');
+		expect(line()).toMatchObject({
+			quantity: 2,
+			serials: ['SN-2', 'SN-4'],
+		});
+	});
 });

@@ -6,7 +6,7 @@ import {
 	type SQLiteDatabase,
 } from 'expo-sqlite';
 import { useSyncExternalStore } from 'react';
-import type { Row } from './booking';
+import type { ProjectName, Row } from './booking';
 import { serverUrl } from './config';
 import type { CountSession } from './countData';
 import type { Changes } from './copySync';
@@ -21,7 +21,7 @@ const DIRECTORY = process.env.EXPO_OS === 'ios' ? Paths.cache.uri : undefined;
 export const THUMBS = new Directory(Paths.cache, 'thumbs');
 
 /// Another version drops the copy and loads it again: raise it with SCHEMA.
-const VERSION = 4;
+const VERSION = 5;
 // Amounts are TEXT, as the API sends them. `search` and `codes` are folded;
 // `counts`, `modules`, `customFields`, `choices` and `categories` are JSON.
 // No prices: whoever finds the phone would read them.
@@ -84,6 +84,7 @@ CREATE TABLE project (
 CREATE TABLE assignment (
 	spaceId TEXT, id TEXT, lotId TEXT, userId TEXT, personName TEXT,
 	dueOn TEXT, note TEXT, projectId TEXT, issuedAt TEXT, fromId TEXT,
+	updatedAt TEXT,
 	PRIMARY KEY (spaceId, id)
 ) WITHOUT ROWID;
 CREATE TABLE thumb (url TEXT PRIMARY KEY, bytes INTEGER, at INTEGER);
@@ -175,6 +176,7 @@ const COLUMNS = {
 		'projectId',
 		'issuedAt',
 		'fromId',
+		'updatedAt',
 	],
 };
 type Table = keyof typeof COLUMNS;
@@ -191,7 +193,19 @@ export type CopyLot = Changes['lots'][number] & {
 	status: 'available' | 'issued' | 'gone';
 };
 export type CopyProject = Changes['projects'][number];
-export type CopyAssignment = Changes['assignments'][number];
+/// A device that is out.
+export type CopyAssignment = {
+	id: string;
+	lot: { id: string; code: string; expiresOn: string | null };
+	product: Row['product'];
+	person: Changes['assignments'][number]['person'];
+	dueOn: string | null;
+	note: string | null;
+	project: ProjectName | null;
+	issuedAt: string;
+	/// Where it lay.
+	from: Row['location'] | null;
+};
 export type CustomField = Changes['customFields'][number];
 /// What `writeRows` takes: a page of `changes`, or parts of one.
 export type CopyRows = Partial<
@@ -472,12 +486,16 @@ function put(
 }
 
 const IDS = 'IN (SELECT value FROM json_each(?))';
+/// The `updatedAt` of a device that is back: it never goes out again under this
+/// id, whatever an older answer says.
+const RETURNED = '9999';
+const OUT = `updatedAt <> '${RETURNED}'`;
 
 /// The rows that are not older than the stored ones: an answer that was on its
 /// way for longer must not undo a newer one.
 function current<T extends object>(
 	file: SQLiteDatabase,
-	table: 'product' | 'stock' | 'setting',
+	table: 'product' | 'stock' | 'setting' | 'assignment',
 	column: 'revision' | 'updatedAt',
 	spaceId: string,
 	rows: T[],
@@ -528,13 +546,17 @@ function write(file: SQLiteDatabase, spaceId: string, rows: CopyRows) {
 	for (const [table, gone] of [
 		['field', rows.deletedCustomFieldIds],
 		['project', rows.deletedProjectIds],
-		['assignment', rows.returnedAssignmentIds],
 	] as const)
 		file.runSync(
 			`DELETE FROM ${table} WHERE spaceId = ? AND id ${IDS}`,
 			spaceId,
 			JSON.stringify(gone ?? [])
 		);
+	file.runSync(
+		`UPDATE assignment SET updatedAt = '${RETURNED}' WHERE spaceId = ? AND id ${IDS}`,
+		spaceId,
+		JSON.stringify(rows.returnedAssignmentIds ?? [])
+	);
 
 	const products = current(
 		file,
@@ -643,7 +665,14 @@ function write(file: SQLiteDatabase, spaceId: string, rows: CopyRows) {
 		file,
 		'assignment',
 		spaceId,
-		(rows.assignments ?? []).map((a) => ({
+		current(
+			file,
+			'assignment',
+			'updatedAt',
+			spaceId,
+			rows.assignments ?? [],
+			(a) => a.id
+		).map((a) => ({
 			...a,
 			lotId: a.lot.id,
 			userId: a.person.userId,
@@ -656,7 +685,7 @@ function write(file: SQLiteDatabase, spaceId: string, rows: CopyRows) {
 	file.runSync(
 		`DELETE FROM project WHERE spaceId = ?1 AND status = 'closed'
 			AND id NOT IN (SELECT projectId FROM assignment
-				WHERE spaceId = ?1 AND projectId IS NOT NULL)`,
+				WHERE spaceId = ?1 AND projectId IS NOT NULL AND ${OUT})`,
 		spaceId
 	);
 }
@@ -689,6 +718,10 @@ export function writePages(
 		// Until now `writeRows` kept them, see there.
 		file.runSync(
 			`DELETE FROM stock AS s WHERE spaceId = ? AND NOT ${NOT_ZERO}`,
+			spaceId
+		);
+		file.runSync(
+			`DELETE FROM assignment WHERE spaceId = ? AND NOT ${OUT}`,
 			spaceId
 		);
 		file.runSync(
@@ -738,8 +771,8 @@ let answers = 0;
 export const answerCount = () => answers;
 
 /// Writes rows of another answer than a sync's (a booking, a new product) into
-/// the copy of a kept space. Rows at 0 stay until the next page, so a page that
-/// was asked for before cannot bring them back.
+/// the copy of a kept space. Rows at 0 and devices that came back stay until the
+/// next page, so a page that was asked for before cannot bring them back.
 export function writeRows(spaceId: string, rows: CopyRows): void {
 	const copy = spaces.get(spaceId);
 	if (!db || !copy) return;
@@ -987,27 +1020,31 @@ export function lotFinder(spaceId: string, productIds: string[]) {
 /// The batches and devices of a space or product, or those with a code, by code.
 export const copyLots = (
 	spaceId: string,
-	{ productId, code }: { productId?: string; code?: string } = {}
+	{
+		productId,
+		code,
+		id,
+	}: { productId?: string; code?: string; id?: string } = {}
 ): CopyLot[] => {
 	const ids =
 		code === undefined
-			? null
+			? id && [id]
 			: lotNames(spaceId, productId ? [productId] : undefined)
 					.filter((l) => foldCode(l.code) === foldCode(code))
 					.map((l) => l.id);
 	return all<CopyLot>(
 		`SELECT id, productId, kind, code, expiresOn, CASE
+			WHEN id IN (SELECT lotId FROM assignment
+				WHERE spaceId = ?1 AND ${OUT}) THEN 'issued'
 			WHEN id IN (SELECT lotId FROM stock s
 				WHERE spaceId = ?1 AND CAST(quantity AS REAL) > 0) THEN 'available'
-			WHEN id IN (SELECT lotId FROM assignment
-				WHERE spaceId = ?1) THEN 'issued'
 			ELSE 'gone' END AS status
 		FROM lot WHERE spaceId = ?1
 			AND (?2 IS NULL OR productId = ?2) AND (?3 IS NULL OR id ${IDS.replace('?', '?3')})
 		ORDER BY code, id`,
 		spaceId,
 		productId ?? null,
-		ids && JSON.stringify(ids)
+		ids ? JSON.stringify(ids) : null
 	);
 };
 
@@ -1046,25 +1083,54 @@ export const copyAssignments = (spaceId: string): CopyAssignment[] =>
 	all<{
 		id: string;
 		lotId: string;
+		code: string;
+		expiresOn: string | null;
+		productId: string;
+		name: string;
+		baseUnit: string;
+		imageUrl: string | null;
+		tracking: CopyProduct['tracking'];
 		userId: string | null;
 		personName: string;
 		dueOn: string | null;
 		note: string | null;
 		projectId: string | null;
+		project: string;
+		number: string | null;
 		issuedAt: string;
 		fromId: string | null;
+		location: string;
 	}>(
-		`SELECT id, lotId, userId, personName, dueOn, note, projectId, issuedAt,
-			fromId
-		FROM assignment WHERE spaceId = ?
-		ORDER BY dueOn IS NULL, dueOn, issuedAt, id`,
+		`SELECT a.id, a.lotId, b.code, b.expiresOn, p.id AS productId, p.name,
+			p.baseUnit, p.imageUrl, p.tracking, a.userId, a.personName, a.dueOn,
+			a.note, j.id AS projectId, j.name AS project, j.number, a.issuedAt,
+			l.id AS fromId, l.name AS location
+		FROM assignment a
+		JOIN lot b ON b.spaceId = a.spaceId AND b.id = a.lotId
+		JOIN product p ON p.spaceId = a.spaceId AND p.id = b.productId
+		LEFT JOIN project j ON j.spaceId = a.spaceId AND j.id = a.projectId
+		LEFT JOIN location l ON l.spaceId = a.spaceId AND l.id = a.fromId
+		WHERE a.spaceId = ? AND a.${OUT}
+		ORDER BY a.dueOn IS NULL, a.dueOn, a.issuedAt, a.id`,
 		spaceId
-	).map(({ lotId, userId, personName, projectId, fromId, ...a }) => ({
-		...a,
-		lot: { id: lotId },
-		person: { userId, name: personName },
-		project: projectId ? { id: projectId } : null,
-		from: fromId ? { id: fromId } : null,
+	).map((a) => ({
+		id: a.id,
+		lot: { id: a.lotId, code: a.code, expiresOn: a.expiresOn },
+		product: {
+			id: a.productId,
+			name: a.name,
+			baseUnit: a.baseUnit,
+			imageUrl: a.imageUrl,
+			tracking: a.tracking,
+		},
+		person: { userId: a.userId, name: a.personName },
+		dueOn: a.dueOn,
+		note: a.note,
+		project: a.projectId
+			? { id: a.projectId, name: a.project, number: a.number }
+			: null,
+		issuedAt: a.issuedAt,
+		from: a.fromId ? { id: a.fromId, name: a.location } : null,
 	}));
 
 /// Bytes on the device: the data and the thumbnails.

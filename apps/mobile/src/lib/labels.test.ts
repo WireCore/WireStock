@@ -9,7 +9,13 @@ import {
 	type CopyProduct,
 } from './copy';
 import type { Changes } from './copySync';
-import { readIn, readScan, resolveLabel, type LabelledPlace } from './labels';
+import {
+	readIn,
+	readScan,
+	readSerial,
+	resolveLabel,
+	type LabelledPlace,
+} from './labels';
 import { moveContainer, moveProblem } from './places';
 import { EMPTY_PAGE } from './test-data';
 
@@ -148,6 +154,40 @@ describe('readScan', () => {
 		keep('s1', { products: [product('p1', { codes: ['ShelfA1'] })] });
 		expect(readIn('s1', 'Shelf A1', 'qr').kind).toBe('code');
 		expect(readIn('s1', 'Shelf A2', 'qr').kind).toBe('other');
+	});
+
+	it('the label of a device too, whose number may have spaces', () => {
+		keep('s1', {
+			products: [product('p1', { tracking: 'serial' })],
+			lots: [
+				{
+					id: 'd1',
+					productId: 'p1',
+					kind: 'serial',
+					code: 'SN 47 A',
+					expiresOn: null,
+				},
+			],
+		});
+		expect(readIn('s1', 'SN 47 A', 'qr')).toEqual({
+			kind: 'code',
+			code: 'SN 47 A',
+		});
+	});
+});
+
+describe('readSerial', () => {
+	it('takes what a device says, not the other codes on its box', () => {
+		keep('s1', { products: [product('p1', { codes: ['4006381333931'] })] });
+		expect(readSerial('s1', ' SN 47 A ', 'qr')).toEqual({
+			code: 'SN 47 A',
+		});
+		expect(readSerial('s1', '4006381333931', 'barcode').problem).toContain(
+			'4006381333931'
+		);
+		expect(
+			readSerial('s1', `https://a.example/q/p/${CODE}`, 'qr').problem
+		).toBeTruthy();
 	});
 });
 

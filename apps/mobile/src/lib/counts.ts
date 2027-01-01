@@ -15,11 +15,18 @@ import {
 	inBase,
 	readAmount,
 	unitInput,
+	type Device,
 	type LotName,
 	type Row,
 } from './booking';
 import { countsKey } from './context';
-import { copyProducts, fold, useCopy, type CopyProduct } from './copy';
+import {
+	copyProducts,
+	fold,
+	foldCode,
+	useCopy,
+	type CopyProduct,
+} from './copy';
 import { syncSpace } from './copySync';
 import {
 	fetchCounts,
@@ -36,6 +43,7 @@ import {
 	type Notice,
 	type Source,
 } from './labels';
+import { byCode } from './lots';
 import { canCreate } from './products';
 import { queryClient } from './queryClient';
 import {
@@ -459,6 +467,128 @@ export function typedRows<
 	};
 }
 
+/// Whether the devices of a product are ticked one by one at a place.
+export const countsDevices = (
+	product: { tracking?: CopyProduct['tracking'] },
+	stock: Row[],
+	place: { productId: string; locationId: string },
+	line?: CountLine
+) =>
+	product.tracking === 'serial' ||
+	[...rowsAt(stock, place), ...(line?.rows ?? [])].some(
+		(r) => r.lot?.kind === 'serial'
+	);
+
+export type CountDevice = Device & {
+	/// Stays the same when one that only waited here gets its own id.
+	key: string;
+	/// Its rows here, the one it lies in now first; none for one found here.
+	rows: RowKey[];
+	/// What the last count said.
+	found?: boolean;
+};
+
+/// The devices to tick at a place: in stock there, counted there before, and
+/// `added` ones, which somebody found.
+export function devicesToCount(
+	stock: Row[],
+	place: { productId: string; locationId: string },
+	line?: CountLine,
+	added: Device[] = []
+): CountDevice[] {
+	const devices = new Map<string, CountDevice>();
+	const device = ({ id, code }: Device) => {
+		const key = foldCode(code);
+		const known = devices.get(key);
+		// The later id: that of the server.
+		const next: CountDevice = {
+			...(known ?? { key, rows: [] }),
+			id,
+			code,
+		};
+		devices.set(key, next);
+		return next;
+	};
+	const here = rowsAt(stock, place).flatMap((r) =>
+		r.lot?.kind === 'serial' && r.lotId && Number(r.quantity) > 0
+			? [{ id: r.lotId, lot: r.lot, row: r, counted: null }]
+			: []
+	);
+	const before = (line?.rows ?? []).flatMap((r) =>
+		r.lot?.kind === 'serial'
+			? [{ id: r.lot.id, lot: r.lot, row: r, counted: r.counted }]
+			: []
+	);
+	for (const d of added) device(d);
+	for (const { id, lot, row, counted } of [...here, ...before]) {
+		const d = device({ id, code: lot.code });
+		const key: RowKey = {
+			expiresOn: day(row.expiresOn),
+			openedOn: day(row.openedOn),
+			lotId: id,
+			lot,
+		};
+		if (!d.rows.some((r) => rowKey(r) === rowKey(key)))
+			d.rows = [...d.rows, key];
+		if (counted !== null) d.found ||= Number(counted) > 0;
+	}
+	return [...devices.values()].sort(byCode);
+}
+
+/// What the ticks (by `key`) say of each row: a device is one piece, where it
+/// lies now. Every one that is not ticked is said to be missing; one only found
+/// here is taken back by leaving it out.
+export const deviceRows = (
+	devices: CountDevice[],
+	ticked: ReadonlySet<string>
+): (RowKey & { quantity: string })[] =>
+	devices.flatMap(({ id, code, key, rows }) => {
+		const quantity = ticked.has(key) ? '1' : '0';
+		if (rows.length)
+			return rows.map((r, i) => ({ ...r, quantity: i ? '0' : quantity }));
+		return ticked.has(key)
+			? [
+					{
+						expiresOn: null,
+						openedOn: null,
+						lotId: id,
+						lot: { kind: 'serial', code, expiresOn: null },
+						quantity,
+					},
+				]
+			: [];
+	});
+
+/// The goods at the place that are no devices, which are counted by amount.
+export const goodsToCount = (
+	stock: Row[],
+	place: { productId: string; locationId: string },
+	line?: CountLine,
+	typed: string[] = []
+) =>
+	rowsToCount(stock, place, line, typed, []).filter(
+		(r) => r.lot?.kind !== 'serial'
+	);
+
+/// The rows of a count of devices: the ticks, and the goods without a number.
+/// Null while an amount is missing or no whole number; goods nobody knows of
+/// need none.
+export function countOfDevices(
+	devices: CountDevice[],
+	ticked: ReadonlySet<string>,
+	goods: CountRow[],
+	typed: ReadonlyMap<string, number | null>
+): (RowKey & { quantity: string })[] | null {
+	const asked = goods.filter(
+		(r) => !r.added || (typed.get(rowKey(r)) ?? null) !== null
+	);
+	const { rows } = typedRows(asked, typed);
+	return rows.length === asked.length &&
+		rows.every((r) => Number.isInteger(Number(r.quantity)))
+		? [...deviceRows(devices, ticked), ...rows]
+		: null;
+}
+
 const rowsAt = (
 	stock: Row[],
 	{ productId, locationId }: { productId: string; locationId: string }
@@ -621,7 +751,8 @@ export function presetPlace(
 }
 
 export type CountScan =
-	| { kind: 'product'; product: ScanProduct; unit?: Unit }
+	/// `device`: one of it, by its number.
+	| { kind: 'product'; product: ScanProduct; unit?: Unit; device?: Device }
 	/// The label of a place of the count: what follows is counted there.
 	| { kind: 'place'; place: { id: string; name: string } }
 	/// Nobody knows the code yet; the product can be created.
@@ -662,6 +793,12 @@ export async function scanToCount(
 				kind: 'product',
 				product: found.product,
 				unit: unitIn(space, found),
+			};
+		if (found.kind === 'device')
+			return {
+				kind: 'product',
+				product: found.product,
+				device: found.device,
 			};
 		if (found.kind === 'offline')
 			return notice({

@@ -12,6 +12,7 @@ import { EMPTY_PAGE } from './test-data';
 vi.mock('react-native', () => ({ AppState: {} }));
 vi.mock('lucide-react-native', () => ({
 	ClipboardList: 'icon',
+	HandHelping: null,
 	Hammer: 'icon',
 }));
 
@@ -115,6 +116,14 @@ describe('the tab "Mehr"', () => {
 		expect(shown({ mode: 'household', modules: ['projects'] })).toEqual([
 			'projects',
 		]);
+	});
+
+	it('devices that are out can come back when handing out was switched off', () => {
+		const entries = (modules: string[], out: boolean) =>
+			moreEntries({ ...business, modules }, out).map((e) => e.module);
+		expect(entries(['assignments'], false)).toEqual(['assignments']);
+		expect(entries([], true)).toEqual(['assignments']);
+		expect(entries([], false)).toEqual([]);
 	});
 
 	it('a private space with counts only stays as it was', () => {

@@ -14,11 +14,13 @@ import {
 } from './copy';
 import { serverReady } from './config';
 import { fetchCounts } from './countData';
+import { assigneesQuery } from './deviceData';
 import { queryClient } from './queryClient';
 import { flush, mayBeBooked, onSent, refreshConflicts } from './queue';
 import { fillThumbs } from './thumbs';
 
-const WEEK_MS = 7 * 24 * 3_600_000;
+const DAY_MS = 24 * 3_600_000;
+const WEEK_MS = 7 * DAY_MS;
 /// The first answer of a large space takes a while on a slow network.
 const TIMEOUT_MS = 120_000;
 /// The space is gone or no longer the person's. Everything else (no network,
@@ -175,6 +177,7 @@ export const changesDocument = graphql(`
 				from {
 					id
 				}
+				updatedAt
 			}
 			returnedAssignmentIds
 		}
@@ -261,6 +264,7 @@ function dropQueries(spaceId: string, ...more: string[]) {
 		'product',
 		'counts',
 		'customFields',
+		'assignments',
 		...more,
 	])
 		queryClient.removeQueries({ queryKey: [key, spaceId] });
@@ -322,12 +326,18 @@ async function load(spaceId: string): Promise<void> {
 		});
 		if (!valid()) return;
 		if (counts) writeCounts(spaceId, counts);
+		// Never throws; a viewer gets none.
+		if (keptSpaces().get(spaceId)?.modules?.includes('assignments'))
+			void queryClient.prefetchQuery({
+				...assigneesQuery(spaceId),
+				staleTime: DAY_MS,
+			});
 		markSpace(spaceId, { failed: false });
 	} catch (error) {
 		if (!valid()) return;
 		if (isLost(error)) {
 			dropSpace(spaceId, false);
-			dropQueries(spaceId, 'space', 'shopping');
+			dropQueries(spaceId, 'space', 'shopping', 'assignees');
 			void queryClient.invalidateQueries({ queryKey: ['spaces'] });
 			return;
 		}

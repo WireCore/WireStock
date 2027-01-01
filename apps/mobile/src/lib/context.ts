@@ -80,6 +80,15 @@ export const projectKey = (spaceId: string, ...of: string[]) => [
 	...of,
 ];
 
+/// The devices of a space that are out, one device, and who can get one.
+export const assignmentsKey = (spaceId: string) => ['assignments', spaceId];
+export const deviceKey = (spaceId: string, ...of: (string | number)[]) => [
+	'device',
+	spaceId,
+	...of,
+];
+export const assigneesKey = (spaceId: string) => ['assignees', spaceId];
+
 export const locationsKey = (spaceId: string) => ['locations', spaceId];
 
 /// Keyed by space: the product of another space never shows here.

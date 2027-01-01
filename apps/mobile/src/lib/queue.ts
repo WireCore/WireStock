@@ -4,19 +4,31 @@ import { useSyncExternalStore } from 'react';
 import { t } from '../i18n';
 import { gql, GqlError } from './api';
 import { getAccount } from './auth';
-import type { Booking, Row, RowKey } from './booking';
+import type { Booking, Device, Row, RowKey } from './booking';
 import { serverReady, serverUrl } from './config';
-import { productKey, projectKey, settingKey } from './context';
+import {
+	assignmentsKey,
+	deviceKey,
+	productKey,
+	projectKey,
+	settingKey,
+} from './context';
 import {
 	foldCode,
 	lotFinder,
 	copyProduct,
 	copySetting,
+	copyStock,
 	keptSpaces,
 	readableCopy,
 	writeRows,
 	type CopyProduct,
 } from './copy';
+import {
+	issueDeviceDocument,
+	returnDeviceDocument,
+	type Assignment,
+} from './deviceData';
 import { countLineDocument, storeLine, type CountLine } from './countData';
 import {
 	inputOf,
@@ -56,6 +68,8 @@ export const MUTATIONS = {
 	updateProduct: updateProductDocument,
 	setSetting: setSettingDocument,
 	countLine: countLineDocument,
+	issueDevice: issueDeviceDocument,
+	returnDevice: returnDeviceDocument,
 };
 export type MutationName = keyof typeof MUTATIONS;
 export type EditName = 'updateProduct' | 'setSetting';
@@ -77,6 +91,9 @@ export type QueueEntry = {
 		Booking,
 		'product' | 'location' | 'toLocation' | 'lot' | 'project'
 	> & {
+		/// The devices it is about, and who gets one.
+		devices?: Device[];
+		person?: { userId: string | null; name: string };
 		/// The dates and lot of the row it names, for when that is not listed
 		/// any more.
 		row?: RowKey;
@@ -118,6 +135,8 @@ export type QueueEntry = {
 		fieldId?: string;
 		/// The date the batch of a LOT_DATE has.
 		expiresOn?: string;
+		/// The serial numbers a SERIAL_… is about.
+		codes?: string[];
 	};
 };
 
@@ -439,15 +458,21 @@ export function refreshConflicts(spaceId: string): void {
 /// Sends a refused entry again, with the same id, after the others.
 export const retry = (id: string): void => retryAs(id, (e) => e);
 
+/// The return of a device that was handed out by the entry `id`.
+const returns = (id: string) => (e: QueueEntry) =>
+	e.mutation === 'returnDevice' &&
+	(e.variables.input as { assignmentId: string }).assignmentId === id;
+
 /// The same with a change. What the server refused it did not store, so the same
-/// id may come with other content.
+/// id may come with other content. The return of a hand-out goes behind it.
 export function retryAs(
 	id: string,
 	change: (entry: QueueEntry) => QueueEntry
 ): void {
+	const behind = returns(id);
 	save(({ pending, failed }) => ({
 		pending: [
-			...pending,
+			...pending.filter((e) => !behind(e)),
 			// Five server errors again before it comes back here.
 			...failed
 				.filter((e) => e.id === id)
@@ -456,8 +481,10 @@ export function retryAs(
 					serverErrors: 0,
 					kept: undefined,
 				})),
+			...pending.filter(behind),
+			...failed.filter(behind).map((e) => ({ ...e, serverErrors: 0 })),
 		],
-		failed: without(failed, id),
+		failed: failed.filter((e) => e.id !== id && !behind(e)),
 	}));
 }
 
@@ -627,46 +654,73 @@ export const NEW = 'pending-';
 /// The id of a batch until its receipt is sent.
 export const waitingLotId = (code: string) => `${NEW}${foldCode(code)}`;
 
-/// A count with the ids of batches that only waited here when it was made: their
-/// receipt went out before it, so the copy has them by now.
-/// shortcut: without a copy, or with the receipt refused, it is refused like a
-/// count of changed stock and has to be made again.
-function withSentLots(spaceId: string, input: object) {
-	const { productId, rows } = input as {
-		productId: string;
+/// An input with the ids of batches and devices that only waited here when it was
+/// made: their receipt went out before it, so the copy has them by now.
+/// shortcut: without a copy, or with the receipt refused, it is refused here. A
+/// count has to be made again then, the rest can be sent again.
+function withSentLots(
+	{ spaceId, mutation, names }: QueueEntry,
+	input: {
+		productId?: string;
+		lotId?: string;
+		lotIds?: string[];
 		rows?: { lotId?: string | null }[];
-	};
+	}
+) {
+	const waits = (id?: string | null) => !!id?.startsWith(NEW);
+	const { lotId, lotIds, rows } = input;
+	if (
+		![lotId, ...(lotIds ?? []), ...(rows ?? []).map((r) => r.lotId)].some(
+			waits
+		)
+	)
+		return input;
+	const productId = input.productId ?? names!.product.id;
 	const find = lotFinder(spaceId, [productId]);
-	const idOf = (waiting: string) => {
-		const lot = find(productId, waiting.slice(NEW.length));
-		if (!lot) throw new GqlError('VALIDATION', '', undefined, 'LOT_ROWS');
+	const idOf = (id: string) => {
+		if (!waits(id)) return id;
+		const lot = find(productId, id.slice(NEW.length));
+		if (!lot)
+			throw new GqlError(
+				'VALIDATION',
+				'',
+				undefined,
+				mutation === 'countLine' ? 'LOT_ROWS' : 'DEVICE_UNSENT'
+			);
 		return lot.id;
 	};
-	return !rows
-		? input
-		: {
-				...input,
-				rows: rows.map((r) =>
-					r.lotId?.startsWith(NEW)
-						? { ...r, lotId: idOf(r.lotId) }
-						: r
-				),
-			};
+	return {
+		...input,
+		...(lotId && { lotId: idOf(lotId) }),
+		...(lotIds && { lotIds: lotIds.map(idOf) }),
+		...(rows && {
+			rows: rows.map((r) =>
+				r.lotId ? { ...r, lotId: idOf(r.lotId) } : r
+			),
+		}),
+	};
 }
 
 /// The variables as they go out. The phone's clock at this attempt lets the
 /// server correct `occurredAt` and `countedAt`; it is not stored, a retry has another one.
-function outgoing({ spaceId, mutation, variables, edit }: QueueEntry) {
+function outgoing(entry: QueueEntry) {
+	const { mutation, variables, edit } = entry;
 	if (edit)
 		return {
 			...variables,
 			input: { ...inputOf(edit.fields), revision: edit.revision },
 		};
 	const sentAt = new Date().toISOString();
-	const input = variables.input as { receive?: object };
-	if (mutation === 'countLine')
-		return { input: { ...withSentLots(spaceId, input), sentAt } };
-	if (mutation === 'book') return { input: { ...input, sentAt } };
+	const input = variables.input as Parameters<typeof withSentLots>[1] & {
+		receive?: object;
+	};
+	if (
+		mutation === 'book' ||
+		mutation === 'countLine' ||
+		mutation === 'issueDevice' ||
+		mutation === 'returnDevice'
+	)
+		return { input: { ...withSentLots(entry, input), sentAt } };
 	return mutation === 'checkShopping' && input.receive
 		? { input: { ...input, receive: { ...input.receive, sentAt } } }
 		: variables;
@@ -712,6 +766,32 @@ function storeRows(spaceId: string, rows: Row[]) {
 			]
 		);
 	}
+}
+
+/// Puts a device that went out or came back into the shown lists: out of its row,
+/// or off the list. Where it lies now comes with the next sync.
+function storeAssignment(spaceId: string, a: Assignment) {
+	const { lot, product, returnedAt } = a;
+	writeRows(
+		spaceId,
+		returnedAt
+			? { returnedAssignmentIds: [a.id] }
+			: {
+					assignments: [a],
+					lots: [{ ...lot, productId: product.id, kind: 'serial' }],
+					stockItems: copyStock(spaceId, { productId: product.id })
+						.filter((r) => r.lotId === lot.id)
+						.map((r) => ({ ...r, quantity: '0' })),
+				}
+	);
+	queryClient.setQueryData<Assignment[]>(
+		assignmentsKey(spaceId),
+		(list) =>
+			list && [
+				...list.filter((o) => o.id !== a.id),
+				...(returnedAt ? [] : [a]),
+			]
+	);
 }
 
 /// Puts a product or a setting of an answer where the screens read it; a
@@ -921,6 +1001,12 @@ async function send(): Promise<boolean> {
 				if (isMine(entry)) {
 					try {
 						storeRows(entry.spaceId, rowsAfter(answer));
+						const { issueDevice, returnDevice } = answer as Partial<
+							ResultOf<typeof issueDeviceDocument> &
+								ResultOf<typeof returnDeviceDocument>
+						>;
+						const moved = issueDevice ?? returnDevice;
+						if (moved) storeAssignment(entry.spaceId, moved);
 					} catch {
 						// E.g. a full disk: the entry must go all the same.
 					}
@@ -983,6 +1069,8 @@ async function send(): Promise<boolean> {
 							error instanceof GqlError
 								? error.expiresOn
 								: undefined,
+						codes:
+							error instanceof GqlError ? error.codes : undefined,
 					},
 				};
 				if (REJECTED.has(code) || serverErrors >= MAX_SERVER_ERRORS) {
@@ -1023,6 +1111,11 @@ async function send(): Promise<boolean> {
 			void queryClient.invalidateQueries({
 				queryKey: projectKey(spaceId),
 			});
+			for (const queryKey of [
+				assignmentsKey(spaceId),
+				deviceKey(spaceId),
+			])
+				void queryClient.invalidateQueries({ queryKey });
 		}
 		if (changed.size) {
 			void queryClient.invalidateQueries({ queryKey: ['shopping'] });

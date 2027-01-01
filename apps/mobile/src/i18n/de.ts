@@ -462,6 +462,160 @@ export const de = {
 		'Das Projekt gibt es nicht mehr. Es wurde inzwischen gelöscht.',
 	'refused.notOnProject':
 		'So viel ist nicht mehr auf dem Projekt. Vielleicht hat schon jemand etwas zurückgebucht.',
+	'refused.withoutThese': 'Ohne diese Nummern senden',
+	'refused.withoutSerials': 'Ohne Seriennummern einlagern',
+	'refused.withoutDate': 'Ohne Datum senden',
+	'refused.serialInStock':
+		'Schon im Bestand: {codes}. Deshalb wurde nichts davon gebucht.',
+	'refused.serialIssued': 'Ausgegeben: {codes}. Buche zuerst die Rückgabe.',
+	'refused.serialNotInStock': 'Nicht mehr im Bestand: {codes}.',
+	'refused.serialElsewhere':
+		'In einem anderen Bereich: {codes}. Das geht nur dort.',
+	'refused.deviceUnsent':
+		'Der Server kennt {codes} noch nicht. Sende zuerst den Zugang.',
+	'refused.serialsOff':
+		'Seriennummern sind in diesem Bereich ausgeschaltet. Neue lassen sich nicht anlegen.',
+	'refused.notSerial':
+		'Der Artikel wird nicht mehr nach Seriennummer verfolgt. Die Einstellung wurde inzwischen geändert.',
+	'refused.serialDate':
+		'Eines der Geräte hat schon ein anderes Haltbarkeitsdatum.',
+	'refused.issueMissing':
+		'Die Ausgabe von {code} ist nicht gebucht. Sende sie zuerst. Hast du sie verworfen, verwirf auch die Rückgabe.',
+	'refused.deviceGone': 'Der Server findet {code} in diesem Bereich nicht.',
+	'refused.returned':
+		'{code} ist schon zurückgebucht. Verwirf diese Rückgabe und prüfe, ob der Ort stimmt.',
+	'refused.placeGone':
+		'Diesen Lagerort gibt es nicht mehr. Wähle einen anderen.',
+	'refused.notMember': '{name} hat keinen Zugriff mehr auf diesen Bereich.',
+	'refused.issueOffProject':
+		'Die Ausgabe oder die Projekte sind in diesem Bereich ausgeschaltet.',
+	'refused.issueOff':
+		'Die Ausgabe ist in diesem Bereich ausgeschaltet. Nichts wurde gebucht.',
+	'device.one': 'Gerät',
+	'device.serial': 'SN {code}',
+	'device.open': 'Gerät öffnen',
+	'device.issue': 'Ausgeben',
+	'device.issueTitle': 'Gerät ausgeben',
+	'device.return': 'Rückgabe',
+	'device.returnBook': 'Rückgabe buchen',
+	'device.person': 'Person',
+	'device.personChoose': 'Mitglied wählen oder Namen eintippen',
+	'device.personHint': 'Mitglied oder freier Name, etwa für Aushilfen.',
+	'device.personFree': 'Freier Name, ohne Konto.',
+	'device.personMissing': 'Bitte eine Person wählen.',
+	'device.membersMissing':
+		'Die Mitglieder sind nicht auf dem Gerät gespeichert. Ohne Netz geht nur ein freier Name.',
+	'device.typeName': 'Tippe einen Namen ein.',
+	'device.freeName': 'Freier Name „{name}“',
+	'device.isMember':
+		'{name} hat ein Konto in diesem Bereich. Als Mitglied bekommt die Person die Erinnerung selbst.',
+	'device.asMember': 'Mitglied nehmen',
+	'device.asName': 'Als freien Namen ausgeben',
+	'device.due': 'Rückgabe bis',
+	'device.duePast': 'Das Rückgabedatum liegt in der Vergangenheit.',
+	'device.available': 'verfügbar',
+	'device.issued': 'ausgegeben',
+	'device.elsewhere': 'in anderem Bereich',
+	'device.gone': 'nicht im Bestand',
+	'device.overdueOne': 'seit 1 Tag fällig',
+	'device.overdue': 'seit {count} Tagen fällig',
+	'device.until': 'bis {date}',
+	'device.noDue': 'ohne Datum',
+	'device.place': 'Ort',
+	'device.lastWith': 'Zuletzt bei',
+	'device.backSince': 'Zurück seit',
+	'device.with': 'Bei',
+	'device.since': 'Ausgegeben',
+	'device.note': 'Notiz',
+	'device.noteHint': 'Zum Beispiel Schäden',
+	'device.backTo': 'Zurück nach',
+	'device.placeGone': 'Der alte Ort ist gelöscht. Wähle einen anderen.',
+	'device.waiting':
+		'Noch nicht gesendet. Was wirklich gebucht wird, entscheidet der Server.',
+	'device.goneText':
+		'Das Gerät ist hier nicht im Bestand. Liegt es vor dir, lagere es mit derselben Seriennummer neu ein.',
+	'device.goneOffline':
+		'Ohne Netz ist nicht zu sehen, ob es in einem anderen Bereich ist.',
+	'device.receiveAgain': 'Neu einlagern',
+	'device.elsewhereText':
+		'Das Gerät liegt in einem anderen Bereich. Ausgeben und umlagern lässt es sich nur dort.',
+	'device.issuedThere':
+		'Das Gerät wurde in einem anderen Bereich an {name} ausgegeben und kommt dorthin zurück.',
+	'device.issuedHidden':
+		'Das Gerät wurde in einem anderen Bereich ausgegeben und kommt dorthin zurück.',
+	'device.openThere': 'Dort öffnen',
+	'device.issueOff':
+		'Die Ausgabe an Personen ist in diesem Bereich ausgeschaltet.',
+	'device.unknown': 'Dieses Gerät ist hier nicht bekannt',
+	'device.unknownText':
+		'Vielleicht wurde sein Zugang nicht gebucht. Dann steht er unter „Prüfen“.',
+	'device.error': 'Das Gerät konnte nicht geladen werden.',
+	'out.title': 'Ausgabe',
+	'out.view': 'Ansicht',
+	'out.mine': 'Bei mir',
+	'out.all': 'Alle',
+	'out.none': 'Kein Gerät ausgegeben',
+	'out.noneMine': 'Du hast kein Gerät',
+	'out.noneText': 'Scanne die Seriennummer eines Geräts, um es auszugeben.',
+	'out.scan': 'Seriennummer scannen',
+	'out.overdue': '{count} überfällig',
+	'out.count': '{count} ausgegeben',
+	'out.error': 'Die Ausgabe konnte nicht geladen werden.',
+	'out.off':
+		'Die Ausgabe ist ausgeschaltet. Was noch ausgegeben ist, kann zurückgegeben werden.',
+	'serials.title': 'Seriennummern',
+	'serials.help': 'Scanne oder tippe eine Nummer pro Gerät.',
+	'serials.scan': 'Mit der Kamera scannen',
+	'serials.stop': 'Kamera schließen',
+	'serials.type': 'Seriennummer eintippen',
+	'serials.add': 'Hinzufügen',
+	'serials.count': '{count} Geräte',
+	'serials.countOne': '1 Gerät',
+	'serials.remove': '{code} entfernen',
+	'serials.missing': 'Bitte mindestens eine Seriennummer eingeben.',
+	'serials.twice': 'Schon auf der Liste: {codes}.',
+	'serials.tooMany': 'Höchstens {max} Seriennummern auf einmal.',
+	'serials.tooLong': 'Eine Seriennummer hat höchstens {max} Zeichen.',
+	'serials.inStock':
+		'Schon im Bestand: {codes}. Nimm sie von der Liste, sonst wird nichts gebucht.',
+	'serials.issued':
+		'Ausgegeben: {codes}. Buche zuerst die Rückgabe oder nimm sie von der Liste.',
+	'serials.productCode':
+		'„{code}“ ist der Code von {name}, keine Seriennummer.',
+	'serials.label': 'Das ist ein Etikett von WireStock, keine Seriennummer.',
+	'serials.without': 'Ohne Seriennummer einlagern',
+	'serials.withoutText': 'Die Menge wird mit „prüfen“ markiert.',
+	'serials.off':
+		'Seriennummern sind in diesem Bereich ausgeschaltet. Nur schon bekannte Nummern gehen.',
+	'serials.ofCount': '{count} von {all} Seriennummern, bitte ergänzen',
+	'serials.edit': 'Seriennummern eingeben',
+	'devices.title': 'Geräte',
+	'devices.search': 'Seriennummer suchen',
+	'devices.none': 'Bitte mindestens ein Gerät ankreuzen.',
+	'devices.gone': 'Nicht mehr hier: {codes}. Bitte wähle neu.',
+	'devices.noMatch': 'Hier liegt kein Gerät mit dieser Nummer.',
+	'devices.ticked': '{count} von {all} ausgewählt',
+	'scanMode.inStock': '{code} ist schon im Bestand.',
+	'scanMode.issued':
+		'{code} ist ausgegeben. Buche die Rückgabe statt eines Zugangs.',
+	'scanMode.serialsMissing': 'Gib für jedes Gerät die Seriennummer ein.',
+	'count.devicesHelp':
+		'Kreuze an, was da ist. Was ohne Häkchen bleibt, gilt als nicht gefunden.',
+	'count.deviceFound': 'Zuletzt gefunden',
+	'count.deviceMissing': 'Zuletzt nicht gefunden',
+	'count.devicesNotFound': 'Nicht gefunden: {codes}. So speichern?',
+	'count.devicesSave': 'Als nicht gefunden speichern',
+	'count.deviceAdd': 'Weiteres Gerät gefunden',
+	'count.deviceAddHint':
+		'Nur bekannte Geräte. Ein neues lagerst du zuerst ein.',
+	'count.deviceUnknown': 'Kein bekanntes Gerät passt.',
+	'count.deviceIssued':
+		'{code} ist ausgegeben an {name}. Buche zuerst die Rückgabe.',
+	'count.deviceElsewhere':
+		'{code} liegt laut Bestand in {place}. Mit „Hierher umlagern“ stimmt der Bestand, sonst lässt die Inventur es aus.',
+	'count.deviceMove': 'Hierher umlagern',
+	'count.deviceWhole':
+		'Bitte die Menge ohne Seriennummer als ganze Zahl eingeben, auch 0.',
 	'project.title': 'Projekte',
 	'project.one': 'Projekt',
 	'project.search': 'Projekt, Nummer oder Kunde suchen',

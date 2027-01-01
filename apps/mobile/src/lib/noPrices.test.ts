@@ -26,6 +26,7 @@ import { book } from './booking';
 import { confirmServer, setServerUrl } from './config';
 import { shoppingKey } from './context';
 import {
+	copyAssignments,
 	copyProduct,
 	copyProjects,
 	copySetting,
@@ -34,6 +35,8 @@ import {
 } from './copy';
 import { keepAndSync } from './copySync';
 import { countItem } from './counts';
+import { assigneesQuery } from './deviceData';
+import { issueDevice, returnDevice } from './devices';
 import { meQuery } from './me';
 import { saveProduct } from './products';
 import { clearCache, PERSISTED, persistFor, queryClient } from './queryClient';
@@ -230,6 +233,7 @@ it("no price is stored on the device, also not a manager's", async () => {
 		queryFn: async () =>
 			(await gql(shoppingDocument, { spaceId: 'Space' })).shoppingList,
 	});
+	await queryClient.fetchQuery(assigneesQuery('Space'));
 
 	// What waits in the queue, one of each kind.
 	onlineManager.setOnline(false);
@@ -299,6 +303,22 @@ it("no price is stored on the device, also not a manager's", async () => {
 		[row!],
 		'de'
 	);
+	issueDevice({
+		id: 'i1',
+		spaceId: 'Space',
+		device: {
+			lot: { id: row!.lotId!, code: 'SN-1', expiresOn: null },
+			product,
+			row,
+		},
+		person: { userId: 'a', name: 'A' },
+	});
+	returnDevice({
+		id: 'b1',
+		spaceId: 'Space',
+		assignment: copyAssignments('Space')[0]!,
+		location,
+	});
 
 	const { copy } = stored();
 	// Nothing was forgotten: each table has its row.

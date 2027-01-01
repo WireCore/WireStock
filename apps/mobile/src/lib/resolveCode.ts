@@ -1,5 +1,7 @@
 import { GqlError } from './api';
-import { copyCode, readableCopy, type CopyProduct } from './copy';
+import { copyCode, copyProduct, readableCopy, type CopyProduct } from './copy';
+import { deviceOf, findDevice, type ShownDevice } from './devices';
+import type { Device } from './booking';
 import { canCreate, lookupCode } from './products';
 import { t, type TextKey } from '../i18n';
 
@@ -28,14 +30,21 @@ export type Resolved =
 				wcpdProductId: string;
 			};
 	  }
+	/// A serial number: the device, also one that is not in stock any more.
+	| {
+			kind: 'device';
+			device: Device;
+			status: ShownDevice['status'];
+			product: Extract<Resolved, { kind: 'product' }>['product'];
+	  }
 	| { kind: 'unknown' }
 	/// The code belongs to a product the caller cannot see: do not create it.
 	| { kind: 'hidden' }
 	/// No network, and the copy does not know the code: it may exist.
 	| { kind: 'offline' };
 
-/// What a code is: a product of the copy or the catalog, a WCPD suggestion or
-/// unknown.
+/// What a code is: a product of the copy or the catalog, a device, a WCPD
+/// suggestion or unknown. The code of a product comes first, as on the server.
 /// API errors (rate limit, read-only, forbidden) are thrown.
 export async function resolveCode(
 	spaceId: string,
@@ -45,11 +54,25 @@ export async function resolveCode(
 ): Promise<Resolved> {
 	const known = readableCopy(spaceId) && copyCode(spaceId, code);
 	if (known) return { kind: 'product', ...known };
+	const device = findDevice(spaceId, code);
+	if (device) {
+		const { id, code, product } = device;
+		return {
+			kind: 'device',
+			device: { id, code },
+			status: deviceOf(spaceId, id)?.status ?? 'gone',
+			product: copyProduct(spaceId, product.id) ?? product,
+		};
+	}
 	if (!online) return { kind: 'offline' };
 	try {
 		const { lookupCode: hit } = await lookup(spaceId, code.trim());
 		if (hit.product)
 			return { kind: 'product', product: hit.product, unit: hit.unit };
+		if (hit.device) {
+			const { lot, product, status } = hit.device;
+			return { kind: 'device', device: lot, status, product };
+		}
 		if (hit.existsInCatalog) return { kind: 'hidden' };
 		if (hit.suggestion) return { kind: 'suggestion', wcpd: hit.suggestion };
 		return { kind: 'unknown' };
@@ -66,7 +89,7 @@ export function scanNotice(
 	found: Resolved,
 	space: Parameters<typeof canCreate>[0]
 ): { title: TextKey; text: TextKey; toStock?: true } | null {
-	if (found.kind === 'product') return null;
+	if (found.kind === 'product' || found.kind === 'device') return null;
 	if (found.kind === 'offline')
 		return { title: 'net.offline', text: 'scan.offline', toStock: true };
 	if (found.kind === 'hidden')

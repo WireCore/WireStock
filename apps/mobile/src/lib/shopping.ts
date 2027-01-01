@@ -1,6 +1,7 @@
 import { newMovementId, type Unit } from '@wirestock/client';
 import { t } from '../i18n';
 import { shoppingKey } from './context';
+import type { CopyProduct } from './copy';
 import { queryClient } from './queryClient';
 import { enqueue, flush, isMine, type QueueState } from './queue';
 
@@ -21,6 +22,7 @@ export type ShoppingRow = {
 		name: string;
 		baseUnit: string;
 		shelfLifeDays?: number | null;
+		tracking?: CopyProduct['tracking'];
 		/// Missing in a list that an app before 0.3 stored.
 		units?: Unit[];
 	} | null;
@@ -46,6 +48,8 @@ export type Receive = {
 	/// The factor that was shown.
 	unitFactor?: string;
 	expiresOn?: string;
+	lotCode?: string;
+	lotCodes?: string[];
 };
 
 const update = (

@@ -20,6 +20,11 @@ import {
 	canResendCount,
 	countersOf,
 	countItem,
+	countOfDevices,
+	countsDevices,
+	deviceRows,
+	devicesToCount,
+	goodsToCount,
 	countRefusal,
 	inPlace,
 	seenRows,
@@ -41,7 +46,7 @@ import {
 } from './counts';
 import { lotLabel } from './lots';
 import { queryClient } from './queryClient';
-import { flush, mayBeBooked, queueState, retry } from './queue';
+import { flush, mayBeBooked, queueState, retry, waitingLotId } from './queue';
 import { stockOf } from './shownStock';
 import { changesAnswer, EMPTY_PAGE } from './test-data';
 
@@ -1230,5 +1235,139 @@ describe('batches', () => {
 		const [refused] = queueState().failed;
 		expect(t(countRefusal(refused!)!)).toContain('Charge');
 		expect(canResendCount(refused!)).toBe(false);
+	});
+});
+
+describe('devices', () => {
+	const at = { productId: 'p5', locationId: 'l1' };
+	const drill = { id: 'p5', name: 'Bohrer', baseUnit: 'Stück' };
+	const number = (id: string) => ({
+		id,
+		productId: 'p5',
+		kind: 'serial' as const,
+		code: id.toUpperCase(),
+		expiresOn: null,
+	});
+	const here = () => stockOf('s1').filter((r) => r.product.id === 'p5');
+	beforeEach(() =>
+		writePages('s1', [
+			page({
+				products: [product('p5', 'Bohrer', { tracking: 'serial' })],
+				lots: [number('d10'), number('d2'), number('d3')],
+				stockItems: [
+					row('x1', 'p5', '1', { lotId: 'd10' }),
+					row('x2', 'p5', '1', {
+						lotId: 'd2',
+						openedOn: '2031-01-01',
+					}),
+					row('x3', 'p5', '4'),
+				],
+			}),
+		])
+	);
+	const before = (rows: CountLine['rows']): CountLine => ({
+		id: 'x',
+		product: drill,
+		location: { id: 'l1', name: 'l1' },
+		expected: '0',
+		counted: '1',
+		rows,
+		withheld: false,
+		entries: [],
+	});
+	const counted = (
+		id: string,
+		openedOn: string | null,
+		n: string | null,
+		expected = '0'
+	) => ({
+		expiresOn: null,
+		openedOn,
+		lot: { ...number(id) },
+		expected,
+		counted: n,
+	});
+
+	it('are ticked one by one, goods without a number are an amount', () => {
+		expect(countsDevices({ tracking: 'serial' }, [], at)).toBe(true);
+		expect(countsDevices({ tracking: 'none' }, here(), at)).toBe(true);
+		expect(countsDevices({ tracking: 'batch' }, [], at)).toBe(false);
+		const devices = devicesToCount(here(), at);
+		expect(devices.map((d) => d.code)).toEqual(['D2', 'D10']);
+		expect(deviceRows(devices, new Set(['d2']))).toEqual([
+			expect.objectContaining({
+				lotId: 'd2',
+				openedOn: '2031-01-01',
+				quantity: '1',
+			}),
+			expect.objectContaining({ lotId: 'd10', quantity: '0' }),
+		]);
+		expect(goodsToCount(here(), at).map((r) => r.lotId)).toEqual([null]);
+	});
+
+	it('one with two rows is counted once, where it lies now', () => {
+		const devices = devicesToCount(
+			here(),
+			at,
+			before([counted('d2', null, '1'), counted('d3', null, '1')])
+		);
+		expect(devices.map((d) => [d.code, d.found])).toEqual([
+			['D2', true],
+			['D3', true],
+			['D10', undefined],
+		]);
+		const rows = deviceRows(devices, new Set(['d2']));
+		expect(rows.map((r) => [r.lotId, r.openedOn, r.quantity])).toEqual([
+			['d2', '2031-01-01', '1'],
+			['d2', null, '0'],
+			// Found before and not now: said, not left out.
+			['d3', null, '0'],
+			['d10', null, '0'],
+		]);
+	});
+
+	it('one found here that lay elsewhere gets a row, and is left out when unticked', () => {
+		const added = [{ id: 'd3', code: 'D3' }];
+		const devices = devicesToCount(here(), at, undefined, added);
+		expect(
+			deviceRows(devices, new Set(['d3'])).find((r) => r.lotId === 'd3')
+		).toMatchObject({ expiresOn: null, openedOn: null, quantity: '1' });
+		expect(
+			deviceRows(devices, new Set()).some((r) => r.lotId === 'd3')
+		).toBe(false);
+	});
+
+	it('keep their place and tick when the receipt is sent meanwhile', () => {
+		const waiting = [{ id: waitingLotId('D3'), code: 'D3' }];
+		const before = devicesToCount(here(), at, undefined, waiting);
+		const after = devicesToCount(here(), at, undefined, [
+			...waiting,
+			{ id: 'd3', code: 'D3' },
+		]);
+		expect(after.map((d) => d.key)).toEqual(before.map((d) => d.key));
+		expect(after.find((d) => d.key === 'd3')!.id).toBe('d3');
+	});
+
+	it('are counted with the goods without a number, whose amount is whole', () => {
+		const devices = devicesToCount(here(), at);
+		const all = new Set(['d2', 'd10']);
+		const goods = goodsToCount(here(), at);
+		const [key] = goods.map(rowKey);
+		const count = (n: number | null) =>
+			countOfDevices(devices, all, goods, new Map([[key!, n]]));
+		expect(count(null)).toBeNull();
+		expect(count(1.5)).toBeNull();
+		expect(count(0)!.map((r) => r.quantity)).toEqual(['1', '1', '0']);
+		expect(count(4)!.at(-1)).toMatchObject({ lotId: null, quantity: '4' });
+	});
+
+	it('goods without a number nobody knows of need no amount', () => {
+		const bare = rowKey({ lotId: null });
+		const devices = devicesToCount(here(), at);
+		const goods = goodsToCount([], at, undefined, [bare]);
+		const count = (n: number | null) =>
+			countOfDevices(devices, new Set(), goods, new Map([[bare, n]]));
+		expect(count(null)!.map((r) => r.quantity)).toEqual(['0', '0']);
+		expect(count(2)!.at(-1)).toMatchObject({ lotId: null, quantity: '2' });
 	});
 });

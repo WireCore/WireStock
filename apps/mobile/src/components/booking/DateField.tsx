@@ -6,7 +6,7 @@ import { Pressable, View } from 'react-native';
 import { useResolveClassNames } from 'uniwind';
 import { t, useLocale } from '../../i18n';
 
-/// A best-before date: the field opens a calendar sheet that takes the day
+/// A date, such as a best-before one: the field opens a calendar sheet that takes the day
 /// with "Übernehmen" or clears it with "Kein Datum". WireLayer's DatePicker
 /// picks on the first tap and has no confirm step.
 export function DateField({
@@ -14,6 +14,7 @@ export function DateField({
 	description,
 	value,
 	onChange,
+	min,
 	max,
 	required,
 }: {
@@ -23,7 +24,8 @@ export function DateField({
 	/// `YYYY-MM-DD` or null.
 	value: string | null;
 	onChange: (value: string | null) => void;
-	/// The latest day.
+	/// The first and the latest day.
+	min?: string;
 	max?: string;
 	/// Always a date: without the button that clears it.
 	required?: boolean;
@@ -94,6 +96,7 @@ export function DateField({
 						<Calendar
 							value={draft}
 							onValueChange={setDraft}
+							min={min}
 							max={max}
 						/>
 					</View>

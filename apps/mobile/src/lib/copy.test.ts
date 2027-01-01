@@ -149,6 +149,7 @@ const assignment = (
 	project: null,
 	issuedAt: at(0),
 	from: { id: 'l1' },
+	updatedAt: at(0),
 	...more,
 });
 const field = (
@@ -720,11 +721,16 @@ describe('the data of the modules', () => {
 			},
 		]);
 		expect(copyProjects('s1', 'muller').map((p) => p.id)).toEqual(['j1']);
-		expect(copyAssignments('s1')).toEqual([
-			assignment('a1', 'n2', {
+		expect(copyAssignments('s1')).toMatchObject([
+			{
+				id: 'a1',
+				lot: { id: 'n2', code: 'SN-2' },
+				product: { id: 'p2' },
+				person: { userId: null, name: 'Kim' },
 				project: { id: 'j2' },
 				dueOn: '2031-01-15',
-			}),
+				from: { id: 'l1', name: expect.any(String) as string },
+			},
 		]);
 
 		answers = [
@@ -751,6 +757,46 @@ describe('the data of the modules', () => {
 		]);
 		await syncSpace('s1');
 		expect(copyProjects('s1')).toEqual([]);
+	});
+
+	it('a page asked for before a return does not hand the device out again', async () => {
+		const out = first({
+			lots: [lot('n1', 'p1', 'SN-1')],
+			assignments: [assignment('a1', 'n1', { updatedAt: at(1) })],
+		});
+		answers = [out];
+		await keepAndSync('s1');
+		writeRows('s1', { returnedAssignmentIds: ['a1'] });
+		expect(copyAssignments('s1')).toEqual([]);
+		expect(copyLots('s1')[0]!.status).not.toBe('issued');
+		writePages('s1', [out]);
+		expect(copyAssignments('s1')).toEqual([]);
+	});
+
+	it('an older answer about a device that is out does not undo a newer one', async () => {
+		answers = [
+			first({
+				lots: [lot('n1', 'p1', 'SN-1')],
+				assignments: [
+					assignment('a1', 'n1', {
+						dueOn: '2031-02-01',
+						updatedAt: at(5),
+					}),
+				],
+			}),
+		];
+		await keepAndSync('s1');
+		writePages('s1', [
+			page({
+				assignments: [
+					assignment('a1', 'n1', {
+						dueOn: '2031-01-01',
+						updatedAt: at(1),
+					}),
+				],
+			}),
+		]);
+		expect(copyAssignments('s1')[0]!.dueOn).toBe('2031-02-01');
 	});
 
 	it('goes with the space', async () => {

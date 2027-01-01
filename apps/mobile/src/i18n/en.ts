@@ -448,6 +448,157 @@ export const en: Record<keyof typeof de, string> = {
 	'refused.projectGone': 'The project is gone. It was deleted meanwhile.',
 	'refused.notOnProject':
 		'Not that much is on the project any more. Somebody may have brought something back already.',
+	'refused.withoutThese': 'Send without these numbers',
+	'refused.withoutSerials': 'Receive without serial numbers',
+	'refused.withoutDate': 'Send without a date',
+	'refused.serialInStock':
+		'Already in stock: {codes}. So none of it was booked.',
+	'refused.serialIssued': 'Handed out: {codes}. Book the return first.',
+	'refused.serialNotInStock': 'No longer in stock: {codes}.',
+	'refused.serialElsewhere':
+		'In another space: {codes}. This is only possible there.',
+	'refused.deviceUnsent':
+		'The server does not know {codes} yet. Send the receipt first.',
+	'refused.serialsOff':
+		'Serial numbers are switched off in this space. New ones cannot be created.',
+	'refused.notSerial':
+		'The item is no longer tracked by serial number. The setting was changed in the meantime.',
+	'refused.serialDate':
+		'One of the devices already has another best-before date.',
+	'refused.issueMissing':
+		'The hand-out of {code} is not booked. Send it first. If you discarded it, discard the return too.',
+	'refused.deviceGone': 'The server does not find {code} in this space.',
+	'refused.returned':
+		'{code} was already returned. Discard this return and check whether the location is right.',
+	'refused.placeGone': 'This location no longer exists. Choose another one.',
+	'refused.notMember': '{name} no longer has access to this space.',
+	'refused.issueOffProject':
+		'Handing out or projects are switched off in this space.',
+	'refused.issueOff':
+		'Handing out is switched off in this space. Nothing was booked.',
+	'device.one': 'Device',
+	'device.serial': 'SN {code}',
+	'device.open': 'Open device',
+	'device.issue': 'Hand out',
+	'device.issueTitle': 'Hand out device',
+	'device.return': 'Return',
+	'device.returnBook': 'Book return',
+	'device.person': 'Person',
+	'device.personChoose': 'Choose a member or type a name',
+	'device.personHint': 'A member or a free name, e.g. for temporary staff.',
+	'device.personFree': 'A free name without an account.',
+	'device.personMissing': 'Please choose a person.',
+	'device.membersMissing':
+		'The members are not stored on this phone. Without a network only a free name is possible.',
+	'device.typeName': 'Type a name.',
+	'device.freeName': 'Free name "{name}"',
+	'device.isMember':
+		'{name} has an account in this space. As a member they get the reminder themselves.',
+	'device.asMember': 'Use the member',
+	'device.asName': 'Hand out to the free name',
+	'device.due': 'Return by',
+	'device.duePast': 'The return date is in the past.',
+	'device.available': 'available',
+	'device.issued': 'handed out',
+	'device.elsewhere': 'in another space',
+	'device.gone': 'not in stock',
+	'device.overdueOne': '1 day overdue',
+	'device.overdue': '{count} days overdue',
+	'device.until': 'until {date}',
+	'device.noDue': 'no date',
+	'device.place': 'Location',
+	'device.lastWith': 'Last with',
+	'device.backSince': 'Back since',
+	'device.with': 'With',
+	'device.since': 'Handed out',
+	'device.note': 'Note',
+	'device.noteHint': 'For example damage',
+	'device.backTo': 'Back to',
+	'device.placeGone': 'The old location was deleted. Choose another one.',
+	'device.waiting':
+		'Not sent yet. What is really booked is up to the server.',
+	'device.goneText':
+		'The device is not in stock here. If it is in front of you, receive it again with the same serial number.',
+	'device.goneOffline':
+		'Without a network it is not known whether it is in another space.',
+	'device.receiveAgain': 'Receive again',
+	'device.elsewhereText':
+		'The device is in another space. It can only be handed out and moved there.',
+	'device.issuedThere':
+		'The device was handed out to {name} in another space and comes back there.',
+	'device.issuedHidden':
+		'The device was handed out in another space and comes back there.',
+	'device.openThere': 'Open it there',
+	'device.issueOff': 'Handing out to people is switched off in this space.',
+	'device.unknown': 'This device is not known here',
+	'device.unknownText':
+		'Perhaps its receipt was not booked. Then it is listed under "Check".',
+	'device.error': 'The device could not be loaded.',
+	'out.title': 'Handed out',
+	'out.view': 'View',
+	'out.mine': 'With me',
+	'out.all': 'All',
+	'out.none': 'No device handed out',
+	'out.noneMine': 'You have no device',
+	'out.noneText': 'Scan the serial number of a device to hand it out.',
+	'out.scan': 'Scan serial number',
+	'out.overdue': '{count} overdue',
+	'out.count': '{count} handed out',
+	'out.error': 'The devices could not be loaded.',
+	'out.off':
+		'Handing out is switched off. What is still out can be returned.',
+	'serials.title': 'Serial numbers',
+	'serials.help': 'Scan or type one number per device.',
+	'serials.scan': 'Scan with the camera',
+	'serials.stop': 'Close camera',
+	'serials.type': 'Type a serial number',
+	'serials.add': 'Add',
+	'serials.count': '{count} devices',
+	'serials.countOne': '1 device',
+	'serials.remove': 'Remove {code}',
+	'serials.missing': 'Please enter at least one serial number.',
+	'serials.twice': 'Already on the list: {codes}.',
+	'serials.tooMany': 'At most {max} serial numbers at once.',
+	'serials.tooLong': 'A serial number has at most {max} characters.',
+	'serials.inStock':
+		'Already in stock: {codes}. Take them off the list, or nothing is booked.',
+	'serials.issued':
+		'Handed out: {codes}. Book the return first or take them off the list.',
+	'serials.productCode':
+		'"{code}" is the code of {name}, not a serial number.',
+	'serials.label': 'This is a WireStock label, not a serial number.',
+	'serials.without': 'Receive without serial numbers',
+	'serials.withoutText': 'The amount is marked "check".',
+	'serials.off':
+		'Serial numbers are switched off in this space. Only known numbers are possible.',
+	'serials.ofCount': '{count} of {all} serial numbers, please complete',
+	'serials.edit': 'Enter serial numbers',
+	'devices.title': 'Devices',
+	'devices.search': 'Search serial number',
+	'devices.none': 'Please tick at least one device.',
+	'devices.gone': 'No longer here: {codes}. Please choose again.',
+	'devices.noMatch': 'There is no device with this number here.',
+	'devices.ticked': '{count} of {all} chosen',
+	'scanMode.inStock': '{code} is already in stock.',
+	'scanMode.issued':
+		'{code} is handed out. Book its return instead of a receipt.',
+	'scanMode.serialsMissing': 'Enter the serial number of each device.',
+	'count.devicesHelp':
+		'Tick what is there. What stays unticked counts as not found.',
+	'count.deviceFound': 'Found last time',
+	'count.deviceMissing': 'Not found last time',
+	'count.devicesNotFound': 'Not found: {codes}. Save like this?',
+	'count.devicesSave': 'Save as not found',
+	'count.deviceAdd': 'Found another device',
+	'count.deviceAddHint': 'Only known devices. Receive a new one first.',
+	'count.deviceUnknown': 'No known device matches.',
+	'count.deviceIssued':
+		'{code} is handed out to {name}. Book the return first.',
+	'count.deviceElsewhere':
+		'According to the stock {code} is in {place}. "Move here" sets that right, else the count leaves it out.',
+	'count.deviceMove': 'Move here',
+	'count.deviceWhole':
+		'Please enter the amount without a serial number as a whole number, also 0.',
 	'project.title': 'Projects',
 	'project.one': 'Project',
 	'project.search': 'Search project, number or customer',

@@ -44,6 +44,16 @@ export const lookupCodeDocument = graphql(`
 				gtin
 				wcpdProductId
 			}
+			device {
+				status
+				lot {
+					id
+					code
+				}
+				product {
+					...CopyProduct
+				}
+			}
 		}
 	}
 `);

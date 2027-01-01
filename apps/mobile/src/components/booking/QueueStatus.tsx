@@ -95,15 +95,20 @@ export function QueueStatus({ spaceId }: { spaceId: string }) {
 	);
 }
 
-/// The batch and the project of a booking: "Charge A, Projekt Lindenhof".
+/// The devices, the batch and the project of a booking: "Charge A, Projekt
+/// Lindenhof". A hand-out and a return have the number in their label.
 function detailOf(e: QueueEntry): string {
 	const b = bookingOf(e);
+	const numbers =
+		b && (b.lotCodes ?? e.names?.devices?.map((d) => d.code))?.join(', ');
 	const lot =
-		e.names?.lot ??
-		e.names?.row?.lot ??
-		(b?.lotCode && { kind: 'batch' as const, code: b.lotCode });
+		b &&
+		(e.names?.lot ??
+			e.names?.row?.lot ??
+			(b.lotCode && { kind: 'batch' as const, code: b.lotCode }));
 	const project = e.names?.project;
 	return [
+		numbers,
 		lot && lotText(lot),
 		project &&
 			t(b?.type === 'receive' ? 'project.returned' : 'project.named', {
@@ -142,7 +147,7 @@ function NextStep({ entry, spaceId }: { entry: QueueEntry; spaceId: string }) {
 	const [changing, setChanging] = useState(false);
 	const refusal = refusalOf(entry, locale);
 	if (refusal) {
-		const { ways, edit: what, again } = refusal;
+		const { ways, edit: what, again, device } = refusal;
 		const steps = [
 			...ways.map((way) => ({
 				text: way.label,
@@ -167,6 +172,18 @@ function NextStep({ entry, spaceId }: { entry: QueueEntry; spaceId: string }) {
 								retry(id);
 								void flush();
 							},
+						},
+					]
+				: []),
+			...(device
+				? [
+						{
+							text: t('device.open'),
+							onPress: () =>
+								router.navigate({
+									pathname: '/device',
+									params: { spaceId, lotId: device },
+								}),
 						},
 					]
 				: []),
