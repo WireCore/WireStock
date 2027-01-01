@@ -10,6 +10,8 @@ All notable changes to WireStock. The format follows
 
 - Make a database backup. Going back to 0.3.0 needs it: the migrations of this
   version cannot be undone.
+- A database of your own must be MariaDB 10.10 or newer; the supplied
+  `docker-compose.prod.yml` brings a newer one.
 - Update the server before the app: the app of this version needs a server of this
   version. The app of 0.3.0 goes on working with it, but knows no batches and no
   serial numbers; what it receives or counts there is marked "Bestand prüfen".

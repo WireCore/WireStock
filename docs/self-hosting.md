@@ -282,6 +282,9 @@ old file, without any message.
 
 - **Make a database backup.** Going back to 0.3.x means restoring it: the
   migrations cannot be undone.
+- **A database of your own must be MariaDB 10.10 or newer**, or the update stops
+  halfway and the server does not start. The MariaDB of
+  `docker-compose.prod.yml` is newer.
 - **Update the server before the apps.** The app of 0.4.0 refuses an older
   server. An app of 0.3.x keeps working with the new server, but it knows no
   batches or serial numbers: what it receives or counts of such products is
