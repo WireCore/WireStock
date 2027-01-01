@@ -142,6 +142,15 @@ All notable changes to WireStock. The format follows
 - App: projects under "Mehr", with search and state. A withdrawal can name a project;
   the last one is offered, never set by itself. The page of a project shows its material
   (online) and takes material for it or brings it back. Projects are created in the web.
+- App: devices with serial numbers. Scanning or typing the number opens the page of the
+  device, also without a network: where it is or who has it, since and until when.
+  Receiving, the scan mode and the check-off of the shopping list ask for a number for
+  each device, scanned one after the other; using and moving tick the devices, and
+  counting ticks those that are there and names the others before it is saved.
+- App: the page "Ausgabe" under "Mehr" says who has which device ("Bei mir", "Alle"),
+  overdue ones first. Handing out to a member or a free name, with return date and
+  project, and returning also work without a network. What the server refuses
+  afterwards says why under "Prüfen" and offers a way on.
 - App: a booking the server refuses because of its batch or project says why under
   "Prüfen" and can be sent without it or with another one; the amount stays.
 - App: the shopping list says "über" and the client for what a chat client added.

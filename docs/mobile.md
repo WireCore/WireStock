@@ -245,7 +245,32 @@ false)`: at the start, when the app comes to the foreground, when the network
   line of its own.
 - Managers can switch on the tracking by batch for a new product. For an existing one
   this is done in the web.
-- Products tracked by serial number are booked as before, without their numbers.
+
+## Devices with serial numbers
+
+- A device is found by its number in the copy (`findDevice` in `src/lib/devices.ts`),
+  else on the server; the code of a product comes first. Its page (`/device`) shows the
+  copy with what waits (`deviceOf`). Only the server knows who had it last and whether
+  it is in another space, which the page adds while there is a network.
+- Receiving asks for one number for each piece (`useSerials`, `SerialFields`). Numbers
+  twice on the list, in stock or handed out are named before sending, as the server
+  takes all or none. "Ohne Seriennummer einlagern" books an amount that is marked for
+  review. In the scan mode a line waits until each of its pieces has a number.
+- Using and moving name the devices (`lotIds`, at most 200), which are ticked
+  (`useDevicePick`). Ticks go by the number, so they stay when a receipt that waited is
+  sent and the device gets its own id. The queue puts that id in before it sends, and
+  holds back a booking whose device the server does not know.
+- Counting ticks what is there (`DeviceCountSheet`); nothing is ticked before except the
+  device that was scanned. Those not ticked are named before they count as missing. One
+  that is handed out cannot be counted, one that lies elsewhere can be moved here.
+- A hand-out has the id of its assignment, so a return can wait behind it. Sending a
+  refused hand-out again takes its return along, behind it (`retryAs`). A free name
+  that is also the name of a member is asked about, never changed by itself. The
+  members are kept on the phone once they were loaded.
+- The copy never takes an older state of an assignment: a page of `changes` that was
+  asked for before a return does not bring the device back (`updatedAt`).
+- With the module "assignments" off, "Ausgabe" stays while something is out: it can
+  come back, nothing new goes out.
 
 ## Projects
 
