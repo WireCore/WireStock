@@ -115,7 +115,13 @@ async function setup() {
 /// Master data written before the last sync; the cursor keeps a safety margin
 /// for late commits, so the tests move existing rows out of it.
 async function age() {
-	for (const table of ['Location', 'Product', 'StockItem']) {
+	for (const table of [
+		'Location',
+		'Product',
+		'StockItem',
+		'Project',
+		'Assignment',
+	]) {
 		await prisma.$executeRawUnsafe(
 			`UPDATE \`${table}\` SET updatedAt = updatedAt - INTERVAL 1 HOUR`
 		);
@@ -487,5 +493,368 @@ describe('changes', () => {
 		expect(browser.headers['content-encoding']).toBeUndefined();
 		const short = await ask(bearer, 'query { me { id } }');
 		expect(short.headers['content-encoding']).toBeUndefined();
+	});
+});
+
+describe('projects and devices', () => {
+	beforeEach(resetDb);
+
+	const NEW = `query ($spaceId: ID!, $since: String) {
+		changes(spaceId: $spaceId, since: $since, movements: false) {
+			cursor reload
+			projects { id name status }
+			deletedProjectIds
+			assignments { id lot { id } person { name } project { id } }
+			returnedAssignmentIds
+		}
+	}`;
+	/// As the app of 0.3.0 asks, word for word.
+	const OLD = `query AppChanges($spaceId: ID!, $since: String) {
+		changes(spaceId: $spaceId, since: $since, movements: false) {
+			cursor hasMore reload
+			products {
+				id name category tags baseUnit manufacturer manufacturerNumber
+				shelfLifeDays openedLifeDays codes
+				units { id name factor codes }
+				imageUrl wcpdProductId labelCode revision
+			}
+			locations {
+				id name type movable imageUrl labelCode revision parent { id }
+			}
+			stockItems {
+				id expiresOn openedOn quantity needsReview updatedAt
+				product { id } location { id }
+			}
+			settings {
+				productId minQuantity reorderQuantity reorderUnitId
+				defaultLocationId revision
+			}
+			deletedProductIds deletedLocationIds
+		}
+	}`;
+	type New = {
+		cursor: string;
+		reload: boolean;
+		projects: { id: string; name: string; status: string }[];
+		deletedProjectIds: string[];
+		assignments: { id: string; project: { id: string } | null }[];
+		returnedAssignmentIds: string[];
+	};
+	const news = async (auth: Auth, spaceId: string, since?: string) =>
+		(await ok(auth, NEW, { spaceId, since })).changes as New;
+
+	async function devices(modules = ['serials', 'assignments', 'projects']) {
+		const alice = await signUpAndSignIn(app, {
+			email: 'alice@example.com',
+		});
+		const owner = { ownerUserId: alice.userId };
+		const space = async (name: string) =>
+			(
+				await prisma.space.create({
+					data: { ...owner, name, mode: 'business', modules },
+				})
+			).id;
+		const spaceId = await space('Lager');
+		const place = async (spaceId: string) =>
+			(
+				await prisma.location.create({
+					data: { spaceId, name: 'Regal', type: 'shelf' },
+				})
+			).id;
+		const shelf = await place(spaceId);
+		const drill = await prisma.product.create({
+			data: {
+				...owner,
+				name: 'Akkuschrauber',
+				searchText: 'akkuschrauber',
+				tracking: 'serial',
+			},
+		});
+		const project = async (name: string) =>
+			(
+				(
+					await ok(
+						alice,
+						`mutation ($spaceId: ID!, $input: CreateProjectInput!) {
+							createProject(spaceId: $spaceId, input: $input) { id }
+						}`,
+						{ spaceId, input: { id: uuidv7(), name } }
+					)
+				).createProject as { id: string }
+			).id;
+		const close = async (id: string) => {
+			const { revision } = await prisma.project.findUniqueOrThrow({
+				where: { id },
+			});
+			await ok(
+				alice,
+				`mutation ($spaceId: ID!, $id: ID!, $revision: Int!) {
+					setProjectClosed(spaceId: $spaceId, id: $id, closed: true, revision: $revision) { id }
+				}`,
+				{ spaceId, id, revision }
+			);
+		};
+		const issue = async (
+			code: string,
+			projectId?: string,
+			at = { spaceId, locationId: shelf }
+		) => {
+			await ok(alice, BOOK, {
+				input: {
+					...at,
+					movementId: uuidv7(),
+					type: 'receive',
+					productId: drill.id,
+					quantity: '1',
+					lotCode: code,
+				},
+			});
+			const lot = await prisma.lot.findFirstOrThrow({ where: { code } });
+			const id = uuidv7();
+			await ok(
+				alice,
+				`mutation ($input: IssueDeviceInput!) {
+					issueDevice(input: $input) { id }
+				}`,
+				{
+					input: {
+						id,
+						spaceId: at.spaceId,
+						lotId: lot.id,
+						personName: 'Jonas',
+						projectId,
+					},
+				}
+			);
+			return id;
+		};
+		const giveBack = (assignmentId: string) =>
+			ok(
+				alice,
+				`mutation ($input: ReturnDeviceInput!) {
+					returnDevice(input: $input) { id }
+				}`,
+				{
+					input: {
+						movementId: uuidv7(),
+						spaceId,
+						assignmentId,
+						locationId: shelf,
+					},
+				}
+			);
+		const setModules = (modules: string[]) =>
+			prisma.space.update({ where: { id: spaceId }, data: { modules } });
+		return {
+			alice,
+			spaceId,
+			space,
+			place,
+			project,
+			close,
+			issue,
+			giveBack,
+			setModules,
+		};
+	}
+
+	it('come at first as they are now, a closed project only for a device that is out', async () => {
+		const t = await devices();
+		const planned = await t.project('Neubau');
+		const closed = await t.project('Umbau');
+		const over = await t.project('Altbau');
+		const out = await t.issue('A', closed);
+		await t.giveBack(await t.issue('B', over));
+		await t.close(closed);
+		await t.close(over);
+		const all = await news(t.alice, t.spaceId);
+		expect(all.projects.map((p) => [p.id, p.status]).sort()).toEqual(
+			[
+				[planned, 'planned'],
+				[closed, 'closed'],
+			].sort()
+		);
+		expect(all.assignments).toEqual([
+			expect.objectContaining({
+				id: out,
+				person: { name: 'Jonas' },
+				project: { id: closed },
+			}),
+		]);
+		expect(all).toMatchObject({
+			deletedProjectIds: [],
+			returnedAssignmentIds: [],
+		});
+	});
+
+	it('after that only what changed, and what is gone', async () => {
+		const t = await devices();
+		await t.project('Neubau');
+		const goes = await t.project('Umbau');
+		const ends = await t.project('Altbau');
+		const back = await t.issue('A');
+		await t.issue('B');
+		const { cursor } = await news(t.alice, t.spaceId);
+		await age();
+		expect(await news(t.alice, t.spaceId, cursor)).toMatchObject({
+			projects: [],
+			deletedProjectIds: [],
+			assignments: [],
+			returnedAssignmentIds: [],
+		});
+		await t.giveBack(back);
+		await t.close(ends);
+		await ok(
+			t.alice,
+			`mutation ($spaceId: ID!, $id: ID!) {
+				deleteProject(spaceId: $spaceId, id: $id, revision: 1)
+			}`,
+			{ spaceId: t.spaceId, id: goes }
+		);
+		const next = await news(t.alice, t.spaceId, cursor);
+		expect(next).toMatchObject({
+			reload: false,
+			projects: [{ id: ends, status: 'closed' }],
+			deletedProjectIds: [goes],
+			assignments: [],
+			returnedAssignmentIds: [back],
+		});
+	});
+
+	it('a device handed out brings its project, also an old one', async () => {
+		const t = await devices();
+		const old = await t.project('Neubau');
+		const { cursor } = await news(t.alice, t.spaceId);
+		await age();
+		const out = await t.issue('A', old);
+		const next = await news(t.alice, t.spaceId, cursor);
+		expect(next.assignments.map((a) => a.id)).toEqual([out]);
+		expect(next.projects.map((p) => p.id)).toEqual([old]);
+	});
+
+	it('with the module off only the projects of the space, all once it is on', async () => {
+		const t = await devices();
+		const used = await t.project('Neubau');
+		const other = await t.project('Umbau');
+		await t.issue('A', used);
+		await t.setModules(['serials', 'assignments']);
+		const off = await news(t.alice, t.spaceId);
+		expect(ids(off.projects)).toEqual([used]);
+		await age();
+		await t.setModules(['serials', 'assignments', 'projects']);
+		const on = await news(t.alice, t.spaceId, off.cursor);
+		expect(on.reload).toBe(false);
+		expect(ids(on.projects)).toEqual([used, other].sort());
+		expect((await news(t.alice, t.spaceId, on.cursor)).projects).toEqual(
+			[]
+		);
+		// A cursor of a server before these kinds.
+		const {
+			s,
+			t: at,
+			v,
+		} = JSON.parse(
+			Buffer.from(on.cursor, 'base64url').toString()
+		) as Record<string, string>;
+		const before = Buffer.from(JSON.stringify({ s, t: at, v })).toString(
+			'base64url'
+		);
+		const first = await news(t.alice, t.spaceId, before);
+		expect(first.reload).toBe(false);
+		expect(ids(first.projects)).toEqual([used, other].sort());
+	});
+
+	it('nobody gets more than the pages show', async () => {
+		const t = await devices();
+		await t.project('Neubau');
+		const car = await t.space('Auto');
+		const inCar = await t.issue('A', undefined, {
+			spaceId: car,
+			locationId: await t.place(car),
+		});
+		const bob = await signUpAndSignIn(app, { email: 'bob@example.com' });
+		const res = await gql(bob, NEW, { spaceId: t.spaceId });
+		expect(res.errors?.[0]?.extensions.code).toBe('NOT_FOUND');
+		await prisma.spaceGrant.create({
+			data: { spaceId: t.spaceId, userId: bob.userId, role: 'viewer' },
+		});
+		// Of the other space's devices nothing, of another catalog's projects
+		// neither.
+		const own = await prisma.space.create({
+			data: {
+				ownerUserId: bob.userId,
+				name: 'Bob',
+				mode: 'business',
+				modules: ['projects'],
+			},
+		});
+		await ok(
+			bob,
+			`mutation ($spaceId: ID!, $input: CreateProjectInput!) {
+				createProject(spaceId: $spaceId, input: $input) { id }
+			}`,
+			{ spaceId: own.id, input: { id: uuidv7(), name: 'Garten' } }
+		);
+		const seen = await news(bob, t.spaceId);
+		expect(seen.projects.map((p) => p.name)).toEqual(['Neubau']);
+		expect(seen.assignments).toEqual([]);
+		expect((await news(t.alice, car)).assignments.map((a) => a.id)).toEqual(
+			[inCar]
+		);
+		const mine = await news(bob, own.id);
+		await ok(
+			bob,
+			`mutation ($spaceId: ID!, $id: ID!) {
+				deleteProject(spaceId: $spaceId, id: $id, revision: 1)
+			}`,
+			{ spaceId: own.id, id: mine.projects[0]!.id }
+		);
+		const since = mine.cursor;
+		expect((await news(bob, own.id, since)).deletedProjectIds).toHaveLength(
+			1
+		);
+		expect((await news(bob, t.spaceId, since)).deletedProjectIds).toEqual(
+			[]
+		);
+	});
+
+	it('an app of 0.3.0 notices nothing', async () => {
+		const t = await devices();
+		await t.issue('A', await t.project('Neubau'));
+		const asOld = async (since?: string) =>
+			(await ok(t.alice, OLD, { spaceId: t.spaceId, since }))
+				.changes as Record<string, unknown>;
+		const all = await asOld();
+		expect(Object.keys(all)).toEqual([
+			'cursor',
+			'hasMore',
+			'reload',
+			'products',
+			'locations',
+			'stockItems',
+			'settings',
+			'deletedProductIds',
+			'deletedLocationIds',
+		]);
+		expect(all).toMatchObject({
+			hasMore: false,
+			products: [{ name: 'Akkuschrauber' }],
+			stockItems: [{ quantity: '0' }],
+		});
+		await age();
+		// Neither switching a module nor a project makes it load again.
+		await t.setModules(['serials', 'assignments']);
+		const next = await asOld(all.cursor as string);
+		expect(next).toMatchObject({
+			reload: false,
+			products: [],
+			stockItems: [],
+		});
+		await t.setModules(['serials', 'assignments', 'projects']);
+		await t.project('Umbau');
+		expect(await asOld(next.cursor as string)).toMatchObject({
+			reload: false,
+			products: [],
+		});
 	});
 });

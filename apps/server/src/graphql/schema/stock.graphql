@@ -221,6 +221,19 @@ type Changes {
 	customFields: [CustomFieldDefinition!]!
 	"The values of these are hidden: a client ignores them. The products do not come again."
 	deletedCustomFieldIds: [ID!]!
+	"""
+	Projects that are new, edited, started or closed: of the catalog, with the module
+	off only those something was booked on in the space. At first without closed ones,
+	except for a device that is out for one. A name holds for all earlier bookings;
+	they do not come again when it changes.
+	"""
+	projects: [Project!]!
+	"Also of projects the caller never got."
+	deletedProjectIds: [ID!]!
+	"Devices handed out from the space that are still out."
+	assignments: [Assignment!]!
+	"Those of them that are back."
+	returnedAssignmentIds: [ID!]!
 }
 
 """

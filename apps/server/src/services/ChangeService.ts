@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import prisma from '../database.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { ErrorCodes, HttpError } from '../utils/ErrorCodes.js';
+import { assignmentInclude } from './AssignmentService.js';
+import { activeModules } from './modules.js';
 import { type OwnerKey, ownerWhere, withCodes } from './ProductService.js';
+import { usedIn } from './ProjectService.js';
 import { movementInclude, stockInclude } from './StockService.js';
 
 const PAGE = 500;
@@ -19,14 +22,14 @@ function invalid(): never {
 	});
 }
 
-/// The cursor: the last movement seq, the master-data watermark and what the
-/// caller could see of the catalog.
+/// The cursor: the last movement seq, the master-data watermark, what the
+/// caller could see of the catalog and whether all its projects.
 function parse(since: string | null | undefined) {
 	if (!since) return { seq: 0n, at: new Date(0) };
 	try {
-		const { s, t, v } = JSON.parse(
+		const { s, t, v, p } = JSON.parse(
 			Buffer.from(since, 'base64url').toString()
-		) as { s: unknown; t: unknown; v?: unknown };
+		) as { s: unknown; t: unknown; v?: unknown; p?: unknown };
 		const at = new Date(String(t));
 		if (
 			typeof s !== 'string' ||
@@ -35,15 +38,20 @@ function parse(since: string | null | undefined) {
 		) {
 			invalid();
 		}
-		return { seq: BigInt(s), at, sight: v };
+		return { seq: BigInt(s), at, sight: v, allProjects: p === true };
 	} catch {
 		invalid();
 	}
 }
 
-const cursorOf = (seq: bigint, at: Date, sight: string) =>
+const cursorOf = (seq: bigint, at: Date, sight: string, allProjects: boolean) =>
 	Buffer.from(
-		JSON.stringify({ s: seq.toString(), t: at.toISOString(), v: sight })
+		JSON.stringify({
+			s: seq.toString(),
+			t: at.toISOString(),
+			v: sight,
+			p: allProjects,
+		})
 	).toString('base64url');
 
 /// What changed in the space since the cursor: movements by seq (at most 500,
@@ -51,7 +59,8 @@ const cursorOf = (seq: bigint, at: Date, sight: string) =>
 /// stock items with their lots, settings, locations and the `visible`
 /// products by updatedAt, plus the products of the returned rows and those that
 /// stock, settings or counts of the caller's spaces may just have made visible,
-/// and the custom fields of the catalog.
+/// the custom fields of the catalog, the devices of the space that are out, and
+/// the projects its pages show, closed ones at first only for those devices.
 /// Without movements the cursor skips them all, so there is one page only.
 /// Bookings hold the space lock, so seq follows commit order within a space.
 export async function changes(
@@ -69,7 +78,7 @@ export async function changes(
 	since: string | null | undefined,
 	withMovements = true
 ) {
-	const { seq, at, sight: before } = parse(since);
+	const { seq, at, sight: before, allProjects: knewAll } = parse(since);
 	const next = new Date(Date.now() - MARGIN_MS);
 	const sight = createHash('sha256')
 		.update(seen)
@@ -181,11 +190,65 @@ export async function changes(
 				where: { ...ownerWhere(ownerKey), ...changed },
 				orderBy: [{ position: 'asc' }, { id: 'asc' }],
 			});
+			const assignments = await tx.assignment.findMany({
+				where: {
+					spaceId,
+					...changed,
+					...(!since && { returnedAt: null }),
+				},
+				include: assignmentInclude,
+				orderBy: { id: 'asc' },
+			});
+			// As `assertProject`: with the module off only those booked on here.
+			const allProjects = (await activeModules(tx, spaceId)).includes(
+				'projects'
+			);
+			// Those that were hidden until now are not newer.
+			const fromStart = !since || (allProjects && !knewAll);
+			const projects = await tx.project.findMany({
+				where: {
+					AND: [
+						ownerWhere(ownerKey),
+						allProjects ? {} : usedIn(spaceId),
+						{
+							OR: [
+								fromStart
+									? { status: { not: 'closed' } }
+									: changed,
+								// A device may be handed out for one of long ago.
+								{
+									assignments: {
+										some: {
+											spaceId,
+											returnedAt: null,
+											...changed,
+										},
+									},
+								},
+							],
+						},
+					],
+				},
+				orderBy: { id: 'asc' },
+			});
+			// The rows are gone; the log knows them.
+			const deletedProjects = since
+				? await tx.auditEvent.findMany({
+						where: {
+							scope: ownerKey,
+							at: { gt: at },
+							targetKind: 'project',
+							action: 'delete',
+						},
+						select: { targetId: true },
+					})
+				: [];
 			return {
 				cursor: cursorOf(
 					last && last.seq > seq ? last.seq : seq,
 					next > at ? next : at,
-					sight
+					sight,
+					allProjects
 				),
 				hasMore: page.length > PAGE,
 				reload: before !== undefined && before !== sight,
@@ -205,6 +268,12 @@ export async function changes(
 				deletedCustomFieldIds: fields
 					.filter((f) => f.deletedAt)
 					.map((f) => f.id),
+				projects,
+				deletedProjectIds: deletedProjects.map((e) => e.targetId),
+				assignments: assignments.filter((a) => !a.returnedAt),
+				returnedAssignmentIds: assignments
+					.filter((a) => a.returnedAt)
+					.map((a) => a.id),
 			};
 		},
 		{ isolationLevel: 'RepeatableRead', timeout: 30_000 }

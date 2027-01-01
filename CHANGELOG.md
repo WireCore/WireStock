@@ -167,6 +167,8 @@ All notable changes to WireStock. The format follows
   change), the filter `customField` of `products`, `ImportRowInput.customFields`,
   `MergePreview.customFieldsFilled` and `customFieldsKept`, `Changes.customFields`
   and `deletedCustomFieldIds`. Chat clients see the fields that are set.
+- API: `changes` also has `projects`, `deletedProjectIds`, `assignments` (devices that
+  are out) and `returnedAssignmentIds`.
 - API: the MCP tools `book_movement` and `add_to_shopping_list` with the scope
   `stock:write`; `Movement.clientName` and `ShoppingItem.clientName`;
   `PATCH /api/v1/chat-clients/:id` takes `write`, `GET /api/v1/chat-clients` has
