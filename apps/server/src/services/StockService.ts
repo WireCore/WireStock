@@ -1579,7 +1579,7 @@ export async function bookIn(
 		input.occurredAt &&
 		!joined &&
 		(input.type === 'adjust' || input.type === 'empty')
-			? await rowsSeen(tx, spaceId, here, input.occurredAt)
+			? await rowsSeen(tx, spaceId, here, input.occurredAt, userId)
 			: [];
 	/// Sets a row by hand. A late booking says what lay there then: what was
 	/// booked since stays.

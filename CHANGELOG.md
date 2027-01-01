@@ -265,7 +265,7 @@ See "Updating from 0.3.x" in `docs/self-hosting.md`.
 
 - App on Android: signing in again shortly after signing out opened the page of the
   last sign-in, which could not connect the app.
-- "Ist leer" or a correction by hand that a phone sends later no longer removes what
+- "Is empty" or a correction by hand that a phone sends later no longer removes what
   was booked there in the meantime. Where more was taken since than it leaves, the
   stock is 0 and marked for review.
 - A booking that arrives after a stock count was closed is no longer taken back

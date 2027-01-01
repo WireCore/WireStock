@@ -4418,6 +4418,56 @@ describe('a count by hand that arrives late', () => {
 			await sumsMatch();
 		});
 
+		// The time a slow request takes is added to the time of its booking, so
+		// of two quick ones the first may seem to be the later one.
+		it.each<[string, [string, string], [string, string?], number]>([
+			['received and corrected', ['receive', '5'], ['adjust', '8'], 8],
+			['corrected twice', ['adjust', '5'], ['adjust', '7'], 7],
+			['used and empty', ['consume', '1'], ['empty'], 0],
+		])(
+			'two quick ones of one person, the first slow: %s',
+			async (_, [type, n], [then, said], right) => {
+				// The same person at most 20 seconds after, or anybody else, or
+				// longer after.
+				for (const [seconds, other] of [
+					[1, false],
+					[20, false],
+					[1, true],
+					[21, false],
+				] as const) {
+					await resetDb();
+					const t = await setup(tracking);
+					const goods = tracking === 'batch' ? { lotCode: 'L1' } : {};
+					await t.book('receive', '3', {
+						...goods,
+						occurredAt: at(-59),
+					});
+					const stockItemId = (await rowOf(t)).id;
+					const occurredAt = at(-40);
+					const first = t.booking(type, n, {
+						...(type === 'receive' ? goods : { stockItemId }),
+						occurredAt: new Date(
+							Date.parse(occurredAt) + seconds * 1000
+						).toISOString(),
+					});
+					const who = other ? await t.guest('member') : t.owner;
+					await ok(who, BOOK, { input: first });
+					await t.book(then, said, { stockItemId, occurredAt });
+					const own = !other && seconds <= 20;
+					const later = { receive: 13, adjust: 5, consume: 0 }[type];
+					expect([seconds, other, await quantity(t)]).toEqual([
+						seconds,
+						other,
+						own ? right : later,
+					]);
+					expect(await marked()).toBe(
+						!own && type === 'consume' ? 1 : 0
+					);
+					await sumsMatch();
+				}
+			}
+		);
+
 		it.each([true, false])(
 			'two of them, the later one wins (in order: %s)',
 			async (inOrder) => {

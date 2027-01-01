@@ -2,6 +2,7 @@ import {
 	type CountEntry,
 	type CountSkip,
 	type CountStatus,
+	type Movement,
 	Prisma,
 } from '../generated/prisma/client.js';
 
@@ -125,14 +126,16 @@ type State = RowKey & {
 };
 
 /// The stock at the places of a session with the bookings made since `since`.
-/// What closing one of the sessions `before` corrected is not one of them.
+/// Those that `isBefore` tells are not among them.
 async function stockSince(
 	tx: Tx,
 	spaceId: string,
 	locationIds: string[],
 	since: Date | undefined,
 	only?: Only,
-	before: string[] = []
+	isBefore: (
+		m: Pick<Movement, 'countSessionId' | 'userId' | 'occurredAt'>
+	) => boolean = () => false
 ) {
 	const stock = grouped(
 		await tx.stockItem.findMany({
@@ -159,12 +162,13 @@ async function stockSince(
 					createdAt: true,
 					rowChanges: true,
 					countSessionId: true,
+					userId: true,
 				},
 			})
 		: [];
 	const changes = grouped(
 		movements
-			.filter((m) => !before.includes(m.countSessionId ?? ''))
+			.filter((m) => !isBefore(m))
 			.flatMap(({ productId, occurredAt, createdAt, rowChanges }) =>
 				((rowChanges ?? []) as RowChange[]).map((change) => ({
 					...change,
@@ -875,9 +879,21 @@ export const covers = (count: CountEntry, change: RowChange) =>
 	count.locationId === change.locationId &&
 	(!count.rows || namesRow(count.rows as CountedRow[], change));
 
-/// The rows at the place as somebody saw them who set one by hand at `at`. A
-/// count made before, but closed since, had already found what it corrected.
-export async function rowsSeen(tx: Tx, spaceId: string, place: Only, at: Date) {
+/// The app waits this long for an answer (`TIMEOUT_MS` of its queue), and
+/// `serverTime` adds the time a request takes to the time of its booking.
+const SLOWEST_REQUEST_MS = 20_000;
+
+/// The rows at the place as `userId` saw them who set one by hand at `at`. A
+/// count made before, but closed since, had already found what it corrected. A
+/// phone sends in order: what this person booked only shortly after, but is
+/// here already, was made before.
+export async function rowsSeen(
+	tx: Tx,
+	spaceId: string,
+	place: Only,
+	at: Date,
+	userId: string
+) {
 	const { productId, locationId } = place;
 	const counts = await tx.countEntry.groupBy({
 		by: ['sessionId'],
@@ -891,9 +907,18 @@ export async function rowsSeen(tx: Tx, spaceId: string, place: Only, at: Date) {
 	const before = counts
 		.filter((c) => c._max.countedAt! < at)
 		.map((c) => c.sessionId);
-	return (
-		await stockSince(tx, spaceId, [locationId], at, place, before)
-	).rowsAt(place, at);
+	const state = await stockSince(
+		tx,
+		spaceId,
+		[locationId],
+		at,
+		place,
+		(m) =>
+			before.includes(m.countSessionId ?? '') ||
+			(m.userId === userId &&
+				m.occurredAt.getTime() - at.getTime() <= SLOWEST_REQUEST_MS)
+	);
+	return state.rowsAt(place, at);
 }
 
 /// The rows of the product at the place as they were at `at`.
