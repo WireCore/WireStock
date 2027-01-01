@@ -28,6 +28,7 @@ import { t, useLocale } from '../../../../i18n';
 import { useSession } from '../../../../lib/auth';
 import { saveLastSpace } from '../../../../lib/context';
 import { useOpenCounts } from '../../../../lib/counts';
+import { moreEntries } from '../../../../lib/more';
 import { locationPath } from '../../../../lib/nav';
 import { useOnline } from '../../../../lib/network';
 import { canCreate } from '../../../../lib/products';
@@ -65,7 +66,9 @@ export default function SpaceScreen() {
 		expiringWithinDays: null,
 	});
 	const writable = canCreate(space);
-	const inventory = !!space?.modules.includes('inventory');
+	// Else „Mehr“ has them.
+	const inventory =
+		!!space?.modules.includes('inventory') && !moreEntries(space).length;
 	const openCounts = useOpenCounts(id, inventory).data?.length;
 	const sections = stockSections(
 		stock.data ?? [],

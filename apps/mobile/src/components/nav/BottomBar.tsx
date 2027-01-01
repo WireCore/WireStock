@@ -1,6 +1,7 @@
 import { Text } from '@wirecore/wirelayer-native';
 import { router, usePathname } from 'expo-router';
 import {
+	Ellipsis,
 	Package,
 	ScanBarcode,
 	ShoppingCart,
@@ -10,21 +11,33 @@ import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 import { t, useLocale } from '../../i18n';
+import { moreEntries } from '../../lib/more';
 import { openCountBadge } from '../../lib/nav';
 import { useShopping, useSpace } from '../../lib/spaces';
+
+/// Four labels have 80 px each on a 320 px wide screen: "Shopping" takes 71 at
+/// 130 %. Larger text comes from the pages, whose titles say the same.
+const LABEL = {
+	className: 'text-xs leading-4',
+	numberOfLines: 1,
+	maxFontSizeMultiplier: 1.3,
+};
 
 // Local instead of WireLayer BottomNavigation: it has no accent centre item
 // (see WIRELAYER-LUECKEN.md).
 /// The bar under a space's screens: Bestand · Scannen (accent) · Einkauf with
-/// the count of open lines. Items sit at the bottom so the labels share one
+/// the count of open lines · Mehr, where a module has a page. Items sit at the bottom so the labels share one
 /// line although the scan pill is taller.
 export function BottomBar({ spaceId }: { spaceId: string }) {
 	useLocale();
 	const bottom = useSafeAreaInsets().bottom;
 	const pathname = usePathname();
-	const shopping = useSpace(spaceId).data?.modules.includes('shopping');
+	const space = useSpace(spaceId).data;
+	const shopping = space?.modules.includes('shopping');
+	const more = moreEntries(space).length > 0;
 	const badge = openCountBadge(useShopping(spaceId, !!shopping).data ?? []);
 	const onShopping = pathname.endsWith('/shopping');
+	const onMore = pathname.endsWith('/more');
 	const fg = useResolveClassNames('text-fg').color as string;
 	const muted = useResolveClassNames('text-muted').color as string;
 	const onAccent = useResolveClassNames('text-on-accent').color as string;
@@ -61,10 +74,7 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 					</View>
 				) : null}
 			</View>
-			<Text
-				variant={current ? 'title' : 'muted'}
-				className="text-xs leading-4"
-			>
+			<Text variant={current ? 'title' : 'muted'} {...LABEL}>
 				{label}
 			</Text>
 		</Pressable>
@@ -80,7 +90,7 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 			{item(
 				t('nav.stock'),
 				Package,
-				!onShopping,
+				!onShopping && !onMore,
 				() =>
 					pathname === `/space/${spaceId}` ||
 					router.dismissTo(`/space/${spaceId}`)
@@ -96,7 +106,7 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 				<View className="h-10 w-[72px] items-center justify-center rounded-full bg-accent">
 					<ScanBarcode size={22} color={onAccent} />
 				</View>
-				<Text variant="title" className="text-xs leading-4">
+				<Text variant="title" {...LABEL}>
 					{t('nav.scan')}
 				</Text>
 			</Pressable>
@@ -109,6 +119,13 @@ export function BottomBar({ spaceId }: { spaceId: string }) {
 						onShopping ||
 						router.navigate(`/space/${spaceId}/shopping`),
 					badge
+				)}
+			{more &&
+				item(
+					t('nav.more'),
+					Ellipsis,
+					onMore,
+					() => onMore || router.navigate(`/space/${spaceId}/more`)
 				)}
 		</View>
 	);

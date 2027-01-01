@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 import { t } from '../i18n';
 import { getToken } from './auth';
 import { keptSpaces, readableCopy, subscribeCopy } from './copy';
+import type { Choice } from './context';
 import { queryClient } from './queryClient';
 import { meQuery } from './me';
 import { ask } from './prompt';
@@ -23,7 +24,12 @@ import {
 	type ReminderSpace,
 } from './reminders';
 import { stockOf } from './shownStock';
-import { expiryDaysQuery, spacesQuery, stockQuery } from './spaces';
+import {
+	activeModules,
+	expiryDaysQuery,
+	spacesQuery,
+	stockQuery,
+} from './spaces';
 
 /// The stock of a space without a copy is fetched at most once an hour, and
 /// again when a booking invalidated it.
@@ -40,18 +46,24 @@ export async function load(): Promise<{
 	const fresh = { staleTime: STALE };
 	const me = await queryClient.fetchQuery({ ...meQuery, ...fresh });
 	const days = await queryClient.fetchQuery({ ...expiryDaysQuery, ...fresh });
-	const lists = await Promise.all([
-		queryClient.fetchQuery({
-			...spacesQuery({ kind: 'personal' }),
-			...fresh,
-		}),
-		...me.organizations.map((o) =>
-			queryClient.fetchQuery({
-				...spacesQuery({ kind: 'organization', id: o.organization.id }),
-				...fresh,
-			})
-		),
-	]);
+	const choices: Choice[] = [
+		{ kind: 'personal' },
+		...me.organizations.map((o) => ({
+			kind: 'organization' as const,
+			id: o.organization.id,
+		})),
+	];
+	const lists = await Promise.all(
+		choices.map(async (choice) => {
+			const query = { ...spacesQuery(choice), ...fresh };
+			const list = await queryClient.fetchQuery(query);
+			const at = queryClient.getQueryState(query.queryKey)!.dataUpdatedAt;
+			return list.map((s) => ({
+				...s,
+				modules: activeModules(s.id, { modules: s.modules, at })!,
+			}));
+		})
+	);
 	const spaces: ReminderSpace[] = [];
 	for (const space of reminderSpaces(lists.flat())) {
 		const stock = readableCopy(space.id)

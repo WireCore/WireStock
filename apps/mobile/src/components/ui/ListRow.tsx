@@ -7,7 +7,7 @@ import { getToken } from '../../lib/auth';
 import { serverUrl } from '../../lib/config';
 import { thumbUri } from '../../lib/thumbs';
 
-/// A 64 px list row: 40 px tile (image, else an icon), title, muted second
+/// A list row of at least 64 px (more with large text): 40 px tile (image, else an icon), title, muted second
 /// line and a trailing slot; the whole row is the (>= 44 px) touch target.
 /// `children` (e.g. actions) go below it, outside the touch target.
 export function ListRow({
@@ -33,7 +33,7 @@ export function ListRow({
 	children?: ReactNode;
 }) {
 	const row = (
-		<View className="h-16 flex-row items-center gap-3 px-4">
+		<View className="min-h-16 flex-row items-center gap-3 px-4">
 			<ImageTile imageUrl={imageUrl} icon={icon} />
 			<View className="flex-1">
 				<Text numberOfLines={1} className="font-medium">

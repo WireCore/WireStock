@@ -10,7 +10,7 @@ import {
 	type Choice,
 	type StockFilter,
 } from './context';
-import { copyLocations, useCopy } from './copy';
+import { copyLocations, readableCopy, useCopy } from './copy';
 import { useMe } from './me';
 
 export const spacesDocument = graphql(`
@@ -263,11 +263,37 @@ export function useAllSpaces(signedIn: boolean) {
 
 export const spaceKey = (id: string) => ['space', id];
 
-export const useSpace = (id: string) =>
-	useQuery({
+/// The active modules of a space: as the server answered at `at`, or as its
+/// offline copy has them when that is newer (or the only one). Everything that
+/// depends on a module asks here; `useSpace` already did.
+export function activeModules(
+	spaceId: string,
+	answer: { modules: string[]; at: number } | undefined
+): string[] | undefined {
+	const copy = readableCopy(spaceId);
+	return copy?.modules && (copy.syncedAt ?? 0) > (answer?.at ?? 0)
+		? copy.modules
+		: answer?.modules;
+}
+
+/// A space with its active modules; one that is switched off while the app is
+/// open goes with the next sync.
+export function useSpace(id: string) {
+	// Renders again with every sync.
+	useCopy(id);
+	const { data: space, dataUpdatedAt: at } = useQuery({
 		queryKey: spaceKey(id),
 		queryFn: async () => (await gql(spaceDocument, { id })).space,
 	});
+	// As a text, so a sync that changes nothing gives the same object.
+	const on =
+		space && activeModules(id, { modules: space.modules, at })!.join();
+	const data = useMemo(
+		() => space && { ...space, modules: on ? on.split(',') : [] },
+		[space, on]
+	);
+	return { data };
+}
 
 /// The places of a space, from the copy when there is one.
 export function useLocations(spaceId: string) {
