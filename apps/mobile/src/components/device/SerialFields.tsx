@@ -69,10 +69,10 @@ export function useSerials(
 					? undefined
 					: t('serials.missing');
 	function add(more: string[]) {
-		const { list, problem } = addSerials(now.current, more);
-		keep(list);
-		setNote(problem);
-		return { list, problem };
+		const added = addSerials(now.current, more);
+		keep(added.list);
+		setNote(added.problem);
+		return added;
 	}
 	return {
 		taken,
@@ -113,8 +113,8 @@ export function useSerials(
 		/// The list with what is still in the field; undefined when it cannot be
 		/// booked. `some`: an empty one will do for now.
 		take: (some = false): string[] | undefined => {
-			const { list, problem } = add(splitCodes(text));
-			setText('');
+			const { list, problem, full } = add(splitCodes(text));
+			if (!full) setText('');
 			if (problem) return undefined;
 			return (some && !list.length) ||
 				!problemOf(list, takenSerials(spaceId, productId!, list))
@@ -139,8 +139,11 @@ export function SerialFields({
 		scan,
 		remove,
 	},
+	onRead,
 }: {
 	serials: ReturnType<typeof useSerials>;
+	/// A code that the camera read, whatever became of it.
+	onRead?: (code: string) => void;
 }) {
 	const [scanning, setScanning] = useState(false);
 	const count =
@@ -149,10 +152,9 @@ export function SerialFields({
 			: t('serials.count', { count: String(codes.length) });
 	function enter() {
 		if (!text.trim()) return;
-		add(splitCodes(text));
 		// Also when it was not taken, which the note says with the number: a hand
-		// scanner types the next one right behind it.
-		setText('');
+		// scanner types the next one right behind it. A paste without room stays.
+		if (!add(splitCodes(text)).full) setText('');
 	}
 	return (
 		<>
@@ -171,7 +173,10 @@ export function SerialFields({
 						<ScanView
 							title={t('serials.title')}
 							status={count}
-							onCode={scan}
+							onCode={(raw, source) => {
+								onRead?.(raw);
+								return scan(raw, source);
+							}}
 							onClose={() => setScanning(false)}
 						/>
 					)}

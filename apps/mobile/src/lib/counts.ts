@@ -562,15 +562,18 @@ export function lostTicks(
 	return { moved, issued };
 }
 
-/// A scan while the devices of a product are counted.
+/// A scan while the devices of a product are counted. Those on the list
+/// (`devices`) are known also without a copy.
 export function readDevice(
 	spaceId: string,
-	{ id }: { id: string },
+	{ id, devices }: { id: string; devices: Device[] },
 	raw: string,
 	source: Source
 ):
 	| { device: Device; problem?: undefined }
 	| { device?: undefined; problem: string } {
+	const listed = devices.find((d) => foldCode(d.code) === foldCode(raw));
+	if (listed) return { device: { id: listed.id, code: listed.code } };
 	const read = readSerial(spaceId, raw, source);
 	if (read.problem !== undefined) return { problem: read.problem };
 	const found = findDevice(spaceId, read.code, id);

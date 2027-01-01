@@ -148,12 +148,15 @@ export function LineSheet({
 	space,
 	line,
 	online,
+	onRead,
 	onClose,
 }: {
 	spaceId: string;
 	space: Space;
 	line: ScanLine;
 	online: boolean;
+	/// A code that the camera read for the sheet.
+	onRead: (code: string) => void;
 	onClose: () => void;
 }) {
 	const remove = () => {
@@ -166,6 +169,7 @@ export function LineSheet({
 			space={space}
 			line={line}
 			product={line.product}
+			onRead={onRead}
 			onRemove={remove}
 			onClose={onClose}
 		/>
@@ -186,6 +190,7 @@ function EditLine({
 	space,
 	line,
 	product,
+	onRead,
 	onRemove,
 	onClose,
 }: {
@@ -193,6 +198,7 @@ function EditLine({
 	space: Space;
 	line: ScanLine;
 	product: ScanProduct;
+	onRead: (code: string) => void;
 	onRemove: () => void;
 	onClose: () => void;
 }) {
@@ -327,7 +333,9 @@ function EditLine({
 						)}
 					</View>
 				)}
-				{serials.asked && <SerialFields serials={serials} />}
+				{serials.asked && (
+					<SerialFields serials={serials} onRead={onRead} />
+				)}
 				<LotFields lot={lot} description={product.name} />
 			</View>
 		</Sheet>

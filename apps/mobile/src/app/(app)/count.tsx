@@ -58,7 +58,7 @@ import { locationPath, locationRows } from '../../lib/nav';
 import { useOnline } from '../../lib/network';
 import { canCreate, UNITS, useCreateProduct } from '../../lib/products';
 import { ofSpace, useQueue } from '../../lib/queue';
-import { codeGuard } from '../../lib/resolveCode';
+import { codeGuard, codeHandover } from '../../lib/resolveCode';
 import { useLocations, useSpace } from '../../lib/spaces';
 
 /// A scan that opens nothing feels different, as in the scan mode.
@@ -114,7 +114,7 @@ function Count() {
 	/// The sheet of devices is open, which has a camera of its own.
 	const [devices, setDevices] = useState(false);
 	/// What was read for that sheet: it may still be in front of the camera.
-	const seen = useRef(new Set<string>()).current;
+	const seen = useRef(codeHandover()).current;
 	const last = useRef<string>(undefined);
 
 	useCountRefresh(spaceId);
@@ -227,7 +227,7 @@ function Count() {
 		setDevices(false);
 		// The camera starts anew, and the guard has not seen them meanwhile.
 		if (last.current) seen.add(last.current);
-		setTimeout(() => seen.clear(), 3000);
+		seen.close();
 	}
 
 	function onCamera(code: string, source: Source) {

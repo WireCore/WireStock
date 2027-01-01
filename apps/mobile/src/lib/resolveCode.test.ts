@@ -1,6 +1,12 @@
 import { expect, it, vi } from 'vitest';
 import { GqlError } from './api';
-import { codeGuard, errorKey, resolveCode, scanNotice } from './resolveCode';
+import {
+	codeGuard,
+	codeHandover,
+	errorKey,
+	resolveCode,
+	scanNotice,
+} from './resolveCode';
 
 const suggestion = {
 	name: 'Cola',
@@ -85,6 +91,23 @@ it('counts a code held in front of the camera once, a second scan again', () => 
 	expect(guard('b', 21_100)).toBe(true);
 	expect(guard('a', 21_200)).toBe(false);
 	expect(guard('b', 21_300)).toBe(false);
+});
+
+it('what a sheet read is not read again right behind it', () => {
+	const sheet = codeHandover(3000);
+	expect(sheet.has('a', 0)).toBe(false);
+	sheet.add('a');
+	// However long the sheet is open.
+	expect(sheet.has('a', 60_000)).toBe(true);
+	sheet.close(60_000);
+	expect(sheet.has('a', 62_999)).toBe(true);
+	expect(sheet.has('b', 62_999)).toBe(false);
+	expect(sheet.has('a', 63_000)).toBe(false);
+	// The next sheet knows nothing of the one before.
+	sheet.add('b', 70_000);
+	sheet.close(70_000);
+	expect(sheet.has('a', 70_001)).toBe(false);
+	expect(sheet.has('b', 70_001)).toBe(true);
 });
 
 it('maps API errors to message keys', () => {

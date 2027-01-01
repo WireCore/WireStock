@@ -23,7 +23,7 @@ import { placesNow } from '../../lib/places';
 import { canCreate } from '../../lib/products';
 import { ask, usePrompt } from '../../lib/prompt';
 import { ofSpace, useQueue } from '../../lib/queue';
-import { codeGuard } from '../../lib/resolveCode';
+import { codeGuard, codeHandover } from '../../lib/resolveCode';
 import {
 	bookScanList,
 	checkLines,
@@ -80,9 +80,9 @@ export default function ScanMode() {
 	const asked = usePrompt() !== null;
 	const { pending, failed: refused } = ofSpace(spaceId, useQueue());
 	const guard = useRef(codeGuard()).current;
-	/// The code of a box whose serial number was just scanned in the sheet: it is
-	/// still in front of the camera, and no further piece.
-	const seen = useRef<{ code: string | null; until: number }>(undefined);
+	/// The box whose serial numbers were scanned in the sheet, and those numbers:
+	/// what is still in front of the camera is no further piece.
+	const seen = useRef(codeHandover()).current;
 	const success = useResolveClassNames('text-success').color as string;
 
 	useEffect(() => {
@@ -139,8 +139,7 @@ export default function ScanMode() {
 		// shortcut: the picker of an existing place does not tell that it is open,
 		// so scans count behind it; ignore them once WireLayer says so.
 		if (!guard(code) || editing || creating || asked || booking) return;
-		if (code === seen.current?.code && Date.now() < seen.current.until)
-			return;
+		if (seen.has(code)) return;
 		void scan(code, source);
 	}
 
@@ -383,11 +382,10 @@ export default function ScanMode() {
 					space={space}
 					line={line}
 					online={online}
+					onRead={(code) => seen.add(code)}
 					onClose={() => {
-						seen.current = {
-							code: line.code,
-							until: Date.now() + 3000,
-						};
+						if (line.code) seen.add(line.code);
+						seen.close();
 						// Not another one that was opened since.
 						setEditing((open) =>
 							open === line.id ? undefined : open

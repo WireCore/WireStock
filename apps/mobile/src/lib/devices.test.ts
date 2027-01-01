@@ -876,6 +876,9 @@ describe('the list of a receipt', () => {
 		const many = Array.from({ length: 200 }, (_, i) => `N${i}`);
 		expect(addSerials(many, ['X']).list).toBe(many);
 		expect(addSerials(many, ['X']).problem).toContain('200');
+		// What was pasted stays in the field then.
+		expect(addSerials(many, ['X']).full).toBe(true);
+		expect(addSerials(many, ['N1']).full).toBeUndefined();
 		expect(addSerials([], ['x'.repeat(65)])).toMatchObject({
 			list: [],
 			problem: anyText,

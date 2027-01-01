@@ -6,6 +6,7 @@ import { book, type Row } from './booking';
 import { confirmServer, setServerUrl } from './config';
 import { countsKey } from './context';
 import {
+	dropSpace,
 	keepSpace,
 	openCopy,
 	readableCopy,
@@ -1412,8 +1413,18 @@ describe('devices', () => {
 	});
 
 	it('the next one is read by its number, of this article only', () => {
-		const read = (code: string) => readDevice('s1', drill, code, 'qr');
+		const read = (code: string) =>
+			readDevice('s1', { id: drill.id, devices: [] }, code, 'qr');
 		expect(read('d3').device).toEqual({ id: 'd3', code: 'D3' });
 		expect(read('D99').problem).toContain('D99');
+	});
+
+	it('one on the list is known without a readable copy', () => {
+		const devices = [{ id: 'd3', code: 'D3' }];
+		dropSpace('s1', true);
+		const read = (code: string) =>
+			readDevice('s1', { id: drill.id, devices }, code, 'qr');
+		expect(read(' d3').device).toEqual({ id: 'd3', code: 'D3' });
+		expect(read('D4').problem).toContain('D4');
 	});
 });

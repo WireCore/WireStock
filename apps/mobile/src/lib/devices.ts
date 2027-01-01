@@ -297,11 +297,12 @@ export const splitCodes = (text: string) =>
 		.filter(Boolean);
 
 /// The list of a receipt with more numbers: one for a scan, whatever is in it.
-/// `problem` says what was left out; the same list when nothing came.
+/// `problem` says what was left out; the same list when nothing came. `full`:
+/// there is no room for all of them, so none was taken.
 export function addSerials(
 	list: string[],
 	more: string[]
-): { list: string[]; problem?: string } {
+): { list: string[]; problem?: string; full?: true } {
 	const known = new Set(list.map(foldCode));
 	const added: string[] = [];
 	const twice: string[] = [];
@@ -318,6 +319,7 @@ export function addSerials(
 		return {
 			list,
 			problem: t('serials.tooMany', { max: String(MAX_SERIALS) }),
+			full: true,
 		};
 	const problem = long.length
 		? t('serials.tooLong', {

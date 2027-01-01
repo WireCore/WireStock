@@ -114,6 +114,24 @@ export function codeGuard(awayMs = 1500) {
 	};
 }
 
+/// What was read for a sheet over a page that scans: still in front of the camera
+/// when the page has it back, and read anew, as the page's guard has not seen it
+/// meanwhile. `has` is true for it while the sheet is open and `forMs` longer.
+export function codeHandover(forMs = 3000) {
+	let codes = new Set<string>();
+	let until = Infinity;
+	return {
+		add: (code: string, now = Date.now()) => {
+			// Of the sheet before.
+			if (now >= until) codes = new Set();
+			until = Infinity;
+			codes.add(code);
+		},
+		close: (now = Date.now()) => void (until = now + forMs),
+		has: (code: string, now = Date.now()) => now < until && codes.has(code),
+	};
+}
+
 /// The message key of an API error.
 export function errorKey(error: unknown): TextKey {
 	switch ((error as { code?: string })?.code) {

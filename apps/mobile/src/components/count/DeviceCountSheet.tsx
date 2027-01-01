@@ -172,7 +172,12 @@ export function DeviceCountSheet({
 	}
 	function scan(raw: string, source: Source): string | undefined {
 		onRead(raw);
-		const read = readDevice(spaceId, { id: productId }, raw, source);
+		const read = readDevice(
+			spaceId,
+			{ id: productId, devices },
+			raw,
+			source
+		);
 		if (read.problem === undefined) return add(read.device);
 		setRefused(read.problem);
 		return read.problem;
