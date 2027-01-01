@@ -15,7 +15,7 @@ import {
 import { serverReady } from './config';
 import { fetchCounts } from './countData';
 import { queryClient } from './queryClient';
-import { flush, mayBeBooked, refreshConflicts } from './queue';
+import { flush, mayBeBooked, onSent, refreshConflicts } from './queue';
 import { fillThumbs } from './thumbs';
 
 const WEEK_MS = 7 * 24 * 3_600_000;
@@ -202,6 +202,8 @@ export function syncSpace(spaceId: string): Promise<void> {
 	running.set(spaceId, work);
 	return work;
 }
+
+onSent((spaceId) => void syncSpace(spaceId));
 
 /// Sends the queue, then syncs all kept spaces, one after the other.
 export async function syncAll(): Promise<void> {

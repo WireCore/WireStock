@@ -15,7 +15,6 @@ import {
 	writeRows,
 	type CopyProduct,
 } from './copy';
-import { syncSpace } from './copySync';
 import { countLineDocument, storeLine, type CountLine } from './countData';
 import {
 	inputOf,
@@ -697,6 +696,11 @@ async function checkUnit({ edit, variables }: QueueEntry, signal: AbortSignal) {
 		throw new GqlError('UNIT', product.baseUnit);
 }
 
+let sync: (spaceId: string) => void = () => undefined;
+/// What loads a space again once something of it was sent. `copySync.ts` sets
+/// it, as it needs the queue itself.
+export const onSent = (load: typeof sync) => void (sync = load);
+
 /// The id of the entry that is on its way.
 let sending: string | undefined;
 let running: Promise<void> | undefined;
@@ -947,7 +951,7 @@ async function send(): Promise<boolean> {
 		}
 	} finally {
 		for (const spaceId of changed) {
-			void syncSpace(spaceId);
+			sync(spaceId);
 			// Only without a copy it is asked for.
 			void queryClient.invalidateQueries({
 				queryKey: ['stock', spaceId],
