@@ -55,6 +55,7 @@ export function newReport(options: {
 		const blocks = cells.map((cell) => {
 			const taken = columns.slice(next, (next += cell.span ?? 1));
 			const width = taken.reduce((sum, c) => sum + c.width, 0);
+			const after = columns[next];
 			const style = {
 				...(cell.style ?? BODY),
 				direction: directionOf(cell.text),
@@ -63,6 +64,8 @@ export function newReport(options: {
 				...cell,
 				width,
 				end: taken.at(-1)!.end,
+				// Numbers never touch the text of the next column.
+				right: after && !after.end ? width - mm(3) : width,
 				style,
 				lines: wrapText(
 					doc,
@@ -81,13 +84,13 @@ export function newReport(options: {
 			draw: () => {
 				let x = MARGIN;
 				for (const b of blocks) {
-					const { width, end } = b;
+					const { width, end, right } = b;
 					doc.fillColor(b.color ?? 'black');
 					for (const [n, text] of b.lines.entries())
 						drawText(
 							doc,
 							text,
-							end ? x + width - textWidth(doc, text, b.style) : x,
+							end ? x + right - textWidth(doc, text, b.style) : x,
 							y + b.style.size + n * b.style.size * LEADING,
 							b.style
 						);

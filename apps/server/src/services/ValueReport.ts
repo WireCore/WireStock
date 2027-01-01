@@ -139,10 +139,10 @@ export async function valuePdf({ space, filter, locale }: Of) {
 		const row = report.table(
 			[t.article, t.category, t.quantity, t.average, t.value],
 			[
-				{ width: mm(58) },
-				{ width: mm(34) },
+				{ width: mm(56) },
+				{ width: mm(32) },
 				{ width: mm(32), end: true },
-				{ width: mm(30), end: true },
+				{ width: mm(34), end: true },
 				{ width: mm(26), end: true },
 			]
 		);
