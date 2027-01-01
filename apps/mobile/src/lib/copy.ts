@@ -71,8 +71,6 @@ CREATE TABLE lot (
 	code TEXT COLLATE NOCASE, expiresOn TEXT,
 	PRIMARY KEY (spaceId, id)
 ) WITHOUT ROWID;
-CREATE INDEX lot_product ON lot (spaceId, productId);
-CREATE INDEX lot_code ON lot (spaceId, code);
 CREATE TABLE field (
 	spaceId TEXT, id TEXT, name TEXT, type TEXT, choices TEXT,
 	categories TEXT, required INTEGER, position INTEGER,

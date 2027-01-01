@@ -76,10 +76,10 @@ app out at the old one. `EXPO_PUBLIC_SERVER_URL` is not validated: a release
 build must set an `https://` address.
 
 `GET /api/v1/instance` carries `apiVersion` (now 1) and `apiRevision` (now
-3). The app knows the highest version it speaks (`API_VERSION` in
+4). The app knows the highest version it speaks (`API_VERSION` in
 `apps/mobile/src/lib/config.ts`) and shows "Bitte aktualisiere die App" when
 the server answers a higher one. It also needs at least `MIN_API_REVISION`
-(3: the offline copy and the times of bookings, server 0.3.0) and shows "Der Server ist zu
+(4: batches, devices, custom fields and projects, server 0.4.0) and shows "Der Server ist zu
 alt" below that; a server without `apiRevision` (0.2.1 and older) counts as 1.
 From either notice only the settings (other server, sign-out) stay
 reachable. Bookings are sent and copies loaded only after the server answered
@@ -119,7 +119,13 @@ waiting bookings survive an app update that comes before the server's.
   switch the space or filter the stock by a location.
 - A bottom bar with "Bestand", "Scannen" (the accent-coloured centre action,
   opens the full-screen scanner) and "Einkauf" sits under the stock and the
-  shopping list. Scan, new product and the product page have no bar.
+  shopping list. Scan, new product and the product page have no bar. The fourth item
+  "Mehr" shows once a module of the space has a page in the app: the list is `MORE` in
+  `src/lib/more.ts`, the only place a module's page is named. A private space with the
+  stock count alone has no "Mehr"; its open counts are a button on the stock page.
+- The modules of a space come from `useSpace`: the newer of the server's answer and the
+  offline copy wins (`activeModules`). A module that goes off hides its pages with the
+  next sync and leaves waiting bookings alone.
 - The stock is split into "Läuft bald ab" (expired and due within the
   account's `expiryDays`, default 3) and "Weiterer Bestand"; a space without
   the expiry module shows one list without best-before badges. Negative stock
@@ -135,8 +141,11 @@ waiting bookings survive an app update that comes before the server's.
 ## Offline copy
 
 The app keeps a copy of whole spaces in its own SQLite database
-(`src/lib/copy.ts`): products with codes and units, locations, stock and the
-settings of the products. Opening a space keeps it; the page "Offline-Kopie" in
+(`src/lib/copy.ts`): products with codes, units and custom fields, locations,
+stock with batches and serial numbers, the settings of the products, the definitions of the
+custom fields, the projects that are not closed, the devices that are out and the
+active modules. There are no prices in it, nor in the cache or the queue
+(`noPrices.test.ts`). Opening a space keeps it; the page "Offline-Kopie" in
 the settings adds others and removes them. A space removed there stays away
 until it is switched on again.
 
@@ -340,6 +349,10 @@ false)`: at the start, when the app comes to the foreground, when the network
   whose answer got lost), changed differently on both sides goes to „Prüfen“.
   There "Abgleichen" opens a page with both values per field; nothing is chosen in
   advance. Until the decision the server's value shows.
+- Custom fields (`src/lib/customFields.ts`) are fields of their own here
+  (`custom:<id>`): only the changed ones are sent, so the server keeps all others, also
+  those the category hides. `FIELD_GONE` and `FIELD_VALUE` name the field in „Prüfen“,
+  where the rest can be sent without it.
 - Who changed a field and when comes from `productChanges`, which follows the rules
   of the change log for names. Without a network or an entry the page says "Auf
   dem Server".

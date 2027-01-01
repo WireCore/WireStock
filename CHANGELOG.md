@@ -124,6 +124,18 @@ All notable changes to WireStock. The format follows
   History, export and shopping list say "über" and the client; "Letzte Aufrufe" shows
   what was changed or refused. `MCP_WRITE=off` rules it out for an instance, see
   "Updating from 0.3.x" in `docs/self-hosting.md`.
+- App: the offline copy also has the batches, serial numbers, custom fields, projects
+  and devices that are out. It is loaded anew once after the update; bookings that
+  wait are kept and sent. Prices are never stored on the phone.
+- App: the tab "Mehr" lists the pages of the modules that are on in a space, first the
+  stock count with how many run. Private spaces with the stock count alone keep the
+  button on the stock page and get no tab.
+- App: the product page shows the custom fields, and "Artikel bearbeiten" changes them,
+  also offline. Each field is settled on its own when somebody else changed the article
+  meanwhile; a field or choice that is gone can be left out and the rest is sent. A
+  required field without a value is marked and stops nobody. How an article is tracked
+  is shown, it is changed in the web.
+- App: the shopping list says "über" and the client for what a chat client added.
 - The daily e-mail also names devices whose return date has passed: managers get
   those of their spaces, a person with an account their own.
 - API: `assignments`, `assignmentPersons`, `assignees`, `issueDevice` and
@@ -200,6 +212,7 @@ All notable changes to WireStock. The format follows
 
 - `Space.modules` lists the active modules; `updateSpace` refuses to add unknown
   names and `assignments` without `serials`.
+- The app needs a server of this version (`apiRevision` 4) and says so to an older one.
 - The stock list on a phone gives the location the whole width.
 
 ### Fixed
@@ -211,7 +224,8 @@ All notable changes to WireStock. The format follows
 - A stock count that cannot book a difference because somebody counted the stock by
   hand afterwards no longer says that it is booked. The question before closing, the
   page of the count and the PDF name it and ask to count again there, and marks for
-  review stay. API: `CountLine.withheld`.
+  review stay. API: `CountLine.withheld`. The app names these lines before a count is
+  handed in.
 
 ## [0.3.0] - 2026-12-30
 
