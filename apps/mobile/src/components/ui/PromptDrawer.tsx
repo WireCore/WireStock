@@ -25,6 +25,11 @@ const WAITING = {
 		'settings.unsentCancel',
 		'scanMode.lostText',
 	],
+	receiptLost: [
+		'settings.unsentContinue',
+		'settings.unsentCancel',
+		'receipt.lostText',
+	],
 } as const;
 
 /// The open question of lib/prompt as a bottom drawer: the reminder
@@ -47,10 +52,12 @@ export function PromptDrawer() {
 				reminders
 					? t('reminders.askTitle')
 					: t(
-							prompt.kind === 'scanList' ||
-								prompt.kind === 'scanLost'
-								? 'scanMode.unbooked'
-								: 'booking.pending',
+							prompt.kind === 'receiptLost'
+								? 'receipt.lost'
+								: prompt.kind === 'scanList' ||
+									  prompt.kind === 'scanLost'
+									? 'scanMode.unbooked'
+									: 'booking.pending',
 							{ count: String(prompt.count) }
 						)
 			}

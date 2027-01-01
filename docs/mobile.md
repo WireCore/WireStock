@@ -286,6 +286,30 @@ false)`: at the start, when the app comes to the foreground, when the network
 - With the module "assignments" off, "Ausgabe" stays while something is out: it can
   come back, nothing new goes out.
 
+## Orders and goods receipts
+
+- "Mehr" lists the orders that are on their way (`src/lib/orders.ts`): "Als Nächstes"
+  has the overdue ones and those of the next day something is expected, "Später" the
+  others, those without a date last. They come from the server and are not kept. Orders
+  are made, and leftovers closed, in the web.
+- With the module "orders" off the entry stays while the space has open orders or a
+  receipt is started, as the goods come all the same.
+- The receipt (`/receipt`, `src/lib/receipts.ts`) books all lines or none and never goes
+  into the queue. The open amounts are filled in; 0 or an empty field did not come.
+- What was entered is on the phone from the first change on, per account, until it is
+  booked or discarded. Leaving the page asks nothing, signing out does.
+- The id of a receipt is made when the form opens and stays over retries and a restart.
+  The request is stored before it goes out. Without an answer the page says that it is
+  not certain, and the same request is sent again, which books it once. If the order
+  lists the receipt meanwhile, the page says it is booked. A form that was changed after
+  it was sent keeps the id: the server then says that the first one is booked.
+- When somebody else booked meanwhile, the page names what is open now and needs another
+  press. More than is open needs a button of its own that names the amounts.
+- A scan leads to the line and changes no amount, as in the web. On the list it opens the
+  order that waits for the article, or shows those that do.
+- A refusal of a line is shown at the line, with what helps in its sheet.
+- A line takes one batch and one date. A delivery in two batches is two receipts.
+
 ## Projects
 
 - "Mehr" lists the projects (`src/lib/projects.ts`), planned and running ones from the

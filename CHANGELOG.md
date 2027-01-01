@@ -156,6 +156,14 @@ All notable changes to WireStock. The format follows
 - App: the shopping list says "über" and the client for what a chat client added.
 - App: when the space that was open last does not exist any more, another one opens with
   a note instead of an error.
+- App: orders and goods receipts. "Mehr" has the page "Bestellungen" with what is
+  expected next, later and overdue. An order books in what arrived, all lines or none:
+  the open amounts are filled in, a scanned article leads to its line, batch, date and
+  serial numbers are asked for as usual. What was entered stays on the phone until it
+  is booked, also when the app is closed, and a lost answer never books twice. More
+  than is open needs a second press that names the amounts. It needs a network, works
+  with the module off while orders are open, and shows no prices. Orders are made and
+  leftovers closed in the web.
 - The daily e-mail also names devices whose return date has passed: managers get
   those of their spaces, a person with an account their own.
 - API: `assignments`, `assignmentPersons`, `assignees`, `issueDevice` and

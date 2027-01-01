@@ -18,6 +18,22 @@ export const OpenSheets = createContext<((by: 1 | -1) => void) | undefined>(
 /// What a press on the button found: an error, or a question.
 export type SheetNotice = { status: 'warn' | 'danger'; text: string };
 
+/// The notice above the buttons, read out when it appears. A long list of batches
+/// must not push the buttons out.
+export function NoticeBox({ notice }: { notice: SheetNotice | undefined }) {
+	const said = notice?.text;
+	useEffect(() => {
+		if (said) AccessibilityInfo.announceForAccessibility(said);
+	}, [said]);
+	return (
+		notice && (
+			<ScrollView style={{ flexGrow: 0, maxHeight: 128 }}>
+				<Alert status={notice.status}>{notice.text}</Alert>
+			</ScrollView>
+		)
+	);
+}
+
 /// WireLayer's Drawer, kept clear of the Android navigation bar: the app draws
 /// edge to edge and the bottom sheet has no inset of its own. The inset goes
 /// below the footer, else below the body. `notice` stands above the footer, in
@@ -73,10 +89,6 @@ export function Sheet({
 		count(1);
 		return () => count(-1);
 	}, [open, count]);
-	const said = notice?.text;
-	useEffect(() => {
-		if (said) AccessibilityInfo.announceForAccessibility(said);
-	}, [said]);
 	const inset = useSafeAreaInsets().bottom;
 	const bottom = Platform.OS === 'android' ? inset : 0;
 	return footer ? (
@@ -87,12 +99,7 @@ export function Sheet({
 					className="w-full gap-3"
 					style={{ paddingBottom: bottom }}
 				>
-					{notice && (
-						// A long list of batches must not push the button out.
-						<ScrollView style={{ flexGrow: 0, maxHeight: 128 }}>
-							<Alert status={notice.status}>{notice.text}</Alert>
-						</ScrollView>
-					)}
+					<NoticeBox notice={notice} />
 					{/* A row like the Drawer's own footer, so `flex-1` buttons
 					keep their width. */}
 					<View className="flex-row gap-2">{footer}</View>

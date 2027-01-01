@@ -20,20 +20,26 @@ import { serverUrl, setServerUrl, validateServerUrl } from '../lib/config';
 import { useMe } from '../lib/me';
 import { ask } from '../lib/prompt';
 import { flush, isMine, unsentCount, useQueue } from '../lib/queue';
+import { draftCount } from '../lib/receipts';
 import { scannedCount } from '../lib/scanList';
 import { useAllSpaces } from '../lib/spaces';
 
 /// Signing out or another server hides the unsent bookings of this account:
 /// online they are sent first, the rest only after a confirmation. A scanned list
-/// that was not booked goes with the sign-out, so that is asked too.
+/// and a goods receipt that were not booked go with the sign-out, so that is asked
+/// too.
 async function confirmUnsent(): Promise<boolean> {
 	if (onlineManager.isOnline()) await flush();
 	const count = unsentCount();
 	// Closed without an answer: stay signed in, as before.
 	if (count && (await ask({ kind: 'unsent', count })) !== true) return false;
 	const scanned = scannedCount();
+	if (scanned && (await ask({ kind: 'scanLost', count: scanned })) !== true)
+		return false;
+	const receipts = draftCount();
 	return (
-		!scanned || (await ask({ kind: 'scanLost', count: scanned })) === true
+		!receipts ||
+		(await ask({ kind: 'receiptLost', count: receipts })) === true
 	);
 }
 
