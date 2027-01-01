@@ -7,7 +7,6 @@ import {
 import {
 	Alert,
 	Button,
-	Combobox,
 	Field,
 	NumberInput,
 	Text,
@@ -21,23 +20,26 @@ import { copyLots, useCopy } from '../../lib/copy';
 import {
 	countItem,
 	countsByLot,
+	fieldKey,
+	inPlace,
 	lastCounted,
 	readCount,
 	rowKey,
 	rowsToCount,
+	seenRows,
 	typedRows,
 	withKnownLots,
 	type RowKey,
 	type ShownCount,
 	type ShownLine,
 } from '../../lib/counts';
-import { lotLabel, lotText } from '../../lib/lots';
+import { findItems, lotLabel, lotText } from '../../lib/lots';
 import { locationPath } from '../../lib/nav';
 import { useProduct } from '../../lib/products';
-import { waitingLotId } from '../../lib/queue';
 import { expiryOf, loadedAt, locationTree } from '../../lib/stock';
 import { AmountField, UnitField, useAmount } from '../booking/AmountField';
 import { DateField } from '../booking/DateField';
+import { Picker } from '../ui/Picker';
 import { Segments } from '../ui/Segments';
 import { Sheet } from '../ui/Sheet';
 import { enteredText, personOf } from './CountRow';
@@ -142,18 +144,23 @@ export function CountSheet({
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 	const [adding, setAdding] = useState<'open' | 'there'>();
+	/// The rows in the order they first had here.
+	const [seen, setSeen] = useState<ReturnType<typeof seenRows>>([]);
 	/// Asked whether batches may stay uncounted.
 	const [asking, setAsking] = useState(false);
 	// Handed in meanwhile: the server would refuse it.
 	const off = count.status !== 'running';
 
-	const rows = rowsToCount(
+	const counting = rowsToCount(
 		stock,
 		{ productId, locationId: placeId ?? '' },
 		line,
 		[...typed.keys()],
 		byLot ? lots : undefined
 	);
+	const shown = seenRows(counting, seen);
+	if (shown !== seen) setSeen(shown);
+	const rows = inPlace(counting, shown);
 	/// What can be counted although it does not lie here by the stock.
 	const others = byLot
 		? [
@@ -334,6 +341,7 @@ export function CountSheet({
 							variant="outline"
 							size="lg"
 							block
+							className="h-auto min-h-12 py-2"
 							disabled={off}
 							onPress={() => save(true)}
 						>
@@ -343,6 +351,7 @@ export function CountSheet({
 					<Button
 						size="lg"
 						block
+						className="h-auto min-h-12 py-2"
 						disabled={off}
 						onPress={() => save()}
 					>
@@ -380,6 +389,7 @@ export function CountSheet({
 								setPlaceId(next ?? undefined);
 								// Other rows are there.
 								setEntries(new Map());
+								setSeen([]);
 								setByRow(
 									loaded && byLotAt(next ?? undefined).byLot
 								);
@@ -423,14 +433,7 @@ export function CountSheet({
 								<Field
 									// The same field when its batch gets its own
 									// id: nobody is stopped while typing.
-									key={
-										r.lot && r.lotId
-											? key.replace(
-													r.lotId,
-													waitingLotId(r.lot.code)
-												)
-											: key
-									}
+									key={fieldKey(r)}
 									label={rowText(r)}
 									helperText={
 										rowHelp(key, r.counted) || undefined
@@ -449,21 +452,15 @@ export function CountSheet({
 							);
 						})}
 						{byLot && place && others.length > 0 && (
-							<Field
+							<Picker
 								label={t('count.addLot')}
 								helperText={t('count.addLotHint')}
-							>
-								<Combobox
-									items={others}
-									value={null}
-									onValueChange={(key) =>
-										key && type(key, null)
-									}
-									title={t('count.addLot')}
-									placeholder={t('lot.code')}
-									size="lg"
-								/>
-							</Field>
+								items={(search) => findItems(others, search)}
+								value={null}
+								placeholder={t('lot.code')}
+								emptyText={t('count.lotUnknown')}
+								onChange={(key) => type(key, null)}
+							/>
 						)}
 						{!byLot &&
 							space.modules.includes('expiry') &&

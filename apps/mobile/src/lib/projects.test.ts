@@ -260,6 +260,48 @@ describe('what the server refused', () => {
 		}
 	);
 
+	it.each([
+		['its own date', { ...part, expiresOn: '2031-01-05' }, '2031-01-05'],
+		['the one of its batch', part, '2031-01-10'],
+	])(
+		'a return that loses its batch as well keeps %s',
+		async (_, of, date) => {
+			const e = await refused(
+				{ type: 'receive', ...returnOf(of), project: site },
+				{ reason: 'NOT_ON_PROJECT' }
+			);
+			refuse = { code: 'VALIDATION', reason: 'NOT_TRACKED' };
+			retryAs(e.id, refusalOf(e, 'de')!.ways[0]!.change);
+			await flush();
+			// The batch brings it: another one would be refused.
+			expect(sent.at(-1)).not.toHaveProperty('expiresOn');
+			refuse = null;
+			const again = queueState().failed[0]!;
+			retryAs(again.id, refusalOf(again, 'de')!.ways[0]!.change);
+			await flush();
+			expect(queueState().failed).toEqual([]);
+			expect(sent.at(-1)).toMatchObject({
+				quantity: '5',
+				expiresOn: date,
+			});
+			expect(sent.at(-1)).not.toHaveProperty('lotCode');
+		}
+	);
+
+	it('a returned device without its number keeps its date', async () => {
+		const serial = {
+			...part,
+			lot: { ...part.lot, kind: 'serial' as const },
+		};
+		const e = await refused(
+			{ type: 'receive', ...returnOf(serial), project: site },
+			{ reason: 'NOT_ON_PROJECT' }
+		);
+		retryAs(e.id, refusalOf(e, 'de')!.ways[0]!.change);
+		await flush();
+		expect(sent.at(-1)).toMatchObject({ expiresOn: '2031-01-10' });
+	});
+
 	it('a receipt from the shopping list too', async () => {
 		refuse = { code: 'VALIDATION', reason: 'NOT_TRACKED' };
 		enqueue({

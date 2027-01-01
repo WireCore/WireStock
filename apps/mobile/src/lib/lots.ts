@@ -71,6 +71,13 @@ export const lotByCode = <L extends Pick<CopyLot, 'code'>>(
 	return clean ? lots.find((l) => foldCode(l.code) === clean) : undefined;
 };
 
+/// As the lookup of a code, and accents do not matter.
+const searchKey = (text: string) => fold(foldCode(text));
+export const findItems = <T extends { label: string }>(
+	items: T[],
+	search: string
+) => items.filter((i) => searchKey(i.label).includes(searchKey(search)));
+
 /// What a batch can be chosen from: the one entered (`current`) and the known
 /// ones, or those `search` finds and what was typed as a new one.
 export function codeItems(
@@ -91,9 +98,10 @@ export function codeItems(
 		...(lotByCode(lots, typed)
 			? []
 			: [{ value: typed, label: t('lot.new', { code: typed }) }]),
-		...lots
-			.filter((l) => fold(l.code).includes(fold(typed)))
-			.map((l) => item(l.code)),
+		...findItems(
+			lots.map((l) => item(l.code)),
+			typed
+		),
 	];
 }
 

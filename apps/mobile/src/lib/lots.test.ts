@@ -369,6 +369,13 @@ describe('a receipt with a batch', () => {
 		// The field shows what was entered before.
 		expect(list('', 'L-9')).toEqual(['L-9', 'L-1', 'ÖL-2']);
 		expect(list('', 'l-1')).toEqual(['l-1', 'ÖL-2']);
+		// What the lookup finds the list shows, and more: accents do not matter.
+		const wide = [{ code: 'Ａ②' }, { code: 'ÖL-2' }];
+		expect(codeItems(wide, 'a2', '')).toMatchObject([{ value: 'Ａ②' }]);
+		expect(codeItems(wide, 'ol', '').map((i) => i.value)).toEqual([
+			'ol',
+			'ÖL-2',
+		]);
 	});
 
 	it('shows at once under its batch, a known one in its row', () => {

@@ -1,4 +1,4 @@
-import { Button, Combobox, Field } from '@wirecore/wirelayer-native';
+import { Button, Field } from '@wirecore/wirelayer-native';
 import { useMemo, useState } from 'react';
 import { t, useLocale } from '../../i18n';
 import { copyLots, useCopy, type CopyProduct } from '../../lib/copy';
@@ -13,6 +13,7 @@ import {
 } from '../../lib/lots';
 import { useSpace } from '../../lib/spaces';
 import { dateText } from '../../lib/stock';
+import { Picker } from '../ui/Picker';
 import { DateField } from './DateField';
 
 /// As the server takes a code.
@@ -83,13 +84,13 @@ export function LotFields({
 	description: string;
 }) {
 	const locale = useLocale();
-	const [search, setSearch] = useState('');
+	const take = (code: string) => setEntry(withCode(entry, code, lots));
 	const known = lotByCode(lots, entry.code);
 	const date = known?.expiresOn && dateText(known.expiresOn, locale);
 	return (
 		<>
 			{asked && (
-				<Field
+				<Picker
 					label={t('lot.code')}
 					helperText={t(
 						off
@@ -98,26 +99,18 @@ export function LotFields({
 								? 'lot.codeHint'
 								: 'lot.codeNone'
 					)}
-				>
-					{/* In a sheet of its own: suggestions below a field would
-					lie behind the button and the keyboard. */}
-					<Combobox
-						items={codeItems(lots, search, entry.code)}
-						manualFilter
-						onFilterChange={(text) =>
-							setSearch(text.slice(0, MAX_CODE))
-						}
-						value={entry.code || null}
-						onValueChange={(code) =>
-							setEntry(withCode(entry, code ?? '', lots))
-						}
-						title={t('lot.code')}
-						placeholder={t('lot.choosePlaceholder')}
-						emptyText={t('lot.typeCode')}
-						clearable
-						size="lg"
-					/>
-				</Field>
+					items={(search) => codeItems(lots, search, entry.code)}
+					value={entry.code || null}
+					placeholder={t('lot.choosePlaceholder')}
+					emptyText={t('lot.typeCode')}
+					maxLength={MAX_CODE}
+					onChange={take}
+					onTyped={(text) =>
+						take(lotByCode(lots, text)?.code ?? text)
+					}
+					onClear={() => take('')}
+					clearLabel={t('lot.clear')}
+				/>
 			)}
 			<Field
 				label={t('booking.bestBefore')}

@@ -36,7 +36,7 @@ export function ListRow({
 		<View className="min-h-16 flex-row items-center gap-3 px-4">
 			<ImageTile imageUrl={imageUrl} icon={icon} />
 			<View className="flex-1">
-				<Text numberOfLines={1} className="font-medium">
+				<Text numberOfLines={2} className="font-medium">
 					{title}
 				</Text>
 				{typeof subtitle !== 'string' ? (

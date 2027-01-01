@@ -21,6 +21,8 @@ import {
 	countersOf,
 	countItem,
 	countRefusal,
+	inPlace,
+	seenRows,
 	differenceOf,
 	differs,
 	handIn,
@@ -1120,6 +1122,39 @@ describe('batches', () => {
 				pile('k')
 			)
 		).toBe(2);
+	});
+
+	it('rows stay where they are while the sheet is open', () => {
+		const waiting = rowKey({ lotId: 'pending-neu', pile: true });
+		const before = list(undefined, [waiting]);
+		// As the receipt had it, before it was refused.
+		before.at(-1)!.lot!.code = 'NEU';
+		const seen = seenRows(before, []);
+		const names = (rows: ReturnType<typeof list>) =>
+			inPlace(rows, seen).map((r) => r.lot?.code);
+		expect(names(before)).toEqual(['A', 'A', undefined, 'NEU']);
+		// The batch is known now, with a date that would put it first.
+		const known = [...lots, { ...batch('n', '2030-01-01'), code: 'NEU' }];
+		const after = rowsToCount(here(), at, undefined, [pile('n')], known);
+		expect(after.map((r) => r.lot?.code)).not.toEqual(names(after));
+		expect(names(after)).toEqual(['A', 'A', undefined, 'NEU']);
+		expect(seenRows(after, seen)).toBe(seen);
+		// Refused: the code as it was typed.
+		expect(names(list(undefined, [waiting]))).toEqual([
+			'A',
+			'A',
+			undefined,
+			'NEU',
+		]);
+		// A further one comes last.
+		const more = rowsToCount(
+			here(),
+			at,
+			undefined,
+			[pile('n'), pile('b')],
+			known
+		);
+		expect(names(more).at(-1)).toBe('B');
 	});
 
 	it('a waiting count of a batch sent meanwhile is counted again in one row', () => {

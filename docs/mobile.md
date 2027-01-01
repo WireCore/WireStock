@@ -238,6 +238,9 @@ false)`: at the start, when the app comes to the foreground, when the network
   (`lotId`) or the row. A tapped row that would not go first is the choice
   (`firstTake` in `src/lib/lots.ts`). A chosen batch is never replaced: gone it has to
   be chosen again, too little is said.
+- Batches and projects are chosen in `components/ui/Picker.tsx`: a tall sheet with the
+  search at its top, so that the first choices are above the keyboard. A new batch that
+  was typed counts as well when the sheet is closed.
 - In the scan mode a line with a batch takes no further scans; the next pack starts a
   line of its own.
 - Managers can switch on the tracking by batch for a new product. For an existing one
@@ -365,7 +368,7 @@ false)`: at the start, when the app comes to the foreground, when the network
   A batch that is not in stock there can be added if it is known. Batches left out are
   named before saving and stay as they are (`countsByLot`, `rowsToCount`). What was
   typed for a batch that only waits goes on under its own id once the copy has it
-  (`withKnownLots`).
+  (`withKnownLots`), and the rows keep their order (`inPlace`).
 - A recount starts with empty fields; the earlier amount is only a hint, since
   stock may have been booked in between. Row by row every row counted before is
   needed again, as the new count replaces the whole old one; rows nobody counted

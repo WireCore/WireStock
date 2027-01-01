@@ -380,6 +380,8 @@ export const de = {
 		'Hier fehlt {amount}. Der Bestand geht ins Minus und wird zum Prüfen markiert.',
 	'project.backTooMuchOne': 'Höchstens {quantity} ist noch auf dem Projekt.',
 	'lot.choosePlaceholder': 'Charge wählen oder eintippen',
+	'lot.clear': 'Charge entfernen',
+	'count.lotUnknown': 'Keine bekannte Charge passt.',
 	'lot.codeHint': 'Steht auf der Verpackung, oft hinter „L“.',
 	'lot.codeNone':
 		'Steht auf der Verpackung, oft hinter „L“. Ohne Charge wird die Menge mit „prüfen“ markiert.',

@@ -374,6 +374,36 @@ export function rowsToCount(
 	);
 }
 
+/// The rows a sheet showed so far, in their order, with their batches.
+type Seen = { key: string; lot?: LotName | null }[];
+type CountRow = ReturnType<typeof rowsToCount>[number];
+/// Stays the same when a batch that only waited here gets its own id.
+export const fieldKey = (r: RowKey) =>
+	rowKey(r.lot && r.lotId ? { ...r, lotId: waitingLotId(r.lot.code) } : r);
+
+/// With the rows that are new; the same list when there are none.
+export function seenRows(rows: CountRow[], seen: Seen): Seen {
+	const added = rows
+		.map((r) => ({ key: fieldKey(r), lot: r.lot }))
+		.filter((r) => !seen.some((s) => s.key === r.key));
+	return added.length ? [...seen, ...added] : seen;
+}
+
+/// The rows in the order they were seen in, whatever changes meanwhile: a tap
+/// must not land on another one. A batch whose receipt was refused keeps its
+/// code as it was typed.
+export function inPlace(rows: CountRow[], seen: Seen): CountRow[] {
+	const at = new Map(seen.map((s, i) => [s.key, i]));
+	const placeOf = (r: CountRow) => at.get(fieldKey(r)) ?? seen.length;
+	return rows
+		.map((r) =>
+			r.lotId?.startsWith(NEW)
+				? { ...r, lot: seen[placeOf(r)]?.lot ?? r.lot }
+				: r
+		)
+		.sort((a, b) => placeOf(a) - placeOf(b));
+}
+
 /// What was typed for the rows (by `rowKey`). A count replaces the whole one
 /// before, so the rows counted then are needed again (`missing`): their old
 /// amounts may be wrong by now and are never sent as counted now. Neither is a

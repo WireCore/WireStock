@@ -462,6 +462,7 @@ function Count() {
 						variant="outline"
 						size="lg"
 						block
+						className="h-auto min-h-12 py-2"
 						onPress={() =>
 							router.push({
 								pathname: '/count-end',

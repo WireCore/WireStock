@@ -62,7 +62,15 @@ export function refusalOf(
 	const { reason, expiresOn } = entry.lastError;
 	const withoutLot: Way = {
 		label: t('refused.withoutLot'),
-		change: (e) => withPatch(e, { lotCode: undefined }, { lot: undefined }),
+		change: (e) => {
+			// A return that became a receipt left its date to the batch.
+			const date = bookingOf(e)?.expiresOn ?? e.names?.lot?.expiresOn;
+			return withPatch(
+				e,
+				{ lotCode: undefined, expiresOn: date ?? undefined },
+				{ lot: undefined }
+			);
+		},
 	};
 	// A return names what it was taken as, a receipt must not.
 	const back = b.type === 'receive';
@@ -147,9 +155,12 @@ export function refusalOf(
 }
 
 /// A return as a receipt of its own: it names a batch by its code, which brings
-/// the date. A device comes back without its number and is marked.
+/// the date; the one it had goes along for when the batch is refused too. A
+/// device comes back without its number and is marked.
 function asReceipt(e: QueueEntry): QueueEntry {
 	const lot = e.names?.lot;
+	const date = bookingOf(e)?.expiresOn ?? lot?.expiresOn ?? undefined;
+	const batch = lot?.kind === 'batch';
 	return withPatch(
 		e,
 		{
@@ -157,9 +168,12 @@ function asReceipt(e: QueueEntry): QueueEntry {
 			takenFromSpaceId: undefined,
 			openedOn: undefined,
 			lotId: undefined,
-			...(lot && { expiresOn: undefined }),
-			...(lot?.kind === 'batch' && { lotCode: lot.code }),
+			expiresOn: batch ? undefined : date,
+			...(batch && { lotCode: lot.code }),
 		},
-		{ project: undefined, lot: undefined }
+		{
+			project: undefined,
+			lot: batch ? { ...lot, expiresOn: date ?? null } : undefined,
+		}
 	);
 }

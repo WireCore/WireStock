@@ -368,6 +368,8 @@ export const en: Record<keyof typeof de, string> = {
 		'{amount} is missing here. The stock goes below zero and is marked for a check.',
 	'project.backTooMuchOne': 'At most {quantity} is still on the project.',
 	'lot.choosePlaceholder': 'Choose or type a batch',
+	'lot.clear': 'Remove the batch',
+	'count.lotUnknown': 'No known batch matches.',
 	'lot.codeHint': 'It is on the packaging, often after “L”.',
 	'lot.codeNone':
 		'It is on the packaging, often after “L”. Without a batch the amount is marked “check”.',
