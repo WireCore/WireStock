@@ -4,7 +4,8 @@ People can connect a chat client such as Claude to their WireStock account and
 ask about their stock there: "how much flour do I have", "what expires this
 week", "do I already own something like this". WireStock speaks the
 [Model Context Protocol](https://modelcontextprotocol.io) at
-`<PUBLIC_URL>/mcp`. Access is read only.
+`<PUBLIC_URL>/mcp`. A client reads; it books and writes on the shopping list only
+for those who allow that as well.
 
 ## Requirements
 
@@ -28,7 +29,8 @@ week", "do I already own something like this". WireStock speaks the
    client keep Claude's own (CIMD), without a client id or secret. In a Team or
    Enterprise plan an owner adds the connector for the organization first.
 3. Choose "Connect". WireStock opens; sign in if necessary, check who asks, and
-   choose "Zugriff erlauben".
+   choose "Zugriff erlauben". "Buchen und Einkaufsliste ändern" is off until you
+   tick it.
 
 Claude Code: `claude mcp add --transport http wirestock <address>`, then
 `/mcp` in a session to sign in.
@@ -40,8 +42,8 @@ word; the hosts are what WireStock has checked.
 ## What a client sees
 
 Exactly what the person may see in WireStock: the same spaces, and in them the
-same products with their custom fields, locations and amounts. It cannot book or
-change anything.
+same products with their custom fields, locations and amounts. Prices are in no
+answer.
 
 | Tool                | Answers                                               |
 | ------------------- | ----------------------------------------------------- |
@@ -58,9 +60,44 @@ decides that for every space they can see, shared ones included; an instance
 that does not want this switches the access off (below).
 
 WireStock keeps the tool, the client and the time of each call for 30 days and
-shows a person their own under "Letzte Abfragen". It neither stores nor logs
-what was asked. (`REMINDERS=off` also stops the hourly clean-up; older calls
+shows a person their own under "Letzte Aufrufe". What was asked when reading it
+neither stores nor logs; of a change it keeps product, amount and place, also when
+it was refused. (`REMINDERS=off` also stops the hourly clean-up; older calls
 then stay in the database but are not shown.)
+
+## Booking from the chat
+
+Each person decides for each client: with the second tick when connecting, or
+later in the settings with "Nur lesen" and "Lesen und buchen" next to the client.
+Clients connected before this existed are read-only. Going back to "Nur lesen"
+counts from the next request on; nothing has to be connected again.
+
+| Tool                   | Does                                                          |
+| ---------------------- | ------------------------------------------------------------- |
+| `book_movement`        | Books goods in, out as used, or to another place of a space   |
+| `add_to_shopping_list` | Puts a product or a free text on the shopping list of a space |
+
+Nothing else: no corrections, counts, deleting, handing out or ordering. The
+client may only do what the person may, so nothing in a space they can only look
+at, and modules that are off stay off.
+
+- **Ask first.** WireStock tells the client to ask before every change. Whether it
+  does is up to the client and its settings; WireStock cannot check it. Allow
+  booking only to a client you trust with that, and leave its own question before
+  such a call switched on.
+- **Nothing is guessed.** If the place, the unit, the batch or the serial numbers are
+  missing or unclear, nothing is booked and the client gets the choices. Without a
+  batch, opened goods and the earliest best-before date are taken first, and the
+  answer names the batches. It never takes more than WireStock knows is there.
+- **Once.** Each change carries a key from the client. The same call again, after a
+  lost answer, changes nothing more.
+- **On the list already.** A product with an open entry is not added again and its
+  amount stays; the client is told what is there.
+- At most 30 changes a minute for each person.
+
+The bookings are the person's own. The history, its export and the shopping list
+also name the client ("über Claude"), even after it was disconnected. The name is
+what the client calls itself.
 
 ## Ending the access
 
@@ -86,7 +123,9 @@ days has to connect again.
 `MCP=off` in `.env` removes the endpoint, the sign-in for chat clients and the
 section in the settings; after an update from 0.2.x this needs the new
 `docker-compose.prod.yml` ([Updating from 0.2.x](self-hosting.md#updating-from-02x)).
-It is also off by itself while `PUBLIC_URL` is plain
+With `MCP_WRITE=off` clients stay connected and read, but nobody can allow them to
+book, and rights given before do not count while it is set.
+`MCP` is also off by itself while `PUBLIC_URL` is plain
 `http` on anything but `localhost`.
 
 ## Reverse proxy

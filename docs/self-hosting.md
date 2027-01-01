@@ -67,7 +67,8 @@ Compose passes these from `.env` (see `.env.example`):
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY`                                    | Required. The key WireStock uses; `garage-init` imports it into Garage.                                                                              |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Optional. Without `SMTP_HOST` no mails go out: no e-mail verification, invitations show a link to copy. Port 465 uses TLS, others STARTTLS.          |
 | `WCPD_URL`                                                          | Optional product database: barcode lookups, name search and pictures.                                                                                |
-| `MCP`                                                               | `off` removes the read access for chat clients such as Claude. See [chat.md](chat.md).                                                               |
+| `MCP`                                                               | `off` removes the access for chat clients such as Claude. See [chat.md](chat.md).                                                                    |
+| `MCP_WRITE`                                                         | `off` lets chat clients read only: nobody can allow them to book or to write on the shopping list. See [chat.md](chat.md#switching-it-off).          |
 | `EXPO_PUSH`, `EXPO_ACCESS_TOKEN`                                    | `on` sends push messages to the app through Expo; off by default. See [Push messages](#push-messages).                                               |
 | `REMINDERS`                                                         | `off` switches the best-before digest and the hourly clean-ups off, see below (not in `docker-compose.prod.yml`; add it to `environment` if needed). |
 
@@ -276,6 +277,20 @@ the backup to go back.
 the one of the new release and take over what was added. Compose passes only the
 variables that are listed there, so a new setting in `.env` does nothing with an
 old file, without any message.
+
+### Updating from 0.3.x
+
+- **People can let a chat client book** and write on the shopping list, each for
+  their own account and clients. Clients connected before stay read-only until
+  their person changes that in the settings. To rule it out for the whole
+  instance, set `MCP_WRITE=off` in `.env`. This needs the new compose file, or
+  this line under `environment` of `wirestock` in your copy:
+
+    ```yaml
+    MCP_WRITE: ${MCP_WRITE:-}
+    ```
+
+    See [chat.md](chat.md#booking-from-the-chat).
 
 ### Updating from 0.2.x
 

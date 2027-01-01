@@ -47,6 +47,15 @@ limit:
   Errors before the question are shown on WireStock's own page, never by a
   redirect to the client. Limits: 120 calls/min per user and client, 64 KiB per
   call, 10 questions/min per user, 600/min per address for unknown callers.
+- Writing from a chat is a right of its own (`stock:write`), off until the person
+  ticks it or switches it on in the web app's settings; an app session or the
+  client itself cannot. The stored permission decides on every call, not what the
+  token was once given, so taking it back works for issued tokens at once. The
+  tools use the policies and services of the web app. They need a key for each
+  change, so a repeated call books once, and 30 changes/min per user is the limit
+  over all clients. Names and notes reach the client as data, never inside the
+  sentences of WireStock, and prices not at all. WireStock can only ask a client to
+  check with the person before it books; it cannot see whether that happens.
 - Production (`NODE_ENV=production`): no GraphiQL, no introspection for
   anonymous requests, security headers (helmet) with a CSP that allows
   `'wasm-unsafe-eval'` for the barcode scanner.

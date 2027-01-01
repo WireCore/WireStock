@@ -32,8 +32,10 @@ services:
             SMTP_PASSWORD: ${SMTP_PASSWORD:-}
             SMTP_FROM: ${SMTP_FROM:-}
             WCPD_URL: ${WCPD_URL:-}
-            # Read access for chat clients (docs/chat.md); `off` switches it off.
+            # Access for chat clients (docs/chat.md); `off` switches it off.
             MCP: ${MCP:-}
+            # `off` lets them read only.
+            MCP_WRITE: ${MCP_WRITE:-}
             # Push messages through Expo (docs/self-hosting.md); only `on` sends.
             EXPO_PUSH: ${EXPO_PUSH:-}
             EXPO_ACCESS_TOKEN: ${EXPO_ACCESS_TOKEN:-}

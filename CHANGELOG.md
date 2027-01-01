@@ -115,6 +115,15 @@ All notable changes to WireStock. The format follows
   by their numbers only when a manager switches it on. See `docs/import.md`.
 - Prices are shown only to managers of a space of the catalog and to owners and
   admins of the organization; nobody else can read, export or set them.
+- Booking from the chat: a connected chat client such as Claude can book goods in, out
+  and to another place, and put things on the shopping list, when the person allows
+  that as well. It is a choice of its own when connecting and off at first; clients
+  connected before stay read-only until "Lesen und buchen" is chosen in the
+  settings. A client may do no more than the person, each change is made once even
+  if the call is repeated, and what is unclear is asked back instead of booked.
+  History, export and shopping list say "über" and the client; "Letzte Aufrufe" shows
+  what was changed or refused. `MCP_WRITE=off` rules it out for an instance, see
+  "Updating from 0.3.x" in `docs/self-hosting.md`.
 - The daily e-mail also names devices whose return date has passed: managers get
   those of their spaces, a person with an account their own.
 - API: `assignments`, `assignmentPersons`, `assignees`, `issueDevice` and
@@ -158,6 +167,12 @@ All notable changes to WireStock. The format follows
   change), the filter `customField` of `products`, `ImportRowInput.customFields`,
   `MergePreview.customFieldsFilled` and `customFieldsKept`, `Changes.customFields`
   and `deletedCustomFieldIds`. Chat clients see the fields that are set.
+- API: the MCP tools `book_movement` and `add_to_shopping_list` with the scope
+  `stock:write`; `Movement.clientName` and `ShoppingItem.clientName`;
+  `PATCH /api/v1/chat-clients/:id` takes `write`, `GET /api/v1/chat-clients` has
+  `canWrite`, `write` of each client and `details` of each call. `movements.csv` gets
+  the column chat client once there is one. `get_stock` and `list_expiring` name the
+  id of the place.
 - API: `movements` takes `kinds`, `projectId`, `reference`, `from` and `to`, and so
   does `movements.csv`; `movementProducts` and `movementProjects` are the choices.
   `ImportRowInput` takes `batch`, `serials`, `price` and `removes`, the import
