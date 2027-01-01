@@ -127,7 +127,8 @@ type ImportPreviewRow {
 	quantity: Decimal
 	"""
 	Of the row with this best-before date and opening day, of the batch, or of all
-	devices with a number there; earlier lines counted.
+	devices with a number there. Amounts of earlier lines are
+	counted for mode add and set, not for mode null and skip.
 	"""
 	stockNow: Decimal
 	stockAfter: Decimal

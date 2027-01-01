@@ -58,12 +58,13 @@
 		persistently,
 		previewRows,
 		problemText,
+		refusedOf,
 		review,
-		withoutRefused,
 		type ImportResult,
 		type ImportRow,
 		type Mode,
 		type Preview,
+		type ReviewRow,
 	} from '../../lib/imports';
 	import { useLeaveGuard } from '../../lib/leaveGuard';
 	import { meDocument } from '../../lib/me';
@@ -178,8 +179,15 @@
 		if (on) next.add(group);
 		else next.delete(group);
 		stays.value = next;
+		refused.value = new Map();
 	}
-	const outdated = ref(false);
+	/// Left out by "Start" until the person chooses differently, or it could go
+	/// round in circles: without them they may look right again.
+	const refused = shallowRef<ReadonlyMap<number, ReviewRow>>(new Map());
+	/// What differs from the overview before: the stock, or the lines that count.
+	const outdated = ref<'stock' | 'lines'>();
+	/// The lines left out of the last check.
+	let leftOut = '';
 	const rows = computed(() =>
 		review(
 			seen.value?.rows ?? [],
@@ -187,7 +195,8 @@
 			modes.value,
 			seen.value?.leftover,
 			stays.value,
-			seen.value?.needs
+			seen.value?.needs,
+			refused.value
 		)
 	);
 	const byLine = <T extends { line: number }>(all: readonly T[]) =>
@@ -204,12 +213,19 @@
 			(mapping.value.includes('batch') ||
 				mapping.value.includes('serials')),
 	});
-	async function preview(as: ReadonlyMap<number, Mode> = modes.value) {
+	async function preview() {
+		const as = new Map(modes.value);
+		for (const line of refused.value.keys()) as.set(line, 'skip');
+		const asked = previewRows(sent.value, as);
 		const { importPreview } = await gql(importPreviewQuery, {
 			spaceId: space.id,
-			rows: previewRows(sent.value, as),
+			rows: asked,
 			...options(),
 		});
+		leftOut = asked
+			.filter((r) => r.mode === 'skip')
+			.map((r) => r.line)
+			.join();
 		return importPreview;
 	}
 	/// Runs `work` with the buttons off; false when it failed.
@@ -230,14 +246,16 @@
 	const check = () =>
 		guarded(async () => {
 			sent.value = inOrder(toRows(file.value!, mapping.value));
+			refused.value = new Map();
 			seen.value = await preview();
-			outdated.value = false;
+			outdated.value = undefined;
 			step.value = 'check';
 		});
 	function choose(lines: number[], mode: Mode) {
 		const next = new Map(modes.value);
 		for (const line of lines) next.set(line, mode);
 		modes.value = next;
+		refused.value = new Map();
 	}
 
 	const lineCells = () =>
@@ -312,20 +330,21 @@
 				}))
 			)
 				return;
-			outdated.value = false;
+			outdated.value = undefined;
 			const shownNow = () =>
 				JSON.stringify(
 					rows.value.map((r) => [r.reason, r.now, r.after])
 				);
 			const before = shownNow();
-			const fresh = await preview(
-				withoutRefused(modes.value, rows.value)
-			);
+			const out = leftOut;
+			refused.value = refusedOf(rows.value);
+			const fresh = await preview();
 			const differs = changed(seen.value!, fresh);
 			seen.value = fresh;
-			const stale = differs || shownNow() !== before;
-			outdated.value = stale;
-			if (stale) return;
+			if (differs || shownNow() !== before) {
+				outdated.value = leftOut === out ? 'stock' : 'lines';
+				return;
+			}
 			const cells = lineCells();
 			const taken = rows.value.filter(
 				(r) => r.action !== 'error' && r.mode !== 'skip'

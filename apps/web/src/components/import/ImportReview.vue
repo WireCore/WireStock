@@ -33,8 +33,9 @@
 		productsLeft: number | null;
 		/// Why the prices of the file are left out.
 		pricesIgnored: 'RIGHT' | 'MODULE' | null;
-		/// The stock is another one than when the overview was made.
-		outdated: boolean;
+		/// The stock is another one than when the overview was made, or other
+		/// lines count.
+		outdated?: 'stock' | 'lines';
 		busy: boolean;
 		/// The names of custom fields by `custom:<id>`.
 		names: ReadonlyMap<string, string>;
@@ -246,9 +247,21 @@
 			<Alert
 				v-if="outdated"
 				status="warn"
-				:title="t('import.changedTitle')"
+				:title="
+					t(
+						outdated === 'stock'
+							? 'import.changedTitle'
+							: 'import.linesTitle'
+					)
+				"
 				data-testid="import-changed"
-				>{{ t('import.changedText') }}</Alert
+				>{{
+					t(
+						outdated === 'stock'
+							? 'import.changedText'
+							: 'import.linesText'
+					)
+				}}</Alert
 			>
 		</div>
 		<Alert
@@ -521,7 +534,7 @@
 					busy
 						? t('import.checking')
 						: t(
-								outdated
+								outdated === 'stock'
 									? 'import.startChanged'
 									: 'import.start',
 								{ n: plain(count) },

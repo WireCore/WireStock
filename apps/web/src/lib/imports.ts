@@ -153,7 +153,10 @@ export function review(
 	leftover: readonly Leftover[] = [],
 	/// The groups of devices that stay although the file does not have them.
 	stays: ReadonlySet<number> = new Set(),
-	needs: readonly Need[] = []
+	needs: readonly Need[] = [],
+	/// Lines left out of the last check, as they were refused before it. They
+	/// stay refused: without them they may look right again.
+	refused: ReadonlyMap<number, ReviewRow> = new Map()
 ): ReviewRow[] {
 	const stock = new Map<string, number>();
 	const counted = new Set<string>();
@@ -166,6 +169,7 @@ export function review(
 			s.action !== 'error' &&
 			!s.setReason &&
 			s.devicesHere == null &&
+			!refused.has(s.line) &&
 			modeOf(s.line) === 'set'
 		)
 			sets.set(s.stockKey, [...(sets.get(s.stockKey) ?? []), s.line]);
@@ -198,8 +202,14 @@ export function review(
 		const twins =
 			(shown.open && mode === 'set' && sets.get(s.stockKey ?? '')) || [];
 		const need = mode === 'set' ? missing(s) : null;
-		const problem =
-			mode === 'add'
+		const before = shown.open && refused.get(s.line);
+		const problem = before
+			? {
+					reason: before.reason,
+					field: before.field,
+					twins: before.twins,
+				}
+			: mode === 'add'
 				? { reason: s.addReason, field: s.addField }
 				: mode !== 'set'
 					? null
@@ -351,23 +361,19 @@ export function download(name: string, content: string | Blob) {
 	URL.revokeObjectURL(url);
 }
 
-/// The choices, and the lines the overview refuses left out: they are not sent, so
-/// the others must not count on them. A device in two lines stays an error.
-export const withoutRefused = (
-	modes: ReadonlyMap<number, Mode>,
-	shown: readonly ReviewRow[]
-) =>
-	new Map<number, Mode>([
-		...modes,
-		...shown
+/// The lines the overview refuses, by line: they are not sent, so the others must
+/// not count on them. A device in two lines stays an error.
+export const refusedOf = (shown: readonly ReviewRow[]) =>
+	new Map(
+		shown
 			.filter(
 				(r) =>
 					r.open &&
 					r.action === 'error' &&
 					r.reason !== 'SERIAL_TWICE'
 			)
-			.map((r) => [r.line, 'skip'] as const),
-	]);
+			.map((r) => [r.line, r])
+	);
 
 /// What the server takes in one request (4 MiB), with room for the query.
 const MAX_REQUEST = 4_000_000;

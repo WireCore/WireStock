@@ -978,6 +978,8 @@
 		"limitText": "No new item is possible any more. Lines with new items will be skipped. | {n} new item is still possible. The other lines with new items will be skipped. | {n} new items are still possible. The other lines with new items will be skipped.",
 		"changedTitle": "Something has changed since the check",
 		"changedText": "The overview now shows the current state. Nothing has been imported yet. Go through it and confirm the import once more below.",
+		"linesTitle": "The overview has been worked out again",
+		"linesText": "Skipped lines do not count for the others. Nothing has been imported yet. Go through the overview and confirm the import once more below.",
 		"filter": "Show lines",
 		"all": "All ({n})",
 		"filterCreate": "Will be created ({n})",

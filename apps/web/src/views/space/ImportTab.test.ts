@@ -32,6 +32,8 @@ const state = vi.hoisted(() => ({
 	/// What the preview says beside the lines, and more of each line by name.
 	beside: null as Record<string, unknown> | null,
 	more: null as Record<string, object> | null,
+	/// More of each line by its number, by the lines that are left out.
+	byLeftOut: null as Record<string, Record<number, object>> | null,
 	fail: 0,
 	down: false,
 	gate: null as Promise<void> | null,
@@ -63,6 +65,10 @@ vi.mock('../../lib/graphql', () => ({
 		const name = operationName(document);
 		if (name === 'ImportPreview') {
 			state.previews.push(vars);
+			const leftOut = (vars.rows as Sent[])
+				.filter((r) => r.mode === 'skip')
+				.map((r) => r.line)
+				.join();
 			return {
 				importPreview: {
 					productsLeft: null,
@@ -94,6 +100,7 @@ vi.mock('../../lib/graphql', () => ({
 							kept: [],
 							unchanged: false,
 							...state.more?.[r.name ?? ''],
+							...state.byLeftOut?.[leftOut]?.[r.line],
 						};
 					}),
 				},
@@ -128,6 +135,7 @@ beforeEach(() => {
 		stock: 5,
 		beside: null,
 		more: null,
+		byLeftOut: null,
 		fail: 0,
 		down: false,
 		gate: null,
@@ -421,6 +429,48 @@ it('checks again without the lines it refuses, and stops when that changes anoth
 	// The two are still refused, only the third one goes.
 	await click(w, 'import-start');
 	expect((state.batches[0]!.rows as Sent[]).map((r) => r.line)).toEqual([4]);
+});
+
+it('keeps refused lines out until another choice, and does not blame the stock', async () => {
+	// What the server says of 5 of a batch without a date: which amounts are the
+	// same one depends on the lines that are left out.
+	const keys = (...all: string[]) =>
+		Object.fromEntries(
+			all.map((stockKey, i) => [
+				i + 2,
+				{ stockKey, stockNow: stockKey === 'a' ? '5' : '0' },
+			])
+		);
+	state.byLeftOut = {
+		'': keys('a', 'b', 'a', 'b'),
+		'2,3,4,5': keys('a', 'b', 'a', 'c'),
+		'2,4': keys('a', 'b', 'c', 'd'),
+	};
+	const { wrapper: w } = await open();
+	await choose(w, 'Name;Menge\nGlue;4\nGlue;1\nGlue;6\nGlue;1\nTea;2');
+	await next(w);
+	for (const i of [0, 1, 2, 3])
+		await all(w, 'import-mode').at(i)!.setValue('set');
+	const counts = () => tidy(get(w, 'import-counts').text());
+	expect(counts()).toContain('With errors4');
+	await click(w, 'import-start');
+	expect(state.batches).toHaveLength(0);
+	expect(get(w, 'import-changed').text()).toContain(
+		'Skipped lines do not count'
+	);
+	expect(get(w, 'import-start').text()).toBe('Import 1 line');
+	expect(counts()).toContain('With errors4');
+	expect(w.text()).toContain('Lines 2 and 4 set the same stock');
+	// Another choice looks at all of them again.
+	await all(w, 'import-mode').at(0)!.setValue('skip');
+	expect(counts()).toContain('With errors0');
+	await all(w, 'import-mode').at(0)!.setValue('set');
+	expect(counts()).toContain('With errors2');
+	for (let i = 0; i < 4 && !state.batches.length; i++)
+		await click(w, 'import-start');
+	expect((state.batches[0]!.rows as Sent[]).map((r) => r.line)).toEqual([
+		3, 5, 6,
+	]);
 });
 
 it('sends lines without a batch last, and shows all as in the file', async () => {

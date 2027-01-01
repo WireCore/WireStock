@@ -3,9 +3,9 @@ import {
 	BATCH,
 	changed,
 	inOrder,
-	withoutRefused,
 	nextBatch,
 	problemText,
+	refusedOf,
 	review,
 	type ImportRow,
 	type Mode,
@@ -203,10 +203,7 @@ it('leaves refused lines out of the check, but not a device in two lines', () =>
 			[4, 'set'],
 		]
 	);
-	expect([...withoutRefused(new Map([[3, 'set']]), shown)]).toEqual([
-		[3, 'set'],
-		[2, 'skip'],
-	]);
+	expect([...refusedOf(shown).keys()]).toEqual([2]);
 });
 
 it('sends what names more first, else in the order of the file', () => {

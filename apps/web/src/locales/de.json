@@ -978,6 +978,8 @@
 		"limitText": "Kein neuer Artikel ist mehr möglich. Zeilen mit neuen Artikeln werden übersprungen. | {n} neuer Artikel ist noch möglich. Die übrigen Zeilen mit neuen Artikeln werden übersprungen. | {n} neue Artikel sind noch möglich. Die übrigen Zeilen mit neuen Artikeln werden übersprungen.",
 		"changedTitle": "Seit der Prüfung hat sich etwas geändert",
 		"changedText": "Die Übersicht zeigt jetzt den aktuellen Stand. Noch ist nichts importiert. Sieh sie durch und bestätige den Import unten noch einmal.",
+		"linesTitle": "Die Übersicht ist neu berechnet",
+		"linesText": "Übersprungene Zeilen zählen für die anderen nicht mit. Noch ist nichts importiert. Sieh die Übersicht durch und bestätige den Import unten noch einmal.",
 		"filter": "Zeilen anzeigen",
 		"all": "Alle ({n})",
 		"filterCreate": "Werden angelegt ({n})",
