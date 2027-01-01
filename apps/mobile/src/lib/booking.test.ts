@@ -209,7 +209,7 @@ it('a row without a date has the one of its batch, for the order and what is tak
 		id,
 		expiresOn: null,
 		lotId: id,
-		lot: { kind: 'batch', expiresOn },
+		lot: { kind: 'batch', code: id, expiresOn },
 	});
 	const late = { ...row, expiresOn: '2031-06-01' };
 	const rows = [batch('none', null), late, batch('early', '2031-01-01')];
@@ -270,7 +270,7 @@ it('no device is there less than not at all: what is missing is of no number', (
 		expiresOn: null,
 		quantity: '1',
 		lotId: id,
-		lot: { kind: 'serial', expiresOn: null },
+		lot: { kind: 'serial', code: 'd', expiresOn: null },
 	});
 	const consume: StockChange = {
 		...base,
@@ -326,7 +326,7 @@ it('no device is there less than not at all: what is missing is of no number', (
 						expiresOn: null,
 						openedOn: null,
 						lotId: 'd1',
-						lot: { kind: 'serial', expiresOn: null },
+						lot: { kind: 'serial', code: 'd', expiresOn: null },
 					},
 				},
 			]

@@ -780,16 +780,19 @@ export function copyStock(
 		updatedAt: string;
 		lotId: string | null;
 		kind: CopyLot['kind'] | null;
+		code: string;
 		lotExpiresOn: string | null;
 		productId: string;
 		name: string;
 		baseUnit: string;
 		imageUrl: string | null;
+		tracking: CopyProduct['tracking'];
 		locationId: string;
 		location: string;
 	}>(
 		`SELECT s.id, s.expiresOn, s.openedOn, s.quantity, s.needsReview,
-			s.updatedAt, s.lotId, b.kind, b.expiresOn AS lotExpiresOn, s.productId, p.name, p.baseUnit, p.imageUrl,
+			s.updatedAt, s.lotId, b.kind, b.code, b.expiresOn AS lotExpiresOn,
+			s.productId, p.name, p.baseUnit, p.imageUrl, p.tracking,
 			s.locationId, l.name AS location
 		FROM stock s
 		JOIN product p ON p.spaceId = s.spaceId AND p.id = s.productId
@@ -811,12 +814,17 @@ export function copyStock(
 		needsReview: !!r.needsReview,
 		updatedAt: r.updatedAt,
 		lotId: r.lotId,
-		lot: r.kind && { kind: r.kind, expiresOn: r.lotExpiresOn },
+		lot: r.kind && {
+			kind: r.kind,
+			code: r.code,
+			expiresOn: r.lotExpiresOn,
+		},
 		product: {
 			id: r.productId,
 			name: r.name,
 			baseUnit: r.baseUnit,
 			imageUrl: r.imageUrl,
+			tracking: r.tracking,
 		},
 		location: { id: r.locationId, name: r.location },
 	}));

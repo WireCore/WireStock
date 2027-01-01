@@ -548,7 +548,7 @@ it('a row counted without a date says which one its batches have', () => {
 		needsReview: false,
 		updatedAt: '2026-12-30T08:00:00.000Z',
 		lotId: lot && id,
-		lot: lot ? { kind: 'batch', expiresOn: lot } : null,
+		lot: lot ? { kind: 'batch', code: 'L', expiresOn: lot } : null,
 		product: { id: 'p1', name: 'Lack', baseUnit: 'Dose' },
 		location: { id: 'l1', name: 'Regal' },
 	});

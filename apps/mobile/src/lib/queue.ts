@@ -71,7 +71,10 @@ export type QueueEntry = {
 	label: string;
 	/// For the shown stock (`shownStock.ts`): what a booking is about. Missing
 	/// in entries of an app before 0.3 and where it changes no known stock.
-	names?: Pick<Booking, 'product' | 'location' | 'toLocation'> & {
+	names?: Pick<
+		Booking,
+		'product' | 'location' | 'toLocation' | 'lot' | 'project'
+	> & {
 		/// The dates and lot of the row it names, for when that is not listed
 		/// any more.
 		row?: RowKey;
@@ -633,7 +636,15 @@ const rowsAfter = (
 /// server's queries loaded.
 function storeRows(spaceId: string, rows: Row[]) {
 	if (!rows.length) return;
-	writeRows(spaceId, { stockItems: rows });
+	writeRows(spaceId, {
+		stockItems: rows,
+		// A new batch has its name before the next sync.
+		lots: rows.flatMap((r) =>
+			r.lot && r.lotId
+				? [{ id: r.lotId, productId: r.product.id, ...r.lot }]
+				: []
+		),
+	});
 	if (readableCopy(spaceId)) return;
 	const ids = new Set(rows.map((r) => r.id));
 	const left = rows.filter((r) => Number(r.quantity) !== 0);

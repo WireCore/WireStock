@@ -1379,6 +1379,7 @@ describe('waiting bookings', () => {
 		]);
 		expect(copyStock('s1')[0]!.lot).toEqual({
 			kind: 'batch',
+			code: 'L-1',
 			expiresOn: '2031-01-01',
 		});
 		await syncSpace('s1');

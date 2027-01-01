@@ -106,6 +106,7 @@ export const stockRowFragment = graphql(`
 		lotId
 		lot {
 			kind
+			code
 			expiresOn
 		}
 		product {
@@ -113,6 +114,7 @@ export const stockRowFragment = graphql(`
 			name
 			baseUnit
 			imageUrl
+			tracking
 		}
 		location {
 			id
@@ -147,6 +149,7 @@ export const shoppingDocument = graphql(`
 				name
 				baseUnit
 				shelfLifeDays
+				tracking
 				units {
 					id
 					name

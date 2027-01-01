@@ -11,6 +11,7 @@ import {
 import type { StockFilter } from './context';
 import {
 	copyLocations,
+	copyLots,
 	copyMatches,
 	copyProduct,
 	copyStock,
@@ -39,10 +40,27 @@ type Input = {
 	unitFactor?: string;
 	expiresOn?: string | null;
 	openedOn?: string;
+	lotCode?: string;
+	lotId?: string;
 };
 
+/// The start of an id that the server does not know yet.
+export const NEW = 'pending-';
+
+/// The batch of a receipt: the known one, else one that only waits here.
+function lotOf(spaceId: string, productId: string, code: string, input: Input) {
+	const [known] = copyLots(spaceId, { productId, code });
+	const { id, ...lot } = known ?? {
+		id: `${NEW}${code.toLowerCase()}`,
+		code,
+		kind: 'batch' as const,
+		expiresOn: input.expiresOn ?? null,
+	};
+	return { lotId: id, lot };
+}
+
 /// A row only a waiting booking made; the server does not know it yet.
-export const isNew = (row: { id: string }) => row.id.startsWith('pending-');
+export const isNew = (row: { id: string }) => row.id.startsWith(NEW);
 
 /// The change of the stock an entry stands for; null when it has none, or
 /// nothing is known about its product or place.
@@ -58,10 +76,11 @@ function changeOf(entry: QueueEntry): StockChange | null {
 	if (!input) return null;
 	const names = entry.names ?? namesOf(entry.spaceId, input);
 	if (!names) return null;
-	const { quantity, unitFactor } = input;
+	const { quantity, unitFactor, lotCode } = input;
 	return {
 		...input,
 		...names,
+		...(lotCode && lotOf(entry.spaceId, names.product.id, lotCode, input)),
 		id: entry.id,
 		...(quantity && { quantity: String(inBase(quantity, unitFactor)) }),
 	};

@@ -7,7 +7,7 @@ import {
 	type Unit,
 } from '@wirestock/client';
 import { t } from '../i18n';
-import { fold, type CopyLot } from './copy';
+import { fold, type CopyLot, type CopyProduct } from './copy';
 import { enqueueAll, flush, type NewEntry } from './queue';
 import { expiryOf } from './stock';
 
@@ -17,7 +17,13 @@ type Product = {
 	name: string;
 	baseUnit: string;
 	imageUrl?: string | null;
+	/// Missing in entries of an app before 0.4.
+	tracking?: CopyProduct['tracking'];
 };
+/// What is said of a batch or device.
+export type LotName = Pick<CopyLot, 'kind' | 'code' | 'expiresOn'>;
+/// What a booking says of its project.
+export type ProjectName = { id: string; name: string; number: string | null };
 
 /// A row of the stock list (`AppStock`).
 export type Row = {
@@ -31,7 +37,7 @@ export type Row = {
 	/// The batch or device; null: of no known one.
 	lotId: string | null;
 	/// Of `lotId`. Its date is that of a row without one: `expiryOf`.
-	lot?: { kind: CopyLot['kind']; expiresOn: string | null } | null;
+	lot?: LotName | null;
 	product: Product;
 	location: Place;
 };
@@ -53,8 +59,19 @@ export type Booking = {
 	unit?: Unit;
 	/// For open the date the opened amount gets, null when it has none.
 	expiresOn?: string | null;
-	/// Only for open: the day.
-	openedOn?: string;
+	/// For open the day, for what comes back from a project the one it has.
+	openedOn?: string | null;
+	/// Only for receive: the batch, a new or a known one.
+	lotCode?: string;
+	/// For consume all of this batch and nothing else, for what comes back from a
+	/// project the batch it has.
+	lotId?: string;
+	/// What is known of that batch.
+	lot?: LotName | null;
+	/// What is taken is for it, what is received comes back from it.
+	project?: ProjectName;
+	/// Of what comes back: where it was taken from.
+	takenFromSpaceId?: string;
 };
 
 /// What tells a product's rows at a place apart. Without `lotId` (an entry of
@@ -73,6 +90,9 @@ export type StockChange = Pick<
 	| 'quantity'
 	| 'expiresOn'
 	| 'openedOn'
+	| 'lotId'
+	| 'lot'
+	| 'project'
 > & {
 	/// The movement id.
 	id: string;
@@ -166,7 +186,14 @@ export function bookingInput(b: Booking, occurredAt: string) {
 		// Null keeps the row's date; without it the server would compute one.
 		...(b.type === 'open'
 			? { openedOn: b.openedOn, expiresOn: b.expiresOn ?? null }
-			: b.expiresOn && { expiresOn: b.expiresOn }),
+			: {
+					...(b.expiresOn && { expiresOn: b.expiresOn }),
+					...(b.openedOn && { openedOn: b.openedOn }),
+				}),
+		...(b.lotCode && { lotCode: b.lotCode }),
+		...(b.lotId && { lotId: b.lotId }),
+		...(b.project && { projectId: b.project.id }),
+		...(b.takenFromSpaceId && { takenFromSpaceId: b.takenFromSpaceId }),
 		occurredAt,
 	};
 }
@@ -244,28 +271,34 @@ export function inOrder(rows: Row[]): Row[] {
 
 const isDevice = (r: Row) => r.lot?.kind === 'serial';
 
+/// Opened ones first, then the earliest date (`fefo` in StockService.ts).
+export const inTakingOrder = (rows: Row[]): Row[] =>
+	[...rows].sort(
+		(x, y) =>
+			Number(!x.openedOn) - Number(!y.openedOn) ||
+			// No date comes last.
+			(day(expiryOf(x)) ?? '9999').localeCompare(
+				day(expiryOf(y)) ?? '9999'
+			) ||
+			(x.openedOn ?? '').localeCompare(y.openedOn ?? '')
+	);
+
 /// The rows a booking takes from, in the server's order (`bookIn` and `fefo`
 /// in StockService.ts): the named one, and the opened ones after it when an
 /// unopened one holds too little. Without a name all of the product there,
 /// opened ones first, then the earliest date.
 function sources(rows: Row[], b: StockChange): Row[] {
-	const here = rows
-		.filter(
+	const here = inTakingOrder(
+		rows.filter(
 			(r) =>
 				r.product.id === b.product.id && r.location.id === b.location.id
 		)
-		.sort(
-			(x, y) =>
-				Number(!x.openedOn) - Number(!y.openedOn) ||
-				// No date comes last.
-				(day(expiryOf(x)) ?? '9999').localeCompare(
-					day(expiryOf(y)) ?? '9999'
-				) ||
-				(x.openedOn ?? '').localeCompare(y.openedOn ?? '')
-		);
+	);
 	if (!b.stockItemId)
 		return here.filter(
-			(r) => !b.expiresOn || day(expiryOf(r)) === day(b.expiresOn)
+			(r) =>
+				(!b.expiresOn || day(expiryOf(r)) === day(b.expiresOn)) &&
+				(!b.lotId || r.lotId === b.lotId)
 		);
 	// A row that was used up is not listed, one booked in since is the same.
 	const named =
@@ -278,33 +311,21 @@ function sources(rows: Row[], b: StockChange): Row[] {
 		: [named];
 }
 
-function booked(listed: Row[], b: StockChange): Row[] {
-	// The server still has a used up row, and takes it below zero.
-	let rows =
-		b.row && !listed.some((r) => r.id === b.stockItemId)
-			? into(listed, b, b.location, b.row, 0)
-			: listed;
-	const q = milli(b.quantity ?? '0');
-	if (b.type === 'receive')
-		return into(
-			rows,
-			b,
-			b.location,
-			{ expiresOn: b.expiresOn ?? null, openedOn: null, lotId: null },
-			q
-		);
+/// The stock with the row a booking names: the server still has a used up one,
+/// and takes it below zero.
+const withNamed = (rows: Row[], b: StockChange) =>
+	b.row && !rows.some((r) => r.id === b.stockItemId)
+		? into(rows, b, b.location, b.row, 0)
+		: rows;
+
+/// What is taken from which row, in thousandths; `rows` may have one more, for
+/// what nobody can say a number of.
+function split(listed: Row[], b: StockChange) {
+	let rows = withNamed(listed, b);
 	const from = sources(rows, b);
-	const [first] = from;
-	if (!first) return rows;
-	if (b.type === 'empty')
-		return rows.map((r) =>
-			from.includes(r) ? { ...r, quantity: '0', needsReview: false } : r
-		);
-	// The server refuses these.
-	if (b.type === 'open' && (first.openedOn || q > milli(first.quantity)))
-		return rows;
 	const parts = new Map<Row, number>();
-	let rest = q;
+	let rest = milli(b.quantity ?? '0');
+	if (!from.length) return { rows, parts, missing: rest };
 	for (const row of from) {
 		const most = Math.min(rest, Math.max(milli(row.quantity), 0));
 		// Devices only whole.
@@ -313,7 +334,7 @@ function booked(listed: Row[], b: StockChange): Row[] {
 		rest -= take;
 	}
 	// More than there is: the named row, else the last one, goes negative.
-	let short = b.stockItemId ? first : from.at(-1)!;
+	let short = b.stockItemId ? from[0]! : from.at(-1)!;
 	// No device is there less than not at all: nobody said which one is missing,
 	// so it is taken from the goods without a number, as on the server.
 	if (rest && isDevice(short)) {
@@ -335,6 +356,55 @@ function booked(listed: Row[], b: StockChange): Row[] {
 		short = unnamed ?? rows.at(-1)!;
 	}
 	if (rest) parts.set(short, (parts.get(short) ?? 0) + rest);
+	return { rows, parts, missing: rest };
+}
+
+/// What a withdrawal would take from which row of the shown stock, in the order
+/// of the server, and how much is not there. What is booked is the server's to
+/// say: its stock may be newer.
+export function forecast(rows: Row[], b: StockChange) {
+	const { parts, missing } = split(rows, b);
+	return {
+		parts: [...parts].map(([row, take]) => ({
+			row,
+			quantity: take / 1000,
+			left: (milli(row.quantity) - take) / 1000,
+		})),
+		missing: missing / 1000,
+	};
+}
+
+function booked(listed: Row[], b: StockChange): Row[] {
+	const named = withNamed(listed, b);
+	const q = milli(b.quantity ?? '0');
+	if (b.type === 'receive')
+		return into(
+			named,
+			b,
+			b.location,
+			{
+				// What comes back lies as it was taken, a receipt has the date of
+				// its batch.
+				expiresOn:
+					b.expiresOn ??
+					(b.project ? null : (b.lot?.expiresOn ?? null)),
+				openedOn: b.openedOn ?? null,
+				lotId: b.lotId ?? null,
+				lot: b.lot,
+			},
+			q
+		);
+	const from = sources(named, b);
+	const [first] = from;
+	if (!first) return named;
+	if (b.type === 'empty')
+		return named.map((r) =>
+			from.includes(r) ? { ...r, quantity: '0', needsReview: false } : r
+		);
+	// The server refuses these.
+	if (b.type === 'open' && (first.openedOn || q > milli(first.quantity)))
+		return named;
+	const { rows, parts } = split(named, b);
 	const taken = rows.map((r) => {
 		const take = parts.get(r);
 		if (!take) return r;
@@ -402,6 +472,8 @@ function entryOf(b: Booking, occurredAt: string, locale: string): NewEntry {
 			product: b.product,
 			location: b.location,
 			toLocation: b.toLocation,
+			...(b.lot && { lot: b.lot }),
+			...(b.project && { project: b.project }),
 			...(b.row && {
 				row: {
 					expiresOn: b.row.expiresOn,
