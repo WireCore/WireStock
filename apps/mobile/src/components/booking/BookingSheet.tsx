@@ -1,5 +1,5 @@
 import { formatQuantity, newMovementId, type Unit } from '@wirestock/client';
-import { Alert, Button, Field, Text } from '@wirecore/wirelayer-native';
+import { Button, Field, Text } from '@wirecore/wirelayer-native';
 import { Sheet } from '../ui/Sheet';
 import { Check } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
@@ -126,6 +126,18 @@ export function BookingSheet({
 				}
 			: null;
 
+	const problem = failed
+		? t('errors.generic')
+		: !touched
+			? undefined
+			: quantityBad
+				? t('booking.quantityInvalid')
+				: placeBad
+					? t('booking.locationMissing')
+					: taking && !taking.take
+						? t('lot.gone')
+						: lot.conflictText;
+
 	function submit() {
 		setTouched(true);
 		if (quantityBad || placeBad || lot.conflict) return;
@@ -174,6 +186,7 @@ export function BookingSheet({
 					: product.name
 			}
 			closeLabel={t('booking.close')}
+			notice={problem ? { status: 'danger', text: problem } : undefined}
 			footer={
 				<Button size="lg" className="flex-1" onPress={submit}>
 					{booked && entry.units.length
@@ -300,7 +313,6 @@ export function BookingSheet({
 							onChange={setProject}
 						/>
 					)}
-				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			</View>
 		</Sheet>
 	);

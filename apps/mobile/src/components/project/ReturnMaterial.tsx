@@ -1,6 +1,6 @@
 import { formatQuantity, newMovementId, todayIso } from '@wirestock/client';
 import { Alert, Button, Spinner, Text } from '@wirecore/wirelayer-native';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { t, useLocale } from '../../i18n';
 import { book, unitsOf, type ProjectName } from '../../lib/booking';
@@ -27,12 +27,15 @@ export function ReturnMaterial({
 	spaceId,
 	project,
 	material,
+	more,
 	onClose,
 }: {
 	spaceId: string;
 	project: ProjectName;
 	/// What is out, as far as it was loaded.
 	material: Material[];
+	/// The button that loads the rest, while there is some.
+	more: ReactNode;
 	onClose: () => void;
 }) {
 	const locale = useLocale();
@@ -87,6 +90,7 @@ export function ReturnMaterial({
 						/>
 					);
 				})}
+				{more}
 			</View>
 		</Sheet>
 	);
@@ -132,6 +136,25 @@ function ReturnSheet({
 		formatQuantity(Number(quantity), product.baseUnit, locale);
 	const today = todayIso(new Date());
 
+	const tooMuchText =
+		tooMuch &&
+		t(
+			Number(part.quantity) === 1
+				? 'project.backTooMuchOne'
+				: 'project.backTooMuch',
+			{ quantity: text(part.quantity) }
+		);
+	const problem = failed
+		? t('errors.generic')
+		: !touched || !parts?.length
+			? undefined
+			: !part
+				? t('project.backChoose')
+				: !amount
+					? t('booking.quantityInvalid')
+					: tooMuchText ||
+						(to.place ? undefined : t('booking.locationMissing'));
+
 	function submit() {
 		setTouched(true);
 		if (!part || !amount || tooMuch || !to.place) return;
@@ -163,6 +186,7 @@ function ReturnSheet({
 			title={t('project.back')}
 			description={`${product.name}, ${projectText(project)}`}
 			closeLabel={t('booking.close')}
+			notice={problem ? { status: 'danger', text: problem } : undefined}
 			footer={
 				<View className="w-full flex-row gap-2">
 					<Button
@@ -243,13 +267,10 @@ function ReturnSheet({
 									})
 								}
 								error={
-									tooMuch
-										? t('project.backTooMuch', {
-												quantity: text(part.quantity),
-											})
-										: touched && !amount
-											? t('booking.quantityInvalid')
-											: undefined
+									tooMuchText ||
+									(touched && !amount
+										? t('booking.quantityInvalid')
+										: undefined)
 								}
 							/>
 						)}
@@ -261,7 +282,6 @@ function ReturnSheet({
 						/>
 					</>
 				)}
-				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			</View>
 		</Sheet>
 	);

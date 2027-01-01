@@ -33,7 +33,11 @@ export function ChangeSheet({
 		entry.names?.project
 	);
 
+	const [touched, setTouched] = useState(false);
+	const problem = touched && edit === 'lot' ? lot.conflictText : undefined;
+
 	function submit() {
+		setTouched(true);
 		if (edit === 'lot' && lot.conflict) return;
 		retryAs(entry.id, (e) =>
 			edit === 'lot'
@@ -59,6 +63,7 @@ export function ChangeSheet({
 			title={t('refused.change')}
 			description={entry.label}
 			closeLabel={t('booking.close')}
+			notice={problem ? { status: 'danger', text: problem } : undefined}
 			footer={
 				<Button size="lg" className="flex-1" onPress={submit}>
 					{t('booking.retry')}

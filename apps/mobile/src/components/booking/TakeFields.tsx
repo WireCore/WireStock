@@ -146,7 +146,12 @@ export function TakeFields({
 			)}
 			{plan && plan.missing > 0 && (
 				<Alert status="warn">
-					{t('lot.tooLittle', { amount: amount(plan.missing) })}
+					{t(
+						plan.missing === 1
+							? 'lot.tooLittleOne'
+							: 'lot.tooLittle',
+						{ amount: amount(plan.missing) }
+					)}
 				</Alert>
 			)}
 			{!choosing && take ? (

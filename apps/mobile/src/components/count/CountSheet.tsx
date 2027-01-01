@@ -26,6 +26,7 @@ import {
 	rowKey,
 	rowsToCount,
 	typedRows,
+	withKnownLots,
 	type RowKey,
 	type ShownCount,
 	type ShownLine,
@@ -33,6 +34,7 @@ import {
 import { lotLabel, lotText } from '../../lib/lots';
 import { locationPath } from '../../lib/nav';
 import { useProduct } from '../../lib/products';
+import { waitingLotId } from '../../lib/queue';
 import { expiryOf, loadedAt, locationTree } from '../../lib/stock';
 import { AmountField, UnitField, useAmount } from '../booking/AmountField';
 import { DateField } from '../booking/DateField';
@@ -103,9 +105,11 @@ export function CountSheet({
 			lineAt(locationId)
 		);
 	const { byLot, must } = byLotAt(placeId);
-	const [rowwise, setByRow] = useState(wasByRow || byLot);
+	const [rowwise, setByRow] = useState<boolean>();
+	// Decided once the product is known: how it is tracked decides it.
+	if (loaded && rowwise === undefined) setByRow(wasByRow || byLot);
 	// A sum would not say which batch was counted.
-	const byRow = must || rowwise;
+	const byRow = must || (rowwise ?? (wasByRow || byLot));
 	const copied = useCopy(spaceId)?.version;
 	const lots = useMemo(
 		() =>
@@ -117,9 +121,13 @@ export function CountSheet({
 		[copied, spaceId, productId]
 	);
 	/// By `rowKey`; also the rows added for a date that is not in stock.
-	const [typed, setTyped] = useState<ReadonlyMap<string, number | null>>(
+	const [entries, setEntries] = useState<ReadonlyMap<string, number | null>>(
 		new Map()
 	);
+	// The receipt of a batch may be sent while the sheet is open.
+	const typed = withKnownLots(entries, lots);
+	const type = (key: string, value: number | null) =>
+		setEntries((now) => new Map(withKnownLots(now, lots)).set(key, value));
 	// The unit of the last count, if the product still has it.
 	const [unitId] = useState(
 		() => target.unitId ?? units.find((u) => u.name === last?.unitName)?.id
@@ -216,6 +224,23 @@ export function CountSheet({
 		.map(([key, of]) => t(key, { rows: of.map(rowText).join('; ') }))
 		.join('. ');
 
+	/// Some batches were not counted: may they stay as they are?
+	const unsure =
+		asking && byRow && byLot && entered.valid && entered.left.length > 0;
+	const problem = failed
+		? t('errors.generic')
+		: !touched
+			? undefined
+			: !place
+				? t('booking.locationMissing')
+				: byRow
+					? entered.valid
+						? undefined
+						: missing || t('count.rowsInvalid')
+					: entry.amount
+						? undefined
+						: t('count.invalid');
+
 	/// What is under the field of a row: the last count, and what a typed amount
 	/// in a unit makes.
 	function rowHelp(key: string, counted: string | null) {
@@ -248,7 +273,7 @@ export function CountSheet({
 			)
 		)
 			return setAdding('there');
-		setTyped((now) => new Map(now).set(key, null));
+		type(key, null);
 		setAdding(undefined);
 	}
 
@@ -290,15 +315,40 @@ export function CountSheet({
 					: (locationPath(locations, placeId ?? null) ?? place?.name)
 			}
 			closeLabel={t('booking.close')}
+			notice={
+				problem
+					? { status: 'danger', text: problem }
+					: unsure
+						? {
+								status: 'warn',
+								text: t('count.lotsLeft', {
+									rows: entered.left.map(rowText).join('; '),
+								}),
+							}
+						: undefined
+			}
 			footer={
-				<Button
-					size="lg"
-					className="flex-1"
-					disabled={off}
-					onPress={() => save()}
-				>
-					{t('count.save')}
-				</Button>
+				<View className="flex-1 gap-2">
+					{unsure && (
+						<Button
+							variant="outline"
+							size="lg"
+							block
+							disabled={off}
+							onPress={() => save(true)}
+						>
+							{t('count.without')}
+						</Button>
+					)}
+					<Button
+						size="lg"
+						block
+						disabled={off}
+						onPress={() => save()}
+					>
+						{t('count.save')}
+					</Button>
+				</View>
 			}
 		>
 			{/* Lines the fields up with the title, see BookingSheet. */}
@@ -329,8 +379,10 @@ export function CountSheet({
 							onValueChange={(next) => {
 								setPlaceId(next ?? undefined);
 								// Other rows are there.
-								setTyped(new Map());
-								setByRow(byLotAt(next ?? undefined).byLot);
+								setEntries(new Map());
+								setByRow(
+									loaded && byLotAt(next ?? undefined).byLot
+								);
 								setAsking(false);
 								setAdding(undefined);
 							}}
@@ -369,7 +421,16 @@ export function CountSheet({
 							const key = rowKey(r);
 							return (
 								<Field
-									key={key}
+									// The same field when its batch gets its own
+									// id: nobody is stopped while typing.
+									key={
+										r.lot && r.lotId
+											? key.replace(
+													r.lotId,
+													waitingLotId(r.lot.code)
+												)
+											: key
+									}
 									label={rowText(r)}
 									helperText={
 										rowHelp(key, r.counted) || undefined
@@ -378,9 +439,7 @@ export function CountSheet({
 									<NumberInput
 										value={typed.get(key) ?? null}
 										onValueChange={(value) =>
-											setTyped((now) =>
-												new Map(now).set(key, value)
-											)
+											type(key, value)
 										}
 										size="lg"
 										allowNegative={false}
@@ -398,10 +457,7 @@ export function CountSheet({
 									items={others}
 									value={null}
 									onValueChange={(key) =>
-										key &&
-										setTyped((now) =>
-											new Map(now).set(key, null)
-										)
+										key && type(key, null)
 									}
 									title={t('count.addLot')}
 									placeholder={t('lot.code')}
@@ -440,29 +496,6 @@ export function CountSheet({
 						<Text variant="muted">
 							{t(byLot ? 'count.lotsHelp' : 'count.rowsHelp')}
 						</Text>
-						{touched && !entered.valid && (
-							<Alert status="danger" variant="simple">
-								{missing || t('count.rowsInvalid')}
-							</Alert>
-						)}
-						{asking && entered.valid && entered.left.length > 0 && (
-							<Alert
-								status="warn"
-								actions={
-									<Button
-										variant="outline"
-										className="min-h-11 self-start"
-										onPress={() => save(true)}
-									>
-										{t('count.without')}
-									</Button>
-								}
-							>
-								{t('count.lotsLeft', {
-									rows: entered.left.map(rowText).join('; '),
-								})}
-							</Alert>
-						)}
 					</>
 				) : (
 					<AmountField
@@ -481,7 +514,6 @@ export function CountSheet({
 						}
 					/>
 				)}
-				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			</View>
 		</Sheet>
 	);

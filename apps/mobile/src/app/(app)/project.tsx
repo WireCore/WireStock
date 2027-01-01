@@ -19,6 +19,7 @@ import { TakeMaterial } from '../../components/project/TakeMaterial';
 import { ListRow } from '../../components/ui/ListRow';
 import { PageHeader } from '../../components/ui/PageHeader';
 import { t, useLocale, type Locale } from '../../i18n';
+import type { ProjectName } from '../../lib/booking';
 import { useOnline } from '../../lib/network';
 import { canCreate } from '../../lib/products';
 import {
@@ -71,7 +72,11 @@ function Project() {
 	const pages = query.data?.pages;
 	const material = pages?.flatMap((p) => p.material);
 	const out = material?.filter((m) => !m.gone && Number(m.quantity) > 0);
-	const [sheet, setSheet] = useState<'take' | 'back'>();
+	// With the project it was opened for: one closed meanwhile leaves the copy.
+	const [sheet, setSheet] = useState<{
+		kind: 'take' | 'back';
+		project: ProjectName;
+	}>();
 	const writable = canCreate(space);
 	const closed = project?.status === 'closed';
 	const named = project && {
@@ -79,6 +84,18 @@ function Project() {
 		name: project.name,
 		number: project.number,
 	};
+	const more = query.hasNextPage && (
+		<Button
+			variant="outline"
+			className="mx-4 mt-3 min-h-11 self-start"
+			loading={query.isFetchingNextPage}
+			onPress={() => void query.fetchNextPage()}
+		>
+			{t('project.more')}
+		</Button>
+	);
+	// What is out may all be on a later page.
+	const back = !!out?.length || !!more;
 	return (
 		<View className="flex-1">
 			<PageHeader
@@ -147,16 +164,7 @@ function Project() {
 							/>
 						);
 					})}
-					{query.hasNextPage && (
-						<Button
-							variant="outline"
-							className="mx-4 mt-3 min-h-11 self-start"
-							loading={query.isFetchingNextPage}
-							onPress={() => void query.fetchNextPage()}
-						>
-							{t('project.more')}
-						</Button>
-					)}
+					{more}
 					{material?.length === 0 && (
 						<EmptyState
 							size="sm"
@@ -187,7 +195,7 @@ function Project() {
 					)}
 				</View>
 			</ScrollView>
-			{writable && project && (
+			{writable && named && (
 				<View
 					className="gap-2 border-t border-line px-4 pt-3"
 					style={{ paddingBottom: bottom + 12 }}
@@ -196,41 +204,46 @@ function Project() {
 						<Button
 							size="lg"
 							block
-							onPress={() => setSheet('take')}
+							onPress={() =>
+								setSheet({ kind: 'take', project: named })
+							}
 						>
 							{t('project.take')}
 						</Button>
 					)}
-					{!!out?.length && (
+					{back && (
 						<Button
 							variant="outline"
 							size="lg"
 							block
 							disabled={!online}
-							onPress={() => setSheet('back')}
+							onPress={() =>
+								setSheet({ kind: 'back', project: named })
+							}
 						>
 							{t('project.back')}
 						</Button>
 					)}
-					{!!out?.length && !online && (
+					{back && !online && (
 						<Text variant="muted" className="text-sm">
 							{t('project.backOffline')}
 						</Text>
 					)}
 				</View>
 			)}
-			{named && sheet === 'take' && (
+			{sheet?.kind === 'take' && (
 				<TakeMaterial
 					spaceId={spaceId}
-					project={named}
+					project={sheet.project}
 					onClose={() => setSheet(undefined)}
 				/>
 			)}
-			{named && sheet === 'back' && (
+			{sheet?.kind === 'back' && (
 				<ReturnMaterial
 					spaceId={spaceId}
-					project={named}
+					project={sheet.project}
 					material={out ?? []}
+					more={more}
 					onClose={() => setSheet(undefined)}
 				/>
 			)}

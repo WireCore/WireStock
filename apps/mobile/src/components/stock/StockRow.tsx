@@ -74,7 +74,22 @@ export function StockRow({
 			title={place ? row.location.name : row.product.name}
 			subtitle={
 				!place ? (
-					[row.location.name, lot, opened].filter(Boolean).join(' · ')
+					lot ? (
+						// On a line of its own: a long place must not cut it off.
+						<>
+							<Text
+								numberOfLines={1}
+								className="text-sm text-muted"
+							>
+								{row.location.name}
+							</Text>
+							<Text className="text-sm text-muted">
+								{[lot, opened].filter(Boolean).join(' · ')}
+							</Text>
+						</>
+					) : (
+						[row.location.name, opened].filter(Boolean).join(' · ')
+					)
 				) : (
 					<>
 						{!!lot && (

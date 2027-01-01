@@ -1,5 +1,5 @@
 import { newMovementId } from '@wirestock/client';
-import { Alert, Button, Switch } from '@wirecore/wirelayer-native';
+import { Button, Switch } from '@wirecore/wirelayer-native';
 import { Sheet } from '../ui/Sheet';
 import { Check } from 'lucide-react-native';
 import { useState } from 'react';
@@ -49,6 +49,16 @@ export function CheckSheet({
 	const [touched, setTouched] = useState(false);
 	const [failed, setFailed] = useState(false);
 
+	const problem = failed
+		? t('errors.generic')
+		: !receive || !touched
+			? undefined
+			: !amount
+				? t('shopping.quantityInvalid')
+				: !receiving.place
+					? t('booking.locationMissing')
+					: lot.conflictText;
+
 	function submit() {
 		try {
 			if (receive) {
@@ -86,6 +96,7 @@ export function CheckSheet({
 			title={t('shopping.checkOff')}
 			description={row.name}
 			closeLabel={t('booking.close')}
+			notice={problem ? { status: 'danger', text: problem } : undefined}
 			footer={
 				<Button
 					size="lg"
@@ -132,7 +143,6 @@ export function CheckSheet({
 						/>
 					</>
 				)}
-				{failed && <Alert status="danger">{t('errors.generic')}</Alert>}
 			</View>
 		</Sheet>
 	);

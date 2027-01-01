@@ -1,6 +1,6 @@
-import { Drawer, type DrawerProps } from '@wirecore/wirelayer-native';
+import { Alert, Drawer, type DrawerProps } from '@wirecore/wirelayer-native';
 import { createContext, useContext, useEffect } from 'react';
-import { Platform, View } from 'react-native';
+import { AccessibilityInfo, Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /// Tells the page around how many sheets are open: one that has to close
@@ -9,12 +9,21 @@ export const OpenSheets = createContext<((by: 1 | -1) => void) | undefined>(
 	undefined
 );
 
+/// What a press on the button found: an error, or a question.
+export type SheetNotice = { status: 'warn' | 'danger'; text: string };
+
 /// WireLayer's Drawer, kept clear of the Android navigation bar: the app draws
 /// edge to edge and the bottom sheet has no inset of its own. The inset goes
-/// below the footer, else below the body.
+/// below the footer, else below the body. `notice` stands above the footer, in
+/// sight wherever the body is scrolled to, and is read out when it appears.
 /// shortcut: Android only; on iOS the sheet keeps its 24pt bottom padding
 /// against the 34pt home indicator, check with the iOS build.
-export function Sheet({ footer, children, ...props }: DrawerProps) {
+export function Sheet({
+	footer,
+	notice,
+	children,
+	...props
+}: DrawerProps & { notice?: SheetNotice }) {
 	const count = useContext(OpenSheets);
 	const { open } = props;
 	useEffect(() => {
@@ -22,25 +31,29 @@ export function Sheet({ footer, children, ...props }: DrawerProps) {
 		count(1);
 		return () => count(-1);
 	}, [open, count]);
+	const said = notice?.text;
+	useEffect(() => {
+		if (said) AccessibilityInfo.announceForAccessibility(said);
+	}, [said]);
 	const inset = useSafeAreaInsets().bottom;
 	const bottom = Platform.OS === 'android' ? inset : 0;
-	if (!bottom)
-		return (
-			<Drawer {...props} footer={footer}>
-				{children}
-			</Drawer>
-		);
 	return footer ? (
 		<Drawer
 			{...props}
 			footer={
-				// A row like the Drawer's own footer, so `flex-1` buttons keep
-				// their width.
 				<View
-					className="w-full flex-row gap-2"
+					className="w-full gap-3"
 					style={{ paddingBottom: bottom }}
 				>
-					{footer}
+					{notice && (
+						// A long list of batches must not push the button out.
+						<ScrollView style={{ flexGrow: 0, maxHeight: 128 }}>
+							<Alert status={notice.status}>{notice.text}</Alert>
+						</ScrollView>
+					)}
+					{/* A row like the Drawer's own footer, so `flex-1` buttons
+					keep their width. */}
+					<View className="flex-row gap-2">{footer}</View>
 				</View>
 			}
 		>

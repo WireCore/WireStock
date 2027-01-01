@@ -189,12 +189,18 @@ function EditLine({
 	const [touched, setTouched] = useState(false);
 	// The answer to a scan may still count while the sheet is open.
 	const [seen] = useState(line.quantity);
+	const problem = !touched
+		? undefined
+		: !entry.amount
+			? t('booking.quantityInvalid')
+			: lot.conflictText;
 	return (
 		<Sheet
 			open
 			onOpenChange={(open) => !open && onClose()}
 			title={product.name}
 			closeLabel={t('booking.close')}
+			notice={problem ? { status: 'danger', text: problem } : undefined}
 			footer={
 				<View className="w-full flex-row gap-2">
 					<Button

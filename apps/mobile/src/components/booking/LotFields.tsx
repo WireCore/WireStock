@@ -1,9 +1,10 @@
-import { Autocomplete, Button, Field } from '@wirecore/wirelayer-native';
+import { Button, Combobox, Field } from '@wirecore/wirelayer-native';
 import { useMemo, useState } from 'react';
 import { t, useLocale } from '../../i18n';
 import { copyLots, useCopy, type CopyProduct } from '../../lib/copy';
 import {
 	asksLot,
+	codeItems,
 	dateConflict,
 	lotByCode,
 	withCode,
@@ -28,6 +29,7 @@ export function useLot(
 ) {
 	const [entry, setEntry] = useState(initial);
 	const [held, setHeld] = useState(!!initial.code);
+	const locale = useLocale();
 	const space = useSpace(spaceId).data;
 	const copied = useCopy(spaceId)?.version;
 	const id = product?.id;
@@ -42,6 +44,7 @@ export function useLot(
 	);
 	const code = entry.code.trim();
 	const on = !!product && asksLot(space, product);
+	const conflict = dateConflict(entry, lots);
 	return {
 		asked: on || held,
 		/// Asked before, while the module was on.
@@ -53,7 +56,13 @@ export function useLot(
 			if (next.code) setHeld(true);
 		},
 		/// The batch has another date: the server would refuse it.
-		conflict: dateConflict(entry, lots),
+		conflict,
+		conflictText:
+			conflict &&
+			t('lot.dateDiffers', {
+				code: conflict.code,
+				date: dateText(conflict.expiresOn!, locale),
+			}),
 		/// Of the booking.
 		input: {
 			expiresOn: entry.expiresOn,
@@ -63,7 +72,7 @@ export function useLot(
 }
 
 export function LotFields({
-	lot: { asked, off, lots, entry, setEntry, conflict },
+	lot: { asked, off, lots, entry, setEntry, conflict, conflictText },
 	suggested,
 	description,
 }: {
@@ -74,6 +83,7 @@ export function LotFields({
 	description: string;
 }) {
 	const locale = useLocale();
+	const [search, setSearch] = useState('');
 	const known = lotByCode(lots, entry.code);
 	const date = known?.expiresOn && dateText(known.expiresOn, locale);
 	return (
@@ -89,25 +99,29 @@ export function LotFields({
 								: 'lot.codeNone'
 					)}
 				>
-					<Autocomplete
-						items={lots.map((l) => l.code)}
-						value={entry.code}
-						onValueChange={(code) =>
-							setEntry(
-								withCode(entry, code.slice(0, MAX_CODE), lots)
-							)
+					{/* In a sheet of its own: suggestions below a field would
+					lie behind the button and the keyboard. */}
+					<Combobox
+						items={codeItems(lots, search, entry.code)}
+						manualFilter
+						onFilterChange={(text) =>
+							setSearch(text.slice(0, MAX_CODE))
 						}
+						value={entry.code || null}
+						onValueChange={(code) =>
+							setEntry(withCode(entry, code ?? '', lots))
+						}
+						title={t('lot.code')}
+						placeholder={t('lot.choosePlaceholder')}
+						emptyText={t('lot.typeCode')}
+						clearable
 						size="lg"
 					/>
 				</Field>
 			)}
 			<Field
 				label={t('booking.bestBefore')}
-				error={
-					conflict && date
-						? t('lot.dateDiffers', { code: conflict.code, date })
-						: undefined
-				}
+				error={conflictText}
 				helperText={
 					date
 						? t('lot.dateTaken', { code: known.code, date })
