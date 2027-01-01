@@ -17,7 +17,7 @@ const question = (over: Record<string, string> = {}) =>
 	new URLSearchParams({
 		client_id: claude,
 		redirect_uri: back,
-		scope: 'stock:read offline_access',
+		scope: 'stock:read stock:write offline_access',
 		exp: '1',
 		sig: 'a+b/c=',
 		...over,
@@ -73,13 +73,37 @@ it('names the client, its hosts and the account, and allows only on a click', as
 	const [read, write] = wrapper.findAll('input[type="checkbox"]');
 	expect((read!.element as HTMLInputElement).checked).toBe(true);
 	expect((write!.element as HTMLInputElement).checked).toBe(false);
-	expect((write!.element as HTMLInputElement).disabled).toBe(true);
+	expect((write!.element as HTMLInputElement).disabled).toBe(false);
 	expect(decisions()).toEqual([]);
 
 	await wrapper.get('[data-testid="chat-allow"]').trigger('click');
 	await flushPromises();
-	expect(decisions()).toEqual([{ accept: true, oauth_query: question() }]);
+	expect(decisions()).toEqual([
+		{ accept: true, oauth_query: question(), write: false },
+	]);
 	expect(open).toHaveBeenCalledWith(`${back}?code=c1`, '_self');
+});
+
+it('lets it book only when that is ticked too', async () => {
+	const wrapper = await mountAt(question());
+	// What the client does before a booking is its own doing.
+	expect(wrapper.text()).toContain('is told to ask before every booking');
+	await wrapper.get('[data-testid="chat-write"]').trigger('click');
+	await wrapper.get('[data-testid="chat-allow"]').trigger('click');
+	await flushPromises();
+	expect(decisions()).toEqual([
+		{ accept: true, oauth_query: question(), write: true },
+	]);
+});
+
+it('does not offer booking to a client that asks for reading only', async () => {
+	const wrapper = await mountAt(
+		question({ scope: 'stock:read offline_access' })
+	);
+	const [, write] = wrapper.findAll('input[type="checkbox"]');
+	expect((write!.element as HTMLInputElement).disabled).toBe(true);
+	expect(wrapper.text()).toContain('Claude did not ask for this');
+	expect(wrapper.text()).not.toContain('before every booking');
 });
 
 it('refuses, and goes back to the client', async () => {
@@ -88,7 +112,9 @@ it('refuses, and goes back to the client', async () => {
 	const wrapper = await mountAt(question());
 	await wrapper.get('[data-testid="chat-deny"]').trigger('click');
 	await flushPromises();
-	expect(decisions()).toEqual([{ accept: false, oauth_query: question() }]);
+	expect(decisions()).toEqual([
+		{ accept: false, oauth_query: question(), write: false },
+	]);
 	expect(open).toHaveBeenCalledWith(`${back}?error=access_denied`, '_self');
 });
 

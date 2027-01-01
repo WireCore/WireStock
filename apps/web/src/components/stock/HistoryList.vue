@@ -292,8 +292,13 @@
 			name: m.assignment.person.name,
 		});
 	const hasReference = (m: Row) =>
-		!!(m.receipt || m.project || m.assignment || m.countSessionId) ||
-		lots(m).length > 0;
+		!!(
+			m.receipt ||
+			m.project ||
+			m.assignment ||
+			m.countSessionId ||
+			m.clientName
+		) || lots(m).length > 0;
 	const rowId = (m: Row) => m.id;
 	const who = (m: Row) =>
 		m.user.id === props.meId ? t('history.you') : m.user.name;
@@ -566,6 +571,14 @@
 								n: lots(row).length - SHOWN,
 							})
 						}}</Button
+					>
+					<span
+						v-if="row.clientName"
+						class="block text-[13px] text-muted"
+						data-testid="history-client"
+						>{{
+							t('history.via', { client: row.clientName })
+						}}</span
 					>
 				</template>
 				<template #cell-person="{ row }">

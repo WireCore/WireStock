@@ -540,7 +540,7 @@
 		"reference": "Reference",
 		"from": "From",
 		"to": "To",
-		"referenceHint": "Order, delivery note, project, number, recipient",
+		"referenceHint": "Order, delivery note, project, number, recipient, chat client",
 		"noMatch": "No bookings in this selection.",
 		"clear": "Reset filters",
 		"csv": "Selection as CSV",
@@ -548,7 +548,8 @@
 		"unknown": "Unknown",
 		"toPerson": "to {name}",
 		"fromPerson": "from {name}",
-		"kindsChosen": "{n} kinds"
+		"kindsChosen": "{n} kinds",
+		"via": "via {client}"
 	},
 	"audit": {
 		"tab": "Changes",
@@ -721,11 +722,13 @@
 		"read": "Read the stock",
 		"readHint": "Products, amounts, places, best-before dates, minimum stock and shopping list",
 		"write": "Book stock and change the shopping list",
-		"writeHint": "Coming with a later release",
+		"writeHint": "Receiving, using, moving and new entries on the list",
+		"writeNot": "{name} did not ask for this. If it is allowed here, you can switch it on later in the settings.",
 		"from": "Request from",
 		"back": "Returns to",
 		"local": "The access goes to a program on this computer. Allow it only if you have just started connecting there yourself.",
 		"text": "{name} sees exactly what you may see in WireStock. You can revoke the access in the settings at any time.",
+		"textWrite": "{name} may only do what you may do yourself, and is told to ask before every booking. You can change or revoke the access in the settings at any time.",
 		"allow": "Allow access",
 		"deny": "Refuse",
 		"teaserTitle": "“What expires\nthis week?”",
@@ -738,7 +741,7 @@
 			"redirect": "The chat client wants to return to an address it has not registered.",
 			"busy": "Too many requests right now. Try again in a minute.",
 			"expired": "The request has expired or is incomplete. Start connecting again in the chat client.",
-			"unsupported": "The chat client asks for something WireStock does not offer. Only reading is possible."
+			"unsupported": "The chat client asks for something WireStock does not offer."
 		}
 	},
 	"sessions": {
@@ -758,24 +761,48 @@
 	},
 	"chatClients": {
 		"title": "Connected chat clients",
-		"hint": "These programs may query your stock. “Revoke” ends the access; signing out in the browser is not enough for that.",
+		"hint": "These programs may query your stock and, if you allow it, book for you. “Revoke” ends the access; signing out in the browser is not enough for that.",
 		"none": "No chat client connected yet.",
-		"read": "Read",
+		"read": "Read only",
 		"lastUsed": "Last used {time}",
 		"unused": "Not used yet",
 		"revoke": "Revoke",
 		"revokeOf": "Revoke the access of {name}",
 		"revokeTitle": "Revoke the access of {name}?",
-		"revokeText": "{name} can no longer query your stock, at once.",
+		"revokeText": "{name} can no longer query your stock or book anything, at once.",
 		"new": "Connect a new one",
 		"newHint": "Enter this address as a connector in your chat client.",
 		"address": "Connector address",
-		"calls": "Last queries",
-		"callsHint": "Only the tool and the time, for 30 days. WireStock does not store what was asked.",
-		"noCalls": "No queries yet.",
+		"calls": "Last calls",
+		"callsHint": "For 30 days. WireStock does not store what was asked when reading, only what was changed or refused.",
+		"noCalls": "No calls yet.",
 		"tool": "Tool",
 		"client": "Client",
-		"time": "Time"
+		"time": "Time",
+		"write": "Read and book",
+		"rightOf": "Rights of {name}",
+		"writeTitle": "Let {name} book?",
+		"writeText": "{name} may then receive, use and move goods and put entries on the shopping list in your name, wherever you may do so yourself. {name} is told to ask before every booking; WireStock cannot check that.",
+		"writeConfirm": "Allow booking",
+		"what": "What",
+		"done": {
+			"consume": "{what} used, {from}",
+			"receive": "{what} received, {from}",
+			"move": "{what} moved, {from} → {to}",
+			"list": "{what} on the shopping list"
+		},
+		"repeated": "Repeated, booked only once: {what}",
+		"exists": "Was on the shopping list already: {what}",
+		"refused": {
+			"READ_ONLY": "Refused, may only read",
+			"REFUSED": "Refused",
+			"FAILED": "Failed"
+		},
+		"kinds": {
+			"receive": "receiving",
+			"consume": "use",
+			"move": "moving"
+		}
 	},
 	"wirecloud": {
 		"signIn": "Sign in with WireCloud",

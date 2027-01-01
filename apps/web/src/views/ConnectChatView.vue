@@ -63,7 +63,10 @@
 	});
 	const name = computed(() => client.value?.name || t('connectChat.unnamed'));
 
+	// Only what the client asked for can be given here.
+	const canWrite = text(query.scope).split(' ').includes('stock:write');
 	const read = ref(true);
+	const write = ref(false);
 	const pending = ref(false);
 	async function decide(accept: boolean) {
 		pending.value = true;
@@ -71,7 +74,7 @@
 			const { url } = await api<{ url: string }>(
 				'/api/auth/oauth2/consent',
 				'POST',
-				{ accept, oauth_query: signed }
+				{ accept, oauth_query: signed, write: write.value }
 			);
 			window.open(url, '_self');
 		} catch {
@@ -148,13 +151,18 @@
 							}}</span></span
 						></Checkbox
 					>
-					<Checkbox disabled
+					<Checkbox
+						v-model:checked="write"
+						:disabled="!canWrite"
+						data-testid="chat-write"
 						><span class="flex flex-col gap-0.5"
 							><span class="font-semibold">{{
 								t('connectChat.write')
 							}}</span
 							><span class="text-muted text-[13px]">{{
-								t('connectChat.writeHint')
+								canWrite
+									? t('connectChat.writeHint')
+									: t('connectChat.writeNot', { name })
 							}}</span></span
 						></Checkbox
 					>
@@ -176,7 +184,11 @@
 				t('connectChat.local')
 			}}</Alert>
 			<p class="text-muted text-sm">
-				{{ t('connectChat.text', { name }) }}
+				{{
+					t(canWrite ? 'connectChat.textWrite' : 'connectChat.text', {
+						name,
+					})
+				}}
 			</p>
 			<Button
 				block

@@ -307,6 +307,7 @@
 						locale.value
 					),
 				}),
+			r.clientName && t('history.via', { client: r.clientName }),
 		]
 			.filter(Boolean)
 			.join(', ');

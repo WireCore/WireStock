@@ -11,6 +11,7 @@ export const shoppingListQuery = graphql(`
 			note
 			unit
 			source
+			clientName
 			onHand
 			minQuantity
 			onOrder
@@ -113,6 +114,8 @@ export type ShoppingRow = {
 	/// Free-text lines only; a product line uses the product's baseUnit.
 	unit?: string | null;
 	source?: 'manual' | 'minStock' | 'almostEmpty';
+	/// The chat client that put it there for a person.
+	clientName?: string | null;
 	/// Automatic lines only: the stock and the minimum, in base units.
 	onHand?: string | null;
 	minQuantity?: string | null;

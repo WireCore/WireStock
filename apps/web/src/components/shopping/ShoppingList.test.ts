@@ -199,6 +199,18 @@ it('lines show the quantity with the line or product unit', async () => {
 	expect(items[2]!).toContain('Kerzen');
 });
 
+it('a line from a chat names the client', async () => {
+	state.rows = [
+		{ ...milk, clientName: 'Claude' },
+		{ ...milk, id: 'i2' },
+	];
+	const wrapper = mountList('viewer');
+	await flushPromises();
+	expect(
+		wrapper.findAll('[data-testid="shopping-about"]').map((a) => a.text())
+	).toEqual(['via Claude']);
+});
+
 it('checked items fold away and can be cleared', async () => {
 	state.rows = [
 		{

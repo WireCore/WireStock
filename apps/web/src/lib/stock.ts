@@ -236,6 +236,7 @@ export const movementsQuery = graphql(`
 				name
 			}
 			occurredAt
+			clientName
 			countSessionId
 			receipt {
 				deliveryNote

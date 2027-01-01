@@ -540,7 +540,7 @@
 		"reference": "Verweis",
 		"from": "Von",
 		"to": "Bis",
-		"referenceHint": "Bestellung, Lieferschein, Projekt, Nummer, Empfänger",
+		"referenceHint": "Bestellung, Lieferschein, Projekt, Nummer, Empfänger, Chat-Client",
 		"noMatch": "Keine Buchungen in dieser Auswahl.",
 		"clear": "Filter zurücksetzen",
 		"csv": "Auswahl als CSV",
@@ -548,7 +548,8 @@
 		"unknown": "Unbekannt",
 		"toPerson": "an {name}",
 		"fromPerson": "von {name}",
-		"kindsChosen": "{n} Arten"
+		"kindsChosen": "{n} Arten",
+		"via": "über {client}"
 	},
 	"audit": {
 		"tab": "Änderungen",
@@ -721,11 +722,13 @@
 		"read": "Bestand lesen",
 		"readHint": "Artikel, Mengen, Orte, Haltbarkeit, Mindestbestand und Einkaufsliste",
 		"write": "Buchen und Einkaufsliste ändern",
-		"writeHint": "Kommt mit einem späteren Release",
+		"writeHint": "Zugang, Verbrauch, Umlagern und neue Einträge auf der Liste",
+		"writeNot": "{name} hat das nicht angefragt. Wenn es hier erlaubt ist, kannst du es später in den Einstellungen einschalten.",
 		"from": "Anfrage von",
 		"back": "Zurück zu",
 		"local": "Der Zugriff geht an ein Programm auf diesem Computer. Erlaube ihn nur, wenn du das Verbinden dort gerade selbst gestartet hast.",
 		"text": "{name} sieht genau das, was du in WireStock sehen darfst. Du kannst den Zugriff jederzeit in den Einstellungen widerrufen.",
+		"textWrite": "{name} darf nur, was du selbst darfst, und soll vor jeder Buchung nachfragen. Du kannst den Zugriff jederzeit in den Einstellungen ändern oder widerrufen.",
 		"allow": "Zugriff erlauben",
 		"deny": "Ablehnen",
 		"teaserTitle": "„Was läuft diese\nWoche ab?“",
@@ -738,7 +741,7 @@
 			"redirect": "Der Chat-Client will zu einer Adresse zurückkehren, die er nicht angemeldet hat.",
 			"busy": "Gerade sind zu viele Anfragen unterwegs. Versuche es in einer Minute noch einmal.",
 			"expired": "Die Anfrage ist abgelaufen oder unvollständig. Starte das Verbinden im Chat-Client noch einmal.",
-			"unsupported": "Der Chat-Client verlangt etwas, das es in WireStock nicht gibt. Es ist nur Lesen möglich."
+			"unsupported": "Der Chat-Client verlangt etwas, das es in WireStock nicht gibt."
 		}
 	},
 	"sessions": {
@@ -758,24 +761,48 @@
 	},
 	"chatClients": {
 		"title": "Verbundene Chat-Clients",
-		"hint": "Diese Programme dürfen deinen Bestand abfragen. „Widerrufen“ beendet den Zugriff; dich im Browser abzumelden reicht dafür nicht.",
+		"hint": "Diese Programme dürfen deinen Bestand abfragen und, wenn du es erlaubst, für dich buchen. „Widerrufen“ beendet den Zugriff; dich im Browser abzumelden reicht dafür nicht.",
 		"none": "Noch kein Chat-Client verbunden.",
-		"read": "Lesen",
+		"read": "Nur lesen",
 		"lastUsed": "Zuletzt genutzt {time}",
 		"unused": "Noch nicht genutzt",
 		"revoke": "Widerrufen",
 		"revokeOf": "Zugriff von {name} widerrufen",
 		"revokeTitle": "Zugriff von {name} widerrufen?",
-		"revokeText": "{name} kann deinen Bestand sofort nicht mehr abfragen.",
+		"revokeText": "{name} kann deinen Bestand sofort nicht mehr abfragen und nichts mehr buchen.",
 		"new": "Neu verbinden",
 		"newHint": "Trage diese Adresse in deinem Chat-Client als Connector ein.",
 		"address": "Connector-Adresse",
-		"calls": "Letzte Abfragen",
-		"callsHint": "Nur Werkzeug und Zeit, 30 Tage lang. Was gefragt wurde, speichert WireStock nicht.",
-		"noCalls": "Noch keine Abfragen.",
+		"calls": "Letzte Aufrufe",
+		"callsHint": "30 Tage lang. Was beim Lesen gefragt wurde, speichert WireStock nicht, nur was geändert oder abgelehnt wurde.",
+		"noCalls": "Noch keine Aufrufe.",
 		"tool": "Werkzeug",
 		"client": "Client",
-		"time": "Zeit"
+		"time": "Zeit",
+		"write": "Lesen und buchen",
+		"rightOf": "Rechte von {name}",
+		"writeTitle": "{name} buchen lassen?",
+		"writeText": "{name} darf dann in deinem Namen einlagern, verbrauchen, umlagern und Einträge auf die Einkaufsliste setzen, überall wo du es selbst darfst. {name} soll vor jeder Buchung nachfragen; prüfen kann WireStock das nicht.",
+		"writeConfirm": "Buchen erlauben",
+		"what": "Was",
+		"done": {
+			"consume": "{what} verbraucht, {from}",
+			"receive": "{what} eingelagert, {from}",
+			"move": "{what} umgelagert, {from} → {to}",
+			"list": "{what} auf der Einkaufsliste"
+		},
+		"repeated": "Wiederholt, nur einmal gebucht: {what}",
+		"exists": "Stand schon auf der Einkaufsliste: {what}",
+		"refused": {
+			"READ_ONLY": "Abgelehnt, darf nur lesen",
+			"REFUSED": "Abgelehnt",
+			"FAILED": "Fehlgeschlagen"
+		},
+		"kinds": {
+			"receive": "Zugang",
+			"consume": "Verbrauch",
+			"move": "Umlagern"
+		}
 	},
 	"wirecloud": {
 		"signIn": "Mit WireCloud anmelden",

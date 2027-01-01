@@ -195,6 +195,19 @@ it('a correction of a stock count is named as such and leads to it', async () =>
 	expect(link.attributes('href')).toBe('/s/s/counts/c1');
 });
 
+it('a booking from a chat names the client, as text', async () => {
+	state.movements = [
+		{ ...consume, clientName: '<b>Claude</b>' },
+		{ ...consume, id: 'm9', clientName: null },
+	];
+	const wrapper = await mountList();
+	expect(
+		wrapper.findAll('[data-testid="history-client"]').map((c) => c.text())
+	).toEqual(['via <b>Claude</b>']);
+	// The person booked it.
+	expect(wrapper.get('tbody tr').text()).toContain('Bob');
+});
+
 it('a receipt of an order names supplier and delivery note and leads there', async () => {
 	const receipt = {
 		deliveryNote: '88213' as string | null,
