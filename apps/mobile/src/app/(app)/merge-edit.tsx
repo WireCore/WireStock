@@ -18,6 +18,7 @@ import { useFields } from '../../lib/customFields';
 import {
 	definitionOf,
 	fieldLabel,
+	isGone,
 	lastChange,
 	productChangesDocument,
 	valueText,
@@ -48,6 +49,8 @@ export default function MergeEdit() {
 			key: `${f.field}:${f.before}:${f.mine}`,
 		}))
 	);
+	const gone = fields.filter((f) => isGone(f, custom));
+	const open = fields.filter((f) => !gone.includes(f));
 	const changes = useQuery({
 		queryKey: [...productKey(spaceId, productId), 'changes'],
 		queryFn: () => gql(productChangesDocument, { spaceId, id: productId }),
@@ -63,7 +66,7 @@ export default function MergeEdit() {
 	const product = entries[0]?.edit.product;
 
 	function apply() {
-		const mine = fields
+		const mine = open
 			.filter((f) => choices.get(f.key) === 'mine')
 			.map((f): Field => f.field);
 		try {
@@ -90,7 +93,7 @@ export default function MergeEdit() {
 							: t('merge.text', { name: product.name })}
 				</Text>
 				{product &&
-					fields.map((f) => {
+					open.map((f) => {
 						const change = last.get(f.field);
 						const by = change?.person ?? t('merge.server');
 						const definition =
@@ -145,6 +148,11 @@ export default function MergeEdit() {
 							</RadioGroup>
 						);
 					})}
+				{gone.map((f) => (
+					<Alert key={f.key} status="warn">
+						{`${t('fields.gone', { name: fieldLabel(f, custom) })} ${t('merge.mine')}: ${valueText(f.field, f.mine, product!.baseUnit, locale, f.custom)}`}
+					</Alert>
+				))}
 				{product && (
 					<Text variant="muted" className="text-[13px]">
 						{t('merge.rest')}
@@ -160,10 +168,10 @@ export default function MergeEdit() {
 					<Button
 						size="lg"
 						block
-						disabled={fields.some((f) => !choices.has(f.key))}
+						disabled={open.some((f) => !choices.has(f.key))}
 						onPress={apply}
 					>
-						{t('booking.apply')}
+						{t(gone.length ? 'fields.without' : 'booking.apply')}
 					</Button>
 				</View>
 			)}

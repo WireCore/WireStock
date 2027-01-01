@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearSession, setAccount, setToken } from './auth';
 import { confirmServer, setServerUrl } from './config';
 import {
+	copyFields,
 	copyProduct,
 	copySetting,
 	keepSpace,
@@ -15,6 +16,7 @@ import {
 import { syncSpace, type Changes } from './copySync';
 import {
 	fieldLabel,
+	isGone,
 	joinEdits,
 	lastChange,
 	readForm,
@@ -537,6 +539,43 @@ describe('the queue', () => {
 				expect(sent).toHaveLength(sentBefore);
 			}
 		);
+
+		it('a conflict about a deleted field is no question, the rest goes without it', async () => {
+			mode = 'down';
+			writePages('s1', [
+				{ ...page(), customFields: [text('a'), text('b')] },
+			]);
+			give({ 'custom:a': 'mein', 'custom:b': 'meins' });
+			await flush();
+			// Somebody edits the product, and the field goes.
+			other({ customFields: [{ fieldId: 'a', value: 'ihrs' }] });
+			mode = 'ok';
+			await flush();
+			writePages('s1', [
+				{
+					...page(),
+					customFields: [text('a')],
+					deletedCustomFieldIds: ['b'],
+				},
+			]);
+			const [conflict] = conflictsOf('s1', 'p1', queueState());
+			const known = copyFields('s1');
+			expect(
+				conflict!.edit.fields.map((f) => [f.field, isGone(f, known)])
+			).toEqual([
+				['custom:a', false],
+				['custom:b', true],
+			]);
+			// Not known is not gone.
+			expect(isGone(conflict!.edit.fields[1]!, undefined)).toBe(false);
+			expect(isGone(fe('name', 'a', 'b'), [])).toBe(false);
+			decide(conflict!.id, ['custom:a']);
+			await flush();
+			expect(sent.at(-1)).toMatchObject({
+				customFields: [{ fieldId: 'a', value: 'mein' }],
+			});
+			expect(unsentCount()).toBe(0);
+		});
 
 		it('names the field also when its definition is gone', () => {
 			const edit: FieldEdit = {

@@ -115,6 +115,13 @@ export const definitionOf = (
 ): CustomField | undefined =>
 	fields?.find((f) => isCustom(field) && f.id === idOf(field));
 
+/// Whether an edit is of a custom field that was deleted since: the server then
+/// shows no value, which is not one to choose.
+export const isGone = (
+	{ field }: Pick<FieldEdit, 'field'>,
+	fields: CustomField[] | undefined
+) => isCustom(field) && !!fields && !definitionOf(field, fields);
+
 /// One changed field; what is not in the list was not touched, `mine: null`
 /// clears it.
 export type FieldEdit = {
