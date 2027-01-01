@@ -12,7 +12,6 @@ import {
 	addsBeside,
 	closedLines,
 	type CountedRow,
-	dayDate,
 	dayText,
 	differs,
 	type KnownRow,
@@ -21,6 +20,7 @@ import {
 	namesRow,
 	OPEN_COUNT,
 	openLines,
+	placeKey,
 	rowKey,
 	type RowKey,
 	type StoredRow,
@@ -822,13 +822,7 @@ export const closeCount = (
 				tx,
 				lines.flatMap((l) => l.rows.filter((r) => r.correction.gt(0)))
 			);
-			await setMarks(tx, open, lines);
-			if (doubled.length) {
-				await tx.stockItem.updateMany({
-					where: { OR: doubled, quantity: { gt: 0 } },
-					data: { needsReview: true },
-				});
-			}
+			await setMarks(tx, open, lines, doubled);
 			const booked = lines
 				.filter((l) => l.rows.some((r) => !r.correction.isZero()))
 				.map((l) => l.productId);
@@ -870,8 +864,9 @@ export const closeCount = (
 
 /// The lots `markDoubled` marked a row of that nobody counted since, while
 /// closing adds goods to another one or to one without a lot: all these rows
-/// stay to be checked.
+/// stay to be checked. Lots by `place:lot`, the others by `place:row`.
 async function doubledLots(tx: Tx, session: Session, lines: Line[]) {
+	const byLine = new Map(lines.map((l) => [placeKey(l), l]));
 	const marked = await tx.stockItem.findMany({
 		where: {
 			spaceId: session.spaceId,
@@ -881,36 +876,35 @@ async function doubledLots(tx: Tx, session: Session, lines: Line[]) {
 			quantity: { gt: 0 },
 		},
 	});
-	return marked.flatMap((item) => {
-		const { productId, locationId, lotId } = item;
-		const line = lines.find(
-			(l) => l.productId === productId && l.locationId === locationId
-		);
-		const added = line && addsBeside(line, changeOf(item, item.quantity));
-		if (!added) return [];
-		const place = { productId, locationId };
-		return [
-			{ ...place, lotId },
-			...added
-				.filter((r) => !r.lotId)
-				.map((r) => ({
-					...place,
-					lotId: null,
-					expiresOn: dayDate(r.expiresOn),
-					openedOn: dayDate(r.openedOn),
-				})),
-		];
-	});
+	return new Set(
+		marked.flatMap((item) => {
+			const place = placeKey(item);
+			const line = byLine.get(place);
+			const added =
+				line && addsBeside(line, changeOf(item, item.quantity));
+			if (!added) return [];
+			return [
+				`${place}:${item.lotId}`,
+				...added
+					.filter((r) => !r.lotId)
+					.map((r) => `${place}:${rowKey(r)}`),
+			];
+		})
+	);
 }
 
 /// A counted row has nothing left to check, also where nothing was wrong; it has
 /// where closing only reports the amount. An amount that names no batch or device
 /// (a sum, or that of an app that knows no lots) says nothing about them: marks
 /// stay, and where closing booked a difference it guessed which ones changed.
-async function setMarks(tx: Tx, session: Session, lines: Line[]) {
-	const byLine = new Map(
-		lines.map((l) => [`${l.locationId}:${l.productId}`, l])
-	);
+/// `doubled`: of `doubledLots`.
+async function setMarks(
+	tx: Tx,
+	session: Session,
+	lines: Line[],
+	doubled: ReadonlySet<string>
+) {
+	const byLine = new Map(lines.map((l) => [placeKey(l), l]));
 	const changed = lines.filter(
 		(l) => l.counted && l.rows.some((r) => !r.correction.isZero())
 	);
@@ -929,9 +923,18 @@ async function setMarks(tx: Tx, session: Session, lines: Line[]) {
 	const marked: string[] = [];
 	const clear: string[] = [];
 	for (const item of items) {
-		const line = byLine.get(`${item.locationId}:${item.productId}`);
+		const place = placeKey(item);
+		const line = byLine.get(place);
 		if (!line?.counted) continue;
 		const row = changeOf(item, item.quantity);
+		if (
+			item.quantity.gt(0) &&
+			(doubled.has(`${place}:${item.lotId}`) ||
+				doubled.has(`${place}:${rowKey(row)}`))
+		) {
+			marked.push(item.id);
+			continue;
+		}
 		const counted = line.entries[0]?.rows as CountedRow[] | null;
 		const sums = counted?.filter((r) => r.allLots);
 		const unnamed =

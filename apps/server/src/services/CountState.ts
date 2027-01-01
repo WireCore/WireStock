@@ -92,7 +92,7 @@ export const latestFirst = [
 	{ seq: 'desc' },
 ] satisfies Prisma.CountEntryOrderByWithRelationInput[];
 
-const placeKey = (l: { productId: string; locationId: string }) =>
+export const placeKey = (l: { productId: string; locationId: string }) =>
 	`${l.locationId}:${l.productId}`;
 
 function grouped<T>(items: T[], keyOf: (item: T) => string) {
