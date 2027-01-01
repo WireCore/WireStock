@@ -58,6 +58,9 @@ imported again with "Set to value", changes nothing.
   its own amount; an empty date means that of the batch. A line without a date, or
   with a date that is not there yet, is refused while the file does not name the
   other packs of that day.
+- **Add with a date** gives it to a batch that has none. If some goods of the batch
+  have this date already and the rest has none, it stays the date of these goods
+  only. Another date than the batch has is refused.
 - **Set with serial numbers** says that these devices are there. The preview
   names the others at this location ("Wird ausgebucht", "Will be booked out"),
   and the person decides for each location. An import books out at most 200 per

@@ -96,11 +96,10 @@ export const PAGE = 50;
 
 /// The order in which the lines are checked and booked: a count without a batch or
 /// number, or without the date of an opened pack, means what lies there besides, so
-/// the lines that name it go first. Before them what may give a batch its date: an
-/// opened pack with the same date is the same then.
+/// the lines that name it go first.
 export function inOrder(rows: readonly ImportRow[]): ImportRow[] {
 	const vague = (r: ImportRow) =>
-		!r.batch && !r.serials ? 3 : !r.expiresOn ? 2 : r.openedOn ? 1 : 0;
+		!r.batch && !r.serials ? 2 : r.expiresOn ? 0 : 1;
 	return [...rows].sort((a, b) => vague(a) - vague(b));
 }
 

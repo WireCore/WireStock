@@ -216,20 +216,8 @@ it('sends what names more first, else in the order of the file', () => {
 		{ line: 4, batch: 'L1', expiresOn: '01.02.2027' },
 		{ line: 5, serials: 'A1', expiresOn: '01.02.2027' },
 		{ line: 6, batch: '', expiresOn: '01.02.2027' },
-		{ line: 7, batch: 'L1', expiresOn: '01.02.2027', openedOn: '' },
 	];
-	rows.splice(
-		2,
-		0,
-		// May have the date the batch gets by line 4.
-		{
-			line: 8,
-			batch: 'L1',
-			expiresOn: '01.02.2027',
-			openedOn: '01.01.2026',
-		}
-	);
-	expect(inOrder(rows).map((r) => r.line)).toEqual([4, 5, 7, 8, 3, 2, 6]);
+	expect(inOrder(rows).map((r) => r.line)).toEqual([4, 5, 3, 2, 6]);
 });
 
 describe('nextBatch', () => {
