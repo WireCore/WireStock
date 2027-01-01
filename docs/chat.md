@@ -60,7 +60,8 @@ decides that for every space they can see, shared ones included; an instance
 that does not want this switches the access off (below).
 
 WireStock keeps the tool, the client and the time of each call for 30 days and
-shows a person their own under "Letzte Aufrufe". What was asked when reading it
+shows a person the last 20 queries and the last 20 changes of their own, refused
+ones included, under "Letzte Aufrufe". What was asked when reading it
 neither stores nor logs; of a change it keeps product, amount and place, also when
 it was refused. (`REMINDERS=off` also stops the hourly clean-up; older calls
 then stay in the database but are not shown.)
@@ -88,12 +89,16 @@ at, and modules that are off stay off.
 - **Nothing is guessed.** If the place, the unit, the batch or the serial numbers are
   missing or unclear, nothing is booked and the client gets the choices. Without a
   batch, opened goods and the earliest best-before date are taken first, and the
-  answer names the batches. It never takes more than WireStock knows is there.
+  answer names the batches. That includes goods whose date is over; the client is
+  told to look and to mention them in its question. It never takes more than
+  WireStock knows is there.
 - **Once.** Each change carries a key from the client. The same call again, after a
-  lost answer, changes nothing more.
+  lost answer, changes nothing more. One exception: a shopping list entry that was
+  removed in the meantime is added again.
 - **On the list already.** A product with an open entry is not added again and its
   amount stays; the client is told what is there.
-- At most 30 changes a minute for each person.
+- At most 30 calls of these two tools a minute for each person, refused ones
+  included.
 
 The bookings are the person's own. The history, its export and the shopping list
 also name the client ("über Claude"), even after it was disconnected. The name is
