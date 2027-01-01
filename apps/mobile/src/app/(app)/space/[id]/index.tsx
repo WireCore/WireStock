@@ -32,6 +32,7 @@ import { moreEntries } from '../../../../lib/more';
 import { locationPath } from '../../../../lib/nav';
 import { useOnline } from '../../../../lib/network';
 import { canCreate } from '../../../../lib/products';
+import { unsentCount } from '../../../../lib/queue';
 import type { Row } from '../../../../lib/booking';
 import { useStock } from '../../../../lib/shownStock';
 import { stockEmptyKind, stockSections } from '../../../../lib/stock';
@@ -39,10 +40,12 @@ import { useExpiryDays, useLocations, useSpace } from '../../../../lib/spaces';
 
 export default function SpaceScreen() {
 	useLocale();
-	// `placeId`: opened for one place, e.g. from its label.
-	const { id, placeId } = useLocalSearchParams<{
+	// `placeId`: opened for one place, e.g. from its label. `gone`: opened
+	// instead of this space.
+	const { id, placeId, gone } = useLocalSearchParams<{
 		id: string;
 		placeId?: string;
+		gone?: string;
 	}>();
 	const online = useOnline();
 	const account = useSession()?.account;
@@ -140,6 +143,17 @@ export default function SpaceScreen() {
 					<View className="gap-3 px-4 py-2">
 						{!online && empty !== 'offline' && (
 							<OfflineBanner updatedAt={stock.updatedAt} />
+						)}
+						{gone && (
+							<Alert status="info">
+								{[
+									t('spaces.gone'),
+									unsentCount(gone) > 0 &&
+										t('spaces.goneWaiting'),
+								]
+									.filter(Boolean)
+									.join(' ')}
+							</Alert>
 						)}
 						<QueueStatus spaceId={id} />
 						{space?.readOnlyReason && (

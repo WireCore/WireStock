@@ -117,6 +117,9 @@ waiting bookings survive an app update that comes before the server's.
   Persönlich / organisation). Inside a space the header shows the space and
   the current place; tapping it opens the picker sheet "Bereich und Ort" to
   switch the space or filter the stock by a location.
+- The app opens the last space again (`insteadOf` in `src/lib/context.ts`). When the
+  server's lists come without it, it is forgotten and another one opens with a note, or
+  the empty list; offline it stays. What waits for it is in the settings.
 - A bottom bar with "Bestand", "Scannen" (the accent-coloured centre action,
   opens the full-screen scanner) and "Einkauf" sits under the stock and the
   shopping list. Scan, new product and the product page have no bar. The fourth item
@@ -125,7 +128,12 @@ waiting bookings survive an app update that comes before the server's.
   stock count alone has no "Mehr"; its open counts are a button on the stock page.
 - The modules of a space come from `useSpace`: the newer of the server's answer and the
   offline copy wins (`activeModules`). A module that goes off hides its pages with the
-  next sync and leaves waiting bookings alone.
+  next sync and leaves waiting bookings alone. Every page of a module is wrapped in
+  `ModulePage` (`src/components/nav/ModulePage.tsx`): an open one says that the module
+  is off and leads back to the stock.
+- The best-before date of a row is its own, else the one of its batch: `expiryOf` in
+  `src/lib/stock.ts`, as on the server. `expiresOn` alone is only the key of the row
+  for bookings and counts.
 - The stock is split into "Läuft bald ab" (expired and due within the
   account's `expiryDays`, default 3) and "Weiterer Bestand"; a space without
   the expiry module shows one list without best-before badges. Negative stock
@@ -352,7 +360,10 @@ false)`: at the start, when the app comes to the foreground, when the network
 - Custom fields (`src/lib/customFields.ts`) are fields of their own here
   (`custom:<id>`): only the changed ones are sent, so the server keeps all others, also
   those the category hides. `FIELD_GONE` and `FIELD_VALUE` name the field in „Prüfen“,
-  where the rest can be sent without it.
+  where the rest can be sent without it; a conflict about a deleted field is no
+  question either. A number is read as the app shows it: "12.500" is 12500 in German
+  and 12.5 in English. Where that is not clear, the field says so. A text has up to
+  six lines on the screen; like in the web, line breaks cannot be typed.
 - Who changed a field and when comes from `productChanges`, which follows the rules
   of the change log for names. Without a network or an entry the page says "Auf
   dem Server".

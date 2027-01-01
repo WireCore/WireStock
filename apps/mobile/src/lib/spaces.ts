@@ -258,11 +258,16 @@ export function useAllSpaces(signedIn: boolean) {
 			})),
 		],
 	});
+	const all = [me, ...lists];
+	const known = all.every((q) => q.isSuccess);
 	return {
 		lists,
 		spaces: lists.flatMap((l) => l.data ?? []),
 		/// Everything is loaded: a space that is missing is not listed.
-		known: me.isSuccess && lists.every((l) => l.isSuccess),
+		known,
+		/// By the server just now, not kept on the device from before.
+		fresh:
+			known && all.every((q) => q.isFetchedAfterMount && !q.isFetching),
 	};
 }
 

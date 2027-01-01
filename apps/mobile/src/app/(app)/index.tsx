@@ -17,14 +17,20 @@ import { OfflineBanner } from '../../components/stock/OfflineBanner';
 import { ListRow } from '../../components/ui/ListRow';
 import { t, useLocale } from '../../i18n';
 import { useSession } from '../../lib/auth';
-import { groupSpaces, loadLastSpace } from '../../lib/context';
+import {
+	forgetSpace,
+	groupSpaces,
+	insteadOf,
+	loadLastSpace,
+} from '../../lib/context';
 import { useMe } from '../../lib/me';
 import { spaceFlags } from '../../lib/nav';
 import { useOnline } from '../../lib/network';
 import { openedByTap } from '../../lib/push';
-import { useSpaces } from '../../lib/spaces';
+import { useAllSpaces, useSpaces } from '../../lib/spaces';
 
-/// Per launch: the remembered space opens once, going back shows the list.
+/// Per launch: the remembered space opens once, or another one when it is gone;
+/// going back shows the list.
 let reopened = false;
 
 export default function Home() {
@@ -38,20 +44,22 @@ export default function Home() {
 	const spaces = useSpaces(context.choice);
 	const muted = useResolveClassNames('text-muted').color as string;
 
+	const all = useAllSpaces(!!account);
+	const last = account && loadLastSpace(account);
+	const instead = last ? insteadOf(last, all) : undefined;
+
 	const opened = useRef(false);
 	useEffect(() => {
-		const last = account && loadLastSpace(account);
-		if (
-			reopened ||
-			openedByTap() ||
-			opened.current ||
-			!last ||
-			!spaces.data?.some((s) => s.id === last)
-		)
-			return;
-		opened.current = reopened = true;
-		router.push(`/space/${last}`);
-	}, [account, spaces.data]);
+		if (reopened || openedByTap() || opened.current || !last) return;
+		if (instead !== undefined) {
+			opened.current = reopened = true;
+			forgetSpace(account, last);
+			if (instead) router.push(`/space/${instead}?gone=${last}`);
+		} else if (spaces.data?.some((s) => s.id === last)) {
+			opened.current = reopened = true;
+			router.push(`/space/${last}`);
+		}
+	}, [account, last, instead, spaces.data]);
 
 	return (
 		<View className="flex-1">

@@ -97,6 +97,9 @@ export const en: Record<keyof typeof de, string> = {
 	'update.serverText':
 		'This app needs a newer WireStock version on the server. Ask its operator to update it, or choose another server in the settings.',
 	'home.private': 'Private',
+	'spaces.gone':
+		'The space you opened last does not exist any more, or is no longer shared with you.',
+	'spaces.goneWaiting': 'What was not sent there yet is in the settings.',
 	'spaces.none': 'No spaces',
 	'spaces.noneText': 'There are no spaces yet. Create them in the web app.',
 	'spaces.context': 'Private or company',

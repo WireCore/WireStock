@@ -96,6 +96,10 @@ export const de = {
 	'update.serverText':
 		'Diese App braucht eine neuere WireStock-Version auf dem Server. Bitte den Betreiber, den Server zu aktualisieren, oder wähle in den Einstellungen einen anderen Server.',
 	'home.private': 'Privat',
+	'spaces.gone':
+		'Den zuletzt geöffneten Bereich gibt es nicht mehr, oder er ist nicht mehr für dich freigegeben.',
+	'spaces.goneWaiting':
+		'Was dort noch nicht gesendet ist, steht in den Einstellungen.',
 	'spaces.none': 'Keine Bereiche',
 	'spaces.noneText':
 		'Hier gibt es noch keine Bereiche. Lege sie in der Web-App an.',

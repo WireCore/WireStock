@@ -136,6 +136,8 @@ All notable changes to WireStock. The format follows
   required field without a value is marked and stops nobody. How an article is tracked
   is shown, it is changed in the web.
 - App: the shopping list says "über" and the client for what a chat client added.
+- App: when the space that was open last does not exist any more, another one opens with
+  a note instead of an error.
 - The daily e-mail also names devices whose return date has passed: managers get
   those of their spaces, a person with an account their own.
 - API: `assignments`, `assignmentPersons`, `assignees`, `issueDevice` and
